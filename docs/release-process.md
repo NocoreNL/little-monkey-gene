@@ -1,6 +1,6 @@
 # Release process
 
-> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Open: nuget.org trusted publishing (step 4, deferred until the first release), the `main` and tag rulesets (step 5), and connecting Mintlify to the `docs-site` branch (see "API docs").
+> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Open: nuget.org trusted publishing (step 4, deferred until the first release), the `main` and tag rulesets (step 5), Since 2026-12-04 the API docs are live at https://nocore.mintlify.site.
 
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
@@ -149,9 +149,11 @@ Site settings (name, colours, links) live in `docs/api/docs.template.json`; DotN
 One-time Mintlify setup:
 
 - [x] Mintlify account (2026-12-03).
-- [ ] In the Mintlify dashboard, install the Mintlify GitHub app for `NocoreNL/little-monkey-gene` (repository access for this repository only is enough).
-- [ ] Git settings: repository `NocoreNL/little-monkey-gene`, branch **`docs-site`**, docs at the repository root (not a monorepo path).
-- [ ] After the first publication, check the site at its `*.mintlify.app` address; add a custom domain later if wanted.
+- [x] Mintlify GitHub app connected to `NocoreNL/little-monkey-gene`, deploying branch **`docs-site`** from the repository root (2026-12-04).
+- [x] The site is live at **https://nocore.mintlify.site** (checked 2026-12-04: home page and API reference pages).
+- [ ] Optional: a custom domain.
+
+When connecting, Mintlify may complain that the default branch has no `docs.json`; choosing the `docs-site` branch in the dashboard was enough on 2026-12-04.
 
 The `docs-site` branch exists after the first push to `main` that runs `docs.yml` (the merge of the pull request that added the `publish` job does that).
 
@@ -159,7 +161,7 @@ The `docs-site` branch exists after the first push to `main` that runs `docs.yml
 
 As of 2026-12-03:
 
-1. **Connecting Mintlify** (see "API docs" below): the account exists; the GitHub app and the deployment branch still have to be set in the Mintlify dashboard.
+1. ~~Connecting Mintlify~~ Done 2026-12-04: https://nocore.mintlify.site deploys the `docs-site` branch.
 2. **Rulesets for `main` and `v*` tags** (step 5): commands ready, not applied.
 3. **nuget.org trusted publishing** (step 4): before the first release. Check how nuget.org matches the immutable-ID OIDC subject of this repository.
 4. **First release** `v0.1.0`: when the API is ready; move the analyzer release notes first (see "Cutting a release").

@@ -7,6 +7,8 @@ Little Monkey Gene generates OData and GraphQL APIs from an Entity Framework Cor
 
 The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey gene.
 
+**API reference:** https://nocore.mintlify.site
+
 **Status:** pre-release. The core pipeline, the generator and the in-process API exist; the OData and GraphQL endpoints do not yet. The API will change.
 
 ## Install
