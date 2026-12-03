@@ -1,6 +1,6 @@
 # CI/CD, analysis, signing, packaging and documentation
 
-Date: 2026-12-03. Status: draft for approval.
+Date: 2026-12-03. Status: approved 2026-12-03.
 
 ## Intent
 
@@ -112,7 +112,7 @@ The user-level instructions describe Coverlet with `--collect:"XPlat Code Covera
 
 - **Package IDs:** `LittleMonkeyGene` is not used yet; IDs follow project names. `LittleMonkeyGene.Core` is the one package users install. It carries the generator in `analyzers/dotnet/cs/LittleMonkeyGene.Generators.dll`, so installing Core gives the hooks and the generator together. `LittleMonkeyGene.Generators` is not packed separately (`IsPackable=false`).
   - Mechanism: a `ProjectReference` from Core to Generators with `ReferenceOutputAssembly="false"`, plus a pack target that adds the generator DLL under `analyzers/dotnet/cs`. The generator DLL is therefore inside the Core package and is signed by the same `sign` run.
-- **Metadata** in `Directory.Build.props` for `src` projects: `Authors`, `Company` (`Nocore`), `Copyright`, `PackageProjectUrl`, `RepositoryUrl`, `PackageLicenseExpression` (see open question), `PackageReadmeFile` (a short package README in the repository root), `PackageTags`, `PackageIcon` (left out until an icon exists).
+- **Metadata** in `Directory.Build.props` for `src` projects: `Authors`, `Company` (`Nocore`), `Copyright`, `PackageProjectUrl`, `RepositoryUrl`, `PackageLicenseExpression` `MIT`, `PackageReadmeFile` (a short package README in the repository root), `PackageTags`, `PackageIcon` (left out until an icon exists).
 - **Deterministic and traceable:** `ContinuousIntegrationBuild=true` when `GITHUB_ACTIONS` is set, SourceLink (built into the SDK for GitHub; works because the repository is public), `EmbedUntrackedSources`, symbol packages (`.snupkg`) published alongside, `PublishRepositoryUrl`.
 - **Versions:** MinVer reads the latest `v*` tag. A tag `v0.1.0` gives `0.1.0`; commits after it on `main` give `0.1.1-alpha.0.<height>`. Before any tag: `0.0.0-alpha.0.<height>`. `MinVerTagPrefix=v`. The assembly version is `<major>.0.0.0`, the file version carries the full version.
 - **Analyzer release tracking:** `AnalyzerReleases.Unshipped.md` moves to `Shipped.md` as part of cutting the first release; the plan does this when `v0.1.0` is tagged, not now.
@@ -139,6 +139,7 @@ The user-level instructions describe Coverlet with `--collect:"XPlat Code Covera
 - `.github/workflows/ci.yml`, `.github/workflows/docs.yml`
 - `.github/dependabot.yml`: weekly updates for `nuget` and `github-actions`, grouped.
 - `.config/dotnet-tools.json`: `dotnet-sonarscanner`, `sign`, `dotnetdocs` (pinned).
+- `LICENSE`: MIT.
 - `README.md`: what the library is, the local build/test/coverage commands, how releases work (tag `vX.Y.Z` on `main`), CI badges. Also used as the package README.
 - `docs/release-process.md`: the setup outside the repository (below) and how to cut a release.
 - Updates to `Directory.Build.props`, `Directory.Packages.props`, `.gitignore`, the `src` and test project files.
@@ -168,6 +169,6 @@ Until these exist, the jobs that need them must skip cleanly on `main` (signing 
 - README wording beyond the points listed.
 - Dependabot grouping details.
 
-## Open questions
+## Decided after the builder check
 
-- **License** for the packages (`PackageLicenseExpression` or a license file). Required for nuget.org; not needed for GitHub Packages previews.
+- **License: MIT** (Jan-Willem, 2026-12-03). A `LICENSE` file in the repository root, copyright holder Nocore; packages use `PackageLicenseExpression` `MIT`.
