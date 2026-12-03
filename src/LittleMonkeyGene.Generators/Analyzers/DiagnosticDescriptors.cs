@@ -105,5 +105,37 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor CallerContextCannotBeRegistered = new(
+        "LMG013",
+        "Caller context class cannot be registered",
+        "'{0}' implements ICallerContext but is {1}, so it is not registered; a caller context must be a non-abstract, non-generic class that generated code can name",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor TakesHttpContextAccessor = new(
+        "LMG014",
+        "Class takes IHttpContextAccessor in its constructor",
+        "'{0}' takes 'IHttpContextAccessor' in its constructor, which reads ambient state; pass the value through For or a caller context instead",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor CallerContextForPrincipal = new(
+        "LMG015",
+        "Caller context for a ClaimsPrincipal type",
+        "'{0}' implements ICallerContext<{1}>, but '{1}' derives from ClaimsPrincipal, so For binds it as the principal and the class never runs",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor CallerContextForPrimitive = new(
+        "LMG016",
+        "Caller context for a primitive type",
+        "'{0}' implements ICallerContext<{1}>; one '{1}' value would feed every unrelated caller context class for it, so wrap it in a dedicated type",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     private const string Category = "LittleMonkeyGene";
 }

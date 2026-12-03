@@ -125,7 +125,7 @@ internal static class GeneratorHarness
     internal static async Task<string[]> Analyze(params string[] sources)
     {
         var compilation = Compile(sources).WithAnalyzers(
-            [new Analyzers.HookClassAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer()]);
+            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer()]);
         var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
         return
         [

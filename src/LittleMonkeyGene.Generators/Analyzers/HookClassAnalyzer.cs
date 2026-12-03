@@ -23,6 +23,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.HookNotAccessible,
         DiagnosticDescriptors.GenericContext,
         DiagnosticDescriptors.HookTakesServiceProvider,
+        DiagnosticDescriptors.TakesHttpContextAccessor,
     ];
 
     /// <inheritdoc />
@@ -37,6 +38,45 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             start.RegisterSymbolAction(symbol => AnalyzeType(symbol, contexts, hooks), SymbolKind.NamedType);
             start.RegisterCompilationEndAction(end => AnalyzeEntities(end, contexts, hooks));
         });
+    }
+
+    /// <summary>
+    /// Reports constructor parameters that hide dependencies or bypass the current operation; shared with the
+    /// caller context analyzer.
+    /// </summary>
+    internal static void AnalyzeConstructors(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
+    {
+        foreach (var constructor in type.InstanceConstructors)
+        {
+            foreach (var parameter in constructor.Parameters)
+            {
+                var syntax = parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken);
+                var parameterLocation = syntax?.GetLocation() ?? location;
+                if (parameter.Type.ToDisplayString() == KnownNames.DbContext || parameter.Type.DerivesFrom(KnownNames.DbContext))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookTakesDbContext,
+                        parameterLocation,
+                        parameter.Type.Name));
+                }
+                else if (parameter.Type.ToDisplayString() == KnownNames.ServiceProvider
+                    || parameter.Type.AllInterfaces.Any(i => i.ToDisplayString() == KnownNames.ServiceProvider))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookTakesServiceProvider,
+                        parameterLocation,
+                        type.Name,
+                        parameter.Type.Name));
+                }
+                else if (parameter.Type.ToDisplayString() == KnownNames.HttpContextAccessor)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.TakesHttpContextAccessor,
+                        parameterLocation,
+                        type.Name));
+                }
+            }
+        }
     }
 
     private static void AnalyzeType(
@@ -117,30 +157,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        foreach (var constructor in type.InstanceConstructors)
-        {
-            foreach (var parameter in constructor.Parameters)
-            {
-                if (parameter.Type.ToDisplayString() == KnownNames.DbContext || parameter.Type.DerivesFrom(KnownNames.DbContext))
-                {
-                    var syntax = parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken);
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        DiagnosticDescriptors.HookTakesDbContext,
-                        syntax?.GetLocation() ?? location,
-                        parameter.Type.Name));
-                }
-                else if (parameter.Type.ToDisplayString() == KnownNames.ServiceProvider
-                    || parameter.Type.AllInterfaces.Any(i => i.ToDisplayString() == KnownNames.ServiceProvider))
-                {
-                    var syntax = parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken);
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        DiagnosticDescriptors.HookTakesServiceProvider,
-                        syntax?.GetLocation() ?? location,
-                        type.Name,
-                        parameter.Type.Name));
-                }
-            }
-        }
+        AnalyzeConstructors(context, type, location);
 
         hooks.Add(type);
     }

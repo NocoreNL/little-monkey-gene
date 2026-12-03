@@ -8,6 +8,10 @@ public class AnalyzerTests
     private const string AsyncFilter = "public ValueTask<Expression<Func<Product, bool>>> FilterAsync(ReadContext context) => new(p => true);";
     private const string Before = "public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context) => HookResult.Continue;";
 
+    private const string Apply = "public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;";
+    private const string TenantType = "public sealed record Tenant(int Id);";
+    private const string AccessorStub = "namespace Microsoft.AspNetCore.Http { public interface IHttpContextAccessor { } }";
+
     [Fact]
     public async Task Clean_shop_has_no_diagnostics()
     {
@@ -238,6 +242,149 @@ public class AnalyzerTests
 
         diagnostics.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task LMG013_abstract_caller_context()
+    {
+        var diagnostics = await Analyze(Model, Caller("public abstract class TenantContext : ICallerContext<Tenant>", "public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken);"));
+
+        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+    }
+
+    [Fact]
+    public async Task LMG013_generic_caller_context()
+    {
+        var diagnostics = await Analyze(Model, Caller("public class TenantContext<T> : ICallerContext<Tenant>"));
+
+        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+    }
+
+    [Fact]
+    public async Task LMG013_struct_caller_context()
+    {
+        var diagnostics = await Analyze(Model, Caller("public struct TenantContext : ICallerContext<Tenant>"));
+
+        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+    }
+
+    [Fact]
+    public async Task LMG013_record_class_counts_as_a_class()
+    {
+        var diagnostics = await Analyze(Model, Caller("public sealed record TenantContext : ICallerContext<Tenant>"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("public class Outer { private class TenantContext : ICallerContext<Tenant> { " + Apply + " } }")]
+    [InlineData("public class Outer { protected class TenantContext : ICallerContext<Tenant> { " + Apply + " } }")]
+    [InlineData("file class TenantContext : ICallerContext<Tenant> { " + Apply + " }")]
+    public async Task LMG013_caller_context_not_nameable(string declaration)
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { " + TenantType + " " + declaration + " }");
+
+        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+    }
+
+    [Fact]
+    public async Task LMG013_not_reported_for_a_valid_caller_context()
+    {
+        var diagnostics = await Analyze(Model, Caller("internal sealed class TenantContext : ICallerContext<Tenant>"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG014_hook_takes_http_context_accessor()
+    {
+        var diagnostics = await Analyze(Model, AccessorStub, "namespace Shop { public class Ambient : IFilter<Product> { public Ambient(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor) { } " + Filter + " } }");
+
+        diagnostics.Should().Equal(["LMG014:Microsoft.AspNetCore.Http.IHttpContextAccessor accessor"]);
+    }
+
+    [Fact]
+    public async Task LMG014_caller_context_takes_http_context_accessor()
+    {
+        var diagnostics = await Analyze(Model, AccessorStub, "namespace Shop { " + TenantType + " public sealed class TenantContext(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor) : ICallerContext<Tenant> { " + Apply + " } }");
+
+        diagnostics.Should().Equal(["LMG014:Microsoft.AspNetCore.Http.IHttpContextAccessor accessor"]);
+    }
+
+    [Fact]
+    public async Task LMG014_not_reported_for_another_interface_with_the_same_name()
+    {
+        var diagnostics = await Analyze(Model, "namespace Other { public interface IHttpContextAccessor { } } " + Caller("public sealed class TenantContext : ICallerContext<Tenant>", "public TenantContext(Other.IHttpContextAccessor accessor) { } " + Apply));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG015_value_derives_from_claims_principal()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public class Admin : System.Security.Claims.ClaimsPrincipal { } public sealed class AdminContext : ICallerContext<Admin> { public ValueTask Apply(Admin value, System.Threading.CancellationToken cancellationToken) => default; } }");
+
+        diagnostics.Should().Equal(["LMG015:AdminContext"]);
+    }
+
+    [Fact]
+    public async Task LMG015_not_reported_for_claims_principal_itself()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public sealed class PrincipalContext : ICallerContext<System.Security.Claims.ClaimsPrincipal> { public ValueTask Apply(System.Security.Claims.ClaimsPrincipal value, System.Threading.CancellationToken cancellationToken) => default; } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("int")]
+    [InlineData("bool")]
+    [InlineData("char")]
+    [InlineData("string")]
+    [InlineData("System.Guid")]
+    [InlineData("System.DateTime")]
+    [InlineData("System.DateTimeOffset")]
+    [InlineData("System.TimeSpan")]
+    [InlineData("System.DayOfWeek")]
+    public async Task LMG016_primitive_value(string type)
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public sealed class ValueContext : ICallerContext<" + type + "> { public ValueTask Apply(" + type + " value, System.Threading.CancellationToken cancellationToken) => default; } }");
+
+        diagnostics.Should().Equal(["LMG016:ValueContext"]);
+    }
+
+    [Fact]
+    public async Task LMG016_not_reported_for_a_dedicated_type()
+    {
+        var diagnostics = await Analyze(Model, Caller("public sealed class TenantContext : ICallerContext<Tenant>"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG007_reported_for_caller_context()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { " + TenantType + " public sealed class TenantContext(ShopContext db) : ICallerContext<Tenant> { " + Apply + " } }");
+
+        diagnostics.Should().Equal(["LMG007:ShopContext db"]);
+    }
+
+    [Fact]
+    public async Task LMG012_reported_for_caller_context()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { " + TenantType + " public sealed class TenantContext(IServiceProvider services) : ICallerContext<Tenant> { " + Apply + " } }");
+
+        diagnostics.Should().Equal(["LMG012:IServiceProvider services"]);
+    }
+
+    [Fact]
+    public async Task Hook_that_is_also_a_caller_context_reports_constructor_problems_once()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { " + TenantType + " public sealed class Both(IServiceProvider services) : IFilter<Product>, ICallerContext<Tenant> { " + Filter + " " + Apply + " } }");
+
+        diagnostics.Should().Equal(["LMG012:IServiceProvider services"]);
+    }
+
+    private static string Caller(string declaration, string body = Apply)
+        => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";
 
     private static string Scoped(string body)
         => "namespace Shop { public class S : IFilter<Product>, IScoped<Product> { public static void Scope(FilterScope<Product> scope) { " + body + " } " + Filter + " } }";
