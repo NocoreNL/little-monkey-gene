@@ -1,0 +1,2 @@
+**/LittleMonkeyGene.*.dll
+**/LittleMonkeyGene.*.nupkg
