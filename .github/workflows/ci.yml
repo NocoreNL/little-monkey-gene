@@ -185,3 +185,76 @@ jobs:
           --api-key "${{ secrets.GITHUB_TOKEN }}"
           --no-symbols
           --skip-duplicate
+
+  aikido-release-gate:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      AIKIDO_CLIENT_API_KEY: ${{ secrets.AIKIDO_CLIENT_API_KEY }}
+    steps:
+      - name: Require the Aikido token
+        if: env.AIKIDO_CLIENT_API_KEY == ''
+        run: |
+          echo "::error::AIKIDO_CLIENT_API_KEY is not set; a release cannot skip the Aikido scan."
+          exit 1
+
+      - name: Aikido release scan
+        run: >
+          npx --yes @aikidosec/ci-api-client@1.0.27
+          scan-release "${{ github.event.repository.name }}" "${GITHUB_SHA}"
+          --apikey "${AIKIDO_CLIENT_API_KEY}"
+          --fail-on-sast-scan
+          --fail-on-iac-scan
+          --fail-on-secrets-scan
+          --fail-on-license-scan
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [sign, aikido-release-gate]
+    runs-on: ubuntu-latest
+    environment: nuget-org
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Require the tag to be on main
+        run: |
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::Tag ${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is not on main."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-signed
+          path: packages
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Log in to nuget.org (trusted publishing)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push to nuget.org
+        run: >
+          dotnet nuget push "packages/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}"
+
+      - name: Push to GitHub Packages
+        run: >
+          dotnet nuget push "packages/*.nupkg"
+          --source https://nuget.pkg.github.com/NocoreNL/index.json
+          --api-key "${{ secrets.GITHUB_TOKEN }}"
+          --no-symbols
+          --skip-duplicate
