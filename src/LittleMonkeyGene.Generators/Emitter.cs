@@ -11,6 +11,7 @@ internal static class Emitter
     private const string Services = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
     private const string TryAdd = "global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions";
     private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
+    private const string PrincipalType = "global::System.Security.Claims.ClaimsPrincipal";
     private const string Core = "global::LittleMonkeyGene";
 
     internal static string Emit(ContextModel context, EquatableArray<HookModel> hooks, EquatableArray<CallerContextModel> callerContexts)
@@ -66,11 +67,17 @@ internal static class Emitter
             }
         }
 
+        var overloads = new SortedDictionary<string, bool>(StringComparer.Ordinal);
         foreach (var caller in callerContexts)
         {
             registrations.Add(caller.Type);
             foreach (var value in caller.ValueTypes)
             {
+                if (value != PrincipalType)
+                {
+                    overloads[value] = context.IsPublic && !caller.NonPublicValueTypes.Contains(value);
+                }
+
                 navigations.Append("            builder.CallerContext<").Append(value).Append(", ").Append(caller.Type)
                     .Append(">(").Append(caller.Optional ? "optional: true" : string.Empty).Append(");\n");
             }
@@ -137,7 +144,16 @@ internal static class Emitter
 
             """.Replace("\r\n", "\n"));
         source.Append(entities).Append(navigations);
-        source.Append("            return builder.Build();\n        }\n    }\n");
+        source.Append("            return builder.Build();\n        }\n");
+        foreach (var overload in overloads)
+        {
+            source.Append("\n        /// <summary>Passes a <see cref=\"").Append(overload.Key).Append("\"/> to the caller context classes of this operation.</summary>\n")
+                .Append("        ").Append(overload.Value ? "public" : "internal").Append(" static ").Append(Core).Append(".ApiCaller<").Append(context.Type)
+                .Append("> For(this ").Append(Core).Append(".ApiCaller<").Append(context.Type).Append("> caller, ").Append(overload.Key)
+                .Append(" value)\n            => caller.With(value);\n");
+        }
+
+        source.Append("    }\n");
         if (context.Namespace is not null)
         {
             source.Append("}\n");

@@ -43,7 +43,7 @@ public sealed class InProcessEndToEndTests : IDisposable
     public async Task Query_through_generated_wiring()
     {
         var api = _provider.GetRequiredService<IApi<ShopContext>>();
-        var result = await api.For(new ClaimsPrincipal()).With(new Tenant(1)).Query<Product>().OrderBy(p => p.Name).ToListAsync(TestContext.Current.CancellationToken);
+        var result = await api.For(new ClaimsPrincipal()).For(new Tenant(1)).Query<Product>().OrderBy(p => p.Name).ToListAsync(TestContext.Current.CancellationToken);
         result.Value.Select(p => p.Name).Should().Equal("Hammer");
     }
 }

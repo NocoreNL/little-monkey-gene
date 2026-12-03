@@ -158,20 +158,23 @@ public sealed class ApiGenerator : IIncrementalGenerator
             return null;
         }
 
-        var values = type.CallerContextValues()
-            .Select(v => v.FullName())
+        var found = type.CallerContextValues()
+            .Select(v => (Name: v.FullName(), v.IsPublicEverywhere()))
             .Distinct()
-            .OrderBy(n => n, StringComparer.Ordinal)
+            .OrderBy(v => v.Name, StringComparer.Ordinal)
             .ToImmutableArray();
-        if (values.IsEmpty)
+        if (found.IsEmpty)
         {
             return null;
         }
 
+        var values = found.Select(v => v.Name).ToImmutableArray();
+        var nonPublic = found.Where(v => !v.Item2).Select(v => v.Name).ToImmutableArray();
+
         var optional = type.GetAttributes().Any(static a =>
             a.AttributeClass is { Name: KnownNames.OptionalCallerContextAttribute } attributeClass
             && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace);
-        return new CallerContextModel(type.FullName(), new EquatableArray<string>(values), optional);
+        return new CallerContextModel(type.FullName(), new EquatableArray<string>(values), new EquatableArray<string>(nonPublic), optional);
     }
 
     private static HookModel? ReadHook(INamedTypeSymbol type)

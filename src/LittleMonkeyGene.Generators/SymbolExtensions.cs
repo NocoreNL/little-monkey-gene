@@ -78,6 +78,32 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Tells whether a type, the types it is nested in and its type arguments are all public.
+    /// </summary>
+    internal static bool IsPublicEverywhere(this ITypeSymbol type)
+    {
+        switch (type)
+        {
+            case IArrayTypeSymbol array:
+                return array.ElementType.IsPublicEverywhere();
+            case IPointerTypeSymbol pointer:
+                return pointer.PointedAtType.IsPublicEverywhere();
+            case INamedTypeSymbol named:
+                for (INamedTypeSymbol? current = named; current is not null; current = current.ContainingType)
+                {
+                    if (current.DeclaredAccessibility != Accessibility.Public)
+                    {
+                        return false;
+                    }
+                }
+
+                return named.TypeArguments.All(static a => a.IsPublicEverywhere());
+            default:
+                return true;
+        }
+    }
+
+    /// <summary>
     /// Tells whether a type or one of the types it is nested in has type parameters.
     /// </summary>
     internal static bool IsOpenGeneric(this INamedTypeSymbol type)
