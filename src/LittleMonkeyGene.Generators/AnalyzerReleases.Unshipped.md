@@ -13,3 +13,4 @@ LMG008 | LittleMonkeyGene | Info | RESTier-style convention method
 LMG009 | LittleMonkeyGene | Warning | Step or wrapper on a base type
 LMG010 | LittleMonkeyGene | Error | Hook class cannot be wired
 LMG011 | LittleMonkeyGene | Error | Marked context must not be generic
+LMG012 | LittleMonkeyGene | Warning | Hook takes a service provider in its constructor

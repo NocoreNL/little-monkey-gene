@@ -215,6 +215,30 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG011:Db"]);
     }
 
+    [Fact]
+    public async Task LMG012_hook_takes_a_service_provider()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public class Locator : IFilter<Product> { public Locator(IServiceProvider services, ICurrentTenant tenant) { } " + Filter + " } }");
+
+        diagnostics.Should().Equal(["LMG012:IServiceProvider services"]);
+    }
+
+    [Fact]
+    public async Task LMG012_reported_for_primary_constructors_and_derived_provider_types()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public class Locator(Microsoft.Extensions.DependencyInjection.IKeyedServiceProvider services) : IFilter<Product> { " + Filter + " } }");
+
+        diagnostics.Should().Equal(["LMG012:Microsoft.Extensions.DependencyInjection.IKeyedServiceProvider services"]);
+    }
+
+    [Fact]
+    public async Task LMG012_not_reported_for_classes_that_are_not_hooks()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public class Factory { public Factory(IServiceProvider services) { } } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
     private static string Scoped(string body)
         => "namespace Shop { public class S : IFilter<Product>, IScoped<Product> { public static void Scope(FilterScope<Product> scope) { " + body + " } " + Filter + " } }";
 }

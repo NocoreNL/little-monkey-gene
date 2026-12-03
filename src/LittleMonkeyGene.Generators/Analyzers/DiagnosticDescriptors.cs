@@ -97,5 +97,13 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor HookTakesServiceProvider = new(
+        "LMG012",
+        "Hook takes a service provider in its constructor",
+        "'{0}' takes '{1}' in its constructor, which hides what the hook depends on; take the services it needs as constructor parameters instead",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     private const string Category = "LittleMonkeyGene";
 }

@@ -12,6 +12,7 @@ internal static class KnownNames
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
     internal const string DbContext = "Microsoft.EntityFrameworkCore.DbContext";
+    internal const string ServiceProvider = "System.IServiceProvider";
     internal const string NotMappedAttribute = "System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute";
 
     internal static bool TryGetHookKind(string interfaceName, out HookKind kind)

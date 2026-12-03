@@ -22,6 +22,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.StepOnBaseType,
         DiagnosticDescriptors.HookNotAccessible,
         DiagnosticDescriptors.GenericContext,
+        DiagnosticDescriptors.HookTakesServiceProvider,
     ];
 
     /// <inheritdoc />
@@ -126,6 +127,16 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookTakesDbContext,
                         syntax?.GetLocation() ?? location,
+                        parameter.Type.Name));
+                }
+                else if (parameter.Type.ToDisplayString() == KnownNames.ServiceProvider
+                    || parameter.Type.AllInterfaces.Any(i => i.ToDisplayString() == KnownNames.ServiceProvider))
+                {
+                    var syntax = parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken);
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookTakesServiceProvider,
+                        syntax?.GetLocation() ?? location,
+                        type.Name,
                         parameter.Type.Name));
                 }
             }
