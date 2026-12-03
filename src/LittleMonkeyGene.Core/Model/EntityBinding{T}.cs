@@ -200,6 +200,25 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return query;
     }
 
+    internal override LambdaExpression? CombineFilters(object predicates)
+    {
+        var list = (List<Expression<Func<T, bool>>>)predicates;
+        if (list.Count <= 1)
+        {
+            return list.Count == 0 ? null : list[0];
+        }
+
+        // Every predicate is kept and joined with AND over one shared parameter; none can replace another.
+        var parameter = list[0].Parameters[0];
+        var body = list[0].Body;
+        foreach (var predicate in list.Skip(1))
+        {
+            body = Expression.AndAlso(body, ParameterReplacer.Inline(predicate, parameter));
+        }
+
+        return Expression.Lambda<Func<T, bool>>(body, parameter);
+    }
+
     internal override async Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken)
         => await QueryOperators.ToListAsync((IQueryable<T>)source, cancellationToken).ConfigureAwait(false);
 

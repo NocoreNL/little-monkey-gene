@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -28,6 +29,13 @@ internal abstract class EntityBinding
     internal abstract IQueryable Query(DbContext dbContext);
 
     internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);
+
+    /// <summary>
+    /// Combines the predicates collected by <see cref="CollectFiltersAsync"/> into one predicate that ANDs them all.
+    /// </summary>
+    /// <param name="predicates">The predicates, as returned by <see cref="CollectFiltersAsync"/>.</param>
+    /// <returns>A predicate over the entity type, or <see langword="null"/> when there are no predicates.</returns>
+    internal abstract LambdaExpression? CombineFilters(object predicates);
 
     internal abstract Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken);
 }

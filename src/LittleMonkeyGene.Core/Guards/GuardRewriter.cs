@@ -4,10 +4,11 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Secures lambdas written by callers, such as the predicates of <c>Where</c> and the keys of <c>OrderBy</c>.
-/// Analysis checks a lambda against <see cref="LambdaGrammar"/> and lists the entity occurrences it reaches; it fails
-/// closed, so every shape it does not recognise throws <see cref="NotSupportedException"/>.
+/// Analysis checks a lambda against <see cref="LambdaGrammar"/> and lists the entity occurrences it reaches; the
+/// rewrite (in GuardRewriter.Rewrite.cs) places filters inside it. Both fail closed: every shape they do not recognise
+/// throws <see cref="NotSupportedException"/>.
 /// </summary>
-internal static class GuardRewriter
+internal static partial class GuardRewriter
 {
     /// <summary>
     /// Checks a lambda against the grammar and lists the entities it reaches through navigations.
@@ -44,8 +45,14 @@ internal static class GuardRewriter
         // The parameters of the lambdas being walked. An entity parameter maps to its place; any other to null.
         private readonly Dictionary<ParameterExpression, IReadOnlyList<NavigationHop>?> _bound = [];
 
+        // Every parameter bound so far, in this lambda or any nested one; a parameter object is bound only once.
+        private readonly HashSet<ParameterExpression> _everBound = [];
+
         // The place of every accepted entity-valued node: bound parameters and registered navigations.
         private readonly Dictionary<Expression, IReadOnlyList<NavigationHop>> _places = new(ReferenceEqualityComparer.Instance);
+
+        // The binding of every accepted navigation node.
+        private readonly Dictionary<MemberExpression, NavigationBinding> _navigations = new(ReferenceEqualityComparer.Instance);
 
         private readonly List<Occurrence> _occurrences = [];
         private readonly HashSet<Occurrence> _seen = [];
@@ -54,6 +61,8 @@ internal static class GuardRewriter
         private bool _inSelector;
 
         internal IReadOnlyList<Occurrence> Occurrences => _occurrences;
+
+        internal EntityModelIndex Index => index;
 
         public override Expression? Visit(Expression? node)
         {
@@ -96,6 +105,16 @@ internal static class GuardRewriter
 
             Visit(lambda.Body);
         }
+
+        /// <summary>
+        /// Gets the place of an entity-valued node that the analysis accepted.
+        /// </summary>
+        internal IReadOnlyList<NavigationHop> PlaceOf(Expression node) => _places[node];
+
+        /// <summary>
+        /// Gets the registered navigation a member node reads, or <see langword="null"/> when it is not a navigation.
+        /// </summary>
+        internal NavigationBinding? NavigationOf(MemberExpression node) => _navigations.GetValueOrDefault(node);
 
         protected override Expression VisitParameter(ParameterExpression node)
         {
@@ -239,15 +258,16 @@ internal static class GuardRewriter
             }
 
             // An entity may only be compared with null; the null constant is not visited, since its type is the entity's.
+            // A collection of entities is not compared at all: it is only consumed by an Enumerable method.
             if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual)
             {
-                if (leftIsEntity && IsNull(node.Right))
+                if (index.IsEntity(node.Left.Type) && IsNull(node.Right))
                 {
                     Visit(node.Left);
                     return node;
                 }
 
-                if (rightIsEntity && IsNull(node.Left))
+                if (index.IsEntity(node.Right.Type) && IsNull(node.Left))
                 {
                     Visit(node.Right);
                     return node;
@@ -339,6 +359,7 @@ internal static class GuardRewriter
 
             IReadOnlyList<NavigationHop> place = [.. parentPlace, new NavigationHop(binding.ParentType, binding.Name)];
             _places[node] = place;
+            _navigations[node] = binding;
             var occurrence = new Occurrence(binding.ChildType, place);
             if (_seen.Add(occurrence))
             {
@@ -388,7 +409,8 @@ internal static class GuardRewriter
 
         /// <summary>
         /// Binds a parameter of a lambda: an entity parameter at the place of the collection it iterates, any other
-        /// parameter without a place. A parameter that is already bound by an enclosing lambda is refused.
+        /// parameter without a place. A parameter that was already bound, by an enclosing lambda or by an earlier
+        /// one, is refused, so that every parameter has exactly one place.
         /// </summary>
         private void Bind(LambdaExpression lambda, ParameterExpression parameter, IReadOnlyList<NavigationHop>? place, Type? element)
         {
@@ -407,9 +429,9 @@ internal static class GuardRewriter
                 throw Unsupported(lambda, $"the parameter {parameter.Name} carries entity data");
             }
 
-            if (!_bound.TryAdd(parameter, bound))
+            if (!_everBound.Add(parameter) || !_bound.TryAdd(parameter, bound))
             {
-                throw Unsupported(lambda, $"the parameter {parameter.Name} is already bound by an enclosing lambda");
+                throw Unsupported(lambda, $"the parameter {parameter.Name} is already bound by another lambda");
             }
         }
     }
