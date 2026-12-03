@@ -61,6 +61,11 @@ From the reviews of each task; none leaks data, each fails closed or is a test g
 
 - `ApiModel` is registered unkeyed, while `IApi<TContext>` is keyed on the context. With two contexts in one application both resolve the same model. Not part 2's scope: more than one marked context in one application remains unsupported.
 - Owned collections and navigations from an owned type to a regular entity in caller lambdas (refused today).
+- LMG017 is silent for callers in other projects than the marked context, because it only knows the caller context classes of its own compilation. An idea: emit the required classes (and their value types) as metadata on the public `{Context}Api` class, so a consuming project's analyzer can read them.
+- Tuple value types that differ only in element names (`(int a, int b)` and `(int x, int y)`) produce two `For` overloads with the same signature (CS0111), and LMG017 compares tuple element names when matching passed values.
+- LMG013 and LMG005 report an error for a legitimate abstract or generic base class that implements `ICallerContext<T>` or a hook interface, although only its concrete subclasses are registered.
+- LMG015 and LMG016 are reported on both the base class and the derived class when the interface is inherited from a base class.
+- LMG014 matches only the exact `IHttpContextAccessor` interface, not a type that derives from it or wraps it.
 
 ## Not covered
 
@@ -85,3 +90,8 @@ From the reviews of each task; none leaks data, each fails closed or is a test g
 - LMG016 also treats nullable primitives (`int?`) as primitive.
 - LMG017 stays silent when the chain is under a conditional access, and when the `IApi<TContext>` context is not a marked context of the current compilation (its caller context classes cannot be known).
 - Analyzer tests now fail when the analyzed source has compiler or generator errors, so a silent result is never a result of code that did not compile.
+- LMG018 (Warning) is reported at compilation end on each registrable caller context class when the compilation has no non-generic class marked `[ApiContext]`: such a class is never registered, and a required one would make every operation fail at run time. Existing test `LMG017_silent_for_a_context_that_is_not_marked` now also sees LMG018.
+- LMG007 and LMG012 on a caller context class use caller-context wording (same IDs): a database context injected into a caller context class is created before the caller's values are applied. The message text is built in the analyzer and passed as the only message argument.
+- LMG016 also covers `object`, `System.Type` and `System.Uri`.
+- Generated files start with `#pragma warning disable CS0612, CS0618`, so `[Obsolete]` hooks, caller context classes and value types do not break warnings-as-errors consumers.
+- A `ClaimsPrincipal`-derived value type gets no generated `For` overload (it could only throw at run time; LMG015 reports it), but its class stays registered.
