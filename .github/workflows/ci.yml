@@ -87,6 +87,15 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "Package version: ${version}"
 
+      - name: Check the release tag
+        # Before anything is signed: a v* tag must be semver, match the package version and be on main.
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${{ steps.version.outputs.version }}" "${GITHUB_SHA}"
+
+      - name: Test the release tag check
+        if: github.event_name == 'pull_request'
+        run: build/check-release-tag.test.sh
+
       - name: Check package layout
         run: build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${{ steps.version.outputs.version }}.nupkg"
 
@@ -211,7 +220,7 @@ jobs:
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [sign, aikido-release-gate]
+    needs: [build, sign, aikido-release-gate]
     runs-on: ubuntu-latest
     environment: nuget-org
     permissions:
@@ -223,12 +232,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Require the tag to be on main
-        run: |
-          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
-            echo "::error::Tag ${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is not on main."
-            exit 1
-          fi
+      - name: Check the release tag again
+        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${{ needs.build.outputs.version }}" "${GITHUB_SHA}"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -250,6 +255,7 @@ jobs:
           dotnet nuget push "packages/*.nupkg"
           --source https://api.nuget.org/v3/index.json
           --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}"
+          --skip-duplicate
 
       - name: Push to GitHub Packages
         run: >
