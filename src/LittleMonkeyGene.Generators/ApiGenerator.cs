@@ -34,11 +34,23 @@ public sealed class ApiGenerator : IIncrementalGenerator
             .Select(static (all, _) => new EquatableArray<HookModel>(
                 all.Distinct().OrderBy(static h => h.Type, StringComparer.Ordinal).ToImmutableArray()));
 
+        var callerContexts = context.SyntaxProvider.CreateSyntaxProvider(
+            static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
+            static (syntax, cancellationToken) =>
+                syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
+                    ? ReadCallerContext(type)
+                    : null)
+            .Where(static caller => caller is not null)
+            .Select(static (caller, _) => caller!)
+            .Collect()
+            .Select(static (all, _) => new EquatableArray<CallerContextModel>(
+                all.Distinct().OrderBy(static c => c.Type, StringComparer.Ordinal).ToImmutableArray()));
+
         context.RegisterSourceOutput(
-            contexts.Combine(hooks),
-            static (output, pair) => output.AddSource(
-                $"{(pair.Left.Namespace is null ? string.Empty : pair.Left.Namespace + ".")}{pair.Left.Name}Api.g.cs",
-                Emitter.Emit(pair.Left, pair.Right)));
+            contexts.Combine(hooks).Combine(callerContexts),
+            static (output, input) => output.AddSource(
+                $"{(input.Left.Left.Namespace is null ? string.Empty : input.Left.Left.Namespace + ".")}{input.Left.Left.Name}Api.g.cs",
+                Emitter.Emit(input.Left.Left, input.Left.Right, input.Right)));
     }
 
     private static ContextModel? ReadContext(INamedTypeSymbol context)
@@ -137,6 +149,29 @@ public sealed class ApiGenerator : IIncrementalGenerator
         }
 
         return null;
+    }
+
+    private static CallerContextModel? ReadCallerContext(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        {
+            return null;
+        }
+
+        var values = type.CallerContextValues()
+            .Select(v => v.FullName())
+            .Distinct()
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToImmutableArray();
+        if (values.IsEmpty)
+        {
+            return null;
+        }
+
+        var optional = type.GetAttributes().Any(static a =>
+            a.AttributeClass is { Name: KnownNames.OptionalCallerContextAttribute } attributeClass
+            && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace);
+        return new CallerContextModel(type.FullName(), new EquatableArray<string>(values), optional);
     }
 
     private static HookModel? ReadHook(INamedTypeSymbol type)

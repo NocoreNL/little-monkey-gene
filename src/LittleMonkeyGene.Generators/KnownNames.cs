@@ -9,6 +9,8 @@ internal static class KnownNames
     internal const string Namespace = "LittleMonkeyGene";
     internal const string ApiContextAttribute = "LittleMonkeyGene.ApiContextAttribute";
     internal const string HookOrderAttribute = "HookOrderAttribute";
+    internal const string OptionalCallerContextAttribute = "OptionalCallerContextAttribute";
+    internal const string CallerContext = "ICallerContext";
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
     internal const string DbContext = "Microsoft.EntityFrameworkCore.DbContext";

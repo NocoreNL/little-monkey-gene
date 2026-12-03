@@ -7,14 +7,20 @@ public interface ITenantOwned
     int TenantId { get; }
 }
 
-public interface ICurrentTenant
+public sealed record Tenant(int Id);
+
+public sealed class CurrentTenant
 {
-    int Id { get; }
+    public int Id { get; set; }
 }
 
-public sealed class FixedTenant(int id) : ICurrentTenant
+public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant>
 {
-    public int Id { get; } = id;
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        current.Id = value.Id;
+        return default;
+    }
 }
 
 public class Category

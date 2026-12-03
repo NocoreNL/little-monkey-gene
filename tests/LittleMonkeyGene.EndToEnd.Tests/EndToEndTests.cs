@@ -18,7 +18,7 @@ public sealed class EndToEndTests : IDisposable
         _connection.Open();
         var services = new ServiceCollection();
         services.AddDbContext<ShopContext>(options => options.UseSqlite(_connection));
-        services.AddSingleton<ICurrentTenant>(new FixedTenant(1));
+        services.AddScoped<CurrentTenant>();
         services.AddShopContextApi();
         _provider = services.BuildServiceProvider();
 
@@ -72,7 +72,11 @@ public sealed class EndToEndTests : IDisposable
     }
 
     private static OperationScope Operation(IServiceProvider services)
-        => new(services, services.GetRequiredService<ShopContext>(), new ClaimsPrincipal());
+    {
+        // These tests drive the pipeline directly, so they fill the scoped tenant the way TenantContext would.
+        services.GetRequiredService<CurrentTenant>().Id = 1;
+        return new(services, services.GetRequiredService<ShopContext>(), new ClaimsPrincipal());
+    }
 
     private async Task<string[]> Names(ReadRequest request)
     {

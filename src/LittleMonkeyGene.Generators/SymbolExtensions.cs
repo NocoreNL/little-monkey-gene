@@ -33,6 +33,20 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Lists the value types a type implements <c>ICallerContext</c> for.
+    /// </summary>
+    internal static IEnumerable<ITypeSymbol> CallerContextValues(this INamedTypeSymbol type)
+    {
+        foreach (var candidate in type.AllInterfaces)
+        {
+            if (candidate.IsCoreInterface() && candidate.Name == KnownNames.CallerContext)
+            {
+                yield return candidate.TypeArguments[0];
+            }
+        }
+    }
+
+    /// <summary>
     /// Lists the entity types for which a type declares a scope through <c>IScoped</c>.
     /// </summary>
     internal static IEnumerable<ITypeSymbol> ScopedFor(this INamedTypeSymbol type)

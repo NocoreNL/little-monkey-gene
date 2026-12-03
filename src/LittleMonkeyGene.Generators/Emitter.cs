@@ -13,7 +13,7 @@ internal static class Emitter
     private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
     private const string Core = "global::LittleMonkeyGene";
 
-    internal static string Emit(ContextModel context, EquatableArray<HookModel> hooks)
+    internal static string Emit(ContextModel context, EquatableArray<HookModel> hooks, EquatableArray<CallerContextModel> callerContexts)
     {
         var registrations = new SortedSet<string>(StringComparer.Ordinal);
         var entities = new StringBuilder();
@@ -66,6 +66,16 @@ internal static class Emitter
             }
         }
 
+        foreach (var caller in callerContexts)
+        {
+            registrations.Add(caller.Type);
+            foreach (var value in caller.ValueTypes)
+            {
+                navigations.Append("            builder.CallerContext<").Append(value).Append(", ").Append(caller.Type)
+                    .Append(">(").Append(caller.Optional ? "optional: true" : string.Empty).Append(");\n");
+            }
+        }
+
         var source = new StringBuilder();
 
         // Annotations only: nullability warnings in generated code are not something the developer can act on.
@@ -101,6 +111,7 @@ internal static class Emitter
         source.Append($$"""
                         {{TryAdd}}.TryAddSingleton<{{Core}}.ApiModel>(services, static _ => BuildModel());
                         {{TryAdd}}.TryAddSingleton<{{Core}}.ApiPipeline>(services);
+                        {{Core}}.InProcessApiServiceCollectionExtensions.AddInProcessApi<{{context.Type}}>(services);
                         return services;
                     }
 

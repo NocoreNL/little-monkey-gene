@@ -8,6 +8,8 @@ public class ApiGeneratorTests
 {
     private const string Filter = "public Expression<Func<Product, bool>> Filter(ReadContext context) => p => true;";
     private const string AsyncFilter = "public ValueTask<Expression<Func<Product, bool>>> FilterAsync(ReadContext context) => new(p => true);";
+    private const string Tenant = "public sealed record Tenant(int Id);";
+    private const string Apply = "public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;";
     private const string Scope = "public static void Scope(FilterScope<Product> scope) => scope.AtRoot();";
 
     [Fact]
@@ -309,5 +311,59 @@ public class ApiGeneratorTests
         reasons.Should().OnlyContain(
             reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
             "an edit that does not change the model must not re-run emission");
+    }
+
+    [Fact]
+    public void Caller_context_is_registered()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.TenantContext>()");
+        run.Single.Should().Contain("TryAddScoped<global::Shop.TenantContext>(services)");
+        run.Single.Should().Contain("AddInProcessApi<global::Shop.ShopContext>(services)");
+    }
+
+    [Fact]
+    public void Optional_caller_context_passes_the_flag()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " [OptionalCallerContext] public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.TenantContext>(optional: true)");
+    }
+
+    [Fact]
+    public void Class_with_two_value_types_is_registered_per_type_and_once_as_service()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public sealed record Region(int Id); public sealed class Both : ICallerContext<Tenant>, ICallerContext<Region> { " + Apply + " public ValueTask Apply(Region value, System.Threading.CancellationToken cancellationToken) => default; } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Region, global::Shop.Both>()");
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.Both>()");
+        run.Single.IndexOf("TryAddScoped<global::Shop.Both>", StringComparison.Ordinal)
+            .Should().Be(run.Single.LastIndexOf("TryAddScoped<global::Shop.Both>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Abstract_caller_context_is_not_registered()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public abstract class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("TenantContext");
+    }
+
+    [Fact]
+    public void Adding_an_unrelated_class_keeps_the_output_cached()
+    {
+        var first = Run(Model, "namespace Shop { " + Tenant + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        var edited = first.Output.AddSyntaxTrees(CSharpSyntaxTree.ParseText("class Unrelated : System.IDisposable { public void Dispose() { } }", cancellationToken: TestContext.Current.CancellationToken));
+        var second = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        var reasons = second.Results.Single().TrackedOutputSteps
+            .SelectMany(step => step.Value)
+            .SelectMany(step => step.Outputs)
+            .Select(output => output.Reason)
+            .ToArray();
+        reasons.Should().NotBeEmpty();
+        reasons.Should().OnlyContain(
+            reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
+            "an unrelated class must not re-run emission");
     }
 }
