@@ -210,3 +210,55 @@ public sealed class DenyInsert : IAuthorize<Product>
             ? HookResult.Reject(ProblemKind.Forbidden, "No inserts")
             : HookResult.Continue;
 }
+
+public sealed class MissingService;
+
+public sealed class ACommittedUnresolvable(MissingService missing) : IAfterInsertCommitted<Product>
+{
+    public ValueTask AfterInsertCommitted(Product item, WriteContext<Product> context)
+    {
+        _ = missing;
+        return ValueTask.CompletedTask;
+    }
+}
+
+public sealed class IdRecordingBefore(Recorder recorder) : IBeforeInsert<Product>
+{
+    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
+    {
+        recorder.Events.Add($"before-id:{item.Id}");
+        return HookResult.Continue;
+    }
+}
+
+public sealed class FailOnceAfter(Recorder recorder) : IAfterInsert<Product>
+{
+    public ValueTask<HookResult> AfterInsert(Product item, WriteContext<Product> context)
+    {
+        if (!recorder.Events.Contains("failed"))
+        {
+            recorder.Events.Add("failed");
+            throw new TransientTestException();
+        }
+
+        return HookResult.Continue;
+    }
+}
+
+public sealed class ItemSettingAuthorizer : IAuthorize<Product>
+{
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+    {
+        context.Items["greeting"] = "hello";
+        return HookResult.Continue;
+    }
+}
+
+public sealed class ItemReadingBefore(Recorder recorder) : IBeforeInsert<Product>
+{
+    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
+    {
+        recorder.Events.Add(context.Items.TryGetValue("greeting", out var value) ? $"item:{value}" : "item-missing");
+        return HookResult.Continue;
+    }
+}

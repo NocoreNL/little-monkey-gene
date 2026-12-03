@@ -192,6 +192,102 @@ public class ApiGeneratorTests
     }
 
     [Fact]
+    public void Record_hook_is_wired()
+    {
+        var run = Run(Model, "namespace Shop { public sealed record R(ICurrentTenant Tenant) : IFilter<Product> { " + Filter + " } }");
+        Assert.Empty(run.Problems);
+        Assert.Contains(".Filter<global::Shop.R>()", EntityBlock(run.Single, "Products"));
+        Assert.Contains("TryAddScoped<global::Shop.R>", run.Single);
+    }
+
+    [Fact]
+    public void Keyword_navigation_name_compiles()
+    {
+        var run = Run(Model.Replace(
+            "public List<Product> Products { get; set; } = new();",
+            "public List<Product> Products { get; set; } = new(); public List<Product> @event { get; set; } = new();"));
+        Assert.Empty(run.Problems);
+        Assert.Contains("(\"event\", static parent => parent.@event", run.Single);
+    }
+
+    [Fact]
+    public void Nullable_navigations_compile()
+    {
+        var run = Run(Model.Replace(
+            "public List<Product> Products { get; set; } = new();",
+            "public List<Product> Products { get; set; } = new(); public List<Product>? Maybe { get; set; } public ICollection<Product?> Holes { get; set; } = new List<Product?>();")
+            .Replace("public Category Category { get; set; } = null!;", "public Category? Category { get; set; }"));
+        Assert.Empty(run.Problems);
+        Assert.Contains("\"Maybe\"", run.Single);
+        Assert.Contains("\"Holes\"", run.Single);
+        Assert.Contains("Reference<global::Shop.Product, global::Shop.Category>(\"Category\"", run.Single);
+    }
+
+    [Fact]
+    public void Generic_context_produces_no_output()
+    {
+        var run = Run("namespace Shop { public class Thing { public int Id { get; set; } } [ApiContext] public class Db<T> : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }");
+        Assert.Empty(run.Problems);
+        Assert.Empty(run.Generated);
+    }
+
+    [Fact]
+    public void Same_named_contexts_in_two_namespaces_both_generate()
+    {
+        var run = Run(
+            "namespace One { public class Thing { public int Id { get; set; } } [ApiContext] public class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }",
+            "namespace Two { public class Thing { public int Id { get; set; } } [ApiContext] public class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }");
+        Assert.Empty(run.Problems);
+        Assert.Equal(2, run.Generated.Count);
+    }
+
+    [Fact]
+    public void File_local_hook_is_skipped()
+    {
+        var run = Run(Model, "namespace Shop { file class FileHook : IFilter<Product> { " + Filter + " } }");
+        Assert.Empty(run.Problems);
+        Assert.DoesNotContain("FileHook", run.Single);
+    }
+
+    [Fact]
+    public void Edit_to_a_hook_body_does_not_rerun_emission()
+    {
+        var first = Run(Model);
+        var tree = first.Output.SyntaxTrees.First();
+        var text = tree.GetText(TestContext.Current.CancellationToken).ToString().Replace("p => !p.Discontinued", "p => p.Discontinued == false");
+        var edited = first.Output
+            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(1))
+            .ReplaceSyntaxTree(tree, CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken));
+        var second = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        var reasons = second.Results.Single().TrackedOutputSteps
+            .SelectMany(step => step.Value)
+            .SelectMany(step => step.Outputs)
+            .Select(output => output.Reason)
+            .ToArray();
+        Assert.NotEmpty(reasons);
+        Assert.All(reasons, reason => Assert.True(
+            reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+            $"Output step was {reason}"));
+    }
+
+    [Fact]
+    public void Derived_filter_is_emitted_on_base_entity()
+    {
+        var run = Run(Zoo, """
+            namespace Zoo
+            {
+                public class DogFilter : IFilter<Dog> { public Expression<Func<Dog, bool>> Filter(ReadContext context) => d => !d.Dangerous; }
+                public class DogFilterAsync : IAsyncFilter<Dog> { public ValueTask<Expression<Func<Dog, bool>>> FilterAsync(ReadContext context) => new(d => !d.Dangerous); }
+            }
+            """);
+        Assert.Empty(run.Problems);
+        var animals = EntityBlock(run.Single, "Animals");
+        Assert.Contains(".DerivedFilter<global::Zoo.Dog, global::Zoo.DogFilter>()", animals);
+        Assert.Contains(".DerivedAsyncFilter<global::Zoo.Dog, global::Zoo.DogFilterAsync>()", animals);
+        Assert.Contains(".Filter<global::Zoo.DogFilter>()", EntityBlock(run.Single, "Dogs"));
+    }
+
+    [Fact]
     public void Output_is_deterministic()
     {
         var hooks = "namespace Shop { public class Zed : IFilter<Product> { " + Filter + " } public class Abe : IFilter<Product> { " + Filter + " } }";

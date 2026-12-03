@@ -68,6 +68,23 @@ internal static class GeneratorHarness
 
         """;
 
+    internal const string Zoo = """
+        namespace Zoo
+        {
+            public class Animal { public int Id { get; set; } }
+            public class Dog : Animal { public bool Dangerous { get; set; } }
+
+            [ApiContext]
+            public class ZooContext : DbContext
+            {
+                public ZooContext(DbContextOptions<ZooContext> options) : base(options) { }
+                public DbSet<Animal> Animals => Set<Animal>();
+                public DbSet<Dog> Dogs => Set<Dog>();
+            }
+        }
+
+        """;
+
     private static readonly ImmutableArray<MetadataReference> References =
     [
         .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)

@@ -17,11 +17,13 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var contexts = context.SyntaxProvider.ForAttributeWithMetadataName(
             KnownNames.ApiContextAttribute,
             static (node, _) => node is ClassDeclarationSyntax,
-            static (attributed, _) => ReadContext((INamedTypeSymbol)attributed.TargetSymbol));
+            static (attributed, _) => ReadContext((INamedTypeSymbol)attributed.TargetSymbol))
+            .Where(static marked => marked is not null)
+            .Select(static (marked, _) => marked!);
 
-        // Hooks are found by the interfaces they implement, so every class with a base list is inspected.
+        // Hooks are found by the interfaces they implement, so every class or record with a base list is inspected.
         var hooks = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is ClassDeclarationSyntax { BaseList: not null },
+            static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
             static (syntax, cancellationToken) =>
                 syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
                     ? ReadHook(type)
@@ -34,11 +36,19 @@ public sealed class ApiGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(
             contexts.Combine(hooks),
-            static (output, pair) => output.AddSource($"{pair.Left.Name}Api.g.cs", Emitter.Emit(pair.Left, pair.Right)));
+            static (output, pair) => output.AddSource(
+                $"{(pair.Left.Namespace is null ? string.Empty : pair.Left.Namespace + ".")}{pair.Left.Name}Api.g.cs",
+                Emitter.Emit(pair.Left, pair.Right)));
     }
 
-    private static ContextModel ReadContext(INamedTypeSymbol context)
+    private static ContextModel? ReadContext(INamedTypeSymbol context)
     {
+        // Generated code cannot name an open generic context; the analyzer reports it.
+        if (context.IsOpenGeneric())
+        {
+            return null;
+        }
+
         var sets = context.EntitySets().ToList();
         var entityTypes = new HashSet<ITypeSymbol>(sets.Select(s => (ITypeSymbol)s.Entity), SymbolEqualityComparer.Default);
         var entities = sets
@@ -57,6 +67,14 @@ public sealed class ApiGenerator : IIncrementalGenerator
             context.FullName(),
             context.DeclaredAccessibility == Accessibility.Public,
             new EquatableArray<EntityModel>(entities));
+    }
+
+    private static IEnumerable<string> BaseClasses(ITypeSymbol type)
+    {
+        for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            yield return current.FullName();
+        }
     }
 
     private static IEnumerable<string> BaseTypes(INamedTypeSymbol entity)
@@ -123,13 +141,13 @@ public sealed class ApiGenerator : IIncrementalGenerator
 
     private static HookModel? ReadHook(INamedTypeSymbol type)
     {
-        if (type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
         {
             return null;
         }
 
         var implementations = type.HookInterfaces()
-            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName()))
+            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(BaseClasses(h.Argument).ToImmutableArray())))
             .Distinct()
             .OrderBy(h => h.Kind)
             .ThenBy(h => h.Argument, StringComparer.Ordinal)

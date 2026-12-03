@@ -62,6 +62,18 @@ public sealed class ApiModelValidatorTests : IDisposable
     }
 
     [Fact]
+    public void Many_to_many_navigation_passes()
+    {
+        using var context = new BlogContext(new DbContextOptionsBuilder<BlogContext>().UseSqlite("DataSource=:memory:").Options);
+        var model = new ApiModelBuilder()
+            .Entity<Post>("Posts", _ => { })
+            .Entity<Tag>("Tags", t => t.ScopedFilter<TagsViaPosts>())
+            .Collection<Post, Tag>("Tags", p => p.Tags)
+            .Build();
+        ApiModelValidator.Validate(model, context.Model);
+    }
+
+    [Fact]
     public void All_errors_are_collected()
     {
         var model = new ApiModelBuilder()
@@ -122,5 +134,33 @@ public sealed class ApiModelValidatorTests : IDisposable
         public static void Scope(FilterScope<FeaturedProduct> scope) => scope.Via<FeaturedCategory>(c => c.Featured);
 
         public Expression<Func<FeaturedProduct, bool>> Filter(ReadContext context) => p => true;
+    }
+
+    private sealed class Post
+    {
+        public int Id { get; set; }
+
+        public List<Tag> Tags { get; set; } = [];
+    }
+
+    private sealed class Tag
+    {
+        public int Id { get; set; }
+
+        public List<Post> Posts { get; set; } = [];
+    }
+
+    private sealed class BlogContext(DbContextOptions<BlogContext> options) : DbContext(options)
+    {
+        public DbSet<Post> Posts => Set<Post>();
+
+        public DbSet<Tag> Tags => Set<Tag>();
+    }
+
+    private sealed class TagsViaPosts : IFilter<Tag>, IScoped<Tag>
+    {
+        public static void Scope(FilterScope<Tag> scope) => scope.Via<Post>(p => p.Tags);
+
+        public Expression<Func<Tag, bool>> Filter(ReadContext context) => t => true;
     }
 }

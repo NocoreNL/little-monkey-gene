@@ -31,9 +31,17 @@ public sealed class ShopDb : IDisposable
         return db;
     }
 
-    public ShopContext NewContext(bool logged = true)
+    public ShopContext NewContext(bool logged = true, bool retrying = false)
     {
-        var options = new DbContextOptionsBuilder<ShopContext>().UseSqlite(_connection);
+        var options = new DbContextOptionsBuilder<ShopContext>().UseSqlite(
+            _connection,
+            sqlite =>
+            {
+                if (retrying)
+                {
+                    sqlite.ExecutionStrategy(dependencies => new RetryOnTransientTestException(dependencies));
+                }
+            });
         if (logged && _log is not null)
         {
             options.LogTo(_log, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]);

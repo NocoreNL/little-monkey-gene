@@ -81,5 +81,21 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    internal static readonly DiagnosticDescriptor HookNotAccessible = new(
+        "LMG010",
+        "Hook class cannot be wired",
+        "'{0}' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor GenericContext = new(
+        "LMG011",
+        "Marked context must not be generic",
+        "'{0}' is marked with [ApiContext] but is generic; no API wiring is generated for it",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     private const string Category = "LittleMonkeyGene";
 }

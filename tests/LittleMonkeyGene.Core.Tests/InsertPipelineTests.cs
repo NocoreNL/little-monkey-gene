@@ -154,6 +154,35 @@ public sealed class InsertPipelineTests : IDisposable
         Assert.Equal(ProblemKind.NotFound, result.Problem!.Kind);
     }
 
+    [Fact]
+    public async Task Unresolvable_committed_hook_does_not_change_result()
+    {
+        var result = await Insert(p => p
+            .AfterInsertCommitted<ACommittedUnresolvable>()
+            .AfterInsertCommitted<BCommittedRecords>());
+        Assert.Null(result.Problem);
+        Assert.Equal(["Nail"], Stored());
+        Assert.Equal(["second-committed"], _recorder.Events);
+    }
+
+    [Fact]
+    public async Task Retry_does_not_reuse_generated_key()
+    {
+        var result = await Insert(
+            p => p.BeforeInsert<IdRecordingBefore>().AfterInsert<FailOnceAfter>(),
+            retrying: true);
+        Assert.Null(result.Problem);
+        Assert.Equal(["before-id:0", "failed", "before-id:0"], _recorder.Events);
+        Assert.Equal(["Nail"], Stored());
+    }
+
+    [Fact]
+    public async Task Items_are_shared_across_hooks_of_one_operation()
+    {
+        await Insert(p => p.Authorize<ItemSettingAuthorizer>().BeforeInsert<ItemReadingBefore>());
+        Assert.Equal(["item:hello"], _recorder.Events);
+    }
+
     private string[] Stored()
     {
         using var context = _db.NewContext();
@@ -163,7 +192,8 @@ public sealed class InsertPipelineTests : IDisposable
     private async Task<WriteResult> Insert(
         Action<EntityBuilder<Product>> configure,
         object? item = null,
-        string set = "Products")
+        string set = "Products",
+        bool retrying = false)
     {
         var model = new ApiModelBuilder()
             .Entity<Category>("Categories", _ => { })
@@ -173,12 +203,15 @@ public sealed class InsertPipelineTests : IDisposable
         services.AddSingleton(_recorder);
         foreach (var hook in typeof(RecBefore).Assembly.GetTypes().Where(t => t.Namespace == typeof(RecBefore).Namespace && t.IsClass && !t.IsAbstract && t.GetInterfaces().Any(i => i.IsGenericType && i.Namespace == "LittleMonkeyGene")))
         {
-            services.AddScoped(hook);
+            if (hook != typeof(MissingService))
+            {
+                services.AddScoped(hook);
+            }
         }
 
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        await using var context = _db.NewContext();
+        await using var context = _db.NewContext(retrying: retrying);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         item ??= new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 };
         return await new ApiPipeline(model).InsertAsync(set, item, operation, TestContext.Current.CancellationToken);

@@ -11,3 +11,5 @@ LMG006 | LittleMonkeyGene | Error | Synchronous and asynchronous filter for the 
 LMG007 | LittleMonkeyGene | Warning | Hook takes a database context in its constructor
 LMG008 | LittleMonkeyGene | Info | RESTier-style convention method
 LMG009 | LittleMonkeyGene | Warning | Step or wrapper on a base type
+LMG010 | LittleMonkeyGene | Error | Hook class cannot be wired
+LMG011 | LittleMonkeyGene | Error | Marked context must not be generic

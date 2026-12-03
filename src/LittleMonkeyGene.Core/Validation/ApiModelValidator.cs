@@ -39,7 +39,7 @@ public static class ApiModelValidator
             {
                 foreach (var hop in scope.Hops)
                 {
-                    var navigation = entityTypes.GetValueOrDefault(hop.ParentType)?.FindNavigation(hop.Navigation);
+                    var navigation = Find(entityTypes.GetValueOrDefault(hop.ParentType), hop.Navigation);
                     if (navigation is null)
                     {
                         errors.Add($"The scope of {hookType.Name} names {hop.ParentType.Name}.{hop.Navigation}, which is not a navigation in the model.");
@@ -62,7 +62,7 @@ public static class ApiModelValidator
             }
 
             var name = $"{navigation.ParentType.Name}.{navigation.Name}";
-            var found = parent.FindNavigation(navigation.Name);
+            var found = Find(parent, navigation.Name);
             if (found is null)
             {
                 errors.Add($"{name} is not a navigation in the model.");
@@ -82,4 +82,10 @@ public static class ApiModelValidator
             throw new ApiModelValidationException(errors);
         }
     }
+
+    /// <summary>
+    /// Finds a navigation by name, including the skip navigations of many-to-many relationships.
+    /// </summary>
+    private static INavigationBase? Find(IEntityType? entityType, string name)
+        => (INavigationBase?)entityType?.FindNavigation(name) ?? entityType?.FindSkipNavigation(name);
 }

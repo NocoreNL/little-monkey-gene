@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -53,6 +54,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             DbContext = scope.DbContext,
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
+            Items = scope.Items,
             Operation = operation,
         };
         foreach (var resolve in Authorizers)
@@ -86,6 +88,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             DbContext = scope.DbContext,
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
+            Items = scope.Items,
             Path = path,
             Operation = operation,
         };
@@ -128,13 +131,31 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             DbContext = db,
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
+            Items = scope.Items,
             Operation = Operation.Insert,
         };
+
+        // Values the database generates on insert, and which the caller left unset, are reset before every attempt:
+        // a retried insert must not carry the key the rolled-back attempt was given.
+        var generated = new List<IProperty>();
+        foreach (var property in db.Entry(entity).Properties)
+        {
+            if ((property.Metadata.ValueGenerated & ValueGenerated.OnAdd) != 0
+                && Equals(property.CurrentValue, property.Metadata.Sentinel))
+            {
+                generated.Add(property.Metadata);
+            }
+        }
 
         // The execution strategy may run this more than once, so everything before the commit must be repeatable.
         var problem = await db.Database.CreateExecutionStrategy().ExecuteAsync(
             async ct =>
             {
+                foreach (var property in generated)
+                {
+                    db.Entry(entity).Property(property).CurrentValue = property.Sentinel;
+                }
+
                 var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
                 await using (transaction.ConfigureAwait(false))
                 {
@@ -253,11 +274,12 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             return;
         }
 
-        foreach (var hook in AfterInsertCommitted.Resolve(context.Services))
+        foreach (var (hookType, resolve) in AfterInsertCommitted.Entries)
         {
             try
             {
-                await hook.AfterInsertCommitted(entity, context).ConfigureAwait(false);
+                // Resolving is inside the try: a hook that cannot be constructed must not undo a committed write.
+                await resolve(context.Services).AfterInsertCommitted(entity, context).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // The write has committed; a failing side effect must not change the response.
             catch (Exception exception)
@@ -266,7 +288,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                 var logger = context.Services.GetService<ILogger<ApiPipeline>>();
                 if (logger is not null)
                 {
-                    Log.AfterCommitHookFailed(logger, exception, hook.GetType().Name, typeof(T).Name);
+                    Log.AfterCommitHookFailed(logger, exception, hookType.Name, typeof(T).Name);
                 }
             }
         }

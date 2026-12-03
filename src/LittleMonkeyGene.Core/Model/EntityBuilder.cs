@@ -107,6 +107,48 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
     }
 
     /// <summary>
+    /// Registers a filter written for a derived entity type, so that it follows its rows when they surface through
+    /// this base entity. Rows of other types are not affected. It applies everywhere the base entity appears.
+    /// </summary>
+    /// <typeparam name="TDerived">The derived entity type the filter is written for.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> DerivedFilter<TDerived, THook>()
+        where TDerived : class, T
+        where THook : class, IFilter<TDerived>
+    {
+        _binding.Filters.Add(new FilterEntry<T>(
+            typeof(THook),
+            typeof(TDerived),
+            ScopeDefinition.Everywhere,
+            IsAsync: false,
+            static (services, context) =>
+                new(BaseFilterAdapter.AdaptDerived<T, TDerived>(services.GetRequiredService<THook>().Filter(context)))));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers an asynchronous filter written for a derived entity type, so that it follows its rows when they
+    /// surface through this base entity. Rows of other types are not affected.
+    /// </summary>
+    /// <typeparam name="TDerived">The derived entity type the filter is written for.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> DerivedAsyncFilter<TDerived, THook>()
+        where TDerived : class, T
+        where THook : class, IAsyncFilter<TDerived>
+    {
+        _binding.Filters.Add(new FilterEntry<T>(
+            typeof(THook),
+            typeof(TDerived),
+            ScopeDefinition.Everywhere,
+            IsAsync: true,
+            static async (services, context) => BaseFilterAdapter.AdaptDerived<T, TDerived>(
+                await services.GetRequiredService<THook>().FilterAsync(context).ConfigureAwait(false))));
+        return this;
+    }
+
+    /// <summary>
     /// Registers a step that runs before a new entity is validated and saved.
     /// </summary>
     /// <typeparam name="THook">The hook class.</typeparam>

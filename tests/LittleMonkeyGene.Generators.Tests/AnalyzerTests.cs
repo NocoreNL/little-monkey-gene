@@ -113,6 +113,38 @@ public class AnalyzerTests
             ["LMG009:Audit"],
             await Analyze(Model, "namespace Shop { public class Audit : IBeforeInsert<ITenantOwned> { public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue; } }"));
 
+    [Fact]
+    public async Task LMG009_step_on_a_base_entity_that_has_derived_sets()
+        => Assert.Equal(
+            ["LMG009:Guard"],
+            await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Animal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }"));
+
+    [Fact]
+    public async Task Record_hook_is_analyzed_like_a_class()
+        => Assert.Empty(await Analyze(Model, "namespace Shop { public sealed record R(ICurrentTenant Tenant) : IFilter<Product> { " + Filter + " } }"));
+
+    [Fact]
+    public async Task LMG010_private_nested_hook_cannot_be_wired()
+        => Assert.Equal(
+            ["LMG010:Hidden"],
+            await Analyze(Model, "namespace Shop { public class Outer { private class Hidden : IFilter<Product> { " + Filter + " } } }"));
+
+    [Fact]
+    public async Task LMG010_file_local_hook_cannot_be_wired()
+        => Assert.Equal(
+            ["LMG010:FileHook"],
+            await Analyze(Model, "namespace Shop { file class FileHook : IFilter<Product> { " + Filter + " } }"));
+
+    [Fact]
+    public async Task LMG010_not_reported_for_internal_or_public_nested_hooks()
+        => Assert.Empty(await Analyze(Model, "namespace Shop { internal class Outer { public class Nested : IFilter<Product> { " + Filter + " } } }"));
+
+    [Fact]
+    public async Task LMG011_generic_marked_context()
+        => Assert.Equal(
+            ["LMG011:Db"],
+            await Analyze("namespace Shop { public class Thing { public int Id { get; set; } } [ApiContext] public class Db<T> : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }"));
+
     private static string Scoped(string body)
         => "namespace Shop { public class S : IFilter<Product>, IScoped<Product> { public static void Scope(FilterScope<Product> scope) { " + body + " } " + Filter + " } }";
 }

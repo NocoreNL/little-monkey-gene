@@ -20,6 +20,8 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.SyncAndAsyncFilter,
         DiagnosticDescriptors.HookTakesDbContext,
         DiagnosticDescriptors.StepOnBaseType,
+        DiagnosticDescriptors.HookNotAccessible,
+        DiagnosticDescriptors.GenericContext,
     ];
 
     /// <inheritdoc />
@@ -45,6 +47,10 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         if (type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute))
         {
             contexts.Add(type);
+            if (type.IsOpenGeneric())
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.GenericContext, type.Locations[0], type.Name));
+            }
         }
 
         if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
@@ -95,6 +101,11 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         if (reason is not null)
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.HookCannotBeRegistered, location, type.Name, reason));
+        }
+
+        if (!type.IsAccessibleFromAssembly())
+        {
+            context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.HookNotAccessible, location, type.Name));
         }
 
         foreach (var filter in implemented.Where(h => h.Kind == HookKind.Filter))
@@ -157,12 +168,14 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         {
             foreach (var (kind, argument) in hook.HookInterfaces())
             {
-                if (entities.Contains(argument))
+                // A type can be an entity and the base of another entity at the same time.
+                var isBase = baseTypes.Contains(argument);
+                if (!isBase && entities.Contains(argument))
                 {
                     continue;
                 }
 
-                if (!baseTypes.Contains(argument))
+                if (!isBase)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookForUnknownEntity,
