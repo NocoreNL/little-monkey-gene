@@ -171,7 +171,8 @@ jobs:
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          # The identity holds a role on the certificate profile only, not on a subscription.
+          allow-no-subscriptions: true
 
       - name: Sign packages and the LittleMonkeyGene DLLs inside them
         shell: pwsh
@@ -184,7 +185,7 @@ jobs:
           --artifact-signing-certificate-profile "${{ vars.SIGNING_CERTIFICATE_PROFILE }}"
           --azure-credential-type azure-cli
           --timestamp-url http://timestamp.acs.microsoft.com
-          --publisher-name Nocore
+          --publisher-name "Nocore Services B.V."
           --description "Little Monkey Gene"
           --description-url https://github.com/NocoreNL/little-monkey-gene
 

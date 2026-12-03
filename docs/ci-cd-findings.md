@@ -45,3 +45,9 @@ Date: 2026-12-03. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`. P
 - SonarCloud's onboarding offered `SonarSource/sonarqube-auth-action`, which exchanges the job's GitHub OIDC token for a 30-minute token scoped to the bound project and returns the organisation and project key. It replaces the `SONAR_TOKEN` secret and the two repository variables of the design. The token is passed only to the begin and end steps (`export-env: false`).
 - The onboarding's own workflow (Windows, a second build, no coverage) was not added; the login step went into the existing `build` job.
 - Because `build` now holds `id-token: write` on same-repository pull requests, the Azure federated credential and the nuget.org trusted publishing policy must both be bound to their environments (`signing`, `nuget-org`), never to the workflow alone.
+
+## Azure signing setup
+
+- The existing Artifact Signing account `as-weu-artifact-signing` (Noclan tenant) has one Public Trust profile, `cert-noc-services`, subject *Nocore Services B.V.*; the packages, licence and signature description use that name.
+- App registration `little-monkey-gene-signing` has no secret, one federated credential (`repo:NocoreNL/little-monkey-gene:environment:signing`) and only the *Artifact Signing Certificate Profile Signer* role on that profile. With no role on a subscription, `azure/login` runs with `allow-no-subscriptions`, and `AZURE_SUBSCRIPTION_ID` is not used.
+- The `signing` environment accepts `main` and `v*` tags; `nuget-org` accepts `v*` tags. Signing cannot be tried from a feature branch: the first real signing run is the merge of pull request 3.

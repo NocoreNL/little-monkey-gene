@@ -35,11 +35,11 @@ Pull requests from forks get no OIDC token from GitHub, so they are built and te
 
 ### 3. Azure Artifact Signing
 
-The signing account and a **Public Trust** certificate profile must exist (nuget.org only accepts certificates that chain to a root Windows trusts).
+In place since 2026-12-03, in the Noclan tenant (`762a0d46-b8f8-40fe-a246-1c4cbb22055a`): account `as-weu-artifact-signing` (West Europe, resource group `rg_artifact_signing`), Public Trust profile `cert-noc-services` (subject *Nocore Services B.V.*), and app registration `little-monkey-gene-signing` (client ID `4678b149-5560-42a7-a4d9-d32ffdc95f88`, no client secret). The signing account and a **Public Trust** certificate profile must exist (nuget.org only accepts certificates that chain to a root Windows trusts).
 
-- [ ] An Entra app registration (or user-assigned managed identity) with a federated credential for GitHub Actions: organisation `NocoreNL`, repository `little-monkey-gene`, entity type **Environment**, environment `signing`. Subject: `repo:NocoreNL/little-monkey-gene:environment:signing`. Use only this subject: other jobs of the workflow hold OIDC tokens too.
-- [ ] Give it the *Artifact Signing Certificate Profile Signer* role (formerly *Trusted Signing Certificate Profile Signer*) on the certificate profile.
-- [ ] Repository variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT` (the regional endpoint, for example `https://weu.codesigning.azure.net`), `SIGNING_ACCOUNT`, `SIGNING_CERTIFICATE_PROFILE`.
+- [x] An Entra app registration (or user-assigned managed identity) with a federated credential for GitHub Actions: organisation `NocoreNL`, repository `little-monkey-gene`, entity type **Environment**, environment `signing`. Subject: `repo:NocoreNL/little-monkey-gene:environment:signing`. Use only this subject: other jobs of the workflow hold OIDC tokens too.
+- [x] Give it the *Artifact Signing Certificate Profile Signer* role (formerly *Trusted Signing Certificate Profile Signer*) on the certificate profile.
+- [x] Repository variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `SIGNING_ENDPOINT` (the regional endpoint, for example `https://weu.codesigning.azure.net`), `SIGNING_ACCOUNT`, `SIGNING_CERTIFICATE_PROFILE`. No subscription: the identity has a role on the certificate profile only, and the workflow logs in with `allow-no-subscriptions`.
 
 ### 4. nuget.org
 

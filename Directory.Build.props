@@ -11,8 +11,8 @@
   <PropertyGroup Condition="'$(IsSourceProject)' == 'true'">
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Authors>Jan-Willem Spuij</Authors>
-    <Company>Nocore</Company>
-    <Copyright>Copyright (c) 2026 Nocore</Copyright>
+    <Company>Nocore Services B.V.</Company>
+    <Copyright>Copyright (c) 2026 Nocore Services B.V.</Copyright>
     <Description>Generates OData and GraphQL APIs from an Entity Framework Core model, with typed hooks checked at compile time.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/NocoreNL/little-monkey-gene</PackageProjectUrl>
