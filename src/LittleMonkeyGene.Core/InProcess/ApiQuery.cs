@@ -1,0 +1,243 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// An immutable description of a read: every method returns a new description, and nothing touches the database
+/// until a terminal call, each of which is one operation. Filters and read authorization apply at the source and
+/// inside every lambda; filters always apply before paging.
+/// </summary>
+/// <typeparam name="T">The entity type the query yields.</typeparam>
+public sealed class ApiQuery<T>
+    where T : class
+{
+    private readonly IApiCaller _caller;
+    private readonly QuerySource<T> _source;
+    private readonly QueryStep<T>[] _filters;
+    private readonly QueryStep<T>[] _ordering;
+    private readonly int _skip;
+    private readonly int? _take;
+
+    internal ApiQuery(IApiCaller caller, QuerySource<T> source)
+        : this(caller, source, [], [], 0, null)
+    {
+    }
+
+    private ApiQuery(
+        IApiCaller caller,
+        QuerySource<T> source,
+        QueryStep<T>[] filters,
+        QueryStep<T>[] ordering,
+        int skip,
+        int? take)
+    {
+        _caller = caller;
+        _source = source;
+        _filters = filters;
+        _ordering = ordering;
+        _skip = skip;
+        _take = take;
+    }
+
+    private bool IsPaged => _skip > 0 || _take is not null;
+
+    /// <summary>
+    /// Restricts the query; repeated calls are combined with AND. Filters of every entity the predicate reaches
+    /// through a navigation are placed inside it.
+    /// </summary>
+    /// <param name="predicate">The predicate.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="InvalidOperationException">The query is already paged.</exception>
+    public ApiQuery<T> Where(Expression<Func<T, bool>> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        ThrowIfPaged(nameof(Where));
+        return new(_caller, _source, [.. _filters, new QueryStep<T>.Filter(predicate)], _ordering, _skip, _take);
+    }
+
+    /// <summary>
+    /// Orders the query ascending by a key, replacing any earlier ordering.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the key.</typeparam>
+    /// <param name="key">The key.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="InvalidOperationException">The query is already paged.</exception>
+    public ApiQuery<T> OrderBy<TKey>(Expression<Func<T, TKey>> key) => Order(key, descending: false, then: false, nameof(OrderBy));
+
+    /// <summary>
+    /// Orders the query descending by a key, replacing any earlier ordering.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the key.</typeparam>
+    /// <param name="key">The key.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="InvalidOperationException">The query is already paged.</exception>
+    public ApiQuery<T> OrderByDescending<TKey>(Expression<Func<T, TKey>> key)
+        => Order(key, descending: true, then: false, nameof(OrderByDescending));
+
+    /// <summary>
+    /// Orders rows that are equal under the earlier ordering ascending by a further key.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the key.</typeparam>
+    /// <param name="key">The key.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="InvalidOperationException">The query is not ordered yet, or is already paged.</exception>
+    public ApiQuery<T> ThenBy<TKey>(Expression<Func<T, TKey>> key) => Order(key, descending: false, then: true, nameof(ThenBy));
+
+    /// <summary>
+    /// Orders rows that are equal under the earlier ordering descending by a further key.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the key.</typeparam>
+    /// <param name="key">The key.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="InvalidOperationException">The query is not ordered yet, or is already paged.</exception>
+    public ApiQuery<T> ThenByDescending<TKey>(Expression<Func<T, TKey>> key)
+        => Order(key, descending: true, then: true, nameof(ThenByDescending));
+
+    /// <summary>
+    /// Skips a number of rows. The rows are ordered by the caller's ordering and then by the entity key, so pages are stable.
+    /// </summary>
+    /// <param name="count">The number of rows to skip.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
+    public ApiQuery<T> Skip(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+
+        // As in LINQ, skipping after a Take shortens what that Take left.
+        return new(_caller, _source, _filters, _ordering, checked(_skip + count), _take is { } take ? Math.Max(take - count, 0) : null);
+    }
+
+    /// <summary>
+    /// Takes at most a number of rows. The rows are ordered by the caller's ordering and then by the entity key, so
+    /// pages are stable.
+    /// </summary>
+    /// <param name="count">The largest number of rows to return.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
+    public ApiQuery<T> Take(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        return new(_caller, _source, _filters, _ordering, _skip, _take is { } take ? Math.Min(take, count) : count);
+    }
+
+    /// <summary>
+    /// Runs the query as one operation and returns the rows. The entities are not tracked.
+    /// </summary>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The rows, or the problem that stopped the operation.</returns>
+    /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
+    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    public Task<ApiResult<IReadOnlyList<T>>> ToListAsync(CancellationToken cancellationToken = default)
+        => RunAsync<IReadOnlyList<T>>(
+            first: false,
+            static async (query, ct) => await QueryOperators.ToListAsync(query, ct).ConfigureAwait(false),
+            cancellationToken);
+
+    /// <summary>
+    /// Runs the query as one operation and returns its first row, ordered by the caller's ordering and then by the
+    /// entity key. The entity is not tracked.
+    /// </summary>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The first row, or <see langword="null"/> when there is none; or the problem that stopped the operation.</returns>
+    /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
+    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    public Task<ApiResult<T?>> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
+        => RunAsync(first: true, QueryOperators.FirstOrDefaultAsync, cancellationToken);
+
+    /// <summary>
+    /// Runs the query as one operation and counts its rows.
+    /// </summary>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The number of rows, or the problem that stopped the operation.</returns>
+    /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
+    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    public Task<ApiResult<int>> CountAsync(CancellationToken cancellationToken = default)
+        => RunAsync(first: false, QueryOperators.CountAsync, cancellationToken);
+
+    /// <summary>
+    /// Runs the query as one operation and decides whether it has any row.
+    /// </summary>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>Whether there is a row, or the problem that stopped the operation.</returns>
+    /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
+    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    public Task<ApiResult<bool>> AnyAsync(CancellationToken cancellationToken = default)
+        => RunAsync(first: false, QueryOperators.AnyAsync, cancellationToken);
+
+    private ApiQuery<T> Order<TKey>(Expression<Func<T, TKey>> key, bool descending, bool then, string method)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ThrowIfPaged(method);
+        if (then && _ordering.Length == 0)
+        {
+            throw new InvalidOperationException($"{method} must follow OrderBy or OrderByDescending.");
+        }
+
+        var step = new QueryStep<T>.Ordering<TKey>(key, descending, then);
+        return new(_caller, _source, _filters, then ? [.. _ordering, step] : [step], _skip, _take);
+    }
+
+    private void ThrowIfPaged(string method)
+    {
+        // Filters and ordering always apply before paging; accepting them after Skip or Take would silently change
+        // what LINQ means by that order.
+        if (IsPaged)
+        {
+            throw new InvalidOperationException($"{method} must come before Skip and Take.");
+        }
+    }
+
+    private Task<ApiResult<TResult>> RunAsync<TResult>(
+        bool first,
+        Func<IQueryable<T>, CancellationToken, Task<TResult>> terminal,
+        CancellationToken cancellationToken)
+        => _caller.RunAsync(
+            Analyse,
+            async (model, scope, session, ct) => await terminal(await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false), ct).ConfigureAwait(false),
+            cancellationToken);
+
+    private void Analyse(GuardSession session)
+    {
+        _source.Analyse(session);
+        foreach (var step in _filters.Concat(_ordering))
+        {
+            session.Add(step.Lambda, _source.Path);
+        }
+    }
+
+    private async Task<IQueryable<T>> BuildAsync(
+        ApiModel model,
+        OperationScope scope,
+        GuardSession session,
+        bool first,
+        CancellationToken cancellationToken)
+    {
+        var query = await _source.BuildAsync(model, scope, cancellationToken).ConfigureAwait(false);
+        foreach (var step in _filters.Concat(_ordering))
+        {
+            query = step.Apply(query, session, _source.Path);
+        }
+
+        if (IsPaged || first)
+        {
+            // The entity key ends every ordering that picks rows, so a page or a first row does not depend on the
+            // database's whim.
+            var keyNames = EntityModelIndex.For(scope.DbContext.Model).KeyNames(typeof(T));
+            query = _ordering.Length == 0
+                ? KeyOrdering.OrderByKey(query, keyNames)
+                : KeyOrdering.ThenByKey((IOrderedQueryable<T>)query, keyNames);
+        }
+
+        if (_skip > 0)
+        {
+            query = QueryOperators.Skip(query, _skip);
+        }
+
+        if (_take is { } take)
+        {
+            query = QueryOperators.Take(query, take);
+        }
+
+        return query;
+    }
+}

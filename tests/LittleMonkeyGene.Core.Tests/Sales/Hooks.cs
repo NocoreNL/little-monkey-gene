@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Security.Claims;
 
 namespace LittleMonkeyGene.Core.Tests.Sales;
 
@@ -51,4 +52,42 @@ public sealed class CustomerAddressFilter : IFilter<Address>, IScoped<Address>
     public static void Scope(FilterScope<Address> scope) => scope.Via<Customer>(c => c.Address);
 
     public Expression<Func<Address, bool>> Filter(ReadContext context) => a => a.City != "Amsterdam";
+}
+
+public sealed record Tenant(int Id);
+
+/// <summary>
+/// Fills <see cref="CurrentTenant"/> from a <see cref="Tenant"/> passed with <c>With</c>.
+/// </summary>
+public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant>
+{
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        if (value.Id <= 0)
+        {
+            throw new InvalidOperationException($"Tenant id {value.Id} is not positive.");
+        }
+
+        current.Id = value.Id;
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Fills <see cref="CurrentTenant"/> from the caller's "tenant" claim, or from a <see cref="Tenant"/>.
+/// </summary>
+public sealed class TenantFromClaim(CurrentTenant current) : ICallerContext<ClaimsPrincipal>, ICallerContext<Tenant>
+{
+    public ValueTask Apply(ClaimsPrincipal value, CancellationToken cancellationToken)
+    {
+        var claim = value.FindFirst("tenant") ?? throw new InvalidOperationException("The caller has no tenant claim.");
+        current.Id = int.Parse(claim.Value, System.Globalization.CultureInfo.InvariantCulture);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        current.Id = value.Id;
+        return ValueTask.CompletedTask;
+    }
 }
