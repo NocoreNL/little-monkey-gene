@@ -13,8 +13,14 @@ internal enum MemberKind
     /// <summary>A mapped scalar property.</summary>
     Property,
 
-    /// <summary>A navigation, including a skip navigation.</summary>
+    /// <summary>A navigation to a regular entity, including a skip navigation.</summary>
     Navigation,
+
+    /// <summary>A reference navigation from an owner to an entity type it owns (<c>OwnsOne</c>).</summary>
+    OwnedReference,
+
+    /// <summary>A collection navigation from an owner to an entity type it owns (<c>OwnsMany</c>).</summary>
+    OwnedCollection,
 
     /// <summary>Anything else: not mapped, a service property, a complex property, a shadow mismatch.</summary>
     Unmapped,
@@ -127,11 +133,26 @@ internal sealed class EntityModelIndex
         var navigation = (IPropertyBase?)model.FindNavigation(member.Name) ?? model.FindSkipNavigation(member.Name);
         if (navigation is not null)
         {
-            return IsSame(navigation, member) ? MemberKind.Navigation : MemberKind.Unmapped;
+            return !IsSame(navigation, member)
+                ? MemberKind.Unmapped
+                : navigation is INavigation { IsOnDependent: false, ForeignKey.IsOwnership: true } owned
+                    ? owned.IsCollection ? MemberKind.OwnedCollection : MemberKind.OwnedReference
+                    : MemberKind.Navigation;
         }
 
         var property = model.FindProperty(member.Name);
         return property is not null && IsSame(property, member) ? MemberKind.Property : MemberKind.Unmapped;
+    }
+
+    /// <summary>
+    /// Decides whether a type is an owned entity type of the model, which is stored as part of its owner.
+    /// </summary>
+    /// <param name="entityType">The CLR type.</param>
+    /// <returns><see langword="true"/> for an owned entity type.</returns>
+    internal bool IsOwned(Type entityType)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        return Find(entityType)?.IsOwned() ?? false;
     }
 
     /// <summary>

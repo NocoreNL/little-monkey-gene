@@ -202,13 +202,21 @@ internal static partial class GuardRewriter
         }
 
         /// <summary>
-        /// Rewrites <c>chain == null</c> to <c>!guards(prefix) || chain == null || !filters(chain)</c>, and
-        /// <c>chain != null</c> to <c>guards(prefix) &amp;&amp; chain != null &amp;&amp; filters(chain)</c>.
+        /// Rewrites <c>chain == null</c> to <c>!guards(prefix) || chain == null || !filters(last)</c>, and
+        /// <c>chain != null</c> to <c>guards(prefix) &amp;&amp; chain != null &amp;&amp; filters(last)</c>, where
+        /// <c>last</c> is the last navigation of the chain and <c>prefix</c> the ones before it. Owned references at
+        /// the end of the chain are part of their owner: a hidden owner makes them read as null too.
         /// </summary>
         private Expression NullCheck(BinaryExpression node, Expression chain)
         {
+            var owner = chain;
+            while (owner is MemberExpression { Expression: { } instance } owned && analysis.IsOwnedReference(owned))
+            {
+                owner = instance;
+            }
+
             var hops = new List<MemberExpression>();
-            for (var current = chain; current is MemberExpression member && analysis.NavigationOf(member) is not null; current = member.Expression)
+            for (var current = owner; current is MemberExpression member && analysis.NavigationOf(member) is not null; current = member.Expression)
             {
                 hops.Insert(0, member);
             }

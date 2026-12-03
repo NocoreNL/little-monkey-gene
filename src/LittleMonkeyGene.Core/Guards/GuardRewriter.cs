@@ -59,6 +59,9 @@ internal static partial class GuardRewriter
         // The binding of every accepted navigation node.
         private readonly Dictionary<MemberExpression, NavigationBinding> _navigations = new(ReferenceEqualityComparer.Instance);
 
+        // Every accepted owned reference node: part of its owner, at the owner's place.
+        private readonly HashSet<MemberExpression> _ownedReferences = new(ReferenceEqualityComparer.Instance);
+
         private readonly List<Occurrence> _occurrences = [];
         private readonly HashSet<Occurrence> _seen = [];
 
@@ -120,6 +123,11 @@ internal static partial class GuardRewriter
         /// Gets the registered navigation a member node reads, or <see langword="null"/> when it is not a navigation.
         /// </summary>
         internal NavigationBinding? NavigationOf(MemberExpression node) => _navigations.GetValueOrDefault(node);
+
+        /// <summary>
+        /// Decides whether a member node reads an owned reference, which is part of its owner.
+        /// </summary>
+        internal bool IsOwnedReference(MemberExpression node) => _ownedReferences.Contains(node);
 
         protected override Expression VisitParameter(ParameterExpression node)
         {
@@ -350,7 +358,8 @@ internal static partial class GuardRewriter
                 || (expression is MemberExpression { Expression: { } inner } && IsCapturedValue(inner));
 
         /// <summary>
-        /// Accepts a mapped property of an entity, or a registered navigation, which adds an occurrence one hop further.
+        /// Accepts a mapped property of an entity, an owned reference, which is part of its owner, or a registered
+        /// navigation, which adds an occurrence one hop further.
         /// </summary>
         private MemberExpression VisitEntityMember(MemberExpression node, Expression instance)
         {
@@ -359,6 +368,12 @@ internal static partial class GuardRewriter
             {
                 case MemberKind.Property when !LambdaGrammar.ReachesEntityData(node.Type, index):
                     return node;
+                case MemberKind.OwnedReference:
+                    return VisitOwnedReference(node, instance);
+                case MemberKind.OwnedCollection:
+                    throw Unsupported(node, $"the owned collection {instance.Type.Name}.{node.Member.Name} cannot be used yet");
+                case MemberKind.Navigation when index.IsOwned(instance.Type):
+                    throw Unsupported(node, $"a navigation from the owned type {instance.Type.Name} to an entity cannot be used yet");
                 case MemberKind.Navigation:
                     break;
                 default:
@@ -394,6 +409,22 @@ internal static partial class GuardRewriter
                 _occurrences.Add(occurrence);
             }
 
+            return node;
+        }
+
+        /// <summary>
+        /// Accepts an owned reference. It is part of its owner: it takes the owner's place, adds no occurrence and has
+        /// no guard of its own, since owned types have no hooks and the owner's guard covers it.
+        /// </summary>
+        private MemberExpression VisitOwnedReference(MemberExpression node, Expression instance)
+        {
+            if (!_places.TryGetValue(instance, out var ownerPlace))
+            {
+                throw Unsupported(instance, "an owned reference must be read on a lambda parameter, a navigation or another owned reference");
+            }
+
+            _places[node] = ownerPlace;
+            _ownedReferences.Add(node);
             return node;
         }
 
