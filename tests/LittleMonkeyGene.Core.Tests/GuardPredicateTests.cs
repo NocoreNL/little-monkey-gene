@@ -17,6 +17,10 @@ public class GuardPredicateTests
         => (await Ids(o => !(o.Customer!.Name == "Bob"))).Should().Equal(1, 2, 3, 4);
 
     [Fact]
+    public async Task Missing_reference_keeps_ef_semantics()
+        => (await Ids(o => o.Customer!.Name != "Bob")).Should().Equal(1, 3, 4);
+
+    [Fact]
     public async Task Null_check_treats_hidden_as_null()
     {
         (await Ids(o => o.Customer == null)).Should().Equal(2, 4);

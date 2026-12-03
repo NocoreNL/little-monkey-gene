@@ -181,8 +181,9 @@ internal static partial class GuardRewriter
                 var occurrence = new Occurrence(analysis.NavigationOf(reference)!.ChildType, analysis.PlaceOf(reference));
                 if (seen.Add(occurrence) && Filters(reference) is { } filters)
                 {
-                    // guard(r) is r != null && filters(r).
-                    guards = And(guards, Expression.AndAlso(Expression.NotEqual(reference, Expression.Constant(null, reference.Type)), filters));
+                    // guard(r) is r == null || filters(r): a missing reference keeps EF's own null semantics in the
+                    // atom; only a hidden one makes the atom false.
+                    guards = And(guards, Expression.OrElse(Expression.Equal(reference, Expression.Constant(null, reference.Type)), filters));
                 }
             }
 
