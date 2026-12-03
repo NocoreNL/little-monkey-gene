@@ -137,5 +137,13 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor ChainWithoutRequiredValue = new(
+        "LMG017",
+        "Caller chain without a required value",
+        "This operation runs without a value for the required caller context '{0}'",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     private const string Category = "LittleMonkeyGene";
 }

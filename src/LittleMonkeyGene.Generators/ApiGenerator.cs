@@ -153,7 +153,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
 
     private static CallerContextModel? ReadCallerContext(INamedTypeSymbol type)
     {
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        if (!type.IsRegistrableCallerContext())
         {
             return null;
         }
@@ -163,18 +163,10 @@ public sealed class ApiGenerator : IIncrementalGenerator
             .Distinct()
             .OrderBy(v => v.Name, StringComparer.Ordinal)
             .ToImmutableArray();
-        if (found.IsEmpty)
-        {
-            return null;
-        }
-
         var values = found.Select(v => v.Name).ToImmutableArray();
         var nonPublic = found.Where(v => !v.IsPublic).Select(v => v.Name).ToImmutableArray();
 
-        var optional = type.GetAttributes().Any(static a =>
-            a.AttributeClass is { Name: KnownNames.OptionalCallerContextAttribute } attributeClass
-            && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace);
-        return new CallerContextModel(type.FullName(), new EquatableArray<string>(values), new EquatableArray<string>(nonPublic), optional);
+        return new CallerContextModel(type.FullName(), new EquatableArray<string>(values), new EquatableArray<string>(nonPublic), type.IsOptionalCallerContext());
     }
 
     private static HookModel? ReadHook(INamedTypeSymbol type)

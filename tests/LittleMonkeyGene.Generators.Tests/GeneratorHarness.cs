@@ -124,8 +124,10 @@ internal static class GeneratorHarness
     /// </summary>
     internal static async Task<string[]> Analyze(params string[] sources)
     {
-        var compilation = Compile(sources).WithAnalyzers(
-            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer()]);
+        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()])
+            .RunGeneratorsAndUpdateCompilation(Compile(sources), out var generated, out _, TestContext.Current.CancellationToken);
+        var compilation = generated.WithAnalyzers(
+            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer()]);
         var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
         return
         [

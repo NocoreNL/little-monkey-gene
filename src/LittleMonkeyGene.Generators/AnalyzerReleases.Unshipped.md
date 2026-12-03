@@ -18,3 +18,4 @@ LMG013 | LittleMonkeyGene | Error | Caller context class cannot be registered
 LMG014 | LittleMonkeyGene | Warning | Class takes IHttpContextAccessor in its constructor
 LMG015 | LittleMonkeyGene | Error | Caller context for a ClaimsPrincipal type
 LMG016 | LittleMonkeyGene | Warning | Caller context for a primitive type
+LMG017 | LittleMonkeyGene | Warning | Caller chain without a required value

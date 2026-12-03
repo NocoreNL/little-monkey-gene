@@ -12,6 +12,8 @@ public class AnalyzerTests
     private const string TenantType = "public sealed record Tenant(int Id);";
     private const string AccessorStub = "namespace Microsoft.AspNetCore.Http { public interface IHttpContextAccessor { } }";
 
+    private const string Terminal = "api.For(user).Query<Product>().ToListAsync()";
+
     [Fact]
     public async Task Clean_shop_has_no_diagnostics()
     {
@@ -383,8 +385,101 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG012:IServiceProvider services"]);
     }
 
+    [Fact]
+    public async Task LMG016_nullable_primitive_value()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public sealed class ValueContext : ICallerContext<int?> { public ValueTask Apply(int? value, System.Threading.CancellationToken cancellationToken) => default; } }");
+
+        diagnostics.Should().Equal(["LMG016:ValueContext"]);
+    }
+
+    [Fact]
+    public async Task LMG015_two_level_claims_principal_subclass()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public class Admin : System.Security.Claims.ClaimsPrincipal { } public class Super : Admin { } public sealed class SuperContext : ICallerContext<Super> { public ValueTask Apply(Super value, System.Threading.CancellationToken cancellationToken) => default; } }");
+
+        diagnostics.Should().Equal(["LMG015:SuperContext"]);
+    }
+
+    [Fact]
+    public async Task LMG017_chain_without_tenant()
+    {
+        var diagnostics = await Analyze(Model, Chain(Terminal));
+
+        diagnostics.Should().Equal([$"LMG017:{Terminal}"]);
+    }
+
+    [Fact]
+    public async Task LMG017_silent_with_tenant()
+    {
+        var diagnostics = await Analyze(Model, Chain("api.For(user).For(new Tenant(1)).Query<Product>().Where(p => p.Id > 0).Skip(1).ToListAsync()"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_with()
+    {
+        var diagnostics = await Analyze(Model, Chain("api.For(user).With(new Tenant(1)).Query<Product>().CountAsync()"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_optional()
+    {
+        var diagnostics = await Analyze(Model, Chain(Terminal, "[OptionalCallerContext] public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " }"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_silent_when_derived_from_user()
+    {
+        var diagnostics = await Analyze(Model, Chain(Terminal, "public sealed class TenantContext : ICallerContext<Tenant>, ICallerContext<System.Security.Claims.ClaimsPrincipal> { " + Apply + " public ValueTask Apply(System.Security.Claims.ClaimsPrincipal value, System.Threading.CancellationToken cancellationToken) => default; }"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_split_chain()
+    {
+        var source = "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public class Use { public async Task M(IApi<ShopContext> api, System.Security.Claims.ClaimsPrincipal user, ApiCaller<ShopContext> parameter) { var caller = api.For(user); await caller.For(new Tenant(1)).Query<Product>().ToListAsync(); await caller.Query<Product>().ToListAsync(); await parameter.Query<Product>().ToListAsync(); } } }";
+
+        var diagnostics = await Analyze(Model, source);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_on_insert()
+    {
+        var diagnostics = await Analyze(Model, Chain("api.For(user).InsertAsync(new Product())"));
+
+        diagnostics.Should().Equal(["LMG017:api.For(user).InsertAsync(new Product())"]);
+    }
+
+    [Fact]
+    public async Task LMG017_one_diagnostic_per_unsatisfied_class()
+    {
+        var diagnostics = await Analyze(Model, Chain(Terminal, "public sealed record Region(int Id); public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public sealed class RegionContext : ICallerContext<Region> { public ValueTask Apply(Region value, System.Threading.CancellationToken cancellationToken) => default; }"));
+
+        diagnostics.Should().Equal([$"LMG017:{Terminal}", $"LMG017:{Terminal}"]);
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_a_class_the_generator_skips()
+    {
+        var diagnostics = await Analyze(Model, Chain(Terminal, "public abstract class TenantContext : ICallerContext<Tenant> { public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken); }"));
+
+        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+    }
+
     private static string Caller(string declaration, string body = Apply)
         => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";
+
+    private static string Chain(string expression, string contextDeclaration = "public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " }")
+        => "namespace Shop { " + TenantType + " " + contextDeclaration + " public class Use { public async Task M(IApi<ShopContext> api, System.Security.Claims.ClaimsPrincipal user) { await " + expression + "; } } }";
 
     private static string Scoped(string body)
         => "namespace Shop { public class S : IFilter<Product>, IScoped<Product> { public static void Scope(FilterScope<Product> scope) { " + body + " } " + Filter + " } }";

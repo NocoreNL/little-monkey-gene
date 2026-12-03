@@ -73,3 +73,13 @@ From the reviews of each task; none leaks data, each fails closed or is a test g
 - The SQL cost of filters repeated in `ORDER BY` (each guarded reference appears twice there). Nothing was measured.
 - Providers other than SQLite.
 - A Native AOT publish. Only analyzer cleanliness was checked.
+
+## Part 2
+
+- The analyzer test harness now runs the generator first and analyzes the resulting compilation, because LMG017 resolves the generated `For` overloads semantically.
+- Generated `For` overloads are recognised as extension methods named `For` on `ApiCaller<TContext>` with one parameter; the passed type is the parameter type. `With<T>` contributes its type argument.
+- A class is satisfied by `ICallerContext<ClaimsPrincipal>` itself, not by a `ClaimsPrincipal`-derived value (that value only counts as the user through `IApi.For`, and LMG015 reports it).
+- LMG017 reports on the whole terminal invocation, once per unsatisfied required class, and stays silent unless the chain reaches `IApi<TContext>.For(ClaimsPrincipal)` in the same expression; a local, field, parameter or method result ends the walk silently.
+- Discovery rules (concrete, non-generic, nameable, implements `ICallerContext<T>`, optional marker by name and namespace) moved to `SymbolExtensions` and are shared by the generator and LMG017.
+- The analyzer project targets netstandard, so `^1` index syntax is unavailable there.
+- LMG016 also treats nullable primitives (`int?`) as primitive.

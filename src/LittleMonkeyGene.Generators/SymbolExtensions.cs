@@ -47,6 +47,26 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Tells whether the generator registers a type as a caller context class: a concrete, non-generic class that
+    /// generated code can name and that implements <c>ICallerContext</c>.
+    /// </summary>
+    internal static bool IsRegistrableCallerContext(this INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Class
+            && !type.IsAbstract
+            && !type.IsStatic
+            && !type.IsOpenGeneric()
+            && type.IsAccessibleFromAssembly()
+            && type.CallerContextValues().Any();
+
+    /// <summary>
+    /// Tells whether a type is marked with the core library's <c>OptionalCallerContext</c> attribute.
+    /// </summary>
+    internal static bool IsOptionalCallerContext(this INamedTypeSymbol type)
+        => type.GetAttributes().Any(static a =>
+            a.AttributeClass is { Name: KnownNames.OptionalCallerContextAttribute } attributeClass
+            && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace);
+
+    /// <summary>
     /// Lists the entity types for which a type declares a scope through <c>IScoped</c>.
     /// </summary>
     internal static IEnumerable<ITypeSymbol> ScopedFor(this INamedTypeSymbol type)
