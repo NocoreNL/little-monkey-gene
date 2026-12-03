@@ -159,7 +159,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
         }
 
         var found = type.CallerContextValues()
-            .Select(v => (Name: v.FullName(), v.IsPublicEverywhere()))
+            .Select(v => (Name: v.FullName(), IsPublic: v.IsPublicEverywhere()))
             .Distinct()
             .OrderBy(v => v.Name, StringComparer.Ordinal)
             .ToImmutableArray();
@@ -169,7 +169,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
         }
 
         var values = found.Select(v => v.Name).ToImmutableArray();
-        var nonPublic = found.Where(v => !v.Item2).Select(v => v.Name).ToImmutableArray();
+        var nonPublic = found.Where(v => !v.IsPublic).Select(v => v.Name).ToImmutableArray();
 
         var optional = type.GetAttributes().Any(static a =>
             a.AttributeClass is { Name: KnownNames.OptionalCallerContextAttribute } attributeClass

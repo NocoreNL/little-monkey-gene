@@ -437,6 +437,32 @@ public class ApiGeneratorTests
             .Should().Be(run.Single.LastIndexOf("TryAddScoped<global::Shop.Both>", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Generic_value_type_gets_valid_doc_comment()
+    {
+        var run = Run(Model, "namespace Shop { public sealed class ListContext : ICallerContext<IReadOnlyList<int>> { public ValueTask Apply(IReadOnlyList<int> value, System.Threading.CancellationToken cancellationToken) => default; } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("<c>global::System.Collections.Generic.IReadOnlyList&lt;int&gt;</c>");
+        run.Single.Should().NotContain("cref=\"global::System.Collections.Generic.IReadOnlyList");
+        run.Single.Should().Contain("For(this global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> caller, global::System.Collections.Generic.IReadOnlyList<int> value)");
+    }
+
+    [Fact]
+    public void Public_value_type_with_internal_context_gives_internal_overload()
+    {
+        var run = Run(Model.Replace("public class ShopContext", "internal class ShopContext"), "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
+    }
+
+    [Fact]
+    public void Value_type_with_non_public_type_argument_gives_internal_overload()
+    {
+        var run = Run(Model, "namespace Shop { internal sealed record Secret(int Id); " + Caller("SecretsContext", "List<Secret>", "internal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
+    }
+
     private static string Caller(string name, string value, string access = "public")
         => access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";
 }

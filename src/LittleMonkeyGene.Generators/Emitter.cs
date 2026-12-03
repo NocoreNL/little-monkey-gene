@@ -147,7 +147,7 @@ internal static class Emitter
         source.Append("            return builder.Build();\n        }\n");
         foreach (var overload in overloads)
         {
-            source.Append("\n        /// <summary>Passes a <see cref=\"").Append(overload.Key).Append("\"/> to the caller context classes of this operation.</summary>\n")
+            source.Append("\n        /// <summary>Passes a ").Append(TypeReference(overload.Key)).Append(" to the caller context classes of this operation.</summary>\n")
                 .Append("        ").Append(overload.Value ? "public" : "internal").Append(" static ").Append(Core).Append(".ApiCaller<").Append(context.Type)
                 .Append("> For(this ").Append(Core).Append(".ApiCaller<").Append(context.Type).Append("> caller, ").Append(overload.Key)
                 .Append(" value)\n            => caller.With(value);\n");
@@ -161,6 +161,15 @@ internal static class Emitter
 
         return source.ToString();
     }
+
+    /// <summary>
+    /// Writes a type for an XML doc comment: a cref for a plain named type, escaped text for a generic, array,
+    /// pointer or tuple type, which a cref cannot always express.
+    /// </summary>
+    private static string TypeReference(string type)
+        => type.IndexOfAny(['<', '>', '[', ']', '(', ')', '*', '?']) < 0
+            ? "<see cref=\"" + type + "\"/>"
+            : "<c>" + System.Security.SecurityElement.Escape(type) + "</c>";
 
     /// <summary>
     /// Escapes a member name that is a C# keyword.
