@@ -15,11 +15,6 @@ public abstract class HookContext
     public required ClaimsPrincipal User { get; init; }
 
     /// <summary>
-    /// Gets the service provider of the current request.
-    /// </summary>
-    public required IServiceProvider Services { get; init; }
-
-    /// <summary>
     /// Gets the database context of the current operation. Hooks must use this instance rather than an injected one.
     /// </summary>
     public required DbContext DbContext { get; init; }

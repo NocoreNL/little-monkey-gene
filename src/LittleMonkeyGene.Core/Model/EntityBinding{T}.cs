@@ -50,7 +50,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         var context = new AuthorizeContext
         {
             User = scope.User,
-            Services = scope.Services,
             DbContext = scope.DbContext,
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
@@ -84,7 +83,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         var context = new ReadContext
         {
             User = scope.User,
-            Services = scope.Services,
             DbContext = scope.DbContext,
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
@@ -108,7 +106,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return predicates;
     }
 
-    internal override async Task<WriteResult> InsertAsync(object item, OperationScope scope, CancellationToken cancellationToken)
+    internal override async Task<WriteResult> InsertAsync(object item, OperationScope scope, ILogger? logger, CancellationToken cancellationToken)
     {
         if (item is not T entity)
         {
@@ -127,7 +125,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         var context = new WriteContext<T>
         {
             User = scope.User,
-            Services = scope.Services,
             DbContext = db,
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
@@ -161,7 +158,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                 {
                     try
                     {
-                        var rejected = await RunUntilCommitAsync(entity, context, ct).ConfigureAwait(false);
+                        var rejected = await RunUntilCommitAsync(entity, context, scope.Services, ct).ConfigureAwait(false);
                         if (rejected is null)
                         {
                             await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -185,7 +182,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             return new WriteResult(problem, null);
         }
 
-        await RunCommittedAsync(entity, context).ConfigureAwait(false);
+        await RunCommittedAsync(entity, context, scope.Services, logger).ConfigureAwait(false);
         return new WriteResult(null, entity);
     }
 
@@ -206,9 +203,12 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     internal override async Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken)
         => await QueryOperators.ToListAsync((IQueryable<T>)source, cancellationToken).ConfigureAwait(false);
 
-    private async Task<Problem?> RunUntilCommitAsync(T entity, WriteContext<T> context, CancellationToken cancellationToken)
+    private async Task<Problem?> RunUntilCommitAsync(
+        T entity,
+        WriteContext<T> context,
+        IServiceProvider services,
+        CancellationToken cancellationToken)
     {
-        var services = context.Services;
         var db = context.DbContext;
 
         foreach (var hook in BeforeInsert.Resolve(services))
@@ -267,7 +267,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return null;
     }
 
-    private async Task RunCommittedAsync(T entity, WriteContext<T> context)
+    private async Task RunCommittedAsync(T entity, WriteContext<T> context, IServiceProvider services, ILogger? logger)
     {
         if (AfterInsertCommitted.Count == 0)
         {
@@ -279,13 +279,12 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             try
             {
                 // Resolving is inside the try: a hook that cannot be constructed must not undo a committed write.
-                await resolve(context.Services).AfterInsertCommitted(entity, context).ConfigureAwait(false);
+                await resolve(services).AfterInsertCommitted(entity, context).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // The write has committed; a failing side effect must not change the response.
             catch (Exception exception)
 #pragma warning restore CA1031
             {
-                var logger = context.Services.GetService<ILogger<ApiPipeline>>();
                 if (logger is not null)
                 {
                     Log.AfterCommitHookFailed(logger, exception, hookType.Name, typeof(T).Name);

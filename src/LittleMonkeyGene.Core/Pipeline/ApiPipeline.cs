@@ -1,10 +1,13 @@
+using Microsoft.Extensions.Logging;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
 /// Runs protocol-neutral operations through the hooks registered in an <see cref="ApiModel"/>.
 /// </summary>
 /// <param name="model">The hook table.</param>
-public sealed class ApiPipeline(ApiModel model)
+/// <param name="logger">Receives failures that must not change a response, such as a failing after-commit hook. Optional.</param>
+public sealed class ApiPipeline(ApiModel model, ILogger<ApiPipeline>? logger = null)
 {
     /// <summary>
     /// Reads an entity set, or the entities reached from it through one navigation. Read authorizers run for every
@@ -89,7 +92,7 @@ public sealed class ApiPipeline(ApiModel model)
             ? Task.FromResult(new WriteResult(
                 new Problem(ProblemKind.NotFound, $"There is no entity set named '{entitySet}'."),
                 null))
-            : binding.InsertAsync(item, scope, cancellationToken);
+            : binding.InsertAsync(item, scope, logger, cancellationToken);
     }
 
     private static ReadResult Stopped(ProblemKind kind, string message) => new(new Problem(kind, message), []);

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -22,7 +23,7 @@ internal abstract class EntityBinding
         OperationScope scope,
         CancellationToken cancellationToken);
 
-    internal abstract Task<WriteResult> InsertAsync(object item, OperationScope scope, CancellationToken cancellationToken);
+    internal abstract Task<WriteResult> InsertAsync(object item, OperationScope scope, ILogger? logger, CancellationToken cancellationToken);
 
     internal abstract IQueryable Query(DbContext dbContext);
 

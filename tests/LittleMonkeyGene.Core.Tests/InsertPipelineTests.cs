@@ -168,6 +168,20 @@ public sealed class InsertPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Committed_failure_is_logged_through_the_injected_logger()
+    {
+        var logger = new RecordingLogger<ApiPipeline>();
+
+        var result = await Insert(p => p.AfterInsertCommitted<ACommittedThrows>(), logger: logger);
+
+        result.Problem.Should().BeNull();
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(Microsoft.Extensions.Logging.LogLevel.Error);
+        entry.Message.Should().Contain(nameof(ACommittedThrows));
+        entry.Exception.Should().BeOfType<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task Retry_does_not_reuse_generated_key()
     {
         var result = await Insert(
@@ -195,7 +209,8 @@ public sealed class InsertPipelineTests : IDisposable
         Action<EntityBuilder<Product>> configure,
         object? item = null,
         string set = "Products",
-        bool retrying = false)
+        bool retrying = false,
+        RecordingLogger<ApiPipeline>? logger = null)
     {
         var model = new ApiModelBuilder()
             .Entity<Category>("Categories", _ => { })
@@ -216,6 +231,6 @@ public sealed class InsertPipelineTests : IDisposable
         await using var context = _db.NewContext(retrying: retrying);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         item ??= new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 };
-        return await new ApiPipeline(model).InsertAsync(set, item, operation, TestContext.Current.CancellationToken);
+        return await new ApiPipeline(model, logger).InsertAsync(set, item, operation, TestContext.Current.CancellationToken);
     }
 }
