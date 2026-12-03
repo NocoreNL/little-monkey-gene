@@ -234,46 +234,50 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     /// <summary>
     /// Finds the first navigation of an item that carries a related entity which is not owned: a reference with a
     /// value, or a collection with an element. An insert writes one item; a graph would let the related entities
-    /// bypass their own hooks. Owned entities are part of the item. Reading the entry does not track the item.
+    /// bypass their own hooks. Owned entities are part of the item, so the same check applies to their navigations:
+    /// those of an owned reference's value and of every element of an owned collection, at any depth. Reading the
+    /// entry does not track the item.
     /// </summary>
     /// <param name="db">The database context of the operation.</param>
     /// <param name="entity">The item to insert.</param>
-    /// <returns>The name of the navigation, or <see langword="null"/> when the item carries no related entity.</returns>
+    /// <returns>The path of the navigation, such as <c>Contact.Mailing</c>, or <see langword="null"/> when the item carries no related entity.</returns>
     private static string? FindRelatedEntity(DbContext db, T entity)
+        => FindRelatedEntity(db.Entry(entity).Metadata, entity, prefix: string.Empty);
+
+    private static string? FindRelatedEntity(IEntityType entityType, object value, string prefix)
     {
-        foreach (var navigation in db.Entry(entity).Navigations)
+        foreach (var navigation in entityType.GetNavigations().Concat<INavigationBase>(entityType.GetSkipNavigations()))
         {
-            if (navigation.Metadata.TargetEntityType.IsOwned())
+            var current = navigation.GetGetter().GetClrValue(value);
+            if (current is null)
             {
                 continue;
             }
 
-            var carries = navigation.CurrentValue switch
+            var path = prefix + navigation.Name;
+            IEnumerable<object> targets = navigation.IsCollection && current is System.Collections.IEnumerable elements
+                ? elements.Cast<object>()
+                : [current];
+            if (!navigation.TargetEntityType.IsOwned())
             {
-                null => false,
-                System.Collections.IEnumerable elements when navigation.Metadata.IsCollection => HasElement(elements),
-                _ => true,
-            };
-            if (carries)
+                if (targets.Any())
+                {
+                    return path;
+                }
+
+                continue;
+            }
+
+            foreach (var target in targets)
             {
-                return navigation.Metadata.Name;
+                if (FindRelatedEntity(navigation.TargetEntityType, target, path + ".") is { } found)
+                {
+                    return found;
+                }
             }
         }
 
         return null;
-
-        static bool HasElement(System.Collections.IEnumerable elements)
-        {
-            var enumerator = elements.GetEnumerator();
-            try
-            {
-                return enumerator.MoveNext();
-            }
-            finally
-            {
-                (enumerator as IDisposable)?.Dispose();
-            }
-        }
     }
 
     private async Task<Problem?> RunUntilCommitAsync(

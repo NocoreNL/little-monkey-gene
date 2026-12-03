@@ -77,6 +77,69 @@ public sealed class InProcessInsertTests : IDisposable
     }
 
     [Fact]
+    public async Task Owned_values_are_part_of_the_item()
+    {
+        var result = await Caller(1).InsertAsync(
+            new Customer
+            {
+                Name = "Dan",
+                TenantId = 1,
+                Contact = new ContactInfo { Phone = "555", Pager = new PagerInfo { Number = "9" } },
+                Tags = [new CustomerTag { Label = "vip" }],
+            },
+            Ct);
+
+        result.IsSuccess.Should().BeTrue();
+        await using var context = Db.NewContext();
+        var stored = await context.Customers.Include(c => c.Tags).SingleAsync(c => c.Name == "Dan", Ct);
+        stored.Contact!.Phone.Should().Be("555");
+        stored.Contact.Pager!.Number.Should().Be("9");
+        stored.Tags.Select(t => t.Label).Should().Equal("vip");
+    }
+
+    [Fact]
+    public async Task Owned_value_carrying_an_entity_is_rejected_and_nothing_is_written()
+    {
+        var result = await Caller(1).InsertAsync(
+            new Customer { Name = "Dan", TenantId = 1, Contact = new ContactInfo { Phone = "555", Mailing = new Address { City = "Utrecht", TenantId = 1 } } },
+            Ct);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        result.Problem.Message.Should().Be(
+            "An item for 'Customers' must not carry related entities; set the foreign key instead (navigation 'Contact.Mailing').");
+        await ShouldBeUnchanged();
+    }
+
+    [Fact]
+    public async Task Owned_collection_element_carrying_an_entity_is_rejected()
+    {
+        var result = await Caller(1).InsertAsync(
+            new Customer { Name = "Dan", TenantId = 1, Tags = [new CustomerTag { Label = "vip", Origin = new Address { City = "Utrecht", TenantId = 1 } }] },
+            Ct);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        result.Problem.Message.Should().EndWith("(navigation 'Tags.Origin').");
+        await ShouldBeUnchanged();
+    }
+
+    [Fact]
+    public async Task Owned_value_carrying_an_entity_is_rejected_by_the_pipeline()
+    {
+        await using var provider = new ServiceCollection().AddScoped<CurrentTenant>().AddScoped<TenantFilter>().BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await using var context = Db.NewContext();
+        var operation = new OperationScope(scope.ServiceProvider, context, User);
+        var item = new Customer { Name = "Dan", TenantId = 1, Contact = new ContactInfo { Phone = "555", Mailing = new Address { City = "Utrecht", TenantId = 1 } } };
+
+        var result = await new ApiPipeline(SalesModel.Build()).InsertAsync("Customers", item, operation, Ct);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        result.Problem.Message.Should().EndWith("(navigation 'Contact.Mailing').");
+        context.ChangeTracker.Entries().Should().BeEmpty();
+        await ShouldBeUnchanged();
+    }
+
+    [Fact]
     public async Task Missing_required_value_throws_on_insert()
     {
         var call = () => Api().For(User).InsertAsync(new OrderLine { OrderId = 1, ProductName = "Nail", Quantity = 3, TenantId = 1 }, Ct);
@@ -107,6 +170,13 @@ public sealed class InProcessInsertTests : IDisposable
     {
         _provider.Dispose();
         Db.Dispose();
+    }
+
+    private async Task ShouldBeUnchanged()
+    {
+        await using var context = Db.NewContext();
+        (await context.Customers.CountAsync(Ct)).Should().Be(3);
+        (await context.Addresses.CountAsync(Ct)).Should().Be(3);
     }
 
     private IApi<SalesContext> Api() => _provider.GetRequiredService<IApi<SalesContext>>();

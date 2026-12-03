@@ -36,6 +36,52 @@ public class Customer : ITenantOwned, INamed
     /// A navigation in the EF model that is deliberately not registered in the API model.
     /// </summary>
     public CustomerNote? Note { get; set; }
+
+    /// <summary>
+    /// An owned reference: stored with the customer, not an entity of its own.
+    /// </summary>
+    public ContactInfo? Contact { get; set; }
+
+    /// <summary>
+    /// An owned collection.
+    /// </summary>
+    public List<CustomerTag> Tags { get; set; } = [];
+}
+
+/// <summary>
+/// Owned by <see cref="Customer"/>. It owns <see cref="PagerInfo"/> in turn and references a regular <see cref="Address"/>.
+/// </summary>
+public class ContactInfo
+{
+    public string Phone { get; set; } = string.Empty;
+
+    public PagerInfo? Pager { get; set; }
+
+    /// <summary>
+    /// A navigation from an owned type to a regular entity.
+    /// </summary>
+    public Address? Mailing { get; set; }
+}
+
+/// <summary>
+/// Owned by <see cref="ContactInfo"/>: a nested owned reference.
+/// </summary>
+public class PagerInfo
+{
+    public string Number { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// The element of an owned collection of <see cref="Customer"/>.
+/// </summary>
+public class CustomerTag
+{
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>
+    /// A navigation from an owned collection element to a regular entity.
+    /// </summary>
+    public Address? Origin { get; set; }
 }
 
 public class Address : ITenantOwned
@@ -94,4 +140,15 @@ public class SalesContext(DbContextOptions<SalesContext> options) : DbContext(op
     public DbSet<Order> Orders => Set<Order>();
 
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Customer>(c =>
+        {
+            c.OwnsOne(x => x.Contact, contact => contact.OwnsOne(x => x.Pager));
+
+            // Keyed by its label within the customer, so SQLite needs no generated key for the elements.
+            c.OwnsMany(x => x.Tags, tag => tag.HasKey("CustomerId", nameof(CustomerTag.Label)));
+        });
+    }
 }
