@@ -106,6 +106,71 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
         return this;
     }
 
+    /// <summary>
+    /// Registers a step that runs before a new entity is validated and saved.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> BeforeInsert<THook>(int order = 0)
+        where THook : class, IBeforeInsert<T>
+    {
+        _binding.BeforeInsert.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a validator that runs after the before-steps.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> Validate<THook>(int order = 0)
+        where THook : class, IValidate<T>
+    {
+        _binding.Validators.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a wrapper around the staging of a new entity; the lowest order is the outermost.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AroundInsert<THook>(int order = 0)
+        where THook : class, IAroundInsert<T>
+    {
+        _binding.AroundInsert.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs after a new entity is saved, inside the transaction.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AfterInsert<THook>(int order = 0)
+        where THook : class, IAfterInsert<T>
+    {
+        _binding.AfterInsert.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a side effect that runs once the insert has committed.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AfterInsertCommitted<THook>(int order = 0)
+        where THook : class, IAfterInsertCommitted<T>
+    {
+        _binding.AfterInsertCommitted.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
     private static void EnsureAssignableTo<TBase>(Type hookType)
     {
         if (!typeof(TBase).IsAssignableFrom(typeof(T)))

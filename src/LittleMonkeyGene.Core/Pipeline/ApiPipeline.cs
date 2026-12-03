@@ -67,5 +67,30 @@ public sealed class ApiPipeline(ApiModel model)
         return new ReadResult(null, items);
     }
 
+    /// <summary>
+    /// Inserts a new entity into an entity set, running the insert hooks of its entity type inside one transaction.
+    /// </summary>
+    /// <param name="entitySet">The name of the entity set.</param>
+    /// <param name="item">The entity to insert.</param>
+    /// <param name="scope">The services, database context and caller of this operation.</param>
+    /// <param name="cancellationToken">Signals cancellation of the request.</param>
+    /// <returns>The inserted entity, or the problem that stopped the insert.</returns>
+    public Task<WriteResult> InsertAsync(
+        string entitySet,
+        object item,
+        OperationScope scope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(scope);
+
+        var binding = model.FindEntity(entitySet);
+        return binding is null
+            ? Task.FromResult(new WriteResult(
+                new Problem(ProblemKind.NotFound, $"There is no entity set named '{entitySet}'."),
+                null))
+            : binding.InsertAsync(item, scope, cancellationToken);
+    }
+
     private static ReadResult Stopped(ProblemKind kind, string message) => new(new Problem(kind, message), []);
 }

@@ -22,6 +22,8 @@ internal abstract class EntityBinding
         OperationScope scope,
         CancellationToken cancellationToken);
 
+    internal abstract Task<WriteResult> InsertAsync(object item, OperationScope scope, CancellationToken cancellationToken);
+
     internal abstract IQueryable Query(DbContext dbContext);
 
     internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);

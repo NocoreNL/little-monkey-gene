@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -16,6 +18,16 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     internal List<Func<IServiceProvider, IAuthorize<T>>> Authorizers { get; } = [];
 
     internal List<FilterEntry<T>> Filters { get; } = [];
+
+    internal OrderedHooks<IBeforeInsert<T>> BeforeInsert { get; } = new();
+
+    internal OrderedHooks<IValidate<T>> Validators { get; } = new();
+
+    internal OrderedHooks<IAroundInsert<T>> AroundInsert { get; } = new();
+
+    internal OrderedHooks<IAfterInsert<T>> AfterInsert { get; } = new();
+
+    internal OrderedHooks<IAfterInsertCommitted<T>> AfterInsertCommitted { get; } = new();
 
     internal override string SetName { get; } = setName;
 
@@ -93,6 +105,69 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return predicates;
     }
 
+    internal override async Task<WriteResult> InsertAsync(object item, OperationScope scope, CancellationToken cancellationToken)
+    {
+        if (item is not T entity)
+        {
+            return new WriteResult(
+                new Problem(ProblemKind.Invalid, $"An item for '{SetName}' must be a {typeof(T).Name}."),
+                null);
+        }
+
+        var denied = await AuthorizeAsync(Operation.Insert, scope, cancellationToken).ConfigureAwait(false);
+        if (denied is not null)
+        {
+            return new WriteResult(denied, null);
+        }
+
+        var db = scope.DbContext;
+        var context = new WriteContext<T>
+        {
+            User = scope.User,
+            Services = scope.Services,
+            DbContext = db,
+            EntityType = typeof(T),
+            CancellationToken = cancellationToken,
+            Operation = Operation.Insert,
+        };
+
+        // The execution strategy may run this more than once, so everything before the commit must be repeatable.
+        var problem = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+            async ct =>
+            {
+                var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                await using (transaction.ConfigureAwait(false))
+                {
+                    try
+                    {
+                        var rejected = await RunUntilCommitAsync(entity, context, ct).ConfigureAwait(false);
+                        if (rejected is null)
+                        {
+                            await transaction.CommitAsync(ct).ConfigureAwait(false);
+                            return null;
+                        }
+
+                        await transaction.RollbackAsync(ct).ConfigureAwait(false);
+                        db.ChangeTracker.Clear();
+                        return rejected;
+                    }
+                    catch
+                    {
+                        db.ChangeTracker.Clear();
+                        throw;
+                    }
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (problem is not null)
+        {
+            return new WriteResult(problem, null);
+        }
+
+        await RunCommittedAsync(entity, context).ConfigureAwait(false);
+        return new WriteResult(null, entity);
+    }
+
     internal override IQueryable Query(DbContext dbContext) => dbContext.Set<T>();
 
     internal override IQueryable ApplyFilters(IQueryable source, object predicates)
@@ -109,4 +184,91 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     internal override async Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken)
         => await QueryOperators.ToListAsync((IQueryable<T>)source, cancellationToken).ConfigureAwait(false);
+
+    private async Task<Problem?> RunUntilCommitAsync(T entity, WriteContext<T> context, CancellationToken cancellationToken)
+    {
+        var services = context.Services;
+        var db = context.DbContext;
+
+        foreach (var hook in BeforeInsert.Resolve(services))
+        {
+            var result = await hook.BeforeInsert(entity, context).ConfigureAwait(false);
+            if (result.IsRejected)
+            {
+                return result.Problem;
+            }
+        }
+
+        foreach (var hook in Validators.Resolve(services))
+        {
+            var result = await hook.Validate(entity, context).ConfigureAwait(false);
+            if (result.IsRejected)
+            {
+                return result.Problem;
+            }
+        }
+
+        // Wrappers nest around the staging of the change; the first in order is the outermost.
+        WriteStep step = () =>
+        {
+            db.Set<T>().Add(entity);
+            return HookResult.Continue;
+        };
+        foreach (var wrapper in AroundInsert.Resolve(services).Reverse())
+        {
+            var next = step;
+            step = () => wrapper.AroundInsert(entity, context, next);
+        }
+
+        var staged = await step().ConfigureAwait(false);
+        if (staged.IsRejected)
+        {
+            return staged.Problem;
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var hook in AfterInsert.Resolve(services))
+        {
+            var result = await hook.AfterInsert(entity, context).ConfigureAwait(false);
+            if (result.IsRejected)
+            {
+                return result.Problem;
+            }
+        }
+
+        // After-steps may stage further changes; they are saved in the same transaction and run no hooks.
+        if (db.ChangeTracker.HasChanges())
+        {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return null;
+    }
+
+    private async Task RunCommittedAsync(T entity, WriteContext<T> context)
+    {
+        if (AfterInsertCommitted.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var hook in AfterInsertCommitted.Resolve(context.Services))
+        {
+            try
+            {
+                await hook.AfterInsertCommitted(entity, context).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The write has committed; a failing side effect must not change the response.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                var logger = context.Services.GetService<ILogger<ApiPipeline>>();
+                if (logger is not null)
+                {
+                    Log.AfterCommitHookFailed(logger, exception, hook.GetType().Name, typeof(T).Name);
+                }
+            }
+        }
+    }
 }
