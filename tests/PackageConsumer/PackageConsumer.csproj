@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Installs the packed LittleMonkeyGene.Core from artifacts/unsigned, the way an application does.
+    It compiles only when the generator inside the package runs. Not part of the solution.
+    Run with: dotnet run, project tests/PackageConsumer, property LittleMonkeyGeneVersion=<version> (see ci.yml).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Every pack has a new version only on CI; keep restored packages local so a re-pack of the same version is picked up. -->
+    <RestorePackagesPath>$(MSBuildProjectDirectory)/obj/packages</RestorePackagesPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="LittleMonkeyGene.Core" VersionOverride="$(LittleMonkeyGeneVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+</Project>

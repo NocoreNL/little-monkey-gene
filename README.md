@@ -1,0 +1,41 @@
+# Little Monkey Gene
+
+[![CI](https://github.com/NocoreNL/little-monkey-gene/actions/workflows/ci.yml/badge.svg)](https://github.com/NocoreNL/little-monkey-gene/actions/workflows/ci.yml)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=NocoreNL_little-monkey-gene&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=NocoreNL_little-monkey-gene)
+
+Little Monkey Gene generates OData and GraphQL APIs from an Entity Framework Core model, as a successor to RESTier. It uses code generation instead of reflection: hooks that filter, authorize, validate and extend the pipeline are typed interfaces, wired up and checked at compile time by a source generator. A typed in-process API runs the same pipeline for code in the same process.
+
+The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey gene.
+
+**Status:** pre-release. The core pipeline, the generator and the in-process API exist; the OData and GraphQL endpoints do not yet. The API will change.
+
+## Install
+
+```bash
+dotnet add package LittleMonkeyGene.Core --prerelease
+```
+
+The package contains the source generator; there is nothing else to install.
+
+## Build and test
+
+Requires the .NET SDK from `global.json`.
+
+```bash
+dotnet build
+dotnet test
+```
+
+## Coverage
+
+```bash
+dotnet test --results-directory TestResults --coverage --coverage-output-format xml
+```
+
+## Releases
+
+Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`.
+
+## License
+
+MIT, see `LICENSE`.
