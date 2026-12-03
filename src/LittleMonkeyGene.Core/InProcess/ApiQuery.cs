@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace LittleMonkeyGene;
@@ -121,6 +122,37 @@ public sealed class ApiQuery<T>
     }
 
     /// <summary>
+    /// Continues the query at the related entity of a reference navigation: one row per parent that has a visible
+    /// related entity, duplicates kept, never <see langword="null"/>. The filters of the related entity apply at the
+    /// navigation's place, and its read authorization is part of the operation.
+    /// </summary>
+    /// <typeparam name="TChild">The entity type the navigation leads to.</typeparam>
+    /// <param name="navigation">A registered reference navigation read on the lambda's parameter, such as <c>o => o.Customer</c>.</param>
+    /// <returns>A new description over the related entities.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The lambda is not a registered reference navigation of <typeparamref name="T"/>, or the query already followed a navigation.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">The query is already ordered or paged.</exception>
+    public ApiQuery<TChild> Select<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(Expression<Func<T, TChild?>> navigation)
+        where TChild : class
+        => Hop<TChild>(navigation, collection: false, nameof(Select));
+
+    /// <summary>
+    /// Continues the query at the related entities of a collection navigation. The filters of the related entity
+    /// apply at the navigation's place, and its read authorization is part of the operation.
+    /// </summary>
+    /// <typeparam name="TChild">The entity type the navigation leads to.</typeparam>
+    /// <param name="navigation">A registered collection navigation read on the lambda's parameter, such as <c>o => o.Lines</c>.</param>
+    /// <returns>A new description over the related entities.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The lambda is not a registered collection navigation of <typeparamref name="T"/>, or the query already followed a navigation.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">The query is already ordered or paged.</exception>
+    public ApiQuery<TChild> SelectMany<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(Expression<Func<T, IEnumerable<TChild>>> navigation)
+        where TChild : class
+        => Hop<TChild>(navigation, collection: true, nameof(SelectMany));
+
+    /// <summary>
     /// Runs the query as one operation and returns the rows. The entities are not tracked.
     /// </summary>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
@@ -163,6 +195,53 @@ public sealed class ApiQuery<T>
     /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
     public Task<ApiResult<bool>> AnyAsync(CancellationToken cancellationToken = default)
         => RunAsync(first: false, QueryOperators.AnyAsync, cancellationToken);
+
+    private static NotSupportedException NotANavigation(LambdaExpression navigation, bool collection)
+        => new($"'{navigation}' is not supported: the lambda must read one registered {(collection ? "collection" : "reference")} navigation of {typeof(T).Name} on its parameter.");
+
+    private ApiQuery<TChild> Hop<TChild>(LambdaExpression navigation, bool collection, string method)
+        where TChild : class
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        var binding = FindNavigation(navigation, collection, typeof(TChild));
+        if (_source.Path.Count > 0)
+        {
+            throw new NotSupportedException($"'{navigation}' is not supported: one navigation hop is supported per query.");
+        }
+
+        if (_ordering.Length > 0 || IsPaged)
+        {
+            throw new InvalidOperationException($"{method} must come before ordering, Skip and Take.");
+        }
+
+        return new(_caller, new QuerySource<TChild>.Hop<T>(_source, _filters, binding));
+    }
+
+    private NavigationBinding FindNavigation(LambdaExpression navigation, bool collection, Type childType)
+    {
+        var body = navigation.Body;
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert } convert
+            && !convert.Operand.Type.IsValueType && body.Type.IsAssignableFrom(convert.Operand.Type))
+        {
+            // A collection property typed as a list is widened to IEnumerable<TChild>.
+            body = convert.Operand;
+        }
+
+        if (body is MemberExpression member && member.Expression == navigation.Parameters[0])
+        {
+            for (var type = typeof(T); type is not null; type = type.BaseType)
+            {
+                if (_caller.Model.FindNavigation(type, member.Member.Name) is { } binding)
+                {
+                    return binding.IsCollection == collection && binding.ChildType == childType
+                        ? binding
+                        : throw NotANavigation(navigation, collection);
+                }
+            }
+        }
+
+        throw NotANavigation(navigation, collection);
+    }
 
     private ApiQuery<T> Order<TKey>(Expression<Func<T, TKey>> key, bool descending, bool then, string method)
     {
@@ -218,7 +297,7 @@ public sealed class ApiQuery<T>
         bool first,
         CancellationToken cancellationToken)
     {
-        var query = await _source.BuildAsync(model, scope, cancellationToken).ConfigureAwait(false);
+        var query = await _source.BuildAsync(model, scope, session, cancellationToken).ConfigureAwait(false);
         foreach (var step in _filters.Concat(_ordering))
         {
             query = step.Apply(query, session, _source.Path);

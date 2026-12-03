@@ -7,6 +7,11 @@ namespace LittleMonkeyGene;
 internal interface IApiCaller
 {
     /// <summary>
+    /// Gets the hook table, so that a query description can check its navigations when it is written.
+    /// </summary>
+    ApiModel Model { get; }
+
+    /// <summary>
     /// Runs one operation in a new scope, as described on <see cref="OperationRunner{TContext}"/>.
     /// </summary>
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>

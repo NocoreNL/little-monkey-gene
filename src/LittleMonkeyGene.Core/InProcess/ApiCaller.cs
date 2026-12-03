@@ -24,6 +24,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         _values = values;
     }
 
+    /// <inheritdoc/>
+    ApiModel IApiCaller.Model => _runner.Model;
+
     /// <summary>
     /// Adds a value that caller context classes turn into scoped state, such as the current tenant. Only the value
     /// and its static type are recorded; the classes registered for <typeparamref name="TValue"/> run when an

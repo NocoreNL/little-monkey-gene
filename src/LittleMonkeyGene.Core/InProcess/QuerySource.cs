@@ -26,9 +26,14 @@ internal abstract class QuerySource<T>
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <param name="session">The operation's prepared guard session.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The query.</returns>
-    internal abstract ValueTask<IQueryable<T>> BuildAsync(ApiModel model, OperationScope scope, CancellationToken cancellationToken);
+    internal abstract ValueTask<IQueryable<T>> BuildAsync(
+        ApiModel model,
+        OperationScope scope,
+        GuardSession session,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// The entity set of <typeparamref name="T"/>, filtered at the root.
@@ -54,6 +59,7 @@ internal abstract class QuerySource<T>
         internal override async ValueTask<IQueryable<T>> BuildAsync(
             ApiModel model,
             OperationScope scope,
+            GuardSession session,
             CancellationToken cancellationToken)
         {
             var binding = model.FindEntity(typeof(T))
@@ -61,6 +67,61 @@ internal abstract class QuerySource<T>
             var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
             var query = QueryOperators.AsNoTracking((IQueryable<T>)binding.Query(scope.DbContext));
             return (IQueryable<T>)binding.ApplyFilters(query, filters);
+        }
+    }
+
+    /// <summary>
+    /// The entities reached through one navigation from a source of parents: the parents with their filters and
+    /// the caller's guarded <c>Where</c>s, then the navigation, then the filters of <typeparamref name="T"/> at the
+    /// navigation's place.
+    /// </summary>
+    /// <typeparam name="TParent">The entity type the navigation starts from.</typeparam>
+    /// <param name="parent">The source of the parents; never itself a hop.</param>
+    /// <param name="parentFilters">The caller's <c>Where</c>s over the parents.</param>
+    /// <param name="navigation">The registered navigation from <typeparamref name="TParent"/> to <typeparamref name="T"/>.</param>
+    internal sealed class Hop<TParent>(QuerySource<TParent> parent, QueryStep<TParent>[] parentFilters, NavigationBinding navigation)
+        : QuerySource<T>
+        where TParent : class
+    {
+        private readonly NavigationHop[] _path = [.. parent.Path, new NavigationHop(navigation.ParentType, navigation.Name)];
+
+        /// <inheritdoc/>
+        internal override IReadOnlyList<NavigationHop> Path => _path;
+
+        /// <inheritdoc/>
+        internal override Problem? Analyse(ApiModel model, GuardSession session)
+        {
+            if (parent.Analyse(model, session) is { } missing)
+            {
+                return missing;
+            }
+
+            foreach (var step in parentFilters)
+            {
+                session.Add(step.Lambda, parent.Path);
+            }
+
+            session.Touch(typeof(T));
+            return null;
+        }
+
+        /// <inheritdoc/>
+        internal override async ValueTask<IQueryable<T>> BuildAsync(
+            ApiModel model,
+            OperationScope scope,
+            GuardSession session,
+            CancellationToken cancellationToken)
+        {
+            var parents = await parent.BuildAsync(model, scope, session, cancellationToken).ConfigureAwait(false);
+            foreach (var step in parentFilters)
+            {
+                parents = step.Apply(parents, session, parent.Path);
+            }
+
+            var target = model.FindEntity(typeof(T))
+                ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
+            var filters = await target.CollectFiltersAsync(_path, Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+            return (IQueryable<T>)target.ApplyFilters(navigation.Navigate(parents), filters);
         }
     }
 }

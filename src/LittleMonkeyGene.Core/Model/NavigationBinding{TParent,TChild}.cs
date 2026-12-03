@@ -42,9 +42,11 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
     internal override IQueryable Navigate(IQueryable parents)
     {
         var source = (IQueryable<TParent>)parents;
+
+        // A missing reference is not an entity: parents without one contribute nothing.
         return _collection is not null
             ? QueryOperators.SelectMany(source, _collection)
-            : QueryOperators.Select(source, _reference!);
+            : QueryOperators.Where(QueryOperators.Select(source, _reference!), child => child != null);
     }
 
     internal override Expression FilterCollection(Expression collection, LambdaExpression filter)

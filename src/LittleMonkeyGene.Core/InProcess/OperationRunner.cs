@@ -19,6 +19,11 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     where TContext : DbContext
 {
     /// <summary>
+    /// Gets the hook table.
+    /// </summary>
+    internal ApiModel Model => model;
+
+    /// <summary>
     /// Runs one operation.
     /// </summary>
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>

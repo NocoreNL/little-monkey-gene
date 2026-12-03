@@ -15,6 +15,12 @@ internal abstract class NavigationBinding
 
     internal abstract bool IsCollection { get; }
 
+    /// <summary>
+    /// Follows the navigation from a query of parents: every child of a collection, or the related entity of a
+    /// reference, kept once per parent. A missing reference yields nothing, never <see langword="null"/>.
+    /// </summary>
+    /// <param name="parents">A query of the parent type.</param>
+    /// <returns>A query of the child type.</returns>
     internal abstract IQueryable Navigate(IQueryable parents);
 
     /// <summary>
