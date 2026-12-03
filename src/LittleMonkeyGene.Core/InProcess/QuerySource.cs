@@ -124,9 +124,13 @@ internal abstract class QuerySource<T>
             var targets = (IQueryable<T>)navigation.Navigate(parents);
 
             // The session's binding of T combined the filters over T, so the combined filter is a predicate over T.
-            return session.FiltersAt(typeof(T), _path) is Expression<Func<T, bool>> filter
-                ? QueryOperators.Where(targets, filter)
-                : targets;
+            return session.FiltersAt(typeof(T), _path) switch
+            {
+                null => targets,
+                Expression<Func<T, bool>> filter => QueryOperators.Where(targets, filter),
+                var other => throw new InvalidOperationException(
+                    $"The filter at '{typeof(T)}' is a {other.GetType()}, not a predicate over {typeof(T)}."),
+            };
         }
     }
 }
