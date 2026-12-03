@@ -1,0 +1,416 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Secures lambdas written by callers, such as the predicates of <c>Where</c> and the keys of <c>OrderBy</c>.
+/// Analysis checks a lambda against <see cref="LambdaGrammar"/> and lists the entity occurrences it reaches; it fails
+/// closed, so every shape it does not recognise throws <see cref="NotSupportedException"/>.
+/// </summary>
+internal static class GuardRewriter
+{
+    /// <summary>
+    /// Checks a lambda against the grammar and lists the entities it reaches through navigations.
+    /// </summary>
+    /// <param name="lambda">The caller's lambda. Its first parameter is the root entity.</param>
+    /// <param name="basePath">The place of the root entity in the request.</param>
+    /// <param name="model">The hook table, which says which navigations are registered.</param>
+    /// <param name="index">The index of the Entity Framework Core model.</param>
+    /// <returns>The distinct occurrences reached through navigations, in the order they appear; the root is not included.</returns>
+    /// <exception cref="NotSupportedException">The lambda contains an expression the grammar does not accept.</exception>
+    internal static IReadOnlyList<Occurrence> Analyse(
+        LambdaExpression lambda,
+        IReadOnlyList<NavigationHop> basePath,
+        ApiModel model,
+        EntityModelIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        ArgumentNullException.ThrowIfNull(basePath);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(index);
+        var analyser = new Analyser(model, index);
+        analyser.AnalyseRoot(lambda, basePath);
+        return analyser.Occurrences;
+    }
+
+    private static NotSupportedException Unsupported(Expression node, string reason)
+        => new($"'{node}' is not supported in a lambda passed to the API: {reason}.");
+
+    /// <summary>
+    /// Walks one lambda. Every node is checked before it is dispatched; node types without an accepting override throw.
+    /// </summary>
+    private sealed class Analyser(ApiModel model, EntityModelIndex index) : ExpressionVisitor
+    {
+        // The parameters of the lambdas being walked. An entity parameter maps to its place; any other to null.
+        private readonly Dictionary<ParameterExpression, IReadOnlyList<NavigationHop>?> _bound = [];
+
+        // The place of every accepted entity-valued node: bound parameters and registered navigations.
+        private readonly Dictionary<Expression, IReadOnlyList<NavigationHop>> _places = new(ReferenceEqualityComparer.Instance);
+
+        private readonly List<Occurrence> _occurrences = [];
+        private readonly HashSet<Occurrence> _seen = [];
+
+        // Whether the innermost lambda is a nested selector, whose body is not a predicate.
+        private bool _inSelector;
+
+        internal IReadOnlyList<Occurrence> Occurrences => _occurrences;
+
+        public override Expression? Visit(Expression? node)
+        {
+            if (node is null)
+            {
+                return null;
+            }
+
+            if (!LambdaGrammar.IsAcceptedNodeType(node.NodeType))
+            {
+                throw Unsupported(node, $"{node.NodeType} nodes are not accepted");
+            }
+
+            if (node.NodeType == ExpressionType.Lambda)
+            {
+                throw Unsupported(node, "a nested lambda is only accepted as an argument of an accepted Enumerable method");
+            }
+
+            if (LambdaGrammar.ReachesEntityData(node.Type, index) && node is not (ParameterExpression or MemberExpression))
+            {
+                throw Unsupported(node, "a value that carries entity data must be a lambda parameter or a registered navigation");
+            }
+
+            return base.Visit(node);
+        }
+
+        internal void AnalyseRoot(LambdaExpression lambda, IReadOnlyList<NavigationHop> basePath)
+        {
+            if (lambda.Parameters.Count == 0 || !index.IsEntity(lambda.Parameters[0].Type))
+            {
+                throw Unsupported(lambda, "its first parameter must be an entity");
+            }
+
+            var root = lambda.Parameters[0];
+            Bind(lambda, root, basePath, root.Type);
+            foreach (var parameter in lambda.Parameters.Skip(1))
+            {
+                Bind(lambda, parameter, place: null, element: null);
+            }
+
+            Visit(lambda.Body);
+        }
+
+        protected override Expression VisitParameter(ParameterExpression node)
+        {
+            if (!_bound.TryGetValue(node, out var place))
+            {
+                throw Unsupported(node, "the parameter is not bound by an enclosing lambda");
+            }
+
+            if (place is not null)
+            {
+                _places[node] = place;
+            }
+
+            return node;
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            var instance = node.Expression;
+            if (instance is not null && index.IsEntity(instance.Type))
+            {
+                return VisitEntityMember(node, instance);
+            }
+
+            if (LambdaGrammar.ReachesEntityData(node.Type, index))
+            {
+                throw Unsupported(node, "a value that carries entity data must be a lambda parameter or a registered navigation");
+            }
+
+            if (instance is not null && LambdaGrammar.ReachesEntityData(instance.Type, index))
+            {
+                throw Unsupported(node, "members of a collection of entities are not accepted; use an Enumerable method");
+            }
+
+            if (instance is null
+                ? LambdaGrammar.IsEfFunctions(node.Member) || LambdaGrammar.IsAcceptedDeclaringType(node.Member.DeclaringType)
+                : IsCapturedValue(instance) || LambdaGrammar.IsAcceptedDeclaringType(node.Member.DeclaringType))
+            {
+                Visit(instance);
+                return node;
+            }
+
+            throw Unsupported(node, $"members of {node.Member.DeclaringType?.Name} are not accepted");
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            var method = node.Method;
+            var isEnumerable = LambdaGrammar.IsEnumerableMethod(method);
+            if (!isEnumerable
+                && !LambdaGrammar.IsAcceptedDeclaringType(method.DeclaringType)
+                && !LambdaGrammar.IsSpanContains(method)
+                && !LambdaGrammar.IsArrayToSpan(method))
+            {
+                throw Unsupported(node, $"the method {method.DeclaringType?.Name}.{method.Name} is not accepted");
+            }
+
+            if (node.Object is not null && LambdaGrammar.ReachesEntityData(node.Object.Type, index))
+            {
+                throw Unsupported(node, "a method cannot be called on an entity or a collection of entities");
+            }
+
+            for (var i = 0; i < node.Arguments.Count; i++)
+            {
+                var argument = node.Arguments[i];
+                var refused = argument is LambdaExpression
+                    ? !isEnumerable
+                    : index.IsEntity(argument.Type) || (!(isEnumerable && i == 0) && LambdaGrammar.ReachesEntityData(argument.Type, index));
+                if (refused)
+                {
+                    throw Unsupported(node, $"'{argument}' cannot be passed to {method.Name}");
+                }
+            }
+
+            Visit(node.Object);
+            if (!isEnumerable)
+            {
+                Visit(node.Arguments);
+                return node;
+            }
+
+            var source = node.Arguments[0];
+            Visit(source);
+            IReadOnlyList<NavigationHop>? place = null;
+            if (index.IsEntitySequence(source.Type, out var element) && !_places.TryGetValue(source, out place))
+            {
+                throw Unsupported(source, "a collection of entities must be a registered navigation");
+            }
+
+            foreach (var argument in node.Arguments.Skip(1))
+            {
+                if (argument is LambdaExpression lambda)
+                {
+                    VisitNested(lambda, place, element);
+                }
+                else
+                {
+                    Visit(argument);
+                }
+            }
+
+            return node;
+        }
+
+        protected override Expression VisitUnary(UnaryExpression node)
+        {
+            if (node.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked
+                && (LambdaGrammar.ReachesEntityData(node.Operand.Type, index) || LambdaGrammar.ReachesEntityData(node.Type, index)))
+            {
+                throw Unsupported(node, "conversions of entities are not accepted");
+            }
+
+            if (node.Method is not null && !LambdaGrammar.IsAcceptedDeclaringType(node.Method.DeclaringType))
+            {
+                throw Unsupported(node, $"the operator {node.Method.DeclaringType?.Name}.{node.Method.Name} is not accepted");
+            }
+
+            Visit(node.Operand);
+            return node;
+        }
+
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            if (node.Conversion is not null)
+            {
+                throw Unsupported(node, "a coalesce with a conversion is not accepted");
+            }
+
+            if (node.Method is not null && !LambdaGrammar.IsAcceptedDeclaringType(node.Method.DeclaringType))
+            {
+                throw Unsupported(node, $"the operator {node.Method.DeclaringType?.Name}.{node.Method.Name} is not accepted");
+            }
+
+            var leftIsEntity = LambdaGrammar.ReachesEntityData(node.Left.Type, index);
+            var rightIsEntity = LambdaGrammar.ReachesEntityData(node.Right.Type, index);
+            if (!leftIsEntity && !rightIsEntity)
+            {
+                Visit(node.Left);
+                Visit(node.Right);
+                return node;
+            }
+
+            // An entity may only be compared with null; the null constant is not visited, since its type is the entity's.
+            if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual)
+            {
+                if (leftIsEntity && IsNull(node.Right))
+                {
+                    Visit(node.Left);
+                    return node;
+                }
+
+                if (rightIsEntity && IsNull(node.Left))
+                {
+                    Visit(node.Right);
+                    return node;
+                }
+            }
+
+            throw Unsupported(node, "an entity can only be compared with null");
+        }
+
+        protected override Expression VisitLambda<T>(Expression<T> node)
+            => throw Unsupported(node, "a nested lambda is only accepted as an argument of an accepted Enumerable method");
+
+        protected override Expression VisitExtension(Expression node) => throw Unsupported(node, "extension nodes are not accepted");
+
+        protected override Expression VisitInvocation(InvocationExpression node) => throw Unsupported(node, "invocations are not accepted");
+
+        protected override Expression VisitBlock(BlockExpression node) => throw Unsupported(node, "blocks are not accepted");
+
+        protected override Expression VisitDynamic(DynamicExpression node) => throw Unsupported(node, "dynamic operations are not accepted");
+
+        protected override Expression VisitGoto(GotoExpression node) => throw Unsupported(node, "jumps are not accepted");
+
+        protected override Expression VisitLabel(LabelExpression node) => throw Unsupported(node, "labels are not accepted");
+
+        protected override Expression VisitLoop(LoopExpression node) => throw Unsupported(node, "loops are not accepted");
+
+        protected override Expression VisitSwitch(SwitchExpression node) => throw Unsupported(node, "switches are not accepted");
+
+        protected override Expression VisitTry(TryExpression node) => throw Unsupported(node, "try blocks are not accepted");
+
+        protected override Expression VisitIndex(IndexExpression node) => throw Unsupported(node, "indexers are not accepted");
+
+        protected override Expression VisitNew(NewExpression node) => throw Unsupported(node, "object creation is not accepted");
+
+        protected override Expression VisitNewArray(NewArrayExpression node) => throw Unsupported(node, "array creation is not accepted");
+
+        protected override Expression VisitMemberInit(MemberInitExpression node) => throw Unsupported(node, "object initializers are not accepted");
+
+        protected override Expression VisitListInit(ListInitExpression node) => throw Unsupported(node, "collection initializers are not accepted");
+
+        protected override Expression VisitTypeBinary(TypeBinaryExpression node) => throw Unsupported(node, "type tests are not accepted");
+
+        protected override Expression VisitRuntimeVariables(RuntimeVariablesExpression node) => throw Unsupported(node, "runtime variables are not accepted");
+
+        /// <summary>
+        /// Decides whether an expression is a value the caller captured: a constant, or members read from one.
+        /// </summary>
+        private static bool IsCapturedValue(Expression expression)
+            => expression is ConstantExpression
+                || (expression is MemberExpression { Expression: { } inner } && IsCapturedValue(inner));
+
+        private static bool IsNull(Expression expression) => expression is ConstantExpression { Value: null };
+
+        /// <summary>
+        /// Accepts a mapped property of an entity, or a registered navigation, which adds an occurrence one hop further.
+        /// </summary>
+        private MemberExpression VisitEntityMember(MemberExpression node, Expression instance)
+        {
+            Visit(instance);
+            switch (index.Classify(instance.Type, node.Member))
+            {
+                case MemberKind.Property when !LambdaGrammar.ReachesEntityData(node.Type, index):
+                    return node;
+                case MemberKind.Navigation:
+                    break;
+                default:
+                    throw Unsupported(node, $"{node.Member.Name} is not a mapped property or navigation of {instance.Type.Name}");
+            }
+
+            var binding = FindBinding(instance.Type, node.Member.Name)
+                ?? throw Unsupported(node, $"the navigation {instance.Type.Name}.{node.Member.Name} is not registered in the API model");
+            var target = binding.IsCollection
+                ? (index.IsEntitySequence(node.Type, out var element) ? element : null)
+                : node.Type;
+            if (target != binding.ChildType)
+            {
+                throw Unsupported(node, $"the navigation does not lead to {binding.ChildType.Name} as registered");
+            }
+
+            if (!binding.IsCollection && _inSelector)
+            {
+                throw Unsupported(node, "a selector inside a lambda cannot follow a reference navigation");
+            }
+
+            if (!_places.TryGetValue(instance, out var parentPlace))
+            {
+                throw Unsupported(instance, "a navigation must start at a lambda parameter or another navigation");
+            }
+
+            IReadOnlyList<NavigationHop> place = [.. parentPlace, new NavigationHop(binding.ParentType, binding.Name)];
+            _places[node] = place;
+            var occurrence = new Occurrence(binding.ChildType, place);
+            if (_seen.Add(occurrence))
+            {
+                _occurrences.Add(occurrence);
+            }
+
+            return node;
+        }
+
+        /// <summary>
+        /// Finds the registered navigation for a member read on an entity type. A navigation declared on a base
+        /// entity can be registered on the base or on the derived type; the most derived registration wins.
+        /// </summary>
+        private NavigationBinding? FindBinding(Type entityType, string name)
+        {
+            for (var current = entityType; current is not null; current = current.BaseType)
+            {
+                if (model.FindNavigation(current, name) is { } binding)
+                {
+                    return binding;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Walks a lambda passed to an Enumerable method. Its entity parameter stands for the elements of the source
+        /// collection, so it is bound at the collection's place.
+        /// </summary>
+        private void VisitNested(LambdaExpression lambda, IReadOnlyList<NavigationHop>? place, Type? element)
+        {
+            foreach (var parameter in lambda.Parameters)
+            {
+                Bind(lambda, parameter, place, element);
+            }
+
+            var outer = _inSelector;
+            _inSelector = lambda.ReturnType != typeof(bool);
+            Visit(lambda.Body);
+            _inSelector = outer;
+            foreach (var parameter in lambda.Parameters)
+            {
+                _bound.Remove(parameter);
+            }
+        }
+
+        /// <summary>
+        /// Binds a parameter of a lambda: an entity parameter at the place of the collection it iterates, any other
+        /// parameter without a place. A parameter that is already bound by an enclosing lambda is refused.
+        /// </summary>
+        private void Bind(LambdaExpression lambda, ParameterExpression parameter, IReadOnlyList<NavigationHop>? place, Type? element)
+        {
+            IReadOnlyList<NavigationHop>? bound = null;
+            if (index.IsEntity(parameter.Type))
+            {
+                if (place is null || parameter.Type != element)
+                {
+                    throw Unsupported(lambda, $"the parameter {parameter.Name} does not iterate a registered collection navigation");
+                }
+
+                bound = place;
+            }
+            else if (LambdaGrammar.ReachesEntityData(parameter.Type, index))
+            {
+                throw Unsupported(lambda, $"the parameter {parameter.Name} carries entity data");
+            }
+
+            if (!_bound.TryAdd(parameter, bound))
+            {
+                throw Unsupported(lambda, $"the parameter {parameter.Name} is already bound by an enclosing lambda");
+            }
+        }
+    }
+}
