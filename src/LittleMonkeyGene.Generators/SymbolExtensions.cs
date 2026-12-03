@@ -33,6 +33,40 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Lists the value types a type implements <c>ICallerContext</c> for.
+    /// </summary>
+    internal static IEnumerable<ITypeSymbol> CallerContextValues(this INamedTypeSymbol type)
+    {
+        foreach (var candidate in type.AllInterfaces)
+        {
+            if (candidate.IsCoreInterface() && candidate.Name == KnownNames.CallerContext)
+            {
+                yield return candidate.TypeArguments[0];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells whether the generator registers a type as a caller context class: a concrete, non-generic class that
+    /// generated code can name and that implements <c>ICallerContext</c>.
+    /// </summary>
+    internal static bool IsRegistrableCallerContext(this INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Class
+            && !type.IsAbstract
+            && !type.IsStatic
+            && !type.IsOpenGeneric()
+            && type.IsAccessibleFromAssembly()
+            && type.CallerContextValues().Any();
+
+    /// <summary>
+    /// Tells whether a type is marked with the core library's <c>OptionalCallerContext</c> attribute.
+    /// </summary>
+    internal static bool IsOptionalCallerContext(this INamedTypeSymbol type)
+        => type.GetAttributes().Any(static a =>
+            a.AttributeClass is { Name: KnownNames.OptionalCallerContextAttribute } attributeClass
+            && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace);
+
+    /// <summary>
     /// Lists the entity types for which a type declares a scope through <c>IScoped</c>.
     /// </summary>
     internal static IEnumerable<ITypeSymbol> ScopedFor(this INamedTypeSymbol type)
@@ -61,6 +95,32 @@ internal static class SymbolExtensions
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Tells whether a type, the types it is nested in and its type arguments are all public.
+    /// </summary>
+    internal static bool IsPublicEverywhere(this ITypeSymbol type)
+    {
+        switch (type)
+        {
+            case IArrayTypeSymbol array:
+                return array.ElementType.IsPublicEverywhere();
+            case IPointerTypeSymbol pointer:
+                return pointer.PointedAtType.IsPublicEverywhere();
+            case INamedTypeSymbol named:
+                for (INamedTypeSymbol? current = named; current is not null; current = current.ContainingType)
+                {
+                    if (current.DeclaredAccessibility != Accessibility.Public)
+                    {
+                        return false;
+                    }
+                }
+
+                return named.TypeArguments.All(static a => a.IsPublicEverywhere());
+            default:
+                return true;
+        }
     }
 
     /// <summary>

@@ -13,7 +13,7 @@ internal static class BaseFilterAdapter
     {
         var parameter = Expression.Parameter(typeof(T), predicate.Parameters[0].Name);
         var replacement = Expression.Convert(parameter, typeof(TBase));
-        var body = new ReplaceParameter(predicate.Parameters[0], replacement).Visit(predicate.Body);
+        var body = new ParameterReplacer(predicate.Parameters[0], replacement).Visit(predicate.Body);
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
 
@@ -27,15 +27,9 @@ internal static class BaseFilterAdapter
     {
         var parameter = Expression.Parameter(typeof(T), predicate.Parameters[0].Name);
         var replacement = Expression.Convert(parameter, typeof(TDerived));
-        var body = new ReplaceParameter(predicate.Parameters[0], replacement).Visit(predicate.Body);
+        var body = new ParameterReplacer(predicate.Parameters[0], replacement).Visit(predicate.Body);
         return Expression.Lambda<Func<T, bool>>(
             Expression.OrElse(Expression.Not(Expression.TypeIs(parameter, typeof(TDerived))), body),
             parameter);
-    }
-
-    private sealed class ReplaceParameter(ParameterExpression from, Expression to) : ExpressionVisitor
-    {
-        protected override Expression VisitParameter(ParameterExpression node)
-            => node == from ? to : base.VisitParameter(node);
     }
 }

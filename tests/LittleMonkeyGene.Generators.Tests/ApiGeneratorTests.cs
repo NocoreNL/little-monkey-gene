@@ -8,6 +8,8 @@ public class ApiGeneratorTests
 {
     private const string Filter = "public Expression<Func<Product, bool>> Filter(ReadContext context) => p => true;";
     private const string AsyncFilter = "public ValueTask<Expression<Func<Product, bool>>> FilterAsync(ReadContext context) => new(p => true);";
+    private const string Tenant = "public sealed record Tenant(int Id);";
+    private const string Apply = "public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;";
     private const string Scope = "public static void Scope(FilterScope<Product> scope) => scope.AtRoot();";
 
     [Fact]
@@ -310,4 +312,191 @@ public class ApiGeneratorTests
             reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
             "an edit that does not change the model must not re-run emission");
     }
+
+    [Fact]
+    public void Caller_context_is_registered()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.TenantContext>()");
+        run.Single.Should().Contain("TryAddScoped<global::Shop.TenantContext>(services)");
+        run.Single.Should().Contain("AddInProcessApi<global::Shop.ShopContext>(services)");
+    }
+
+    [Fact]
+    public void Optional_caller_context_passes_the_flag()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " [OptionalCallerContext] public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.TenantContext>(optional: true)");
+    }
+
+    [Fact]
+    public void Class_with_two_value_types_is_registered_per_type_and_once_as_service()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public sealed record Region(int Id); public sealed class Both : ICallerContext<Tenant>, ICallerContext<Region> { " + Apply + " public ValueTask Apply(Region value, System.Threading.CancellationToken cancellationToken) => default; } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Region, global::Shop.Both>()");
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.Both>()");
+        run.Single.IndexOf("TryAddScoped<global::Shop.Both>", StringComparison.Ordinal)
+            .Should().Be(run.Single.LastIndexOf("TryAddScoped<global::Shop.Both>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Abstract_caller_context_is_not_registered()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public abstract class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("TenantContext");
+    }
+
+    [Fact]
+    public void Adding_an_unrelated_class_keeps_the_output_cached()
+    {
+        var first = Run(Model, "namespace Shop { " + Tenant + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        var edited = first.Output.AddSyntaxTrees(CSharpSyntaxTree.ParseText("class Unrelated : System.IDisposable { public void Dispose() { } }", cancellationToken: TestContext.Current.CancellationToken));
+        var second = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        var reasons = second.Results.Single().TrackedOutputSteps
+            .SelectMany(step => step.Value)
+            .SelectMany(step => step.Outputs)
+            .Select(output => output.Reason)
+            .ToArray();
+        reasons.Should().NotBeEmpty();
+        reasons.Should().OnlyContain(
+            reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
+            "an unrelated class must not re-run emission");
+    }
+
+    [Fact]
+    public void For_overload_is_emitted_per_value_type()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public sealed record Region(int Id); " + Caller("TenantContext", "Tenant") + Caller("RegionContext", "Region") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("public static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(this global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> caller, global::Shop.Tenant value)");
+        run.Single.Should().Contain("caller, global::Shop.Region value)");
+        run.Single.IndexOf("global::Shop.Region value", StringComparison.Ordinal).Should().BeLessThan(run.Single.IndexOf("global::Shop.Tenant value", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void No_for_overload_for_claims_principal()
+    {
+        var run = Run(Model, "namespace Shop { " + Caller("PrincipalContext", "System.Security.Claims.ClaimsPrincipal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::System.Security.Claims.ClaimsPrincipal, global::Shop.PrincipalContext>()");
+        run.Single.Should().NotContain(" For(this");
+    }
+
+    [Fact]
+    public void Internal_value_type_gives_internal_overload()
+    {
+        var run = Run(Model, "namespace Shop { internal sealed record Secret(int Id); " + Caller("SecretContext", "Secret", "internal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
+    }
+
+    [Fact]
+    public void Nested_value_type_in_other_namespace_compiles()
+    {
+        var run = Run(Model, "namespace Other { public static class Outer { public sealed record Inner(int Id); } } namespace Shop { " + Caller("InnerContext", "Other.Outer.Inner") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("global::Other.Outer.Inner value)");
+    }
+
+    [Fact]
+    public void Two_classes_for_one_value_type_give_one_overload()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + Caller("A", "Tenant") + Caller("B", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Split("global::Shop.Tenant value)").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void For_with_a_value_without_class_does_not_compile()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " public static class User { public static void Use(IApi<ShopContext> api) { api.For(new System.Security.Claims.ClaimsPrincipal()).For(42); } } }");
+        run.Problems.Should().Contain(p => p.Contains("CS1503") || p.Contains("CS1929"));
+    }
+
+    [Fact]
+    public void Same_named_attribute_in_another_namespace_is_ignored()
+    {
+        var run = Run(Model, "namespace Other { public sealed class OptionalCallerContextAttribute : System.Attribute { } } namespace Shop { " + Tenant + " [Other.OptionalCallerContext] public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.TenantContext>()");
+        run.Single.Should().NotContain("optional: true");
+    }
+
+    [Fact]
+    public void Hook_and_caller_context_is_registered_once_as_service()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + " public sealed class Both : ICallerContext<Tenant>, IFilter<Product> { " + Apply + " " + Filter + " } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Tenant, global::Shop.Both>()");
+        run.Single.Should().Contain(".Filter<global::Shop.Both>()");
+        run.Single.IndexOf("TryAddScoped<global::Shop.Both>", StringComparison.Ordinal)
+            .Should().Be(run.Single.LastIndexOf("TryAddScoped<global::Shop.Both>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Generic_value_type_gets_valid_doc_comment()
+    {
+        var run = Run(Model, "namespace Shop { public sealed class ListContext : ICallerContext<IReadOnlyList<int>> { public ValueTask Apply(IReadOnlyList<int> value, System.Threading.CancellationToken cancellationToken) => default; } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("<c>global::System.Collections.Generic.IReadOnlyList&lt;int&gt;</c>");
+        run.Single.Should().NotContain("cref=\"global::System.Collections.Generic.IReadOnlyList");
+        run.Single.Should().Contain("For(this global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> caller, global::System.Collections.Generic.IReadOnlyList<int> value)");
+    }
+
+    [Fact]
+    public void Public_value_type_with_internal_context_gives_internal_overload()
+    {
+        var run = Run(Model.Replace("public class ShopContext", "internal class ShopContext"), "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
+    }
+
+    [Fact]
+    public void Value_type_with_non_public_type_argument_gives_internal_overload()
+    {
+        var run = Run(Model, "namespace Shop { internal sealed record Secret(int Id); " + Caller("SecretsContext", "List<Secret>", "internal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
+    }
+
+    [Fact]
+    public void Obsolete_caller_context_does_not_break_the_generated_file()
+    {
+        var run = Run(Model, "namespace Shop { [System.Obsolete] public sealed record Old(int Id); [System.Obsolete] " + Caller("OldContext", "Old") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("#pragma warning disable CS0612, CS0618");
+    }
+
+    [Fact]
+    public void Obsolete_hook_does_not_break_the_generated_file()
+    {
+        var run = Run(Model, "namespace Shop { [System.Obsolete] public sealed class OldHook : IFilter<Product> { " + Filter + " } }");
+        run.Problems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Claims_principal_derived_value_type_gets_no_for_overload_but_stays_registered()
+    {
+        var run = Run(Model, "namespace Shop { public class Admin : System.Security.Claims.ClaimsPrincipal { } " + Caller("AdminContext", "Admin") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Admin, global::Shop.AdminContext>()");
+        run.Single.Should().NotContain("For(this");
+    }
+
+    [Fact]
+    public void Generated_documentation_has_no_cref_or_markup_problems()
+    {
+        var run = RunDiagnosingDocumentation(
+            Model,
+            "namespace Shop { " + Tenant + " " + Caller("TenantContext", "Tenant") + " " + Caller("ListContext", "IReadOnlyList<int>") + " }");
+        run.Single.Should().Contain("<c>global::System.Collections.Generic.IReadOnlyList&lt;int&gt;</c>");
+        run.Problems.Where(p => p.Contains("CS1570") || p.Contains("CS1574") || p.Contains("CS1584")).Should().BeEmpty();
+    }
+
+    private static string Caller(string name, string value, string access = "public")
+        => access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";
 }

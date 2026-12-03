@@ -2,7 +2,7 @@ using System.Linq.Expressions;
 
 namespace LittleMonkeyGene.EndToEnd.Tests;
 
-public sealed class TenantFilter(ICurrentTenant tenant) : IFilter<ITenantOwned>
+public sealed class TenantFilter(CurrentTenant tenant) : IFilter<ITenantOwned>
 {
     public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context)
         => e => e.TenantId == tenant.Id;

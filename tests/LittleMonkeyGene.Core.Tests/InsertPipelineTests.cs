@@ -150,6 +150,24 @@ public sealed class InsertPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Item_with_related_entity_is_rejected()
+    {
+        var tracked = -1;
+
+        var result = await Insert(
+            p => p.BeforeInsert<RecBefore>(),
+            new Product { Name = "Nail", Price = 1, TenantId = 1, Category = new Category { Name = "Tools" } },
+            inspect: c => tracked = c.ChangeTracker.Entries().Count());
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        result.Problem.Message.Should().Be(
+            "An item for 'Products' must not carry related entities; set the foreign key instead (navigation 'Category').");
+        tracked.Should().Be(0);
+        Stored().Should().BeEmpty();
+        _recorder.Events.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Unknown_set_is_not_found()
     {
         var result = await Insert(_ => { }, set: "Nope");
@@ -210,7 +228,8 @@ public sealed class InsertPipelineTests : IDisposable
         object? item = null,
         string set = "Products",
         bool retrying = false,
-        RecordingLogger<ApiPipeline>? logger = null)
+        RecordingLogger<ApiPipeline>? logger = null,
+        Action<ShopContext>? inspect = null)
     {
         var model = new ApiModelBuilder()
             .Entity<Category>("Categories", _ => { })
@@ -231,6 +250,8 @@ public sealed class InsertPipelineTests : IDisposable
         await using var context = _db.NewContext(retrying: retrying);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         item ??= new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 };
-        return await new ApiPipeline(model, logger).InsertAsync(set, item, operation, TestContext.Current.CancellationToken);
+        var result = await new ApiPipeline(model, logger).InsertAsync(set, item, operation, TestContext.Current.CancellationToken);
+        inspect?.Invoke(context);
+        return result;
     }
 }

@@ -1,0 +1,268 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <content>
+/// The rewrite half: places the filters of every entity a predicate reaches inside the predicate.
+/// </content>
+internal static partial class GuardRewriter
+{
+    /// <summary>
+    /// Secures a predicate: analyses it, then places the filters of every navigated entity inside it, at the
+    /// navigation. A collection navigation is restricted to its visible elements. A reference is null-tolerant: a
+    /// missing reference keeps Entity Framework's null semantics; a hidden one reads as null in a null check placed
+    /// directly in predicate position, and makes any other condition that reads it false (true under negation).
+    /// </summary>
+    /// <typeparam name="TDelegate">The delegate type of the predicate.</typeparam>
+    /// <param name="lambda">The caller's predicate. Its first parameter is the root entity.</param>
+    /// <param name="basePath">The place of the root entity in the request.</param>
+    /// <param name="model">The hook table, which says which navigations are registered.</param>
+    /// <param name="index">The index of the Entity Framework Core model.</param>
+    /// <param name="filtersAt">Gives the combined filter of an entity type at a place, or <see langword="null"/> when it has none.</param>
+    /// <returns>The guarded predicate, with the caller's parameters.</returns>
+    /// <exception cref="NotSupportedException">The lambda contains an expression the grammar does not accept, or it is not a predicate.</exception>
+    internal static Expression<TDelegate> Guard<TDelegate>(
+        Expression<TDelegate> lambda,
+        IReadOnlyList<NavigationHop> basePath,
+        ApiModel model,
+        EntityModelIndex index,
+        Func<Type, IReadOnlyList<NavigationHop>, LambdaExpression?> filtersAt)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        ArgumentNullException.ThrowIfNull(basePath);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(filtersAt);
+        if (lambda.ReturnType != typeof(bool))
+        {
+            throw Unsupported(lambda, "only a predicate, which returns bool, can be guarded");
+        }
+
+        var analyser = new Analyser(model, index);
+        analyser.AnalyseRoot(lambda, basePath);
+        var body = new Rewriter(analyser, filtersAt).Predicate(lambda.Body);
+        return lambda.Update(body, lambda.Parameters);
+    }
+
+    /// <summary>
+    /// Secures an ordering key: analyses it, restricts every collection navigation in it to its visible elements,
+    /// and states when the references it reads are visible. The references themselves are left in the body;
+    /// <see cref="GuardedKey.Rank"/> ranks rows with a hidden reference last and <see cref="GuardedKey.KeyBody"/>
+    /// replaces their key by the default, so that a hidden value never decides a position.
+    /// </summary>
+    /// <param name="key">The caller's key. Its first parameter is the root entity.</param>
+    /// <param name="basePath">The place of the root entity in the request.</param>
+    /// <param name="model">The hook table, which says which navigations are registered.</param>
+    /// <param name="index">The index of the Entity Framework Core model.</param>
+    /// <param name="filtersAt">Gives the combined filter of an entity type at a place, or <see langword="null"/> when it has none.</param>
+    /// <returns>The key's guarded body, without a top-level conversion, and the visibility of its references.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The lambda contains an expression the grammar does not accept, or its body is an entity or a sequence rather than a single value.
+    /// </exception>
+    internal static GuardedKey GuardKey(
+        LambdaExpression key,
+        IReadOnlyList<NavigationHop> basePath,
+        ApiModel model,
+        EntityModelIndex index,
+        Func<Type, IReadOnlyList<NavigationHop>, LambdaExpression?> filtersAt)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(basePath);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(filtersAt);
+        var analyser = new Analyser(model, index);
+        analyser.AnalyseRoot(key, basePath);
+
+        // Also checked when the key is added to the session; repeated here so that no key is guarded without it.
+        var body = KeyBody(key, index);
+        ThrowIfNotSingleValue(key, body, index);
+
+        return new Rewriter(analyser, filtersAt).Key(body);
+    }
+
+    /// <summary>
+    /// Rewrites an analysed lambda. Only the caller's nodes are visited: inserted filter bodies are never rewritten again.
+    /// </summary>
+    private sealed class Rewriter(Analyser analysis, Func<Type, IReadOnlyList<NavigationHop>, LambdaExpression?> filtersAt)
+        : ExpressionVisitor
+    {
+        // The reference navigations read in the atom being rewritten, outermost first; null inside a selector.
+        private List<MemberExpression>? _references;
+
+        /// <summary>
+        /// Rewrites a boolean expression in predicate position. <c>&amp;&amp;</c>, <c>||</c> and <c>!</c> compose;
+        /// a null check on a reference gets its own rule; every other node is an atom.
+        /// </summary>
+        internal Expression Predicate(Expression node)
+        {
+            switch (node)
+            {
+                case BinaryExpression { NodeType: ExpressionType.AndAlso or ExpressionType.OrElse, Method: null } binary
+                    when binary.Type == typeof(bool):
+                    return binary.Update(Predicate(binary.Left), binary.Conversion, Predicate(binary.Right));
+                case UnaryExpression { NodeType: ExpressionType.Not, Method: null } not when not.Type == typeof(bool):
+                    return not.Update(Predicate(not.Operand));
+                case BinaryExpression { NodeType: ExpressionType.Equal or ExpressionType.NotEqual } binary
+                    when NullCheckedEntity(binary) is { } checkedEntity:
+                    return NullCheck(binary, checkedEntity);
+                default:
+                    return Atom(node);
+            }
+        }
+
+        /// <summary>
+        /// Rewrites the body of an ordering key: collections are filtered, and the guards of the references read
+        /// outside nested lambdas are returned instead of being placed in the body.
+        /// </summary>
+        internal GuardedKey Key(Expression body)
+        {
+            var (rewritten, references) = Collecting(body);
+            return new GuardedKey(rewritten, Guards(references));
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            var binding = analysis.NavigationOf(node);
+            if (binding is null)
+            {
+                return base.VisitMember(node);
+            }
+
+            if (binding.IsCollection)
+            {
+                // Restricted at the navigation itself, before whatever consumes it is rebuilt.
+                var collection = base.VisitMember(node);
+                var filter = filtersAt(binding.ChildType, analysis.PlaceOf(node));
+                return filter is null ? collection : binding.FilterCollection(collection, filter);
+            }
+
+            if (_references is null)
+            {
+                throw Unsupported(node, "a reference navigation can only be read inside a predicate");
+            }
+
+            // The instance is visited first, so the hops of a chain are listed outermost first.
+            var visited = base.VisitMember(node);
+            _references.Add(node);
+            return visited;
+        }
+
+        protected override Expression VisitLambda<T>(Expression<T> node)
+        {
+            // A nested predicate is a predicate of its own; a nested selector has no atom to guard.
+            var outer = _references;
+            _references = null;
+            var body = node.ReturnType == typeof(bool) ? Predicate(node.Body) : Visit(node.Body);
+            _references = outer;
+            return node.Update(body, node.Parameters);
+        }
+
+        private static Expression? And(Expression? left, Expression? right)
+            => left is null ? right : right is null ? left : Expression.AndAlso(left, right);
+
+        private static Expression? Or(Expression? left, Expression? right)
+            => left is null ? right : right is null ? left : Expression.OrElse(left, right);
+
+        private static Expression? Not(Expression? operand) => operand is null ? null : Expression.Not(operand);
+
+        /// <summary>
+        /// Rewrites an atom and puts the guards of the references it reads in front of it.
+        /// </summary>
+        private Expression Atom(Expression node)
+        {
+            var (rewritten, references) = Collecting(node);
+            return And(Guards(references), rewritten)!;
+        }
+
+        /// <summary>
+        /// Rewrites a node and lists the reference navigations it reads outside nested lambdas, outermost first.
+        /// </summary>
+        private (Expression Rewritten, List<MemberExpression> References) Collecting(Expression node)
+        {
+            var outer = _references;
+            _references = [];
+            var rewritten = Visit(node);
+            var references = _references;
+            _references = outer;
+            return (rewritten, references);
+        }
+
+        /// <summary>
+        /// Rewrites <c>chain == null</c> to <c>!guards(prefix) || chain == null || !filters(last)</c>, and
+        /// <c>chain != null</c> to <c>guards(prefix) &amp;&amp; chain != null &amp;&amp; filters(last)</c>, where
+        /// <c>last</c> is the last navigation of the chain and <c>prefix</c> the ones before it. Owned references at
+        /// the end of the chain are part of their owner: a hidden owner makes them read as null too.
+        /// </summary>
+        private Expression NullCheck(BinaryExpression node, Expression chain)
+        {
+            var owner = chain;
+            while (owner is MemberExpression { Expression: { } instance } owned && analysis.IsOwnedReference(owned))
+            {
+                owner = instance;
+            }
+
+            var hops = new List<MemberExpression>();
+            for (var current = owner; current is MemberExpression member && analysis.NavigationOf(member) is not null; current = member.Expression)
+            {
+                hops.Insert(0, member);
+            }
+
+            if (hops.Count == 0)
+            {
+                // A bound parameter: its own filters are applied where it is bound, not here.
+                return node;
+            }
+
+            var prefix = Guards(hops.Take(hops.Count - 1));
+            var filters = Filters(hops[^1]);
+            return node.NodeType == ExpressionType.Equal
+                ? Or(Or(Not(prefix), node), Not(filters))!
+                : And(And(prefix, node), filters)!;
+        }
+
+        /// <summary>
+        /// Finds the entity side of a comparison of an entity with <see langword="null"/>.
+        /// </summary>
+        private Expression? NullCheckedEntity(BinaryExpression node)
+        {
+            if (IsNull(node.Right) && analysis.Index.IsEntity(node.Left.Type))
+            {
+                return node.Left;
+            }
+
+            return IsNull(node.Left) && analysis.Index.IsEntity(node.Right.Type) ? node.Right : null;
+        }
+
+        /// <summary>
+        /// ANDs the guards of references, once per place, in the order given. <see langword="null"/> when none has filters.
+        /// </summary>
+        private Expression? Guards(IEnumerable<MemberExpression> references)
+        {
+            Expression? guards = null;
+            var seen = new HashSet<Occurrence>();
+            foreach (var reference in references)
+            {
+                var occurrence = new Occurrence(analysis.NavigationOf(reference)!.ChildType, analysis.PlaceOf(reference));
+                if (seen.Add(occurrence) && Filters(reference) is { } filters)
+                {
+                    // guard(r) is r == null || filters(r): a missing reference keeps EF's own null semantics in the
+                    // atom; only a hidden one makes the atom false.
+                    guards = And(guards, Expression.OrElse(Expression.Equal(reference, Expression.Constant(null, reference.Type)), filters));
+                }
+            }
+
+            return guards;
+        }
+
+        /// <summary>
+        /// Inlines the filters of a reference: the filter body with its parameter replaced by the reference.
+        /// </summary>
+        private Expression? Filters(MemberExpression reference)
+        {
+            var binding = analysis.NavigationOf(reference)!;
+            var filter = filtersAt(binding.ChildType, analysis.PlaceOf(reference));
+            return filter is null ? null : ParameterReplacer.Inline(filter, reference);
+        }
+    }
+}

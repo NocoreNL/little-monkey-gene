@@ -115,13 +115,22 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                 null);
         }
 
+        var db = scope.DbContext;
+        if (FindRelatedEntity(db, entity) is { } navigation)
+        {
+            return new WriteResult(
+                new Problem(
+                    ProblemKind.Invalid,
+                    $"An item for '{SetName}' must not carry related entities; set the foreign key instead (navigation '{navigation}')."),
+                null);
+        }
+
         var denied = await AuthorizeAsync(Operation.Insert, scope, cancellationToken).ConfigureAwait(false);
         if (denied is not null)
         {
             return new WriteResult(denied, null);
         }
 
-        var db = scope.DbContext;
         var context = new WriteContext<T>
         {
             User = scope.User,
@@ -200,8 +209,76 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return query;
     }
 
+    internal override LambdaExpression? CombineFilters(object predicates)
+    {
+        var list = (List<Expression<Func<T, bool>>>)predicates;
+        if (list.Count <= 1)
+        {
+            return list.Count == 0 ? null : list[0];
+        }
+
+        // Every predicate is kept and joined with AND over one shared parameter; none can replace another.
+        var parameter = list[0].Parameters[0];
+        var body = list[0].Body;
+        foreach (var predicate in list.Skip(1))
+        {
+            body = Expression.AndAlso(body, ParameterReplacer.Inline(predicate, parameter));
+        }
+
+        return Expression.Lambda<Func<T, bool>>(body, parameter);
+    }
+
     internal override async Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken)
         => await QueryOperators.ToListAsync((IQueryable<T>)source, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Finds the first navigation of an item that carries a related entity which is not owned: a reference with a
+    /// value, or a collection with an element. An insert writes one item; a graph would let the related entities
+    /// bypass their own hooks. Owned entities are part of the item, so the same check applies to their navigations:
+    /// those of an owned reference's value and of every element of an owned collection, at any depth. Reading the
+    /// entry does not track the item.
+    /// </summary>
+    /// <param name="db">The database context of the operation.</param>
+    /// <param name="entity">The item to insert.</param>
+    /// <returns>The path of the navigation, such as <c>Contact.Mailing</c>, or <see langword="null"/> when the item carries no related entity.</returns>
+    private static string? FindRelatedEntity(DbContext db, T entity)
+        => FindRelatedEntity(db.Entry(entity).Metadata, entity, prefix: string.Empty);
+
+    private static string? FindRelatedEntity(IEntityType entityType, object value, string prefix)
+    {
+        foreach (var navigation in entityType.GetNavigations().Concat<INavigationBase>(entityType.GetSkipNavigations()))
+        {
+            var current = navigation.GetGetter().GetClrValue(value);
+            if (current is null)
+            {
+                continue;
+            }
+
+            var path = prefix + navigation.Name;
+            IEnumerable<object> targets = navigation.IsCollection && current is System.Collections.IEnumerable elements
+                ? elements.Cast<object>()
+                : [current];
+            if (!navigation.TargetEntityType.IsOwned())
+            {
+                if (targets.Any())
+                {
+                    return path;
+                }
+
+                continue;
+            }
+
+            foreach (var target in targets)
+            {
+                if (FindRelatedEntity(navigation.TargetEntityType, target, path + ".") is { } found)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
 
     private async Task<Problem?> RunUntilCommitAsync(
         T entity,

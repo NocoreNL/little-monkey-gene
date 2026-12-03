@@ -119,6 +119,32 @@ public class ReadPipelineTests
         commands.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task Reference_navigation_never_yields_null()
+    {
+        // Order 4 has no customer; without filters nothing else would drop the missing reference.
+        var result = await ReadSales(new ReadRequest("Orders", "Customer"));
+
+        result.Problem.Should().BeNull();
+        result.Items.Should().NotContainNulls();
+        result.Items.Cast<Sales.Customer>().Select(c => c.Name).Order().Should().Equal("Ann", "Bob", "Cid");
+    }
+
+    private static async Task<ReadResult> ReadSales(ReadRequest request)
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Sales.Order>("Orders", _ => { })
+            .Entity<Sales.Customer>("Customers", _ => { })
+            .Reference<Sales.Order, Sales.Customer>("Customer", o => o.Customer!)
+            .Build();
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        using var db = Sales.SalesDb.CreateSeeded();
+        await using var context = db.NewContext();
+        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
+        return await new ApiPipeline(model).ReadAsync(request, operation, TestContext.Current.CancellationToken);
+    }
+
     private static ApiModel Tenanted()
         => Shop(p => p.BaseFilter<ITenantOwned, TenantFilter>());
 

@@ -7,14 +7,36 @@ public interface ITenantOwned
     int TenantId { get; }
 }
 
-public interface ICurrentTenant
+public sealed record Tenant(int Id);
+
+public sealed class CurrentTenant
 {
-    int Id { get; }
+    public int Id { get; set; }
 }
 
-public sealed class FixedTenant(int id) : ICurrentTenant
+public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant>
 {
-    public int Id { get; } = id;
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        current.Id = value.Id;
+        return default;
+    }
+}
+
+public sealed record Region(string Code);
+
+[OptionalCallerContext]
+public sealed class RegionContext : ICallerContext<Region>
+{
+    private static int applied;
+
+    public static int Applied => Volatile.Read(ref applied);
+
+    public ValueTask Apply(Region value, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref applied);
+        return default;
+    }
 }
 
 public class Category

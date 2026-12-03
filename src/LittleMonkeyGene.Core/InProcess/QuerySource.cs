@@ -1,0 +1,136 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Where a query's entities come from, with the filters of their place already applied. The steps of the query
+/// (<see cref="QueryStep{T}"/>) are guarded at <see cref="Path"/>.
+/// </summary>
+/// <typeparam name="T">The entity type the source yields.</typeparam>
+internal abstract class QuerySource<T>
+    where T : class
+{
+    /// <summary>
+    /// Gets the place of the source's entities in the request, the base path of every lambda over them.
+    /// </summary>
+    internal abstract IReadOnlyList<NavigationHop> Path { get; }
+
+    /// <summary>
+    /// Counts the entity types the source reads as touched, so that their read authorizers run.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="session">The operation's guard session, not yet prepared.</param>
+    /// <returns>A problem when the source does not exist in the model; otherwise <see langword="null"/>.</returns>
+    internal abstract Problem? Analyse(ApiModel model, GuardSession session);
+
+    /// <summary>
+    /// Builds the untracked, filtered query of the source.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <param name="session">The operation's prepared guard session.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The query.</returns>
+    internal abstract ValueTask<IQueryable<T>> BuildAsync(
+        ApiModel model,
+        OperationScope scope,
+        GuardSession session,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The entity set of <typeparamref name="T"/>, filtered at the root.
+    /// </summary>
+    internal sealed class Root : QuerySource<T>
+    {
+        /// <inheritdoc/>
+        internal override IReadOnlyList<NavigationHop> Path => [];
+
+        /// <inheritdoc/>
+        internal override Problem? Analyse(ApiModel model, GuardSession session)
+        {
+            if (model.FindEntity(typeof(T)) is null)
+            {
+                return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
+            }
+
+            session.Touch(typeof(T));
+            return null;
+        }
+
+        /// <inheritdoc/>
+        internal override async ValueTask<IQueryable<T>> BuildAsync(
+            ApiModel model,
+            OperationScope scope,
+            GuardSession session,
+            CancellationToken cancellationToken)
+        {
+            var binding = model.FindEntity(typeof(T))
+                ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
+            var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+            var query = QueryOperators.AsNoTracking((IQueryable<T>)binding.Query(scope.DbContext));
+            return (IQueryable<T>)binding.ApplyFilters(query, filters);
+        }
+    }
+
+    /// <summary>
+    /// The entities reached through one navigation from a source of parents: the parents with their filters and
+    /// the caller's guarded <c>Where</c>s, then the navigation, then the filters of <typeparamref name="T"/> at the
+    /// navigation's place.
+    /// </summary>
+    /// <typeparam name="TParent">The entity type the navigation starts from.</typeparam>
+    /// <param name="parent">The source of the parents; never itself a hop.</param>
+    /// <param name="parentFilters">The caller's <c>Where</c>s over the parents.</param>
+    /// <param name="navigation">The registered navigation from <typeparamref name="TParent"/> to <typeparamref name="T"/>.</param>
+    internal sealed class Hop<TParent>(QuerySource<TParent> parent, QueryStep<TParent>[] parentFilters, NavigationBinding navigation)
+        : QuerySource<T>
+        where TParent : class
+    {
+        private readonly NavigationHop[] _path = [.. parent.Path, new NavigationHop(navigation.ParentType, navigation.Name)];
+
+        /// <inheritdoc/>
+        internal override IReadOnlyList<NavigationHop> Path => _path;
+
+        /// <inheritdoc/>
+        internal override Problem? Analyse(ApiModel model, GuardSession session)
+        {
+            if (parent.Analyse(model, session) is { } missing)
+            {
+                return missing;
+            }
+
+            foreach (var step in parentFilters)
+            {
+                step.AddTo(session, parent.Path);
+            }
+
+            // The target's filters are collected by the session, once for its place, even when a lambda reaches the same place.
+            session.AddOccurrence(typeof(T), _path);
+            return null;
+        }
+
+        /// <inheritdoc/>
+        internal override async ValueTask<IQueryable<T>> BuildAsync(
+            ApiModel model,
+            OperationScope scope,
+            GuardSession session,
+            CancellationToken cancellationToken)
+        {
+            var parents = await parent.BuildAsync(model, scope, session, cancellationToken).ConfigureAwait(false);
+            foreach (var step in parentFilters)
+            {
+                parents = step.Apply(parents, session, parent.Path);
+            }
+
+            var targets = (IQueryable<T>)navigation.Navigate(parents);
+
+            // The session's binding of T combined the filters over T, so the combined filter is a predicate over T.
+            return session.FiltersAt(typeof(T), _path) switch
+            {
+                null => targets,
+                Expression<Func<T, bool>> filter => QueryOperators.Where(targets, filter),
+                var other => throw new InvalidOperationException(
+                    $"The filter at '{typeof(T)}' is a {other.GetType()}, not a predicate over {typeof(T)}."),
+            };
+        }
+    }
+}

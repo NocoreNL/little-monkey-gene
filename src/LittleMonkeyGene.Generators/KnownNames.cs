@@ -9,10 +9,14 @@ internal static class KnownNames
     internal const string Namespace = "LittleMonkeyGene";
     internal const string ApiContextAttribute = "LittleMonkeyGene.ApiContextAttribute";
     internal const string HookOrderAttribute = "HookOrderAttribute";
+    internal const string OptionalCallerContextAttribute = "OptionalCallerContextAttribute";
+    internal const string CallerContext = "ICallerContext";
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
     internal const string DbContext = "Microsoft.EntityFrameworkCore.DbContext";
     internal const string ServiceProvider = "System.IServiceProvider";
+    internal const string HttpContextAccessor = "Microsoft.AspNetCore.Http.IHttpContextAccessor";
+    internal const string ClaimsPrincipal = "System.Security.Claims.ClaimsPrincipal";
     internal const string NotMappedAttribute = "System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute";
 
     internal static bool TryGetHookKind(string interfaceName, out HookKind kind)

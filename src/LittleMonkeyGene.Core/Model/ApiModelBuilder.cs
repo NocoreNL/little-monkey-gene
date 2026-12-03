@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene;
 
@@ -11,6 +12,7 @@ public sealed class ApiModelBuilder
 {
     private readonly List<EntityBinding> _entities = [];
     private readonly List<NavigationBinding> _navigations = [];
+    private readonly List<CallerContextRegistration> _callerContexts = [];
 
     /// <summary>
     /// Exposes an entity set and registers the hooks of its entity type.
@@ -73,10 +75,35 @@ public sealed class ApiModelBuilder
     }
 
     /// <summary>
+    /// Registers a caller context class, which turns values of <typeparamref name="TValue"/> passed by an in-process
+    /// caller into scoped state. The class is resolved from the operation's services as itself. A class that is not
+    /// optional must be applied in every operation, through any value type it is registered for.
+    /// </summary>
+    /// <typeparam name="TValue">The static type of the values the class applies; <see cref="System.Security.Claims.ClaimsPrincipal"/> for the caller itself.</typeparam>
+    /// <typeparam name="TClass">The caller context class.</typeparam>
+    /// <param name="optional">Whether an operation may run without the class being applied.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder CallerContext<TValue, TClass>(bool optional = false)
+        where TValue : notnull
+        where TClass : class, ICallerContext<TValue>
+    {
+        _callerContexts.Add(new CallerContextRegistration(
+            typeof(TValue),
+            typeof(TClass),
+            optional,
+            static (services, value, cancellationToken) =>
+                services.GetRequiredService<TClass>().Apply((TValue)value, cancellationToken)));
+        return this;
+    }
+
+    /// <summary>
     /// Produces the model.
     /// </summary>
     /// <returns>The hook table.</returns>
-    /// <exception cref="InvalidOperationException">A set name or entity type is registered twice, or a navigation refers to an entity that is not registered.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A set name, entity type or caller context class for a value type is registered twice, or a navigation refers
+    /// to an entity that is not registered.
+    /// </exception>
     public ApiModel Build()
     {
         var errors = new List<string>();
@@ -95,11 +122,13 @@ public sealed class ApiModelBuilder
 
         errors.AddRange(_navigations.GroupBy(n => (n.ParentType, n.Name)).Where(g => g.Count() > 1)
             .Select(g => $"navigation {g.Key.ParentType.Name}.{g.Key.Name} is registered more than once"));
+        errors.AddRange(_callerContexts.GroupBy(c => (c.ValueType, c.ClassType)).Where(g => g.Count() > 1)
+            .Select(g => $"caller context class {g.Key.ClassType.Name} is registered more than once for {g.Key.ValueType.Name}"));
         if (errors.Count > 0)
         {
             throw new InvalidOperationException($"The API model is not valid: {string.Join("; ", errors)}.");
         }
 
-        return new ApiModel(_entities, _navigations);
+        return new ApiModel(_entities, _navigations, _callerContexts);
     }
 }
