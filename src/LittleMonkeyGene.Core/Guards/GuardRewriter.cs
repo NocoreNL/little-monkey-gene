@@ -38,6 +38,11 @@ internal static partial class GuardRewriter
         => new($"'{node}' is not supported in a lambda passed to the API: {reason}.");
 
     /// <summary>
+    /// Decides whether an expression is the <see langword="null"/> constant, the only value an entity may be compared with.
+    /// </summary>
+    private static bool IsNull(Expression expression) => expression is ConstantExpression { Value: null };
+
+    /// <summary>
     /// Walks one lambda. Every node is checked before it is dispatched; node types without an accepting override throw.
     /// </summary>
     private sealed class Analyser(ApiModel model, EntityModelIndex index) : ExpressionVisitor
@@ -343,8 +348,6 @@ internal static partial class GuardRewriter
         private static bool IsCapturedValue(Expression expression)
             => expression is ConstantExpression
                 || (expression is MemberExpression { Expression: { } inner } && IsCapturedValue(inner));
-
-        private static bool IsNull(Expression expression) => expression is ConstantExpression { Value: null };
 
         /// <summary>
         /// Accepts a mapped property of an entity, or a registered navigation, which adds an occurrence one hop further.

@@ -16,6 +16,7 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     private readonly List<Occurrence> _occurrences = [];
     private readonly Dictionary<Occurrence, LambdaExpression?> _filters = [];
     private bool _prepared;
+    private bool _denied;
 
     /// <summary>
     /// Checks a lambda and remembers the entities it reaches through navigations, which counts them as touched.
@@ -68,6 +69,7 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
             var denied = await binding.AuthorizeAsync(Operation.Read, scope, cancellationToken).ConfigureAwait(false);
             if (denied is not null)
             {
+                _denied = true;
                 return denied;
             }
         }
@@ -107,20 +109,50 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     /// <param name="basePath">The place of the predicate's root entity, as it was added.</param>
     /// <returns>The guarded predicate.</returns>
     /// <exception cref="NotSupportedException">The lambda contains an expression the guard does not accept.</exception>
-    /// <exception cref="InvalidOperationException">The session is not prepared, or the lambda was not added.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The session is not prepared, the operation was denied, or the lambda was not added.
+    /// </exception>
     internal Expression<TDelegate> GuardPredicate<TDelegate>(Expression<TDelegate> lambda, IReadOnlyList<NavigationHop> basePath)
+    {
+        ThrowIfNotReady();
+        return GuardRewriter.Guard(lambda, basePath, model, _index, FiltersAt);
+    }
+
+    /// <summary>
+    /// Filters the collections an ordering key reads and states when the references it reads are visible.
+    /// </summary>
+    /// <param name="key">An ordering key that was added before the session was prepared.</param>
+    /// <param name="basePath">The place of the key's root entity, as it was added.</param>
+    /// <returns>The key's guarded body and the visibility of its references.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The lambda contains an expression the guard does not accept, or its body is an entity or a collection.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The session is not prepared, the operation was denied, or the lambda was not added.
+    /// </exception>
+    internal GuardedKey GuardKey(LambdaExpression key, IReadOnlyList<NavigationHop> basePath)
+    {
+        ThrowIfNotReady();
+        return GuardRewriter.GuardKey(key, basePath, model, _index, FiltersAt);
+    }
+
+    private EntityBinding Binding(Type entityType)
+        => model.FindEntity(entityType)
+            ?? throw new InvalidOperationException($"{entityType.Name} is not registered in the API model.");
+
+    private void ThrowIfNotReady()
     {
         if (!_prepared)
         {
             throw new InvalidOperationException("The session must be prepared before a lambda is guarded.");
         }
 
-        return GuardRewriter.Guard(lambda, basePath, model, _index, FiltersAt);
+        if (_denied)
+        {
+            // No filters were collected after the denial, so nothing could be guarded correctly.
+            throw new InvalidOperationException("The operation was denied; do not build the query.");
+        }
     }
-
-    private EntityBinding Binding(Type entityType)
-        => model.FindEntity(entityType)
-            ?? throw new InvalidOperationException($"{entityType.Name} is not registered in the API model.");
 
     private void ThrowIfPrepared()
     {

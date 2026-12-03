@@ -44,6 +44,46 @@ internal static partial class GuardRewriter
     }
 
     /// <summary>
+    /// Secures an ordering key: analyses it, restricts every collection navigation in it to its visible elements,
+    /// and states when the references it reads are visible. The references themselves are left in the body; the
+    /// ordering step uses <see cref="GuardedKey.Visible"/> to rank rows with a hidden reference last and to replace
+    /// their key by the default, so that a hidden value never decides a position.
+    /// </summary>
+    /// <param name="key">The caller's key. Its first parameter is the root entity.</param>
+    /// <param name="basePath">The place of the root entity in the request.</param>
+    /// <param name="model">The hook table, which says which navigations are registered.</param>
+    /// <param name="index">The index of the Entity Framework Core model.</param>
+    /// <param name="filtersAt">Gives the combined filter of an entity type at a place, or <see langword="null"/> when it has none.</param>
+    /// <returns>The key's guarded body and the visibility of its references.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The lambda contains an expression the grammar does not accept, or its body is an entity or a collection.
+    /// </exception>
+    internal static GuardedKey GuardKey(
+        LambdaExpression key,
+        IReadOnlyList<NavigationHop> basePath,
+        ApiModel model,
+        EntityModelIndex index,
+        Func<Type, IReadOnlyList<NavigationHop>, LambdaExpression?> filtersAt)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(basePath);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(filtersAt);
+        var analyser = new Analyser(model, index);
+        analyser.AnalyseRoot(key, basePath);
+
+        // The analysis accepts an entity-valued root body (a parameter or a navigation); as a key it would order by
+        // the entity, or by a collection, which neither the guard nor the provider can do safely.
+        if (LambdaGrammar.ReachesEntityData(key.Body.Type, index))
+        {
+            throw Unsupported(key.Body, "an ordering key must be a value, not an entity or a collection of entities");
+        }
+
+        return new Rewriter(analyser, filtersAt).Key(key.Body);
+    }
+
+    /// <summary>
     /// Rewrites an analysed lambda. Only the caller's nodes are visited: inserted filter bodies are never rewritten again.
     /// </summary>
     private sealed class Rewriter(Analyser analysis, Func<Type, IReadOnlyList<NavigationHop>, LambdaExpression?> filtersAt)
@@ -71,6 +111,16 @@ internal static partial class GuardRewriter
                 default:
                     return Atom(node);
             }
+        }
+
+        /// <summary>
+        /// Rewrites the body of an ordering key: collections are filtered, and the guards of the references read
+        /// outside nested lambdas are returned instead of being placed in the body.
+        /// </summary>
+        internal GuardedKey Key(Expression body)
+        {
+            var (rewritten, references) = Collecting(body);
+            return new GuardedKey(rewritten, Guards(references));
         }
 
         protected override Expression VisitMember(MemberExpression node)
@@ -123,12 +173,21 @@ internal static partial class GuardRewriter
         /// </summary>
         private Expression Atom(Expression node)
         {
+            var (rewritten, references) = Collecting(node);
+            return And(Guards(references), rewritten)!;
+        }
+
+        /// <summary>
+        /// Rewrites a node and lists the reference navigations it reads outside nested lambdas, outermost first.
+        /// </summary>
+        private (Expression Rewritten, List<MemberExpression> References) Collecting(Expression node)
+        {
             var outer = _references;
             _references = [];
             var rewritten = Visit(node);
             var references = _references;
             _references = outer;
-            return And(Guards(references), rewritten)!;
+            return (rewritten, references);
         }
 
         /// <summary>
@@ -161,12 +220,12 @@ internal static partial class GuardRewriter
         /// </summary>
         private Expression? NullCheckedEntity(BinaryExpression node)
         {
-            if (node.Right is ConstantExpression { Value: null } && analysis.Index.IsEntity(node.Left.Type))
+            if (IsNull(node.Right) && analysis.Index.IsEntity(node.Left.Type))
             {
                 return node.Left;
             }
 
-            return node.Left is ConstantExpression { Value: null } && analysis.Index.IsEntity(node.Right.Type) ? node.Right : null;
+            return IsNull(node.Left) && analysis.Index.IsEntity(node.Right.Type) ? node.Right : null;
         }
 
         /// <summary>
