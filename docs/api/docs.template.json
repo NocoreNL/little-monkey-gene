@@ -1,0 +1,27 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Little Monkey Gene",
+  "description": "OData and GraphQL APIs from an Entity Framework Core model, with typed hooks checked at compile time.",
+  "colors": {
+    "primary": "#0D9373"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/NocoreNL/little-monkey-gene"
+      }
+    ]
+  },
+  "navigation": {
+    "pages": [
+      "index"
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/NocoreNL/little-monkey-gene"
+    }
+  }
+}

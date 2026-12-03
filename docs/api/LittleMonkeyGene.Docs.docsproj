@@ -9,5 +9,10 @@
     <!-- Discovery scans the folder above the project; the repository root is two levels up. -->
     <SolutionDir>$(MSBuildProjectDirectory)/../../</SolutionDir>
     <ExcludePatterns>**/tests/**</ExcludePatterns>
+    <!-- Site settings; DotNetDocs adds the API reference navigation to this template. -->
+    <DocsJsonTemplatePath>$(MSBuildProjectDirectory)/docs.template.json</DocsJsonTemplatePath>
+    <!-- No generated placeholder pages for conceptual content that does not exist yet. -->
+    <ConceptualDocsEnabled>false</ConceptualDocsEnabled>
+    <ShowPlaceholders>false</ShowPlaceholders>
   </PropertyGroup>
 </Project>

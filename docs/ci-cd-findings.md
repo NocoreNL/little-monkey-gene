@@ -56,3 +56,8 @@ Date: 2026-12-03. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`. P
 
 - The first `sign` job failed at `azure/login` with `AADSTS700213`: the repository presents OIDC subjects with immutable IDs, `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:signing`, not `repo:NocoreNL/little-monkey-gene:environment:signing`. After the federated credential was changed to that subject, the re-run signed both DLLs as *Nocore Services B.V.*, the verification passed, and `0.0.0-alpha.0.3` reached GitHub Packages. Nothing was signed or published by the failed attempt.
 - The immutable form is the safer one: renaming the organisation or repository cannot hand the trust to someone else.
+
+## Docs hosting
+
+- `DocsJsonTemplatePath` takes a `docs.json` template for the site settings; DotNetDocs appends the API reference navigation. `ConceptualDocsEnabled=false` and `ShowPlaceholders=false` stop the placeholder `.mdz` pages, but an empty "Getting Started" group is still added; the workflow removes empty groups with `jq` before publishing.
+- The site is published to an orphan `docs-site` branch (one force-pushed commit per publication) so that `main` holds no generated files and Mintlify deploys a branch that contains only the site.

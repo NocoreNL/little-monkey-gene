@@ -1,6 +1,6 @@
 # Release process
 
-> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Open: nuget.org trusted publishing (step 4, deferred until the first release), the `main` and tag rulesets (step 5), and hosting the API docs (see "Open work" at the end).
+> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Open: nuget.org trusted publishing (step 4, deferred until the first release), the `main` and tag rulesets (step 5), and connecting Mintlify to the `docs-site` branch (see "API docs").
 
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
@@ -140,11 +140,26 @@ MinVer derives the version from the latest `v*` tag reachable from the commit:
 
 The assembly version is `<major>.0.0.0`; the file version and informational version carry the full version and commit.
 
+## API docs
+
+`docs.yml` builds the API reference with DotNetDocs on every pull request and push that touches `src/`, `docs/api/` or the build configuration. On a push to `main`, the `publish` job force-pushes the generated site (`docs.json`, `index.mdx`, `api-reference/`) as a single commit to the **`docs-site`** branch. Mintlify deploys that branch. `main` never holds generated pages.
+
+Site settings (name, colours, links) live in `docs/api/docs.template.json`; DotNetDocs adds the API reference navigation to it. The workflow removes empty navigation groups, because DotNetDocs adds an empty "Getting Started" group when there are no conceptual pages.
+
+One-time Mintlify setup:
+
+- [x] Mintlify account (2026-12-03).
+- [ ] In the Mintlify dashboard, install the Mintlify GitHub app for `NocoreNL/little-monkey-gene` (repository access for this repository only is enough).
+- [ ] Git settings: repository `NocoreNL/little-monkey-gene`, branch **`docs-site`**, docs at the repository root (not a monorepo path).
+- [ ] After the first publication, check the site at its `*.mintlify.app` address; add a custom domain later if wanted.
+
+The `docs-site` branch exists after the first push to `main` that runs `docs.yml` (the merge of the pull request that added the `publish` job does that).
+
 ## Open work
 
 As of 2026-12-03:
 
-1. **Hosting the API docs.** `docs.yml` builds the DotNetDocs Mintlify site and uploads it as the `docs-site` artifact; nothing is published. Proposed: after each merge to `main`, commit the generated pages to a `docs-site` branch and let Mintlify's GitHub app deploy that branch (free Hobby plan, `*.mintlify.app`, custom domain later). Needs a Mintlify account; the alternative, GitHub Pages, needs static HTML that Mintlify does not produce. Not decided.
+1. **Connecting Mintlify** (see "API docs" below): the account exists; the GitHub app and the deployment branch still have to be set in the Mintlify dashboard.
 2. **Rulesets for `main` and `v*` tags** (step 5): commands ready, not applied.
 3. **nuget.org trusted publishing** (step 4): before the first release. Check how nuget.org matches the immutable-ID OIDC subject of this repository.
 4. **First release** `v0.1.0`: when the API is ready; move the analyzer release notes first (see "Cutting a release").
