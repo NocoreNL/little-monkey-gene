@@ -61,6 +61,9 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
             && type.OriginalDefinition.Name == name
             && type.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
 
+    private static INamedTypeSymbol? FindApi(INamedTypeSymbol type)
+        => IsCore(type, "IApi") ? type : type.AllInterfaces.FirstOrDefault(static i => IsCore(i, "IApi"));
+
     private static IOperation? Receiver(IInvocationOperation invocation)
         => invocation.Instance ?? (invocation.TargetMethod.IsExtensionMethod && invocation.Arguments.Length > 0 ? invocation.Arguments[0].Value : null);
 
@@ -108,13 +111,19 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
             var method = link.TargetMethod;
             if (method.Name == "For" && method.Parameters.Length > 0
                 && method.Parameters.Last().Type.ToDisplayString() == KnownNames.ClaimsPrincipal
-                && (IsCore(method.ContainingType, "IApi") || method.ContainingType.AllInterfaces.Any(static i => IsCore(i, "IApi"))))
+                && FindApi(method.ContainingType) is { } api)
             {
-                reachedApi = true;
+                // Only a marked context of this compilation has its caller context classes known here.
+                // A conditional access (api?.For(user)...) may skip the whole operation; stay silent.
+                reachedApi = Receiver(link) is { } source
+                    && Strip(source) is not IConditionalAccessInstanceOperation
+                    && api.TypeArguments[0] is INamedTypeSymbol marked
+                    && SymbolEqualityComparer.Default.Equals(marked.ContainingAssembly, context.Compilation.Assembly)
+                    && marked.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute);
                 break;
             }
 
-            if (method.Name == "For" && method.IsExtensionMethod && method.Parameters.Length > 0)
+            if (method.Name == "For" && method.IsExtensionMethod && method.Parameters.Length == 2 && IsCore(method.Parameters[0].Type as INamedTypeSymbol, "ApiCaller"))
             {
                 passed.Add(method.Parameters.Last().Type);
             }

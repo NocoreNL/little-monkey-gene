@@ -475,6 +475,44 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG013:TenantContext"]);
     }
 
+    [Fact]
+    public async Task LMG017_silent_for_conditional_access()
+    {
+        var diagnostics = await Analyze(Model, Chain("api?.For(user).Query<Product>().ToListAsync()"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_field_property_and_method_receivers()
+    {
+        var source = "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public class Use { private ApiCaller<ShopContext> field = null!; public ApiCaller<ShopContext> Property => field; private ApiCaller<ShopContext> Get() => field; public async Task M() { await field.Query<Product>().ToListAsync(); await Property.Query<Product>().ToListAsync(); await Get().Query<Product>().ToListAsync(); } } }";
+
+        var diagnostics = await Analyze(Model, source);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_chain_inside_a_lambda_reports_for_its_own_chain()
+    {
+        var source = "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public class Use { public void M(IApi<ShopContext> api, System.Security.Claims.ClaimsPrincipal user) { Func<Task> whole = () => " + Terminal + "; Func<ApiCaller<ShopContext>, Task> outside = caller => caller.Query<Product>().ToListAsync(); } } }";
+
+        var diagnostics = await Analyze(Model, source);
+
+        diagnostics.Should().Equal([$"LMG017:{Terminal}"]);
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_a_context_that_is_not_marked()
+    {
+        var source = "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public class Use { public async Task M(IApi<ShopContext> api, System.Security.Claims.ClaimsPrincipal user) { await " + Terminal + "; } } }";
+
+        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), source);
+
+        diagnostics.Should().BeEmpty();
+    }
+
     private static string Caller(string declaration, string body = Apply)
         => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";
 

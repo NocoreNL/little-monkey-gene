@@ -34,7 +34,7 @@ Everything below was observed on branch `feature/in-process-api`. The suite is 2
   - A captured enumerable must be an array, `string`, or a closed `IEnumerable<>`, `ICollection<>`, `IList<>`, `IReadOnlyCollection<>`, `IReadOnlyList<>`, `ISet<>`, `IReadOnlySet<>`, `List<>` or `HashSet<>`. Walking a type's interfaces needs a trimming annotation (IL2070), so other enumerable types are refused.
   - `decimal` is an accepted declaring type, because the compiler emits its operators as method calls.
 - **C# 14 binds `ids.Contains(o.Id)` on an array to `MemoryExtensions.Contains`** through `ReadOnlySpan<T>.op_Implicit`. The grammar accepts exactly that pair for non-entity element types; EF Core 11 translates it.
-- **`With(value)` stands in for the generated `For` overloads.** Caller context classes are registered by hand with `ApiModelBuilder.CallerContext<TValue, TClass>()`.
+- **`With(value)` was the stand-in for the generated `For` overloads in part 1.** Part 2 generates the overloads and registers caller context classes (see Part 2).
 - **The surface is closed on purpose.** `IApi<TContext>.For` returns `ApiCaller<TContext>`; `ApiCaller<TContext>` and `ApiQuery<T>` are sealed with internal constructors, and a query runs through the internal `IApiCaller` seam, which keeps a library-owned remote implementation possible. Consumers therefore cannot fake `IApi` in their unit tests; they test against a real one over a test database.
 - **`AddInProcessApi` registers `IApi<TContext>` only.** It no longer registers `ApiPipeline`, which the in-process API never uses; the generated `Add{Context}Api` registers the pipeline for the adapters.
 - **`TContext` carries `[DynamicallyAccessedMembers]`** on `IApi`, `ApiCaller`, `Api`, `OperationRunner` and `AddInProcessApi`, because `IDbContextFactory<TContext>` requires it (IL2091).
@@ -57,14 +57,14 @@ From the reviews of each task; none leaks data, each fails closed or is a test g
 - The "TenantId" substring test is brittle, and test types crowd `GuardGrammarTests.cs`.
 - In the in-process path, no test fails without the reference hop's null filter; it is proven through `ApiPipeline`.
 
-## Open for part 2
+## Open after part 2
 
-- `ApiModel` is registered unkeyed, while `IApi<TContext>` is keyed on the context. With two contexts in one application both resolve the same model. Part 2 must key the model per context.
+- `ApiModel` is registered unkeyed, while `IApi<TContext>` is keyed on the context. With two contexts in one application both resolve the same model. Not part 2's scope: more than one marked context in one application remains unsupported.
 - Owned collections and navigations from an owned type to a regular entity in caller lambdas (refused today).
 
 ## Not covered
 
-- Generated `For` overloads, discovery of caller context classes, the optional marker attribute and all analyzers (part 2).
+- Generated `For` overloads, caller context discovery, the optional marker and the analyzers are covered by the Part 2 section below.
 - The OData and GraphQL adapters sending their lambdas through the rewriter, and filling their request scope with caller context classes.
 - `IConfigureApi` exposure rules (nested-only entities, hidden navigations).
 - Update, delete, expand, shaped `Select` projections, deep insert, more than one hop.
@@ -83,3 +83,5 @@ From the reviews of each task; none leaks data, each fails closed or is a test g
 - Discovery rules (concrete, non-generic, nameable, implements `ICallerContext<T>`, optional marker by name and namespace) moved to `SymbolExtensions` and are shared by the generator and LMG017.
 - The analyzer project targets netstandard, so `^1` index syntax is unavailable there.
 - LMG016 also treats nullable primitives (`int?`) as primitive.
+- LMG017 stays silent when the chain is under a conditional access, and when the `IApi<TContext>` context is not a marked context of the current compilation (its caller context classes cannot be known).
+- Analyzer tests now fail when the analyzed source has compiler or generator errors, so a silent result is never a result of code that did not compile.
