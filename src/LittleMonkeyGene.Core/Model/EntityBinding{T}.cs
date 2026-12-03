@@ -115,13 +115,22 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                 null);
         }
 
+        var db = scope.DbContext;
+        if (FindRelatedEntity(db, entity) is { } navigation)
+        {
+            return new WriteResult(
+                new Problem(
+                    ProblemKind.Invalid,
+                    $"An item for '{SetName}' must not carry related entities; set the foreign key instead (navigation '{navigation}')."),
+                null);
+        }
+
         var denied = await AuthorizeAsync(Operation.Insert, scope, cancellationToken).ConfigureAwait(false);
         if (denied is not null)
         {
             return new WriteResult(denied, null);
         }
 
-        var db = scope.DbContext;
         var context = new WriteContext<T>
         {
             User = scope.User,
@@ -221,6 +230,51 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     internal override async Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken)
         => await QueryOperators.ToListAsync((IQueryable<T>)source, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Finds the first navigation of an item that carries a related entity which is not owned: a reference with a
+    /// value, or a collection with an element. An insert writes one item; a graph would let the related entities
+    /// bypass their own hooks. Owned entities are part of the item. Reading the entry does not track the item.
+    /// </summary>
+    /// <param name="db">The database context of the operation.</param>
+    /// <param name="entity">The item to insert.</param>
+    /// <returns>The name of the navigation, or <see langword="null"/> when the item carries no related entity.</returns>
+    private static string? FindRelatedEntity(DbContext db, T entity)
+    {
+        foreach (var navigation in db.Entry(entity).Navigations)
+        {
+            if (navigation.Metadata.TargetEntityType.IsOwned())
+            {
+                continue;
+            }
+
+            var carries = navigation.CurrentValue switch
+            {
+                null => false,
+                System.Collections.IEnumerable elements when navigation.Metadata.IsCollection => HasElement(elements),
+                _ => true,
+            };
+            if (carries)
+            {
+                return navigation.Metadata.Name;
+            }
+        }
+
+        return null;
+
+        static bool HasElement(System.Collections.IEnumerable elements)
+        {
+            var enumerator = elements.GetEnumerator();
+            try
+            {
+                return enumerator.MoveNext();
+            }
+            finally
+            {
+                (enumerator as IDisposable)?.Dispose();
+            }
+        }
+    }
 
     private async Task<Problem?> RunUntilCommitAsync(
         T entity,

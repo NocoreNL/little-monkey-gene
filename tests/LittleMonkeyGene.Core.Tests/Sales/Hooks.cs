@@ -20,6 +20,12 @@ public sealed class DenyCustomers : IAuthorize<Customer>
         => HookResult.Reject(ProblemKind.Forbidden, "No customers for you");
 }
 
+public sealed class PositiveQuantity : IValidate<OrderLine>
+{
+    public ValueTask<HookResult> Validate(OrderLine item, WriteContext<OrderLine> context)
+        => ValueTask.FromResult(item.Quantity > 0 ? HookResult.Continue : HookResult.Reject(ProblemKind.Invalid, "Quantity must be positive."));
+}
+
 public sealed class HookRecorder
 {
     public List<string> Events { get; } = [];

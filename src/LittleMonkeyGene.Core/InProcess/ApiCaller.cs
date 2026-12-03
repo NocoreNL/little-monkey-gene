@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -64,6 +66,48 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     public ApiQuery<T> Query<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
         where T : class
         => new(this, new QuerySource<T>.Root());
+
+    /// <summary>
+    /// Inserts one item into the entity set of <typeparamref name="T"/> as one operation, running the insert hooks of
+    /// its entity type inside one transaction. The item must not carry related entities: set foreign keys instead.
+    /// Owned entities are part of the item, and an empty collection is allowed.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="item">The item to insert.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>
+    /// The inserted item with its database-generated values; or the problem that stopped the insert, such as an
+    /// entity type that is not exposed, an item carrying related entities, a denial or a rejection by a hook.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
+    /// caller context class.
+    /// </exception>
+    public async Task<ApiResult<T>> InsertAsync<T>(T item, CancellationToken cancellationToken = default)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var result = await _runner.RunAsync(
+            _user,
+            _values,
+            static (model, _) => model.FindEntity(typeof(T)) is null
+                ? new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.")
+                : null,
+            (model, scope, _, ct) => model.FindEntity(typeof(T))!.InsertAsync(
+                item,
+                scope,
+                scope.Services.GetService<ILogger<ApiPipeline>>(),
+                ct),
+            cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            return ApiResult<T>.Failure(result.Problem!);
+        }
+
+        return result.Value.Problem is { } problem
+            ? ApiResult<T>.Failure(problem)
+            : ApiResult<T>.Success((T)result.Value.Item!);
+    }
 
     /// <inheritdoc/>
     Task<ApiResult<TResult>> IApiCaller.RunAsync<TResult>(
