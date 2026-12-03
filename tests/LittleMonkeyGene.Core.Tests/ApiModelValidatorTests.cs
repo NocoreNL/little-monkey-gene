@@ -1,0 +1,126 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Linq.Expressions;
+using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene.Core.Tests;
+
+public sealed class ApiModelValidatorTests : IDisposable
+{
+    private readonly ShopDb _db = ShopDb.CreateSeeded();
+
+    public void Dispose() => _db.Dispose();
+
+    [Fact]
+    public void Valid_model_passes()
+        => Validate(Shop(p => p.ScopedFilter<ActiveOnlyFilter>().BaseFilter<ITenantOwned, TenantFilter>()));
+
+    [Fact]
+    public void Entity_missing_from_ef_model_is_reported()
+    {
+        var model = new ApiModelBuilder().Entity<Unmapped>("Unmapped", _ => { }).Build();
+        var error = Assert.Single(Errors(model));
+        Assert.Contains(nameof(Unmapped), error);
+    }
+
+    [Fact]
+    public void Unknown_navigation_is_reported()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Collection<Category, Product>("Items", c => c.Products)
+            .Build();
+        var error = Assert.Single(Errors(model));
+        Assert.Contains("Category.Items", error);
+    }
+
+    [Fact]
+    public void Navigation_with_wrong_target_is_reported()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Reference<Product, Product>("Category", p => p)
+            .Build();
+        var error = Assert.Single(Errors(model));
+        Assert.Contains("Product.Category", error);
+    }
+
+    [Fact]
+    public void Scope_on_non_navigation_is_reported()
+    {
+        using var context = new FeaturedContext(new DbContextOptionsBuilder<FeaturedContext>().UseSqlite("DataSource=:memory:").Options);
+        var model = new ApiModelBuilder()
+            .Entity<FeaturedCategory>("Categories", _ => { })
+            .Entity<FeaturedProduct>("Products", p => p.ScopedFilter<FeaturedOnly>())
+            .Build();
+        var exception = Assert.Throws<ApiModelValidationException>(() => ApiModelValidator.Validate(model, context.Model));
+        var error = Assert.Single(exception.Errors);
+        Assert.Contains("FeaturedCategory.Featured", error);
+        Assert.Contains(nameof(FeaturedOnly), error);
+    }
+
+    [Fact]
+    public void All_errors_are_collected()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Unmapped>("Unmapped", _ => { })
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Collection<Category, Product>("Items", c => c.Products)
+            .Build();
+        Assert.Equal(2, Errors(model).Count);
+    }
+
+    private static ApiModel Shop(Action<EntityBuilder<Product>> product)
+        => new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", product)
+            .Collection<Category, Product>("Products", c => c.Products)
+            .Reference<Product, Category>("Category", p => p.Category)
+            .Build();
+
+    private void Validate(ApiModel model)
+    {
+        using var context = _db.NewContext();
+        ApiModelValidator.Validate(model, context.Model);
+    }
+
+    private IReadOnlyList<string> Errors(ApiModel model)
+        => Assert.Throws<ApiModelValidationException>(() => Validate(model)).Errors;
+
+    private sealed class Unmapped
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class FeaturedCategory
+    {
+        public int Id { get; set; }
+
+        public List<FeaturedProduct> Products { get; set; } = [];
+
+        [NotMapped]
+        public List<FeaturedProduct> Featured { get; set; } = [];
+    }
+
+    private sealed class FeaturedProduct
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class FeaturedContext(DbContextOptions<FeaturedContext> options) : DbContext(options)
+    {
+        public DbSet<FeaturedCategory> Categories => Set<FeaturedCategory>();
+
+        public DbSet<FeaturedProduct> Products => Set<FeaturedProduct>();
+    }
+
+    private sealed class FeaturedOnly : IFilter<FeaturedProduct>, IScoped<FeaturedProduct>
+    {
+        public static void Scope(FilterScope<FeaturedProduct> scope) => scope.Via<FeaturedCategory>(c => c.Featured);
+
+        public Expression<Func<FeaturedProduct, bool>> Filter(ReadContext context) => p => true;
+    }
+}
