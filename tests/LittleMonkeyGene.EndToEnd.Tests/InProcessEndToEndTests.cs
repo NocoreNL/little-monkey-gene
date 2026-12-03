@@ -46,4 +46,30 @@ public sealed class InProcessEndToEndTests : IDisposable
         var result = await api.For(new ClaimsPrincipal()).For(new Tenant(1)).Query<Product>().OrderBy(p => p.Name).ToListAsync(TestContext.Current.CancellationToken);
         result.Value.Select(p => p.Name).Should().Equal("Hammer");
     }
+
+    [Fact]
+    public async Task Missing_required_value_throws_naming_the_class()
+    {
+        var api = _provider.GetRequiredService<IApi<ShopContext>>();
+
+        // The analyzer rightly warns about this chain; the test exists to see the run-time check as well.
+#pragma warning disable LMG017
+        var act = async () => await api.For(new ClaimsPrincipal()).Query<Product>().ToListAsync(TestContext.Current.CancellationToken);
+#pragma warning restore LMG017
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*TenantContext*");
+    }
+
+    [Fact]
+    public async Task Optional_class_can_be_left_out_and_runs_when_its_value_is_passed()
+    {
+        var api = _provider.GetRequiredService<IApi<ShopContext>>();
+        var before = RegionContext.Applied;
+
+        await api.For(new ClaimsPrincipal()).For(new Tenant(1)).Query<Product>().ToListAsync(TestContext.Current.CancellationToken);
+        RegionContext.Applied.Should().Be(before);
+
+        await api.For(new ClaimsPrincipal()).For(new Tenant(1)).For(new Region("EU")).Query<Product>().ToListAsync(TestContext.Current.CancellationToken);
+        RegionContext.Applied.Should().Be(before + 1);
+    }
 }

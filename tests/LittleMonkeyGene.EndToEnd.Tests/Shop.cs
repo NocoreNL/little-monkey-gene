@@ -23,6 +23,22 @@ public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant
     }
 }
 
+public sealed record Region(string Code);
+
+[OptionalCallerContext]
+public sealed class RegionContext : ICallerContext<Region>
+{
+    private static int applied;
+
+    public static int Applied => Volatile.Read(ref applied);
+
+    public ValueTask Apply(Region value, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref applied);
+        return default;
+    }
+}
+
 public class Category
 {
     public int Id { get; set; }
