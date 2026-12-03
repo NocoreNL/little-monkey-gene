@@ -59,7 +59,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor HookTakesDbContext = new(
         "LMG007",
         "Hook takes a database context in its constructor",
-        "Hooks must use the database context of the current operation through the hook context, for example 'context.Set<T>()'; an injected '{0}' may be a different instance",
+        "{0}",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -100,7 +100,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor HookTakesServiceProvider = new(
         "LMG012",
         "Hook takes a service provider in its constructor",
-        "'{0}' takes '{1}' in its constructor, which hides what the hook depends on; take the services it needs as constructor parameters instead",
+        "{0}",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -145,5 +145,30 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor CallerContextNotRegistered = new(
+        "LMG018",
+        "Caller context class in a project without a marked context",
+        "'{0}' is not registered: this project has no context marked [ApiContext]; register it by hand or move it to the project with the marked context",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
     private const string Category = "LittleMonkeyGene";
+
+    /// <summary>
+    /// Words the advice of LMG007 for a hook or for a caller context class.
+    /// </summary>
+    internal static string DbContextAdvice(bool callerContext, string className, string parameterType)
+        => callerContext
+            ? $"'{className}' takes a database context in its constructor; caller contexts run before the operation's database context is created, so injecting one creates it before the caller's values are applied"
+            : $"Hooks must use the database context of the current operation through the hook context, for example 'context.Set<T>()'; an injected '{parameterType}' may be a different instance";
+
+    /// <summary>
+    /// Words the advice of LMG012 for a hook or for a caller context class.
+    /// </summary>
+    internal static string ServiceProviderAdvice(bool callerContext, string className, string parameterType)
+        => callerContext
+            ? $"'{className}' takes a service provider in its constructor; take the services it fills as constructor parameters instead"
+            : $"'{className}' takes '{parameterType}' in its constructor, which hides what the hook depends on; take the services it needs as constructor parameters instead";
 }

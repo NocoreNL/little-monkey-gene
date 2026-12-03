@@ -346,6 +346,9 @@ public class AnalyzerTests
     [InlineData("System.DateTimeOffset")]
     [InlineData("System.TimeSpan")]
     [InlineData("System.DayOfWeek")]
+    [InlineData("object")]
+    [InlineData("System.Type")]
+    [InlineData("System.Uri")]
     public async Task LMG016_primitive_value(string type)
     {
         var diagnostics = await Analyze(Model, "namespace Shop { public sealed class ValueContext : ICallerContext<" + type + "> { public ValueTask Apply(" + type + " value, System.Threading.CancellationToken cancellationToken) => default; } }");
@@ -510,7 +513,68 @@ public class AnalyzerTests
 
         var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), source);
 
+        diagnostics.Should().Equal(["LMG018:TenantContext"]);
+    }
+
+    [Fact]
+    public async Task LMG018_caller_context_in_a_project_without_a_marked_context()
+    {
+        var all = await AnalyzeDiagnostics(Model.Replace("[ApiContext]", string.Empty), Caller("public sealed class TenantContext : ICallerContext<Tenant>"));
+
+        var diagnostic = all.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG018");
+        diagnostic.Severity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
+        diagnostic.GetMessage().Should().Be("'TenantContext' is not registered: this project has no context marked [ApiContext]; register it by hand or move it to the project with the marked context");
+    }
+
+    [Fact]
+    public async Task LMG018_reported_for_each_registrable_class()
+    {
+        var diagnostics = await Analyze(
+            Model.Replace("[ApiContext]", string.Empty),
+            "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public sealed class OtherContext : ICallerContext<Tenant> { " + Apply + " } }");
+
+        diagnostics.Should().BeEquivalentTo(["LMG018:TenantContext", "LMG018:OtherContext"]);
+    }
+
+    [Fact]
+    public async Task LMG018_not_reported_with_a_marked_context()
+    {
+        var diagnostics = await Analyze(Model, Caller("public sealed class TenantContext : ICallerContext<Tenant>"));
+
         diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG018_not_reported_for_a_class_that_cannot_be_registered()
+    {
+        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), Caller("public abstract class TenantContext : ICallerContext<Tenant>", "public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken);"));
+
+        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+    }
+
+    [Fact]
+    public async Task LMG007_for_caller_context_explains_the_ordering()
+    {
+        var all = await AnalyzeDiagnostics(Model, "namespace Shop { " + TenantType + " public sealed class TenantContext(ShopContext db) : ICallerContext<Tenant> { " + Apply + " } }");
+
+        all.Should().ContainSingle().Subject.GetMessage().Should().Be("'TenantContext' takes a database context in its constructor; caller contexts run before the operation's database context is created, so injecting one creates it before the caller's values are applied");
+    }
+
+    [Fact]
+    public async Task LMG012_for_caller_context_asks_for_the_services_it_fills()
+    {
+        var all = await AnalyzeDiagnostics(Model, "namespace Shop { " + TenantType + " public sealed class TenantContext(IServiceProvider services) : ICallerContext<Tenant> { " + Apply + " } }");
+
+        all.Should().ContainSingle().Subject.GetMessage().Should().Be("'TenantContext' takes a service provider in its constructor; take the services it fills as constructor parameters instead");
+    }
+
+    [Fact]
+    public async Task LMG007_for_a_hook_keeps_the_hook_advice()
+    {
+        var all = await AnalyzeDiagnostics(Model, "namespace Shop { public sealed class H(ShopContext db) : IFilter<Product> { " + Filter + " } }");
+
+        all.Should().ContainSingle().Subject.GetMessage().Should().Contain("Hooks must use the database context of the current operation");
     }
 
     private static string Caller(string declaration, string body = Apply)

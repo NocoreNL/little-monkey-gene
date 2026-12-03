@@ -42,9 +42,9 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Reports constructor parameters that hide dependencies or bypass the current operation; shared with the
-    /// caller context analyzer.
+    /// caller context analyzer, which words the advice for a caller context class.
     /// </summary>
-    internal static void AnalyzeConstructors(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
+    internal static void AnalyzeConstructors(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, bool callerContext = false)
     {
         foreach (var constructor in type.InstanceConstructors)
         {
@@ -57,7 +57,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookTakesDbContext,
                         parameterLocation,
-                        parameter.Type.Name));
+                        DiagnosticDescriptors.DbContextAdvice(callerContext, type.Name, parameter.Type.Name)));
                 }
                 else if (parameter.Type.ToDisplayString() == KnownNames.ServiceProvider
                     || parameter.Type.AllInterfaces.Any(i => i.ToDisplayString() == KnownNames.ServiceProvider))
@@ -65,8 +65,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookTakesServiceProvider,
                         parameterLocation,
-                        type.Name,
-                        parameter.Type.Name));
+                        DiagnosticDescriptors.ServiceProviderAdvice(callerContext, type.Name, parameter.Type.Name)));
                 }
                 else if (parameter.Type.ToDisplayString() == KnownNames.HttpContextAccessor)
                 {

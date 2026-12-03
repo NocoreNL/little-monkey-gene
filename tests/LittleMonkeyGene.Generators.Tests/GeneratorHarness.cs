@@ -100,29 +100,29 @@ internal static class GeneratorHarness
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
     internal static GeneratorRun Run(params string[] sources)
-    {
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(
-            [new ApiGenerator().AsSourceGenerator()],
-            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
-        driver = driver.RunGeneratorsAndUpdateCompilation(
-            Compile(sources),
-            out var output,
-            out _,
-            TestContext.Current.CancellationToken);
-        var generated = driver.GetRunResult().GeneratedTrees
-            .Select(t => t.GetText(TestContext.Current.CancellationToken).ToString())
-            .ToArray();
-        var problems = output.GetDiagnostics(TestContext.Current.CancellationToken)
-            .Where(d => d.Severity >= DiagnosticSeverity.Warning)
-            .Select(d => d.ToString())
-            .ToArray();
-        return new GeneratorRun(generated, problems, driver, output);
-    }
+        => Run(null, sources);
+
+    /// <summary>
+    /// Runs the generator with documentation comments of the generated files diagnosed, the way a consumer that
+    /// generates documentation sees them.
+    /// </summary>
+    internal static GeneratorRun RunDiagnosingDocumentation(params string[] sources)
+        => Run(new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose), sources);
 
     /// <summary>
     /// Runs the analyzers and returns their diagnostics as "ID:reported text".
     /// </summary>
     internal static async Task<string[]> Analyze(params string[] sources)
+        =>
+        [
+            .. (await AnalyzeDiagnostics(sources))
+                .Select(d => $"{d.Id}:{d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)}"),
+        ];
+
+    /// <summary>
+    /// Runs the analyzers and returns their diagnostics ordered by ID and position.
+    /// </summary>
+    internal static async Task<Diagnostic[]> AnalyzeDiagnostics(params string[] sources)
     {
         CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()])
             .RunGeneratorsAndUpdateCompilation(Compile(sources), out var generated, out var generatorDiagnostics, TestContext.Current.CancellationToken);
@@ -140,8 +140,7 @@ internal static class GeneratorHarness
         [
             .. diagnostics
                 .OrderBy(d => d.Id, StringComparer.Ordinal)
-                .ThenBy(d => d.Location.SourceSpan.Start)
-                .Select(d => $"{d.Id}:{d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)}"),
+                .ThenBy(d => d.Location.SourceSpan.Start),
         ];
     }
 
@@ -156,5 +155,26 @@ internal static class GeneratorHarness
         start = generated.LastIndexOf("builder.Entity<", start, StringComparison.Ordinal);
         var end = generated.IndexOf(");\n", start, StringComparison.Ordinal);
         return generated[start..end];
+    }
+
+    private static GeneratorRun Run(CSharpParseOptions? parseOptions, string[] sources)
+    {
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new ApiGenerator().AsSourceGenerator()],
+            parseOptions: parseOptions,
+            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
+        driver = driver.RunGeneratorsAndUpdateCompilation(
+            Compile(sources),
+            out var output,
+            out _,
+            TestContext.Current.CancellationToken);
+        var generated = driver.GetRunResult().GeneratedTrees
+            .Select(t => t.GetText(TestContext.Current.CancellationToken).ToString())
+            .ToArray();
+        var problems = output.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(d => d.Severity >= DiagnosticSeverity.Warning)
+            .Select(d => d.ToString())
+            .ToArray();
+        return new GeneratorRun(generated, problems, driver, output);
     }
 }
