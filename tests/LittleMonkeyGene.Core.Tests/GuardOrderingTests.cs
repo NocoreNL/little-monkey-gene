@@ -29,6 +29,31 @@ public class GuardOrderingTests
     }
 
     [Fact]
+    public async Task Object_typed_key_keeps_its_declared_type()
+    {
+        // C# adds no Convert for a reference conversion, so the body is a string under an object-typed key.
+        Expression<Func<Order, object>> name = o => o.Customer!.Name;
+        (await Ordered(name)).Should().Equal(4, 1, 3, 2);
+
+        // Here C# does add a Convert, which boxes the int; it must end up around the guard's condition.
+        Expression<Func<Order, object>> age = o => o.Customer!.Age;
+        (await Ordered(age)).Should().Equal(4, 1, 3, 2);
+    }
+
+    [Fact]
+    public async Task Key_whose_body_is_a_sequence_is_refused()
+    {
+        await using var fixture = new Fixture();
+        Expression<Func<Order, IEnumerable<int>>> key = o => o.Lines.Select(l => l.Quantity);
+        fixture.Session.Add(key, []);
+        (await fixture.Session.PrepareAsync(TestContext.Current.CancellationToken)).Should().BeNull();
+
+        var guarding = () => fixture.Session.GuardKey(key, []);
+
+        guarding.Should().Throw<NotSupportedException>().WithMessage($"'{key.Body}'*ordering key*single value*");
+    }
+
+    [Fact]
     public async Task Key_without_references_has_no_visibility_rank()
     {
         await using var fixture = new Fixture();
@@ -39,7 +64,8 @@ public class GuardOrderingTests
         var guarded = fixture.Session.GuardKey(key, []);
 
         guarded.Visible.Should().BeNull();
-        guarded.Body.Should().BeSameAs(key.Body);
+        guarded.Rank.Should().BeNull();
+        guarded.KeyBody(typeof(OrderStatus)).Should().BeSameAs(key.Body);
     }
 
     [Fact]
@@ -138,8 +164,8 @@ public class GuardOrderingTests
         => (await Run(key)).Ids;
 
     /// <summary>
-    /// Applies one ascending, guarded key to the orders of tenant 1, as a typed ordering step does, then orders by id
-    /// so that ties are deterministic.
+    /// Applies one ascending, guarded key to the orders of tenant 1, as a typed ordering step does (by Rank, then by
+    /// KeyBody), then orders by id so that ties are deterministic.
     /// </summary>
     private static async Task<Outcome> Run<TKey>(Expression<Func<Order, TKey>> key)
     {
@@ -157,21 +183,10 @@ public class GuardOrderingTests
         (await session.PrepareAsync(TestContext.Current.CancellationToken)).Should().BeNull();
 
         var guarded = session.GuardKey(key, []);
-        IOrderedQueryable<Order> ordered;
-        if (guarded.Visible is null)
-        {
-            ordered = context.Orders.OrderBy(key.Update(guarded.Body, key.Parameters));
-        }
-        else
-        {
-            var rank = Expression.Lambda<Func<Order, int>>(
-                Expression.Condition(guarded.Visible, Expression.Constant(0), Expression.Constant(1)),
-                key.Parameters);
-            var value = key.Update(
-                Expression.Condition(guarded.Visible, guarded.Body, Expression.Default(typeof(TKey))),
-                key.Parameters);
-            ordered = context.Orders.OrderBy(rank).ThenBy(value);
-        }
+        var value = key.Update(guarded.KeyBody(typeof(TKey)), key.Parameters);
+        var ordered = guarded.Rank is { } rank
+            ? context.Orders.OrderBy(Expression.Lambda<Func<Order, int>>(rank, key.Parameters)).ThenBy(value)
+            : context.Orders.OrderBy(value);
 
         var ids = await ordered.ThenBy(o => o.Id).Select(o => o.Id).ToListAsync(TestContext.Current.CancellationToken);
         return new Outcome([.. ids], commands);

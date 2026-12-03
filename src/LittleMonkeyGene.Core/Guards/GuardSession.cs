@@ -110,7 +110,8 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     /// <returns>The guarded predicate.</returns>
     /// <exception cref="NotSupportedException">The lambda contains an expression the guard does not accept.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The session is not prepared, the operation was denied, or the lambda was not added.
+    /// The session is not prepared, the operation was denied, or the lambda reaches an entity whose filters were not
+    /// collected, because the lambda was not added or was added with another base path.
     /// </exception>
     internal Expression<TDelegate> GuardPredicate<TDelegate>(Expression<TDelegate> lambda, IReadOnlyList<NavigationHop> basePath)
     {
@@ -125,10 +126,11 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     /// <param name="basePath">The place of the key's root entity, as it was added.</param>
     /// <returns>The key's guarded body and the visibility of its references.</returns>
     /// <exception cref="NotSupportedException">
-    /// The lambda contains an expression the guard does not accept, or its body is an entity or a collection.
+    /// The lambda contains an expression the guard does not accept, or its body is an entity or a sequence rather than a single value.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The session is not prepared, the operation was denied, or the lambda was not added.
+    /// The session is not prepared, the operation was denied, or the lambda reaches an entity whose filters were not
+    /// collected, because the lambda was not added or was added with another base path.
     /// </exception>
     internal GuardedKey GuardKey(LambdaExpression key, IReadOnlyList<NavigationHop> basePath)
     {
