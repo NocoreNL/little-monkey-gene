@@ -1,0 +1,13 @@
+<Project Sdk="DotNetDocs.Sdk/2.0.1">
+  <!--
+    API reference for Little Monkey Gene, generated from the XML documentation of the packable src projects.
+    Build the solution in the same configuration first: this project reads the built assemblies, it does not build them.
+  -->
+  <PropertyGroup>
+    <DocumentationType>Mintlify</DocumentationType>
+    <GenerateDocumentation>true</GenerateDocumentation>
+    <!-- Discovery scans the folder above the project; the repository root is two levels up. -->
+    <SolutionDir>$(MSBuildProjectDirectory)/../../</SolutionDir>
+    <ExcludePatterns>**/tests/**</ExcludePatterns>
+  </PropertyGroup>
+</Project>
