@@ -64,7 +64,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
 
     /// <inheritdoc/>
     Task<ApiResult<TResult>> IApiCaller.RunAsync<TResult>(
-        Action<GuardSession> analyse,
+        Func<ApiModel, GuardSession, Problem?> analyse,
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken)
         => _runner.RunAsync(_user, _values, analyse, execute, cancellationToken);

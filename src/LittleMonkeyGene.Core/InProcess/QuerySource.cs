@@ -16,8 +16,10 @@ internal abstract class QuerySource<T>
     /// <summary>
     /// Counts the entity types the source reads as touched, so that their read authorizers run.
     /// </summary>
+    /// <param name="model">The hook table.</param>
     /// <param name="session">The operation's guard session, not yet prepared.</param>
-    internal abstract void Analyse(GuardSession session);
+    /// <returns>A problem when the source does not exist in the model; otherwise <see langword="null"/>.</returns>
+    internal abstract Problem? Analyse(ApiModel model, GuardSession session);
 
     /// <summary>
     /// Builds the untracked, filtered query of the source.
@@ -37,7 +39,16 @@ internal abstract class QuerySource<T>
         internal override IReadOnlyList<NavigationHop> Path => [];
 
         /// <inheritdoc/>
-        internal override void Analyse(GuardSession session) => session.Touch(typeof(T));
+        internal override Problem? Analyse(ApiModel model, GuardSession session)
+        {
+            if (model.FindEntity(typeof(T)) is null)
+            {
+                return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
+            }
+
+            session.Touch(typeof(T));
+            return null;
+        }
 
         /// <inheritdoc/>
         internal override async ValueTask<IQueryable<T>> BuildAsync(

@@ -10,12 +10,15 @@ internal interface IApiCaller
     /// Runs one operation in a new scope, as described on <see cref="OperationRunner{TContext}"/>.
     /// </summary>
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>
-    /// <param name="analyse">Touches the operation's root and adds every lambda to the session; runs before any hook.</param>
+    /// <param name="analyse">
+    /// Touches the operation's root and adds every lambda to the session; runs before any hook. Returns a problem,
+    /// such as a missing entity set, that ends the operation.
+    /// </param>
     /// <param name="execute">Builds and runs the query once the session is prepared; never called after a denial.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The value, or the problem that stopped the operation.</returns>
     Task<ApiResult<TResult>> RunAsync<TResult>(
-        Action<GuardSession> analyse,
+        Func<ApiModel, GuardSession, Problem?> analyse,
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken);
 }

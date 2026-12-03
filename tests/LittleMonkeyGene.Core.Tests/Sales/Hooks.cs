@@ -91,3 +91,41 @@ public sealed class TenantFromClaim(CurrentTenant current) : ICallerContext<Clai
         return ValueTask.CompletedTask;
     }
 }
+
+public sealed record Region(string Name);
+
+public sealed class UserRecorder(HookRecorder recorder) : ICallerContext<ClaimsPrincipal>
+{
+    public ValueTask Apply(ClaimsPrincipal value, CancellationToken cancellationToken)
+    {
+        recorder.Events.Add("user");
+        return ValueTask.CompletedTask;
+    }
+}
+
+public sealed class RegionRecorder(HookRecorder recorder) : ICallerContext<Region>
+{
+    public ValueTask Apply(Region value, CancellationToken cancellationToken)
+    {
+        recorder.Events.Add("region " + value.Name);
+        return ValueTask.CompletedTask;
+    }
+}
+
+public sealed class TenantRecorderA(HookRecorder recorder) : ICallerContext<Tenant>
+{
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        recorder.Events.Add("tenant A " + value.Id);
+        return ValueTask.CompletedTask;
+    }
+}
+
+public sealed class TenantRecorderB(HookRecorder recorder) : ICallerContext<Tenant>
+{
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        recorder.Events.Add("tenant B " + value.Id);
+        return ValueTask.CompletedTask;
+    }
+}

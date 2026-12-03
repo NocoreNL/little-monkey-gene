@@ -124,7 +124,7 @@ public sealed class ApiQuery<T>
     /// Runs the query as one operation and returns the rows. The entities are not tracked.
     /// </summary>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
-    /// <returns>The rows, or the problem that stopped the operation.</returns>
+    /// <returns>The rows, or the problem that stopped the operation, such as a denial or an entity type that is not exposed.</returns>
     /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
     /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
     public Task<ApiResult<IReadOnlyList<T>>> ToListAsync(CancellationToken cancellationToken = default)
@@ -196,13 +196,19 @@ public sealed class ApiQuery<T>
             async (model, scope, session, ct) => await terminal(await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false), ct).ConfigureAwait(false),
             cancellationToken);
 
-    private void Analyse(GuardSession session)
+    private Problem? Analyse(ApiModel model, GuardSession session)
     {
-        _source.Analyse(session);
+        if (_source.Analyse(model, session) is { } missing)
+        {
+            return missing;
+        }
+
         foreach (var step in _filters.Concat(_ordering))
         {
             session.Add(step.Lambda, _source.Path);
         }
+
+        return null;
     }
 
     private async Task<IQueryable<T>> BuildAsync(

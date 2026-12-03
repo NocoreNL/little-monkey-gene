@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,10 @@ public sealed class InProcessApiTests : IDisposable
     private SalesDb Db { get; } = SalesDb.CreateSeeded();
 
     private HookRecorder Recorder { get; } = new();
+
+    private ConcurrentQueue<int?> ContextTenants { get; } = new();
+
+    private ServiceProvider Provider => _provider ?? Build(null, null, false);
 
     [Fact]
     public async Task Tenant_comes_from_with()
@@ -92,7 +97,7 @@ public sealed class InProcessApiTests : IDisposable
     [Fact]
     public async Task Surrounding_scope_is_not_inherited()
     {
-        var provider = Provider();
+        var provider = Provider;
         await using var outer = provider.CreateAsyncScope();
         outer.ServiceProvider.GetRequiredService<CurrentTenant>().Id = 2;
         var api = outer.ServiceProvider.GetRequiredService<IApi<SalesContext>>();
@@ -222,6 +227,53 @@ public sealed class InProcessApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Operation_context_tracks_nothing()
+    {
+        var api = Api(useFactory: true);
+
+        var result = await api.For(User).With(new Tenant(1)).Query<Customer>().ToListAsync(Ct);
+
+        result.Value.Should().HaveCount(2);
+        var factory = (RecordingFactory)Provider.GetRequiredService<IDbContextFactory<SalesContext>>();
+        factory.Created.Should().ContainSingle().Which.TrackedAtDispose.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Database_context_is_created_after_caller_contexts_ran()
+    {
+        var result = await Api().For(User).With(new Tenant(1)).Query<Customer>().ToListAsync(Ct);
+
+        result.IsSuccess.Should().BeTrue();
+        ContextTenants.Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task Caller_contexts_run_user_first_then_chain_order_then_by_full_name()
+    {
+        var api = Api(callerContexts: b => b
+            .CallerContext<Tenant, TenantRecorderB>()
+            .CallerContext<Region, RegionRecorder>()
+            .CallerContext<Tenant, TenantRecorderA>()
+            .CallerContext<ClaimsPrincipal, UserRecorder>());
+
+        (await api.For(User).With(new Tenant(1)).With(new Region("north")).Query<Order>().CountAsync(Ct)).IsSuccess.Should().BeTrue();
+        (await api.For(User).With(new Region("south")).With(new Tenant(2)).Query<Order>().CountAsync(Ct)).IsSuccess.Should().BeTrue();
+
+        string[] expected = ["user", "tenant A 1", "tenant B 1", "region north", "user", "region south", "tenant A 2", "tenant B 2"];
+        Recorder.Events.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task Unregistered_entity_type_is_not_found()
+    {
+        var result = await Api().For(User).With(new Tenant(1)).Query<CustomerNote>().ToListAsync(Ct);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        ContextTenants.Should().Equal(1); // the problem comes from the operation, after the caller contexts ran
+    }
+
+    [Fact]
     public async Task Context_factory_is_used_when_registered()
     {
         var api = Api(useFactory: true);
@@ -229,7 +281,7 @@ public sealed class InProcessApiTests : IDisposable
         var result = await api.For(User).With(new Tenant(1)).Query<Customer>().OrderBy(c => c.Name).ToListAsync(Ct);
 
         result.Value.Select(c => c.Name).Should().Equal("Ann", "Cid");
-        var factory = (RecordingFactory)Provider().GetRequiredService<IDbContextFactory<SalesContext>>();
+        var factory = (RecordingFactory)Provider.GetRequiredService<IDbContextFactory<SalesContext>>();
         factory.Created.Should().ContainSingle().Which.IsDisposed.Should().BeTrue();
     }
 
@@ -296,22 +348,32 @@ public sealed class InProcessApiTests : IDisposable
         return [.. result.Value.Select(c => c.Name)];
     }
 
+    /// <summary>
+    /// Gets the API of this test's provider, building the provider on the first call. Configuration can only be
+    /// given to the first call; a later call with configuration throws rather than ignoring it.
+    /// </summary>
     private IApi<SalesContext> Api(
         Action<EntityBuilder<Customer>>? customer = null,
         Action<ApiModelBuilder>? callerContexts = null,
         bool useFactory = false)
-        => Provider(customer, callerContexts, useFactory).GetRequiredService<IApi<SalesContext>>();
-
-    private ServiceProvider Provider(
-        Action<EntityBuilder<Customer>>? customer = null,
-        Action<ApiModelBuilder>? callerContexts = null,
-        bool useFactory = false)
     {
-        if (_provider is not null)
+        if (_provider is null)
         {
-            return _provider;
+            Build(customer, callerContexts, useFactory);
+        }
+        else if (customer is not null || callerContexts is not null || useFactory)
+        {
+            throw new InvalidOperationException("The provider of this test is already built; configure it in the first Api call.");
         }
 
+        return Provider.GetRequiredService<IApi<SalesContext>>();
+    }
+
+    private ServiceProvider Build(
+        Action<EntityBuilder<Customer>>? customer,
+        Action<ApiModelBuilder>? callerContexts,
+        bool useFactory)
+    {
         var services = new ServiceCollection();
         if (useFactory)
         {
@@ -319,7 +381,13 @@ public sealed class InProcessApiTests : IDisposable
         }
         else
         {
-            services.AddDbContext<SalesContext>(o => o.UseSqlite(Db.ConnectionString));
+            // The options are scoped, so this runs when an operation creates its context: it records the tenant the
+            // context would see, as a context reading tenant state in its constructor or OnConfiguring would.
+            services.AddDbContext<SalesContext>((sp, o) =>
+            {
+                ContextTenants.Enqueue(sp.GetRequiredService<CurrentTenant>().Id);
+                o.UseSqlite(Db.ConnectionString);
+            });
         }
 
         services.AddScoped<CurrentTenant>();
@@ -328,6 +396,10 @@ public sealed class InProcessApiTests : IDisposable
         services.AddScoped<RecordingCustomerFilter>();
         services.AddScoped<TenantContext>();
         services.AddScoped<TenantFromClaim>();
+        services.AddScoped<UserRecorder>();
+        services.AddScoped<RegionRecorder>();
+        services.AddScoped<TenantRecorderA>();
+        services.AddScoped<TenantRecorderB>();
         services.AddSingleton(Recorder);
         services.AddSingleton(SalesModel.Build(
             customer: customer,
@@ -357,16 +429,30 @@ public sealed class InProcessApiTests : IDisposable
     {
         public bool IsDisposed { get; private set; }
 
+        /// <summary>
+        /// Gets the number of entities the change tracker held when the operation disposed the context.
+        /// </summary>
+        public int TrackedAtDispose { get; private set; } = -1;
+
         public override void Dispose()
         {
-            IsDisposed = true;
+            Record();
             base.Dispose();
         }
 
         public override ValueTask DisposeAsync()
         {
-            IsDisposed = true;
+            Record();
             return base.DisposeAsync();
+        }
+
+        private void Record()
+        {
+            if (!IsDisposed)
+            {
+                TrackedAtDispose = ChangeTracker.Entries().Count();
+                IsDisposed = true;
+            }
         }
     }
 }

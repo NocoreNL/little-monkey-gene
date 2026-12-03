@@ -6,9 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Runs one terminal call of the in-process API as one operation, in this order: a new scope; the database context;
-/// the analysis of every lambda; the caller context classes; the guard session's authorization and filter
-/// collection; and only then, when nothing was denied, the query.
+/// Runs one terminal call of the in-process API as one operation, in this order: a new scope; the caller context
+/// classes and the check of the required ones; the database context, so that a context which reads scoped state
+/// when it is created sees what the caller passed; the analysis of every lambda; the guard session's authorization
+/// and filter collection; and only then, when nothing was denied, the query. Caller context classes are not hooks,
+/// so a lambda the guard refuses still throws before any hook runs.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 /// <param name="scopes">Creates the scope of each operation; from the root provider, so no scoped service is inherited.</param>
@@ -22,10 +24,10 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>
     /// <param name="user">The caller.</param>
     /// <param name="values">The values passed with <c>With</c>, with their static types, in chain order.</param>
-    /// <param name="analyse">Touches the operation's root and adds every lambda to the session.</param>
+    /// <param name="analyse">Touches the operation's root and adds every lambda to the session; a problem it returns ends the operation.</param>
     /// <param name="execute">Builds and runs the query once the session is prepared.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
-    /// <returns>The value, or the problem of a denial.</returns>
+    /// <returns>The value, or the problem of a missing entity set or a denial.</returns>
     /// <exception cref="NotSupportedException">A lambda contains an expression the guard does not accept.</exception>
     /// <exception cref="InvalidOperationException">
     /// A value has no caller context class, or a required caller context class was not applied.
@@ -33,7 +35,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     internal async Task<ApiResult<TResult>> RunAsync<TResult>(
         ClaimsPrincipal user,
         IReadOnlyList<(Type Type, object Value)> values,
-        Action<GuardSession> analyse,
+        Func<ApiModel, GuardSession, Problem?> analyse,
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken)
     {
@@ -41,6 +43,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
         await using (scope.ConfigureAwait(false))
         {
             var services = scope.ServiceProvider;
+            await ApplyCallerContextsAsync(services, user, values, cancellationToken).ConfigureAwait(false);
             var factory = services.GetService<IDbContextFactory<TContext>>();
             var db = factory is null
                 ? services.GetRequiredService<TContext>()
@@ -49,8 +52,11 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
             {
                 var operation = new OperationScope(services, db, user);
                 var session = new GuardSession(model, operation);
-                analyse(session);
-                await ApplyCallerContextsAsync(services, user, values, cancellationToken).ConfigureAwait(false);
+                if (analyse(model, session) is { } missing)
+                {
+                    return ApiResult<TResult>.Failure(missing);
+                }
+
                 var denied = await session.PrepareAsync(cancellationToken).ConfigureAwait(false);
                 return denied is not null
                     ? ApiResult<TResult>.Failure(denied)
