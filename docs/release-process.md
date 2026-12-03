@@ -1,6 +1,6 @@
 # Release process
 
-> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Open: nuget.org trusted publishing (step 4, deferred until the first release), the `main` and tag rulesets (step 5), Since 2026-12-04 the API docs are live at https://nocore.mintlify.site.
+> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Since 2026-12-04 the API docs are live at https://nocore.mintlify.site. Open: nuget.org trusted publishing (step 4, deferred until the first release) and the `main` and tag rulesets (step 5).
 
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
