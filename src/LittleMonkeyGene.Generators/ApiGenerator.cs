@@ -21,30 +21,22 @@ public sealed class ApiGenerator : IIncrementalGenerator
             .Where(static marked => marked is not null)
             .Select(static (marked, _) => marked!);
 
-        // Hooks are found by the interfaces they implement, so every class or record with a base list is inspected.
-        var hooks = context.SyntaxProvider.CreateSyntaxProvider(
+        // Hooks and caller context classes are found by the interfaces they implement, so every class or record with a
+        // base list is inspected once, for both.
+        var classes = context.SyntaxProvider.CreateSyntaxProvider(
             static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
             static (syntax, cancellationToken) =>
                 syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
-                    ? ReadHook(type)
+                    ? new ClassModels(ReadHook(type), ReadCallerContext(type))
                     : null)
-            .Where(static hook => hook is not null)
-            .Select(static (hook, _) => hook!)
-            .Collect()
-            .Select(static (all, _) => new EquatableArray<HookModel>(
-                all.Distinct().OrderBy(static h => h.Type, StringComparer.Ordinal).ToImmutableArray()));
+            .Where(static models => models is { Hook: not null } or { CallerContext: not null })
+            .Select(static (models, _) => models!)
+            .Collect();
 
-        var callerContexts = context.SyntaxProvider.CreateSyntaxProvider(
-            static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
-            static (syntax, cancellationToken) =>
-                syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
-                    ? ReadCallerContext(type)
-                    : null)
-            .Where(static caller => caller is not null)
-            .Select(static (caller, _) => caller!)
-            .Collect()
-            .Select(static (all, _) => new EquatableArray<CallerContextModel>(
-                all.Distinct().OrderBy(static c => c.Type, StringComparer.Ordinal).ToImmutableArray()));
+        var hooks = classes.Select(static (all, _) => new EquatableArray<HookModel>(
+            all.Select(static m => m.Hook).OfType<HookModel>().Distinct().OrderBy(static h => h.Type, StringComparer.Ordinal).ToImmutableArray()));
+        var callerContexts = classes.Select(static (all, _) => new EquatableArray<CallerContextModel>(
+            all.Select(static m => m.CallerContext).OfType<CallerContextModel>().Distinct().OrderBy(static c => c.Type, StringComparer.Ordinal).ToImmutableArray()));
 
         context.RegisterSourceOutput(
             contexts.Combine(hooks).Combine(callerContexts),
@@ -165,8 +157,19 @@ public sealed class ApiGenerator : IIncrementalGenerator
             .ToImmutableArray();
         var values = found.Select(v => v.Name).ToImmutableArray();
         var nonPublic = found.Where(v => !v.IsPublic).Select(v => v.Name).ToImmutableArray();
+        var principals = type.CallerContextValues()
+            .Where(static v => v.DerivesFrom(KnownNames.ClaimsPrincipal))
+            .Select(static v => v.FullName())
+            .Distinct()
+            .OrderBy(static n => n, StringComparer.Ordinal)
+            .ToImmutableArray();
 
-        return new CallerContextModel(type.FullName(), new EquatableArray<string>(values), new EquatableArray<string>(nonPublic), type.IsOptionalCallerContext());
+        return new CallerContextModel(
+            type.FullName(),
+            new EquatableArray<string>(values),
+            new EquatableArray<string>(nonPublic),
+            new EquatableArray<string>(principals),
+            type.IsOptionalCallerContext());
     }
 
     private static HookModel? ReadHook(INamedTypeSymbol type)

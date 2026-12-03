@@ -463,6 +463,40 @@ public class ApiGeneratorTests
         run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
     }
 
+    [Fact]
+    public void Obsolete_caller_context_does_not_break_the_generated_file()
+    {
+        var run = Run(Model, "namespace Shop { [System.Obsolete] public sealed record Old(int Id); [System.Obsolete] " + Caller("OldContext", "Old") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("#pragma warning disable CS0612, CS0618");
+    }
+
+    [Fact]
+    public void Obsolete_hook_does_not_break_the_generated_file()
+    {
+        var run = Run(Model, "namespace Shop { [System.Obsolete] public sealed class OldHook : IFilter<Product> { " + Filter + " } }");
+        run.Problems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Claims_principal_derived_value_type_gets_no_for_overload_but_stays_registered()
+    {
+        var run = Run(Model, "namespace Shop { public class Admin : System.Security.Claims.ClaimsPrincipal { } " + Caller("AdminContext", "Admin") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<global::Shop.Admin, global::Shop.AdminContext>()");
+        run.Single.Should().NotContain("For(this");
+    }
+
+    [Fact]
+    public void Generated_documentation_has_no_cref_or_markup_problems()
+    {
+        var run = RunDiagnosingDocumentation(
+            Model,
+            "namespace Shop { " + Tenant + " " + Caller("TenantContext", "Tenant") + " " + Caller("ListContext", "IReadOnlyList<int>") + " }");
+        run.Single.Should().Contain("<c>global::System.Collections.Generic.IReadOnlyList&lt;int&gt;</c>");
+        run.Problems.Where(p => p.Contains("CS1570") || p.Contains("CS1574") || p.Contains("CS1584")).Should().BeEmpty();
+    }
+
     private static string Caller(string name, string value, string access = "public")
         => access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";
 }
