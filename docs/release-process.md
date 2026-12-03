@@ -20,11 +20,12 @@ Until a step is done, the jobs that need it skip on pull requests and `main`, an
 
 ### 1. SonarCloud
 
-- [ ] Import `NocoreNL/little-monkey-gene` in SonarCloud.
-- [ ] Turn off Automatic Analysis for the project (Administration → Analysis Method).
-- [ ] Repository variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` (the README badge assumes the key `NocoreNL_little-monkey-gene`).
-- [ ] Repository secret `SONAR_TOKEN`, and the same token as a Dependabot secret so Dependabot pull requests are analysed:
-  `gh secret set SONAR_TOKEN` and `gh secret set SONAR_TOKEN --app dependabot`.
+Analysis is secretless: the `build` job exchanges its GitHub OIDC token for a 30-minute token scoped to this project (`SonarSource/sonarqube-auth-action`), which also supplies the organisation (`nocorenl`) and project key (`NocoreNL_little-monkey-gene`). No secret or variable is stored in GitHub.
+
+- [x] Bind `NocoreNL/little-monkey-gene` to a SonarCloud project in the `nocorenl` organisation, with CI-based analysis (Automatic Analysis off: Administration → Analysis Method).
+- [ ] As an organisation administrator, enable **Secretless analysis for GitHub Actions** in the `nocorenl` organisation settings. Without it the login step fails with "Access denied".
+
+Pull requests from forks get no OIDC token from GitHub, so they are built and tested without analysis; Dependabot pull requests are treated the same way. Every push to `main` and every release tag is analysed, and a failed SonarCloud login fails the run.
 
 ### 2. Aikido
 
@@ -36,13 +37,13 @@ Until a step is done, the jobs that need it skip on pull requests and `main`, an
 
 The signing account and a **Public Trust** certificate profile must exist (nuget.org only accepts certificates that chain to a root Windows trusts).
 
-- [ ] An Entra app registration (or user-assigned managed identity) with a federated credential for GitHub Actions: organisation `NocoreNL`, repository `little-monkey-gene`, entity type **Environment**, environment `signing`. Subject: `repo:NocoreNL/little-monkey-gene:environment:signing`.
+- [ ] An Entra app registration (or user-assigned managed identity) with a federated credential for GitHub Actions: organisation `NocoreNL`, repository `little-monkey-gene`, entity type **Environment**, environment `signing`. Subject: `repo:NocoreNL/little-monkey-gene:environment:signing`. Use only this subject: other jobs of the workflow hold OIDC tokens too.
 - [ ] Give it the *Artifact Signing Certificate Profile Signer* role (formerly *Trusted Signing Certificate Profile Signer*) on the certificate profile.
 - [ ] Repository variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT` (the regional endpoint, for example `https://weu.codesigning.azure.net`), `SIGNING_ACCOUNT`, `SIGNING_CERTIFICATE_PROFILE`.
 
 ### 4. nuget.org
 
-- [ ] Add a trusted publishing policy (account menu → Trusted Publishing): repository owner `NocoreNL`, repository `little-monkey-gene`, workflow file `ci.yml`, environment `nuget-org`.
+- [ ] Add a trusted publishing policy (account menu → Trusted Publishing): repository owner `NocoreNL`, repository `little-monkey-gene`, workflow file `ci.yml`, environment `nuget-org`. **The environment is required, not optional:** the `build` job also holds an OIDC token (for SonarCloud) on pull requests from branches of this repository, and only the environment keeps it from being exchanged for a nuget.org key.
 - [ ] Repository variable `NUGET_USER`: the nuget.org profile name (not the e-mail address) of the account that owns the package.
 - [ ] **Do not register a signing certificate on nuget.org.** Artifact Signing renews its certificate daily; once any certificate is registered, nuget.org accepts only packages signed with a registered one, and every release after the next renewal would fail validation. Without a registered certificate nuget.org accepts the author signature from any valid certificate.
 - [ ] Optional: reserve the `LittleMonkeyGene.` ID prefix.
@@ -103,7 +104,7 @@ gh api -X POST "repos/$repo/rulesets" --input - <<'JSON'
 JSON
 ```
 
-After SonarCloud has analysed the repository once, add its quality gate check (`SonarCloud Code Analysis`) to the `required_status_checks` of the `main` ruleset.
+After SonarCloud has analysed the repository once, its quality gate check (`SonarCloud Code Analysis`) can be added to the `required_status_checks` of the `main` ruleset. That blocks Dependabot and fork pull requests, which are not analysed, until an admin merges them; leave it out to keep those mergeable.
 
 ## Cutting a release
 

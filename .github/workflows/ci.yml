@@ -27,10 +27,13 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release-tagged: ${{ steps.version.outputs.release-tagged }}
+    permissions:
+      contents: read
+      id-token: write # SonarCloud secretless analysis: the OIDC token is exchanged for a short-lived, project-scoped token
     env:
-      # Only whether a token exists; the token itself is passed to the two SonarCloud steps alone,
-      # so build-time code from dependencies never sees it.
-      HAS_SONAR: ${{ secrets.SONAR_TOKEN != '' }}
+      # GitHub gives pull requests from forks no OIDC token; Dependabot pull requests are treated the same way.
+      # Every push to main and every release tag is analysed, and a failed SonarCloud login fails the run.
+      SONAR_ENABLED: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,14 +43,8 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Require SonarCloud on releases
-        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_SONAR != 'true'
-        run: |
-          echo "::error::SONAR_TOKEN is not set; a release cannot skip the SonarCloud analysis."
-          exit 1
-
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: env.HAS_SONAR == 'true'
+        if: env.SONAR_ENABLED == 'true'
         with:
           distribution: temurin
           java-version: "21"
@@ -59,14 +56,23 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build -c Release
 
+      # The token lives 30 minutes and is passed only to the two SonarCloud steps (export-env: false),
+      # so build-time code from dependencies never sees it.
+      - name: SonarCloud login (secretless)
+        id: sonar-auth
+        if: env.SONAR_ENABLED == 'true'
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
+        with:
+          export-env: false
+
       - name: SonarCloud begin
-        if: env.HAS_SONAR == 'true'
+        if: env.SONAR_ENABLED == 'true'
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
         run: >
           dotnet sonarscanner begin
-          /k:"${{ vars.SONAR_PROJECT_KEY }}"
-          /o:"${{ vars.SONAR_ORGANIZATION }}"
+          /k:"${{ steps.sonar-auth.outputs.project-key }}"
+          /o:"${{ steps.sonar-auth.outputs.organization }}"
           /d:sonar.host.url="https://sonarcloud.io"
           /d:sonar.token="${SONAR_TOKEN}"
           /d:sonar.cs.vscoveragexml.reportsPaths="TestResults/*.xml"
@@ -74,7 +80,7 @@ jobs:
           /d:sonar.exclusions="docs/**,build/**,tests/PackageConsumer/**"
 
       - name: Build for analysis
-        if: env.HAS_SONAR == 'true'
+        if: env.SONAR_ENABLED == 'true'
         run: dotnet build -c Release --no-incremental
 
       - name: Test
@@ -85,9 +91,9 @@ jobs:
           --report-trx
 
       - name: SonarCloud end
-        if: env.HAS_SONAR == 'true'
+        if: env.SONAR_ENABLED == 'true'
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
 
       - name: Pack
