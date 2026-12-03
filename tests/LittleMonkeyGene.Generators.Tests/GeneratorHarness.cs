@@ -1,0 +1,151 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace LittleMonkeyGene.Generators.Tests;
+
+/// <summary>
+/// Runs the generator over source text the way the compiler would.
+/// </summary>
+internal static class GeneratorHarness
+{
+    internal const string Usings = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq.Expressions;
+        using System.Threading.Tasks;
+        using LittleMonkeyGene;
+        using Microsoft.EntityFrameworkCore;
+
+        """;
+
+    internal const string Model = """
+        namespace Shop
+        {
+            public interface ITenantOwned { int TenantId { get; } }
+            public interface ICurrentTenant { int Id { get; } }
+
+            public class Category
+            {
+                public int Id { get; set; }
+                public string Name { get; set; } = "";
+                public List<Product> Products { get; set; } = new();
+            }
+
+            public class Product : ITenantOwned
+            {
+                public int Id { get; set; }
+                public string Name { get; set; } = "";
+                public double Price { get; set; }
+                public bool Discontinued { get; set; }
+                public int TenantId { get; set; }
+                public int CategoryId { get; set; }
+                public Category Category { get; set; } = null!;
+            }
+
+            [ApiContext]
+            public class ShopContext : DbContext
+            {
+                public ShopContext(DbContextOptions<ShopContext> options) : base(options) { }
+                public DbSet<Category> Categories => Set<Category>();
+                public DbSet<Product> Products => Set<Product>();
+            }
+
+            public sealed class TenantFilter : IFilter<ITenantOwned>
+            {
+                private readonly ICurrentTenant tenant;
+                public TenantFilter(ICurrentTenant tenant) => this.tenant = tenant;
+                public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == tenant.Id;
+            }
+
+            public sealed class ActiveOnlyFilter : IFilter<Product>, IScoped<Product>
+            {
+                public static void Scope(FilterScope<Product> scope) => scope.AtRoot();
+                public Expression<Func<Product, bool>> Filter(ReadContext context) => p => !p.Discontinued;
+            }
+        }
+
+        """;
+
+    internal const string Zoo = """
+        namespace Zoo
+        {
+            public class Animal { public int Id { get; set; } }
+            public class Dog : Animal { public bool Dangerous { get; set; } }
+
+            [ApiContext]
+            public class ZooContext : DbContext
+            {
+                public ZooContext(DbContextOptions<ZooContext> options) : base(options) { }
+                public DbSet<Animal> Animals => Set<Animal>();
+                public DbSet<Dog> Dogs => Set<Dog>();
+            }
+        }
+
+        """;
+
+    private static readonly ImmutableArray<MetadataReference> References =
+    [
+        .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Select(path => MetadataReference.CreateFromFile(path)),
+    ];
+
+    internal static CSharpCompilation Compile(params string[] sources)
+        => CSharpCompilation.Create(
+            "Sample",
+            sources.Select(s => CSharpSyntaxTree.ParseText(Usings + s, cancellationToken: TestContext.Current.CancellationToken)),
+            References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+    internal static GeneratorRun Run(params string[] sources)
+    {
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new ApiGenerator().AsSourceGenerator()],
+            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
+        driver = driver.RunGeneratorsAndUpdateCompilation(
+            Compile(sources),
+            out var output,
+            out _,
+            TestContext.Current.CancellationToken);
+        var generated = driver.GetRunResult().GeneratedTrees
+            .Select(t => t.GetText(TestContext.Current.CancellationToken).ToString())
+            .ToArray();
+        var problems = output.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(d => d.Severity >= DiagnosticSeverity.Warning)
+            .Select(d => d.ToString())
+            .ToArray();
+        return new GeneratorRun(generated, problems, driver, output);
+    }
+
+    /// <summary>
+    /// Runs the analyzers and returns their diagnostics as "ID:reported text".
+    /// </summary>
+    internal static async Task<string[]> Analyze(params string[] sources)
+    {
+        var compilation = Compile(sources).WithAnalyzers(
+            [new Analyzers.HookClassAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer()]);
+        var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        return
+        [
+            .. diagnostics
+                .OrderBy(d => d.Id, StringComparer.Ordinal)
+                .ThenBy(d => d.Location.SourceSpan.Start)
+                .Select(d => $"{d.Id}:{d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)}"),
+        ];
+    }
+
+    /// <summary>
+    /// Returns the statement that registers one entity set, so that a test can assert what is inside it.
+    /// </summary>
+    internal static string EntityBlock(string generated, string setName)
+    {
+        var marker = $">(\"{setName}\",";
+        var start = generated.IndexOf(marker, StringComparison.Ordinal);
+        (start >= 0).Should().BeTrue($"No entity set '{setName}' in:\n{generated}");
+        start = generated.LastIndexOf("builder.Entity<", start, StringComparison.Ordinal);
+        var end = generated.IndexOf(");\n", start, StringComparison.Ordinal);
+        return generated[start..end];
+    }
+}

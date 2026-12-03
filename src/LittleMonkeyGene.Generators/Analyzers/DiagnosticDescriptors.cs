@@ -1,0 +1,109 @@
+using Microsoft.CodeAnalysis;
+
+namespace LittleMonkeyGene.Generators.Analyzers;
+
+/// <summary>
+/// The diagnostics reported about hook classes, scopes and legacy convention methods.
+/// </summary>
+internal static class DiagnosticDescriptors
+{
+    internal static readonly DiagnosticDescriptor HookForUnknownEntity = new(
+        "LMG001",
+        "Hook for a type that is not an entity",
+        "'{0}' is a hook for '{1}', which is not an entity set of a marked context in this project, nor a base type or interface of one",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    internal static readonly DiagnosticDescriptor ScopeLambdaNotProperty = new(
+        "LMG002",
+        "Scope lambda is not a property access",
+        "A scope must name a navigation property directly, such as 'category => category.Products'",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor ScopeWithoutEffect = new(
+        "LMG003",
+        "Scope without a filter or without places",
+        "'{0}' declares a scope for '{1}' {2}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor ScopeMixed = new(
+        "LMG004",
+        "Scope mixes places and exceptions",
+        "A scope either lists places (AtRoot, Via) or exceptions (ExceptRoot, Except), not both",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor HookCannotBeRegistered = new(
+        "LMG005",
+        "Hook type cannot be registered",
+        "'{0}' implements a hook interface but is {1}; a hook must be a non-abstract, non-generic class",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor SyncAndAsyncFilter = new(
+        "LMG006",
+        "Synchronous and asynchronous filter for the same entity",
+        "'{0}' implements both IFilter and IAsyncFilter for '{1}'; split it into two classes",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor HookTakesDbContext = new(
+        "LMG007",
+        "Hook takes a database context in its constructor",
+        "Hooks must use the database context of the current operation through the hook context, for example 'context.Set<T>()'; an injected '{0}' may be a different instance",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor RestierStyleName = new(
+        "LMG008",
+        "RESTier-style convention method",
+        "'{0}' looks like a RESTier convention method; it is not called. Implement the matching hook interface instead.",
+        Category,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor StepOnBaseType = new(
+        "LMG009",
+        "Step or wrapper on a base type",
+        "'{0}' implements {1} for '{2}', a base type or interface of an entity; only filters are applied through base types for now",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    internal static readonly DiagnosticDescriptor HookNotAccessible = new(
+        "LMG010",
+        "Hook class cannot be wired",
+        "'{0}' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor GenericContext = new(
+        "LMG011",
+        "Marked context must not be generic",
+        "'{0}' is marked with [ApiContext] but is generic; no API wiring is generated for it",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor HookTakesServiceProvider = new(
+        "LMG012",
+        "Hook takes a service provider in its constructor",
+        "'{0}' takes '{1}' in its constructor, which hides what the hook depends on; take the services it needs as constructor parameters instead",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    private const string Category = "LittleMonkeyGene";
+}

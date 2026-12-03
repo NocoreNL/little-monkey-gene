@@ -1,1 +1,7 @@
 .superpowers/
+bin/
+obj/
+.vs/
+.idea/
+*.user
+TestResults/
