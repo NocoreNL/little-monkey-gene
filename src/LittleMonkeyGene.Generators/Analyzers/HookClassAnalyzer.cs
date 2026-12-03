@@ -1,0 +1,185 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace LittleMonkeyGene.Generators.Analyzers;
+
+/// <summary>
+/// Reports hook classes that would be ignored, cannot be registered, or would misbehave at run time.
+/// </summary>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class HookClassAnalyzer : DiagnosticAnalyzer
+{
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
+    [
+        DiagnosticDescriptors.HookForUnknownEntity,
+        DiagnosticDescriptors.ScopeWithoutEffect,
+        DiagnosticDescriptors.HookCannotBeRegistered,
+        DiagnosticDescriptors.SyncAndAsyncFilter,
+        DiagnosticDescriptors.HookTakesDbContext,
+        DiagnosticDescriptors.StepOnBaseType,
+    ];
+
+    /// <inheritdoc />
+    public override void Initialize(AnalysisContext context)
+    {
+        context.EnableConcurrentExecution();
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.RegisterCompilationStartAction(static start =>
+        {
+            var contexts = new ConcurrentBag<INamedTypeSymbol>();
+            var hooks = new ConcurrentBag<INamedTypeSymbol>();
+            start.RegisterSymbolAction(symbol => AnalyzeType(symbol, contexts, hooks), SymbolKind.NamedType);
+            start.RegisterCompilationEndAction(end => AnalyzeEntities(end, contexts, hooks));
+        });
+    }
+
+    private static void AnalyzeType(
+        SymbolAnalysisContext context,
+        ConcurrentBag<INamedTypeSymbol> contexts,
+        ConcurrentBag<INamedTypeSymbol> hooks)
+    {
+        var type = (INamedTypeSymbol)context.Symbol;
+        if (type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute))
+        {
+            contexts.Add(type);
+        }
+
+        if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+        {
+            return;
+        }
+
+        var implemented = type.HookInterfaces().ToList();
+        var scopedFor = type.ScopedFor().ToList();
+        if (implemented.Count == 0 && scopedFor.Count == 0)
+        {
+            return;
+        }
+
+        var location = type.Locations[0];
+        foreach (var entity in scopedFor)
+        {
+            if (!implemented.Any(h => h.Kind is HookKind.Filter or HookKind.AsyncFilter && SymbolEqualityComparer.Default.Equals(h.Argument, entity)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.ScopeWithoutEffect,
+                    location,
+                    type.Name,
+                    entity.Name,
+                    "but is not a filter for it"));
+            }
+        }
+
+        if (implemented.Count == 0)
+        {
+            return;
+        }
+
+        string? reason = null;
+        if (type.TypeKind == TypeKind.Struct)
+        {
+            reason = "a struct";
+        }
+        else if (type.IsAbstract)
+        {
+            reason = "abstract";
+        }
+        else if (type.IsOpenGeneric())
+        {
+            reason = "generic";
+        }
+
+        if (reason is not null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.HookCannotBeRegistered, location, type.Name, reason));
+        }
+
+        foreach (var filter in implemented.Where(h => h.Kind == HookKind.Filter))
+        {
+            if (implemented.Any(h => h.Kind == HookKind.AsyncFilter && SymbolEqualityComparer.Default.Equals(h.Argument, filter.Argument)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.SyncAndAsyncFilter, location, type.Name, filter.Argument.Name));
+            }
+        }
+
+        foreach (var constructor in type.InstanceConstructors)
+        {
+            foreach (var parameter in constructor.Parameters)
+            {
+                if (parameter.Type.ToDisplayString() == KnownNames.DbContext || parameter.Type.DerivesFrom(KnownNames.DbContext))
+                {
+                    var syntax = parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken);
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookTakesDbContext,
+                        syntax?.GetLocation() ?? location,
+                        parameter.Type.Name));
+                }
+            }
+        }
+
+        hooks.Add(type);
+    }
+
+    private static void AnalyzeEntities(
+        CompilationAnalysisContext context,
+        ConcurrentBag<INamedTypeSymbol> contexts,
+        ConcurrentBag<INamedTypeSymbol> hooks)
+    {
+        // Without a marked context in this project there is nothing to compare hooks against.
+        if (contexts.IsEmpty)
+        {
+            return;
+        }
+
+        var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var baseTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var marked in contexts)
+        {
+            foreach (var (_, entity) in marked.EntitySets())
+            {
+                entities.Add(entity);
+                for (var current = entity.BaseType; current is not null; current = current.BaseType)
+                {
+                    baseTypes.Add(current);
+                }
+
+                foreach (var implemented in entity.AllInterfaces)
+                {
+                    baseTypes.Add(implemented);
+                }
+            }
+        }
+
+        foreach (var hook in hooks)
+        {
+            foreach (var (kind, argument) in hook.HookInterfaces())
+            {
+                if (entities.Contains(argument))
+                {
+                    continue;
+                }
+
+                if (!baseTypes.Contains(argument))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookForUnknownEntity,
+                        hook.Locations[0],
+                        hook.Name,
+                        argument.Name));
+                }
+                else if (kind is not (HookKind.Filter or HookKind.AsyncFilter))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.StepOnBaseType,
+                        hook.Locations[0],
+                        hook.Name,
+                        "I" + kind,
+                        argument.Name));
+                }
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LittleMonkeyGene.Generators.Tests;
 
@@ -99,6 +100,23 @@ internal static class GeneratorHarness
             .Select(d => d.ToString())
             .ToArray();
         return new GeneratorRun(generated, problems, driver, output);
+    }
+
+    /// <summary>
+    /// Runs the analyzers and returns their diagnostics as "ID:reported text".
+    /// </summary>
+    internal static async Task<string[]> Analyze(params string[] sources)
+    {
+        var compilation = Compile(sources).WithAnalyzers(
+            [new Analyzers.HookClassAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer()]);
+        var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        return
+        [
+            .. diagnostics
+                .OrderBy(d => d.Id, StringComparer.Ordinal)
+                .ThenBy(d => d.Location.SourceSpan.Start)
+                .Select(d => $"{d.Id}:{d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)}"),
+        ];
     }
 
     /// <summary>

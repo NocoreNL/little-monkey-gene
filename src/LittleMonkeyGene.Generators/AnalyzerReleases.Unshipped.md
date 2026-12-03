@@ -1,0 +1,13 @@
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+LMG001 | LittleMonkeyGene | Warning | Hook for a type that is not an entity
+LMG002 | LittleMonkeyGene | Error | Scope lambda is not a property access
+LMG003 | LittleMonkeyGene | Error | Scope without a filter or without places
+LMG004 | LittleMonkeyGene | Error | Scope mixes places and exceptions
+LMG005 | LittleMonkeyGene | Error | Hook type cannot be registered
+LMG006 | LittleMonkeyGene | Error | Synchronous and asynchronous filter for the same entity
+LMG007 | LittleMonkeyGene | Warning | Hook takes a database context in its constructor
+LMG008 | LittleMonkeyGene | Info | RESTier-style convention method
+LMG009 | LittleMonkeyGene | Warning | Step or wrapper on a base type
