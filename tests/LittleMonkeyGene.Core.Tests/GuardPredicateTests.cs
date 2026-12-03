@@ -47,6 +47,14 @@ public class GuardPredicateTests
         => (await Ids(o => o.Lines.Count() == 1)).Should().Equal(1, 3);
 
     [Fact]
+    public async Task Collection_reached_through_a_visible_reference_is_filtered() // unguarded: [3]
+        => (await Ids(o => o.Customer!.Orders.Any(x => x.Lines.Any(l => l.ProductName == "Secret")))).Should().BeEmpty();
+
+    [Fact]
+    public async Task Collection_reached_through_a_reference_matches_visible_rows()
+        => (await Ids(o => o.Customer!.Orders.Any(x => x.Lines.Any(l => l.ProductName == "Saw")))).Should().Equal(3);
+
+    [Fact]
     public async Task Reference_inside_nested_lambda_is_guarded()
         => (await Ids(o => o.Lines.Any(l => l.Order.Customer!.Name == "Bob"))).Should().BeEmpty();
 

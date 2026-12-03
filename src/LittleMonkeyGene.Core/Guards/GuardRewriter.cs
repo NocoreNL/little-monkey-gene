@@ -177,9 +177,19 @@ internal static partial class GuardRewriter
                 throw Unsupported(node, "a method cannot be called on an entity or a collection of entities");
             }
 
+            if (LambdaGrammar.IsArrayToSpan(method))
+            {
+                throw Unsupported(node, "the conversion of an array to a span is only accepted as the source of MemoryExtensions.Contains");
+            }
+
             for (var i = 0; i < node.Arguments.Count; i++)
             {
                 var argument = node.Arguments[i];
+                if (argument is not LambdaExpression && typeof(Delegate).IsAssignableFrom(argument.Type))
+                {
+                    throw Unsupported(node, $"'{argument}' cannot be passed to {method.Name}: a delegate must be written as a lambda");
+                }
+
                 var refused = argument is LambdaExpression
                     ? !isEnumerable
                     : index.IsEntity(argument.Type) || (!(isEnumerable && i == 0) && LambdaGrammar.ReachesEntityData(argument.Type, index));
@@ -190,6 +200,21 @@ internal static partial class GuardRewriter
             }
 
             Visit(node.Object);
+            if (LambdaGrammar.IsSpanContains(method))
+            {
+                // Only the shape C# emits for array.Contains(value): the source is a captured array of non-entity values.
+                if (node.Arguments[0] is not MethodCallExpression { Arguments: [var array] } conversion
+                    || !LambdaGrammar.IsArrayToSpan(conversion.Method)
+                    || LambdaGrammar.ReachesEntityData(array.Type, index))
+                {
+                    throw Unsupported(node, "the source of MemoryExtensions.Contains must be a captured array of values that are not entities");
+                }
+
+                Visit(array);
+                Visit(node.Arguments[1]);
+                return node;
+            }
+
             if (!isEnumerable)
             {
                 Visit(node.Arguments);
@@ -392,6 +417,12 @@ internal static partial class GuardRewriter
         /// </summary>
         private void VisitNested(LambdaExpression lambda, IReadOnlyList<NavigationHop>? place, Type? element)
         {
+            // Over a collection of entities, the first parameter is exactly the element type: no covariant view of it.
+            if (element is not null && lambda.Parameters is [var first, ..] && first.Type != element)
+            {
+                throw Unsupported(lambda, $"the parameter {first.Name} must be of the element type {element.Name}");
+            }
+
             foreach (var parameter in lambda.Parameters)
             {
                 Bind(lambda, parameter, place, element);

@@ -56,6 +56,22 @@ internal static class LambdaGrammar
         typeof(DbFunctionsExtensions),
     ];
 
+    // Collection types whose sequences are fully described by their type arguments. Any other enumerable type may be
+    // a sequence of entities through an interface it implements, which cannot be inspected without trimming
+    // annotations, so it counts as carrying entity data.
+    private static readonly HashSet<Type> TransparentCollections =
+    [
+        typeof(IEnumerable<>),
+        typeof(ICollection<>),
+        typeof(IList<>),
+        typeof(IReadOnlyCollection<>),
+        typeof(IReadOnlyList<>),
+        typeof(ISet<>),
+        typeof(IReadOnlySet<>),
+        typeof(List<>),
+        typeof(HashSet<>),
+    ];
+
     private static readonly HashSet<string> EnumerableMethods =
     [
         nameof(Enumerable.Any),
@@ -121,8 +137,10 @@ internal static class LambdaGrammar
 
     /// <summary>
     /// Decides whether values of a type can carry entity data: an entity, a query, or any type built from an
-    /// entity type, such as a sequence of entities, an array of them, or a generic type over one. A node of such a
-    /// type is only accepted as a bound lambda parameter or a registered navigation.
+    /// entity type, such as a sequence of entities, an array of them, or a generic type over one. An enumerable type
+    /// other than <see cref="string"/>, an array or a transparent collection type also counts, because it may be a
+    /// sequence of entities through an interface. A node of such a type is only accepted as a bound lambda parameter
+    /// or a registered navigation.
     /// </summary>
     internal static bool ReachesEntityData(Type type, EntityModelIndex index)
     {
@@ -134,6 +152,13 @@ internal static class LambdaGrammar
         if (type.HasElementType)
         {
             return type.GetElementType() is { } element && ReachesEntityData(element, index);
+        }
+
+        if (type != typeof(string)
+            && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)
+            && !(type.IsGenericType && TransparentCollections.Contains(type.GetGenericTypeDefinition())))
+        {
+            return true;
         }
 
         return type.IsGenericType && type.GenericTypeArguments.Any(argument => ReachesEntityData(argument, index));
