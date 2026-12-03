@@ -142,18 +142,16 @@ The assembly version is `<major>.0.0.0`; the file version and informational vers
 
 ## API docs
 
-`docs.yml` builds the API reference with DotNetDocs on every pull request and push that touches `src/`, `docs/api/` or the build configuration. On a push to `main`, the `publish` job force-pushes the generated site (`docs.json`, `index.mdx`, `api-reference/`) as a single commit to the **`docs-site`** branch. Mintlify deploys that branch. `main` never holds generated pages.
+`docs.yml` builds the API reference with DotNetDocs on every pull request and push that touches `src/`, `docs/api/` or the build configuration. On a push to `main`, the `publish` job force-pushes the generated site as a single commit to the **`docs-site`** branch, in the folder `docs/api/`. Mintlify deploys that branch and folder. `main` never holds generated pages.
 
-Site settings (name, colours, links) live in `docs/api/docs.template.json`; DotNetDocs adds the API reference navigation to it. The workflow removes empty navigation groups, because DotNetDocs adds an empty "Getting Started" group when there are no conceptual pages.
+`docs/api/docs.json` on `main` has two roles. It is a complete one-page Mintlify site (Mintlify checks the default branch for a `docs.json` when the repository is connected), and it is the template for the generated site: name, colours and links go there, and DotNetDocs adds the API reference navigation. The generated site is written to `docs/api/site/` (git-ignored); the workflow removes empty navigation groups, because DotNetDocs adds an empty "Getting Started" group when there are no conceptual pages.
 
 One-time Mintlify setup:
 
 - [x] Mintlify account (2026-12-03).
 - [ ] In the Mintlify dashboard, install the Mintlify GitHub app for `NocoreNL/little-monkey-gene` (repository access for this repository only is enough).
-- [ ] Git settings: repository `NocoreNL/little-monkey-gene`, branch **`docs-site`**, docs at the repository root (not a monorepo path).
-- [ ] After the first publication, check the site at its `*.mintlify.app` address; add a custom domain later if wanted.
-
-The `docs-site` branch exists after the first push to `main` that runs `docs.yml` (the merge of the pull request that added the `publish` job does that).
+- [ ] Git settings: repository `NocoreNL/little-monkey-gene`; turn on **docs.json is in a subdirectory** (also labelled "Set up as monorepo") with path `/docs/api` (no trailing slash); then set the branch to **`docs-site`**.
+- [ ] Check the site at its `*.mintlify.app` address. If it shows only the home page, Mintlify is deploying `main` instead of `docs-site`: check the branch setting. Add a custom domain later if wanted.
 
 ## Open work
 

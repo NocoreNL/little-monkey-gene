@@ -9,10 +9,19 @@
     <!-- Discovery scans the folder above the project; the repository root is two levels up. -->
     <SolutionDir>$(MSBuildProjectDirectory)/../../</SolutionDir>
     <ExcludePatterns>**/tests/**</ExcludePatterns>
-    <!-- Site settings; DotNetDocs adds the API reference navigation to this template. -->
-    <DocsJsonTemplatePath>$(MSBuildProjectDirectory)/docs.template.json</DocsJsonTemplatePath>
+    <!--
+      docs.json in this folder is a complete one-page Mintlify site (Mintlify checks the default branch for it)
+      and the template for the generated site: DotNetDocs adds the API reference navigation to it.
+      The generated site goes to site/ (git-ignored); docs.yml publishes it to the docs-site branch under docs/api/.
+    -->
+    <DocsJsonTemplatePath>$(MSBuildProjectDirectory)/docs.json</DocsJsonTemplatePath>
+    <DocumentationRoot>$(MSBuildProjectDirectory)/site/</DocumentationRoot>
     <!-- No generated placeholder pages for conceptual content that does not exist yet. -->
     <ConceptualDocsEnabled>false</ConceptualDocsEnabled>
     <ShowPlaceholders>false</ShowPlaceholders>
   </PropertyGroup>
+  <!-- The site's home page lives next to docs.json; the generated site needs a copy. -->
+  <Target Name="CopyIndexPageToSite" BeforeTargets="GenerateDocumentation">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/index.mdx" DestinationFolder="$(DocumentationRoot)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

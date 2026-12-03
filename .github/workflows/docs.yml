@@ -51,26 +51,25 @@ jobs:
 
       - name: Require generated pages
         run: |
-          test -f docs/api/docs.json
-          test -f docs/api/api-reference/LittleMonkeyGene/ApiContextAttribute.mdx
+          test -f docs/api/site/docs.json
+          test -f docs/api/site/index.mdx
+          test -f docs/api/site/api-reference/LittleMonkeyGene/ApiContextAttribute.mdx
 
       - name: Remove empty navigation groups
         # DotNetDocs adds a "Getting Started" group even when there are no conceptual pages.
         run: |
-          jq 'del(.. | objects | select(has("group") and ((.pages // []) | length) == 0))' docs/api/docs.json > docs/api/docs.clean.json
-          mv docs/api/docs.clean.json docs/api/docs.json
+          jq 'del(.. | objects | select(has("group") and ((.pages // []) | length) == 0))' docs/api/site/docs.json > docs/api/site/docs.clean.json
+          mv docs/api/site/docs.clean.json docs/api/site/docs.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-site
-          path: |
-            docs/api/docs.json
-            docs/api/index.mdx
-            docs/api/api-reference
+          path: docs/api/site
           if-no-files-found: error
 
   publish:
-    # Mintlify deploys the docs-site branch. It holds only the generated site, one commit per publication.
+    # Mintlify deploys the docs-site branch, folder docs/api (the same folder as the one-page docs.json on main).
+    # The branch holds only the generated site, one commit per publication.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: docs
     runs-on: ubuntu-latest
@@ -83,13 +82,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: docs-site
-          path: site
+          path: publish/docs/api
 
       - name: Push the site to the docs-site branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd site
+          cd publish
           git init -q -b docs-site
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
