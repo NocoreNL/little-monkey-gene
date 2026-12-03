@@ -5,3 +5,8 @@ obj/
 .idea/
 *.user
 TestResults/
+artifacts/
+docs/api/api-reference/
+docs/api/conceptual/
+docs/api/docs.json
+node_modules/

@@ -1,0 +1,325 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Pull requests cancel their superseded runs. Pushes to main and tags get a group of their own,
+# so a newer push can neither cancel nor replace a queued one and every merge publishes its preview.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release-tagged: ${{ steps.version.outputs.release-tagged }}
+    permissions:
+      contents: read
+      id-token: write # SonarCloud secretless analysis: the OIDC token is exchanged for a short-lived, project-scoped token
+    env:
+      # GitHub gives pull requests from forks no OIDC token; Dependabot pull requests are treated the same way.
+      # Every push to main and every release tag is analysed, and a failed SonarCloud login fails the run.
+      SONAR_ENABLED: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # MinVer and SonarCloud need the history and tags
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: env.SONAR_ENABLED == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - run: dotnet tool restore
+
+      # The SonarScanner turns TreatWarningsAsErrors off for the build it analyses,
+      # so warnings are enforced by this build, before analysis starts.
+      - name: Build (warnings as errors)
+        run: dotnet build -c Release
+
+      # The token lives 30 minutes and is passed only to the two SonarCloud steps (export-env: false),
+      # so build-time code from dependencies never sees it.
+      - name: SonarCloud login (secretless)
+        id: sonar-auth
+        if: env.SONAR_ENABLED == 'true'
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
+        with:
+          export-env: false
+
+      - name: SonarCloud begin
+        if: env.SONAR_ENABLED == 'true'
+        env:
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
+        run: >
+          dotnet sonarscanner begin
+          /k:"${{ steps.sonar-auth.outputs.project-key }}"
+          /o:"${{ steps.sonar-auth.outputs.organization }}"
+          /d:sonar.host.url="https://sonarcloud.io"
+          /d:sonar.token="${SONAR_TOKEN}"
+          /d:sonar.cs.vscoveragexml.reportsPaths="TestResults/*.xml"
+          /d:sonar.cs.vstest.reportsPaths="TestResults/*.trx"
+          /d:sonar.exclusions="docs/**,build/**,tests/PackageConsumer/**"
+
+      - name: Build for analysis
+        if: env.SONAR_ENABLED == 'true'
+        run: dotnet build -c Release --no-incremental
+
+      - name: Test
+        run: >
+          dotnet test -c Release --no-build
+          --results-directory TestResults
+          --coverage --coverage-output-format xml
+          --report-trx
+
+      - name: SonarCloud end
+        if: env.SONAR_ENABLED == 'true'
+        env:
+          SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
+        run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
+
+      - name: Pack
+        run: dotnet pack -c Release --no-build -o artifacts/unsigned
+
+      - name: Package version
+        id: version
+        run: |
+          package="$(ls artifacts/unsigned/LittleMonkeyGene.Core.*.nupkg)"
+          version="${package##*/LittleMonkeyGene.Core.}"
+          version="${version%.nupkg}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Package version: ${version}"
+          # A release version on main (the commit already carries its v* tag) is published by the tag run,
+          # after the Aikido gate, never as a preview.
+          if git tag --points-at HEAD | grep -qxF "v${version}"; then
+            echo "release-tagged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release-tagged=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the release tag
+        # Before anything is signed: a v* tag must be semver, match the package version and be on main.
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${{ steps.version.outputs.version }}" "${GITHUB_SHA}"
+
+      - name: Test the release tag check
+        if: github.event_name == 'pull_request'
+        run: build/check-release-tag.test.sh
+
+      - name: Check package layout
+        run: build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${{ steps.version.outputs.version }}.nupkg"
+
+      - name: Install the package in a consumer project
+        run: dotnet run --project tests/PackageConsumer -c Release -p:LittleMonkeyGeneVersion="${{ steps.version.outputs.version }}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-unsigned
+          path: artifacts/unsigned
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results
+          path: TestResults
+
+  sign:
+    # Never on pull requests. On main it waits until the Azure setup exists; on a version tag a missing setup fails the release.
+    if: >
+      github.event_name == 'push' &&
+      (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != ''))
+    needs: build
+    runs-on: windows-latest
+    environment: signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-unsigned
+          path: artifacts/unsigned
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - run: dotnet tool restore
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          # The identity holds a role on the certificate profile only, not on a subscription.
+          allow-no-subscriptions: true
+
+      - name: Sign packages and the LittleMonkeyGene DLLs inside them
+        shell: pwsh
+        run: >
+          dotnet sign code artifact-signing "*.nupkg"
+          --base-directory "${{ github.workspace }}/artifacts/unsigned"
+          --file-list "${{ github.workspace }}/build/sign-filelist.txt"
+          --artifact-signing-endpoint "${{ vars.SIGNING_ENDPOINT }}"
+          --artifact-signing-account "${{ vars.SIGNING_ACCOUNT }}"
+          --artifact-signing-certificate-profile "${{ vars.SIGNING_CERTIFICATE_PROFILE }}"
+          --azure-credential-type azure-cli
+          --timestamp-url http://timestamp.acs.microsoft.com
+          --publisher-name "Nocore Services B.V."
+          --description "Little Monkey Gene"
+          --description-url https://github.com/NocoreNL/little-monkey-gene
+
+      - name: Verify signatures
+        shell: pwsh
+        run: ./build/verify-signatures.ps1 -Path artifacts/unsigned
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-signed
+          path: artifacts/unsigned
+          if-no-files-found: error
+
+  publish-preview:
+    if: >
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.build.outputs.release-tagged != 'true'
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-signed
+          path: packages
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Push to GitHub Packages
+        env:
+          GITHUB_PACKAGES_KEY: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          dotnet nuget push "packages/*.nupkg"
+          --source https://nuget.pkg.github.com/NocoreNL/index.json
+          --api-key "${GITHUB_PACKAGES_KEY}"
+          --no-symbols
+          --skip-duplicate
+
+  aikido-release-gate:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      HAS_AIKIDO: ${{ secrets.AIKIDO_CLIENT_API_KEY != '' }}
+    steps:
+      - name: Require the Aikido token
+        if: env.HAS_AIKIDO != 'true'
+        run: |
+          echo "::error::AIKIDO_CLIENT_API_KEY is not set; a release cannot skip the Aikido scan."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The CLI and every dependency come from build/aikido/package-lock.json; no install scripts run.
+      - name: Install the Aikido CLI
+        run: npm ci --ignore-scripts --prefix build/aikido
+
+      - name: Aikido release scan
+        env:
+          AIKIDO_CLIENT_API_KEY: ${{ secrets.AIKIDO_CLIENT_API_KEY }}
+        run: >
+          build/aikido/node_modules/.bin/aikido-api-client
+          scan-release "${{ github.event.repository.name }}" "${GITHUB_SHA}"
+          --apikey "${AIKIDO_CLIENT_API_KEY}"
+          --fail-on-sast-scan
+          --fail-on-iac-scan
+          --fail-on-secrets-scan
+          --fail-on-license-scan
+
+  aikido-cli:
+    # Proves on every pull request that the locked Aikido CLI installs and starts, so a broken
+    # lockfile is found before a release needs it. No secrets.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Aikido CLI
+        run: npm ci --ignore-scripts --prefix build/aikido
+
+      - name: Start the Aikido CLI
+        run: build/aikido/node_modules/.bin/aikido-api-client help scan-release
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, sign, aikido-release-gate]
+    runs-on: ubuntu-latest
+    environment: nuget-org
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check the release tag again
+        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${{ needs.build.outputs.version }}" "${GITHUB_SHA}"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-signed
+          path: packages
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Log in to nuget.org (trusted publishing)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push to nuget.org
+        env:
+          NUGET_ORG_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: >
+          dotnet nuget push "packages/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key "${NUGET_ORG_KEY}"
+          --skip-duplicate
+
+      - name: Push to GitHub Packages
+        env:
+          GITHUB_PACKAGES_KEY: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          dotnet nuget push "packages/*.nupkg"
+          --source https://nuget.pkg.github.com/NocoreNL/index.json
+          --api-key "${GITHUB_PACKAGES_KEY}"
+          --no-symbols
+          --skip-duplicate
