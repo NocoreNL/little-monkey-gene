@@ -156,6 +156,17 @@ internal sealed class EntityModelIndex
     }
 
     /// <summary>
+    /// Decides whether an entity type has a primary key.
+    /// </summary>
+    /// <param name="entityType">The CLR type.</param>
+    /// <returns><see langword="true"/> when the type is an entity with a primary key.</returns>
+    internal bool HasPrimaryKey(Type entityType)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        return Find(entityType)?.FindPrimaryKey() is not null;
+    }
+
+    /// <summary>
     /// Gets the names of the primary key properties of an entity type.
     /// </summary>
     /// <param name="entityType">The entity type.</param>

@@ -9,8 +9,9 @@ internal static partial class GuardRewriter
 {
     /// <summary>
     /// Secures a predicate: analyses it, then places the filters of every navigated entity inside it, at the
-    /// navigation. A collection navigation is restricted to its visible elements; a hidden reference behaves as a
-    /// missing one.
+    /// navigation. A collection navigation is restricted to its visible elements. A reference is null-tolerant: a
+    /// missing reference keeps Entity Framework's null semantics; a hidden one reads as null in a null check placed
+    /// directly in predicate position, and makes any other condition that reads it false (true under negation).
     /// </summary>
     /// <typeparam name="TDelegate">The delegate type of the predicate.</typeparam>
     /// <param name="lambda">The caller's predicate. Its first parameter is the root entity.</param>
@@ -73,23 +74,9 @@ internal static partial class GuardRewriter
         var analyser = new Analyser(model, index);
         analyser.AnalyseRoot(key, basePath);
 
-        // A top-level conversion (boxing to object, widening to an interface) is taken off: a conversion inside the
-        // guard's condition does not translate, so GuardedKey.KeyBody puts it back around the whole condition.
-        var body = key.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked, Method: null } conversion
-            && !LambdaGrammar.ReachesEntityData(conversion.Operand.Type, index)
-                ? conversion.Operand
-                : key.Body;
-
-        // The analysis accepts an entity-valued root body (a parameter or a navigation) and a sequence of values; as a
-        // key either would order by something other than a single value, which the guard cannot rank safely.
-        foreach (var type in new[] { key.Body.Type, body.Type })
-        {
-            if (LambdaGrammar.ReachesEntityData(type, index)
-                || (type != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)))
-            {
-                throw Unsupported(key.Body, "an ordering key must be a single value, not an entity or a sequence");
-            }
-        }
+        // Also checked when the key is added to the session; repeated here so that no key is guarded without it.
+        var body = KeyBody(key, index);
+        ThrowIfNotSingleValue(key, body, index);
 
         return new Rewriter(analyser, filtersAt).Key(body);
     }

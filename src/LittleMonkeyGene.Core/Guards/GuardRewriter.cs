@@ -34,6 +34,56 @@ internal static partial class GuardRewriter
         return analyser.Occurrences;
     }
 
+    /// <summary>
+    /// Checks an ordering key against the grammar, checks that it orders by a single value, and lists the entities it
+    /// reaches through navigations.
+    /// </summary>
+    /// <param name="key">The caller's key. Its first parameter is the root entity.</param>
+    /// <param name="basePath">The place of the root entity in the request.</param>
+    /// <param name="model">The hook table, which says which navigations are registered.</param>
+    /// <param name="index">The index of the Entity Framework Core model.</param>
+    /// <returns>The distinct occurrences reached through navigations, in the order they appear; the root is not included.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The lambda contains an expression the grammar does not accept, or its body is an entity or a sequence rather than a single value.
+    /// </exception>
+    internal static IReadOnlyList<Occurrence> AnalyseKey(
+        LambdaExpression key,
+        IReadOnlyList<NavigationHop> basePath,
+        ApiModel model,
+        EntityModelIndex index)
+    {
+        var occurrences = Analyse(key, basePath, model, index);
+        ThrowIfNotSingleValue(key, KeyBody(key, index), index);
+        return occurrences;
+    }
+
+    /// <summary>
+    /// Takes a top-level conversion (boxing to object, widening to an interface) off a key's body: a conversion inside
+    /// the guard's condition does not translate, so <see cref="GuardedKey.KeyBody"/> puts it back around the whole condition.
+    /// </summary>
+    private static Expression KeyBody(LambdaExpression key, EntityModelIndex index)
+        => key.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked, Method: null } conversion
+            && !LambdaGrammar.ReachesEntityData(conversion.Operand.Type, index)
+                ? conversion.Operand
+                : key.Body;
+
+    /// <summary>
+    /// Refuses a key whose body is an entity (a parameter or a navigation) or a sequence of values, which the analysis
+    /// accepts elsewhere: as a key either would order by something other than a single value, which the guard cannot
+    /// rank safely.
+    /// </summary>
+    private static void ThrowIfNotSingleValue(LambdaExpression key, Expression body, EntityModelIndex index)
+    {
+        foreach (var type in new[] { key.Body.Type, body.Type })
+        {
+            if (LambdaGrammar.ReachesEntityData(type, index)
+                || (type != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)))
+            {
+                throw Unsupported(key.Body, "an ordering key must be a single value, not an entity or a sequence");
+            }
+        }
+    }
+
     private static NotSupportedException Unsupported(Expression node, string reason)
         => new($"'{node}' is not supported in a lambda passed to the API: {reason}.");
 

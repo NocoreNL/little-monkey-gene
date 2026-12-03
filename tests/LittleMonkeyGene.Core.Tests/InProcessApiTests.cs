@@ -304,6 +304,23 @@ public sealed class InProcessApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Entity_or_sequence_key_throws_before_any_hook()
+    {
+        var customers = Api(customer: c => c.Filter<RecordingCustomerFilter>()).For(User).With(new Tenant(1)).Query<Customer>();
+
+        var byEntity = () => customers.OrderBy(c => c.Address).ToListAsync(Ct);
+        var bySequence = () => customers.OrderBy(c => c.Orders.Select(o => o.Id)).ToListAsync(Ct);
+
+        await byEntity.Should().ThrowAsync<NotSupportedException>().WithMessage("'c.Address' is not supported*a single value*");
+        await bySequence.Should().ThrowAsync<NotSupportedException>().WithMessage("*a single value*");
+        Recorder.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Registration_does_not_add_the_adapters_pipeline()
+        => Provider.GetService<ApiPipeline>().Should().BeNull();
+
+    [Fact]
     public void Then_by_without_order_throws()
     {
         var call = () => Api().For(User).Query<Order>().ThenBy(o => o.Id);

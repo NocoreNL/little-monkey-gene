@@ -11,8 +11,9 @@ namespace LittleMonkeyGene;
 public static class InProcessApiServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers <see cref="IApi{TContext}"/> and the pipeline as singletons. The <see cref="ApiModel"/>, the
-    /// database context (or a factory for it), the hooks and the caller context classes are registered by the application.
+    /// Registers <see cref="IApi{TContext}"/> as a singleton. The <see cref="ApiModel"/>, the database context (or a
+    /// factory for it), the hooks and the caller context classes are registered by the application. The in-process API
+    /// does not use <see cref="ApiPipeline"/>; the adapters' registration adds that.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
@@ -21,7 +22,6 @@ public static class InProcessApiServiceCollectionExtensions
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.TryAddSingleton<ApiPipeline>();
         services.TryAddSingleton<IApi<TContext>>(sp => new Api<TContext>(
             sp.GetRequiredService<IServiceScopeFactory>(),
             sp.GetRequiredService<ApiModel>()));

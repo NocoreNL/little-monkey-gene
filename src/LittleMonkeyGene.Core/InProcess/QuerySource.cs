@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -98,10 +100,11 @@ internal abstract class QuerySource<T>
 
             foreach (var step in parentFilters)
             {
-                session.Add(step.Lambda, parent.Path);
+                step.AddTo(session, parent.Path);
             }
 
-            session.Touch(typeof(T));
+            // The target's filters are collected by the session, once for its place, even when a lambda reaches the same place.
+            session.AddOccurrence(typeof(T), _path);
             return null;
         }
 
@@ -118,10 +121,12 @@ internal abstract class QuerySource<T>
                 parents = step.Apply(parents, session, parent.Path);
             }
 
-            var target = model.FindEntity(typeof(T))
-                ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
-            var filters = await target.CollectFiltersAsync(_path, Operation.Read, scope, cancellationToken).ConfigureAwait(false);
-            return (IQueryable<T>)target.ApplyFilters(navigation.Navigate(parents), filters);
+            var targets = (IQueryable<T>)navigation.Navigate(parents);
+
+            // The session's binding of T combined the filters over T, so the combined filter is a predicate over T.
+            return session.FiltersAt(typeof(T), _path) is Expression<Func<T, bool>> filter
+                ? QueryOperators.Where(targets, filter)
+                : targets;
         }
     }
 }

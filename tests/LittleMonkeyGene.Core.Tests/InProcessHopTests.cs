@@ -62,6 +62,18 @@ public sealed class InProcessHopTests : IDisposable
     }
 
     [Fact]
+    public async Task Hop_target_filters_are_collected_once_per_place()
+    {
+        var api = Api(customer: c => c.Filter<RecordingCustomerFilter>());
+
+        var result = await api.For(User).With(new Tenant(1)).Query<Order>()
+            .Where(o => o.Customer!.Name != "x").Select(o => o.Customer).ToListAsync(Ct);
+
+        result.Value.Select(c => c.Name).Order().Should().Equal("Ann", "Cid");
+        Recorder.Events.Should().Equal("filter Customer");
+    }
+
+    [Fact]
     public async Task Parent_filters_apply_before_the_hop()
         => (await Names(q => q.Query<Order>().Where(o => o.Status == OrderStatus.Closed).Select(o => o.Customer)))
             .Should().Equal("Cid");

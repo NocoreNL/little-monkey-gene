@@ -13,9 +13,11 @@ internal abstract class QueryStep<T>
     where T : class
 {
     /// <summary>
-    /// Gets the caller's lambda, which is added to the guard session before it is prepared.
+    /// Adds the caller's lambda to the guard session before it is prepared, which checks it before any hook runs.
     /// </summary>
-    internal abstract LambdaExpression Lambda { get; }
+    /// <param name="session">The operation's guard session, not yet prepared.</param>
+    /// <param name="basePath">The place of the lambda's entity.</param>
+    internal abstract void AddTo(GuardSession session, IReadOnlyList<NavigationHop> basePath);
 
     /// <summary>
     /// Applies the guarded lambda to a query.
@@ -33,7 +35,7 @@ internal abstract class QueryStep<T>
     internal sealed class Filter(Expression<Func<T, bool>> predicate) : QueryStep<T>
     {
         /// <inheritdoc/>
-        internal override LambdaExpression Lambda => predicate;
+        internal override void AddTo(GuardSession session, IReadOnlyList<NavigationHop> basePath) => session.Add(predicate, basePath);
 
         /// <inheritdoc/>
         internal override IQueryable<T> Apply(IQueryable<T> source, GuardSession session, IReadOnlyList<NavigationHop> basePath)
@@ -52,7 +54,7 @@ internal abstract class QueryStep<T>
     internal sealed class Ordering<TKey>(Expression<Func<T, TKey>> key, bool descending, bool then) : QueryStep<T>
     {
         /// <inheritdoc/>
-        internal override LambdaExpression Lambda => key;
+        internal override void AddTo(GuardSession session, IReadOnlyList<NavigationHop> basePath) => session.AddKey(key, basePath);
 
         /// <inheritdoc/>
         internal override IQueryable<T> Apply(IQueryable<T> source, GuardSession session, IReadOnlyList<NavigationHop> basePath)

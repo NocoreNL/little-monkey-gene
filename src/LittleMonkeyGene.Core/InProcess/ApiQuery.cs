@@ -158,7 +158,10 @@ public sealed class ApiQuery<T>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The rows, or the problem that stopped the operation, such as a denial or an entity type that is not exposed.</returns>
     /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
-    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A required caller context class was not applied, a value passed with <c>With</c> has no caller context class, or
+    /// the query picks rows (<c>FirstOrDefaultAsync</c>, <c>Skip</c>, <c>Take</c>) of an entity type without a primary key.
+    /// </exception>
     public Task<ApiResult<IReadOnlyList<T>>> ToListAsync(CancellationToken cancellationToken = default)
         => RunAsync<IReadOnlyList<T>>(
             first: false,
@@ -172,7 +175,10 @@ public sealed class ApiQuery<T>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The first row, or <see langword="null"/> when there is none; or the problem that stopped the operation.</returns>
     /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
-    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A required caller context class was not applied, a value passed with <c>With</c> has no caller context class, or
+    /// the query picks rows (<c>FirstOrDefaultAsync</c>, <c>Skip</c>, <c>Take</c>) of an entity type without a primary key.
+    /// </exception>
     public Task<ApiResult<T?>> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
         => RunAsync(first: true, QueryOperators.FirstOrDefaultAsync, cancellationToken);
 
@@ -182,7 +188,10 @@ public sealed class ApiQuery<T>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The number of rows, or the problem that stopped the operation.</returns>
     /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
-    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A required caller context class was not applied, a value passed with <c>With</c> has no caller context class, or
+    /// the query picks rows (<c>FirstOrDefaultAsync</c>, <c>Skip</c>, <c>Take</c>) of an entity type without a primary key.
+    /// </exception>
     public Task<ApiResult<int>> CountAsync(CancellationToken cancellationToken = default)
         => RunAsync(first: false, QueryOperators.CountAsync, cancellationToken);
 
@@ -192,7 +201,10 @@ public sealed class ApiQuery<T>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>Whether there is a row, or the problem that stopped the operation.</returns>
     /// <exception cref="NotSupportedException">A lambda contains an expression the API does not accept.</exception>
-    /// <exception cref="InvalidOperationException">A required caller context class was not applied, or a value passed with <c>With</c> has no caller context class.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A required caller context class was not applied, a value passed with <c>With</c> has no caller context class, or
+    /// the query picks rows (<c>FirstOrDefaultAsync</c>, <c>Skip</c>, <c>Take</c>) of an entity type without a primary key.
+    /// </exception>
     public Task<ApiResult<bool>> AnyAsync(CancellationToken cancellationToken = default)
         => RunAsync(first: false, QueryOperators.AnyAsync, cancellationToken);
 
@@ -271,20 +283,27 @@ public sealed class ApiQuery<T>
         Func<IQueryable<T>, CancellationToken, Task<TResult>> terminal,
         CancellationToken cancellationToken)
         => _caller.RunAsync(
-            Analyse,
+            (model, session) => Analyse(model, session, first),
             async (model, scope, session, ct) => await terminal(await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false), ct).ConfigureAwait(false),
             cancellationToken);
 
-    private Problem? Analyse(ApiModel model, GuardSession session)
+    private Problem? Analyse(ApiModel model, GuardSession session, bool first)
     {
         if (_source.Analyse(model, session) is { } missing)
         {
             return missing;
         }
 
+        // Checked before any hook runs: the entity key ends every ordering that picks rows.
+        if ((IsPaged || first) && !session.HasPrimaryKey(typeof(T)))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} has no primary key, so FirstOrDefaultAsync, Skip and Take cannot order its rows stably.");
+        }
+
         foreach (var step in _filters.Concat(_ordering))
         {
-            session.Add(step.Lambda, _source.Path);
+            step.AddTo(session, _source.Path);
         }
 
         return null;

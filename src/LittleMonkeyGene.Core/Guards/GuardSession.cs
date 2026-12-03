@@ -30,12 +30,42 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
         ThrowIfPrepared();
         foreach (var occurrence in GuardRewriter.Analyse(lambda, basePath, model, _index))
         {
-            if (!_occurrences.Contains(occurrence))
-            {
-                _occurrences.Add(occurrence);
-                Touch(occurrence.EntityType);
-            }
+            AddOccurrence(occurrence);
         }
+    }
+
+    /// <summary>
+    /// Checks an ordering key, including that it orders by a single value, and remembers the entities it reaches
+    /// through navigations, which counts them as touched.
+    /// </summary>
+    /// <param name="key">The caller's key. Its first parameter is the entity at <paramref name="basePath"/>.</param>
+    /// <param name="basePath">The place of the key's root entity in the request.</param>
+    /// <exception cref="NotSupportedException">
+    /// The lambda contains an expression the guard does not accept, or its body is an entity or a sequence rather than a single value.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">The session is already prepared.</exception>
+    internal void AddKey(LambdaExpression key, IReadOnlyList<NavigationHop> basePath)
+    {
+        ThrowIfPrepared();
+        foreach (var occurrence in GuardRewriter.AnalyseKey(key, basePath, model, _index))
+        {
+            AddOccurrence(occurrence);
+        }
+    }
+
+    /// <summary>
+    /// Remembers an entity type at a place outside any lambda, such as the target of a navigation hop, which counts it
+    /// as touched; its filters are collected with those of the lambdas, once per place.
+    /// </summary>
+    /// <param name="entityType">The entity type.</param>
+    /// <param name="path">The place.</param>
+    /// <exception cref="InvalidOperationException">The type is not registered in the model, or the session is already prepared.</exception>
+    internal void AddOccurrence(Type entityType, IReadOnlyList<NavigationHop> path)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(path);
+        ThrowIfPrepared();
+        AddOccurrence(new Occurrence(entityType, path));
     }
 
     /// <summary>
@@ -136,6 +166,22 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     {
         ThrowIfNotReady();
         return GuardRewriter.GuardKey(key, basePath, model, _index, FiltersAt);
+    }
+
+    /// <summary>
+    /// Decides whether an entity type has a primary key, which ends every ordering that picks rows.
+    /// </summary>
+    /// <param name="entityType">The entity type.</param>
+    /// <returns><see langword="true"/> when the model gives the type a primary key.</returns>
+    internal bool HasPrimaryKey(Type entityType) => _index.HasPrimaryKey(entityType);
+
+    private void AddOccurrence(Occurrence occurrence)
+    {
+        if (!_occurrences.Contains(occurrence))
+        {
+            _occurrences.Add(occurrence);
+            Touch(occurrence.EntityType);
+        }
     }
 
     private EntityBinding Binding(Type entityType)
