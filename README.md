@@ -28,9 +28,16 @@ dotnet test
 
 ## Coverage
 
+The tests run on Microsoft.Testing.Platform, so coverage comes from the Microsoft code coverage extension; `--collect:"XPlat Code Coverage"` does not apply.
+
 ```bash
-dotnet test --results-directory TestResults --coverage --coverage-output-format xml
+dotnet test --results-directory TestResults --coverage --coverage-output-format xml --report-trx
+
+# HTML or text report (one-time: dotnet tool install -g dotnet-reportgenerator-globaltool)
+reportgenerator "-reports:TestResults/*.xml" -targetdir:TestResults/CoverageReport -reporttypes:"Html;TextSummary"
 ```
+
+Read only the top-level `TestResults/*.xml`: the folders below it hold copies of the same coverage.
 
 ## Releases
 
