@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/LittleMonkeyGene.Core/LittleMonkeyGene.Core.csproj" />
+    <Project Path="src/LittleMonkeyGene.Generators/LittleMonkeyGene.Generators.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LittleMonkeyGene.Core.Tests/LittleMonkeyGene.Core.Tests.csproj" />
+    <Project Path="tests/LittleMonkeyGene.Generators.Tests/LittleMonkeyGene.Generators.Tests.csproj" />
   </Folder>
 </Solution>

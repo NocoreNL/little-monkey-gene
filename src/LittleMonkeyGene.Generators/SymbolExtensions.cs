@@ -1,0 +1,114 @@
+using Microsoft.CodeAnalysis;
+
+namespace LittleMonkeyGene.Generators;
+
+/// <summary>
+/// Symbol helpers shared by the generator and the analyzers.
+/// </summary>
+internal static class SymbolExtensions
+{
+    internal static string FullName(this ITypeSymbol type)
+        => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+    /// <summary>
+    /// Tells whether a type is one of the core library's generic interfaces with one type argument.
+    /// </summary>
+    internal static bool IsCoreInterface(this INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Interface
+            && type.TypeArguments.Length == 1
+            && type.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
+
+    /// <summary>
+    /// Lists the hook interfaces a type implements, with their type arguments.
+    /// </summary>
+    internal static IEnumerable<(HookKind Kind, ITypeSymbol Argument)> HookInterfaces(this INamedTypeSymbol type)
+    {
+        foreach (var candidate in type.AllInterfaces)
+        {
+            if (candidate.IsCoreInterface() && KnownNames.TryGetHookKind(candidate.Name, out var kind))
+            {
+                yield return (kind, candidate.TypeArguments[0]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lists the entity types for which a type declares a scope through <c>IScoped</c>.
+    /// </summary>
+    internal static IEnumerable<ITypeSymbol> ScopedFor(this INamedTypeSymbol type)
+    {
+        foreach (var candidate in type.AllInterfaces)
+        {
+            if (candidate.IsCoreInterface() && candidate.Name == KnownNames.Scoped)
+            {
+                yield return candidate.TypeArguments[0];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells whether generated code in the same assembly can name the type.
+    /// </summary>
+    internal static bool IsAccessibleFromAssembly(this INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+        {
+            if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Tells whether a type or one of the types it is nested in has type parameters.
+    /// </summary>
+    internal static bool IsOpenGeneric(this INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+        {
+            if (current.IsGenericType)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool DerivesFrom(this ITypeSymbol type, string metadataName)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.ToDisplayString() == metadataName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Lists the entity types of a context: the type arguments of its <c>DbSet</c> properties, by property name.
+    /// </summary>
+    internal static IEnumerable<(string SetName, INamedTypeSymbol Entity)> EntitySets(this INamedTypeSymbol context)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (INamedTypeSymbol? current = context; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false, Type: INamedTypeSymbol { Name: "DbSet", TypeArguments.Length: 1 } set } property
+                    && set.ContainingNamespace.ToDisplayString() == "Microsoft.EntityFrameworkCore"
+                    && set.TypeArguments[0] is INamedTypeSymbol entity
+                    && seen.Add(property.Name))
+                {
+                    yield return (property.Name, entity);
+                }
+            }
+        }
+    }
+}
