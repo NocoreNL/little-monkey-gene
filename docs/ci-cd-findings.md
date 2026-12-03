@@ -51,3 +51,8 @@ Date: 2026-12-03. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`. P
 - The existing Artifact Signing account `as-weu-artifact-signing` (Noclan tenant) has one Public Trust profile, `cert-noc-services`, subject *Nocore Services B.V.*; the packages, licence and signature description use that name.
 - App registration `little-monkey-gene-signing` has no secret, one federated credential (`repo:NocoreNL/little-monkey-gene:environment:signing`) and only the *Artifact Signing Certificate Profile Signer* role on that profile. With no role on a subscription, `azure/login` runs with `allow-no-subscriptions`, and `AZURE_SUBSCRIPTION_ID` is not used.
 - The `signing` environment accepts `main` and `v*` tags; `nuget-org` accepts `v*` tags. Signing cannot be tried from a feature branch: the first real signing run is the merge of pull request 3.
+
+## First signing run (merge of pull request 3)
+
+- The first `sign` job failed at `azure/login` with `AADSTS700213`: the repository presents OIDC subjects with immutable IDs, `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:signing`, not `repo:NocoreNL/little-monkey-gene:environment:signing`. After the federated credential was changed to that subject, the re-run signed both DLLs as *Nocore Services B.V.*, the verification passed, and `0.0.0-alpha.0.3` reached GitHub Packages. Nothing was signed or published by the failed attempt.
+- The immutable form is the safer one: renaming the organisation or repository cannot hand the trust to someone else.
