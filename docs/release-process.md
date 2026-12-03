@@ -1,5 +1,7 @@
 # Release process
 
+> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Open: nuget.org trusted publishing (step 4, deferred until the first release), the `main` and tag rulesets (step 5), and connecting Mintlify to the `docs-site` branch (see "API docs").
+
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
 ## What runs when
@@ -10,7 +12,7 @@ How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has t
 | Push to `main` | `build`, `sign`, `publish-preview` | Signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set. When the commit already carries its `v*` tag, the version is a release and only the tag run publishes it |
 | Tag `v*` | `build`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
 
-`docs.yml` builds the API reference with DotNetDocs on changes to `src/` or `docs/api/` and uploads it as the `docs-site` artifact.
+`docs.yml` builds the API reference with DotNetDocs on changes to `src/`, `docs/api/` or the build configuration, and on `main` publishes it to the `docs-site` branch that Mintlify deploys (see "API docs").
 
 Aikido also checks every pull request through its GitHub app (dashboard PR gating); that needs no workflow.
 
@@ -23,21 +25,21 @@ Until a step is done, the jobs that need it skip on pull requests and `main`, an
 Analysis is secretless: the `build` job exchanges its GitHub OIDC token for a 30-minute token scoped to this project (`SonarSource/sonarqube-auth-action`), which also supplies the organisation (`nocorenl`) and project key (`NocoreNL_little-monkey-gene`). No secret or variable is stored in GitHub.
 
 - [x] Bind `NocoreNL/little-monkey-gene` to a SonarCloud project in the `nocorenl` organisation, with CI-based analysis (Automatic Analysis off: Administration → Analysis Method).
-- [ ] As an organisation administrator, enable **Secretless analysis for GitHub Actions** in the `nocorenl` organisation settings. Without it the login step fails with "Access denied".
+- [x] As an organisation administrator, enable **Secretless analysis for GitHub Actions** in the `nocorenl` organisation settings. Without it the login step fails with "Access denied".
 
 Pull requests from forks get no OIDC token from GitHub, so they are built and tested without analysis; Dependabot pull requests are treated the same way. Every push to `main` and every release tag is analysed, and a failed SonarCloud login fails the run.
 
 ### 2. Aikido
 
-- [ ] Connect the repository in Aikido and turn on PR gating in the dashboard.
-- [ ] Create a CI token (Settings → Integrations → Continuous Integration) and store it as repository secret `AIKIDO_CLIENT_API_KEY`.
+- [x] Connect the repository in Aikido and turn on PR gating in the dashboard.
+- [x] Create a CI token (Settings → Integrations → Continuous Integration) and store it as repository secret `AIKIDO_CLIENT_API_KEY`. Stored 2026-12-03; it is first used by a `v*` tag.
 - The release gate runs the CLI pinned in `build/aikido/package-lock.json`; Dependabot keeps it current. To regenerate the lock by hand, run `npm install --package-lock-only --ignore-scripts` twice in `build/aikido`: the first pass still lists the extraneous development packages from the CLI's published shrinkwrap, the second drops them.
 
 ### 3. Azure Artifact Signing
 
 In place since 2026-12-03, in the Noclan tenant (`762a0d46-b8f8-40fe-a246-1c4cbb22055a`): account `as-weu-artifact-signing` (West Europe, resource group `rg_artifact_signing`), Public Trust profile `cert-noc-services` (subject *Nocore Services B.V.*), and app registration `little-monkey-gene-signing` (client ID `4678b149-5560-42a7-a4d9-d32ffdc95f88`, no client secret). The signing account and a **Public Trust** certificate profile must exist (nuget.org only accepts certificates that chain to a root Windows trusts).
 
-- [x] An Entra app registration (or user-assigned managed identity) with a federated credential for GitHub Actions: organisation `NocoreNL`, repository `little-monkey-gene`, entity type **Environment**, environment `signing`. Subject: `repo:NocoreNL/little-monkey-gene:environment:signing`. Use only this subject: other jobs of the workflow hold OIDC tokens too.
+- [x] An Entra app registration (or user-assigned managed identity) with a federated credential for GitHub Actions: organisation `NocoreNL`, repository `little-monkey-gene`, entity type **Environment**, environment `signing`. Subject: `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:signing`. This repository presents **immutable-ID subjects** (organisation ID 122021653, repository ID 1482104088; check with `gh api repos/NocoreNL/little-monkey-gene/actions/oidc/customization/sub`); the name-only form `repo:NocoreNL/little-monkey-gene:...` fails with `AADSTS700213`. Use only this subject: other jobs of the workflow hold OIDC tokens too.
 - [x] Give it the *Artifact Signing Certificate Profile Signer* role (formerly *Trusted Signing Certificate Profile Signer*) on the certificate profile.
 - [x] Repository variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `SIGNING_ENDPOINT` (the regional endpoint, for example `https://weu.codesigning.azure.net`), `SIGNING_ACCOUNT`, `SIGNING_CERTIFICATE_PROFILE`. No subscription: the identity has a role on the certificate profile only, and the workflow logs in with `allow-no-subscriptions`.
 
@@ -48,9 +50,16 @@ In place since 2026-12-03, in the Noclan tenant (`762a0d46-b8f8-40fe-a246-1c4cbb
 - [ ] **Do not register a signing certificate on nuget.org.** Artifact Signing renews its certificate daily; once any certificate is registered, nuget.org accepts only packages signed with a registered one, and every release after the next renewal would fail validation. Without a registered certificate nuget.org accepts the author signature from any valid certificate.
 - [ ] Optional: reserve the `LittleMonkeyGene.` ID prefix.
 
+Deferred on 2026-12-03 until the first release. Nothing needs it before a `v*` tag; a tag pushed before this step fails at the nuget.org login with nothing published.
+
 ### 5. GitHub environments and rules
 
-The repository is public, so the Free plan allows these. Run them once, as a repository admin:
+The repository is public, so the Free plan allows these.
+
+- [x] Environments `signing` (`main`, tags `v*`) and `nuget-org` (tags `v*`), created 2026-12-03.
+- [ ] The `main` ruleset and the tag ruleset below: not applied yet. With the `main` ruleset, every change to `main`, also by admins, needs a pull request and a green `build`.
+
+The commands, to run once as a repository admin (the environment commands are already done):
 
 ```bash
 repo=NocoreNL/little-monkey-gene
@@ -130,3 +139,27 @@ MinVer derives the version from the latest `v*` tag reachable from the commit:
 | No tag yet | `0.0.0-alpha.0.<height>` |
 
 The assembly version is `<major>.0.0.0`; the file version and informational version carry the full version and commit.
+
+## API docs
+
+`docs.yml` builds the API reference with DotNetDocs on every pull request and push that touches `src/`, `docs/api/` or the build configuration. On a push to `main`, the `publish` job force-pushes the generated site (`docs.json`, `index.mdx`, `api-reference/`) as a single commit to the **`docs-site`** branch. Mintlify deploys that branch. `main` never holds generated pages.
+
+Site settings (name, colours, links) live in `docs/api/docs.template.json`; DotNetDocs adds the API reference navigation to it. The workflow removes empty navigation groups, because DotNetDocs adds an empty "Getting Started" group when there are no conceptual pages.
+
+One-time Mintlify setup:
+
+- [x] Mintlify account (2026-12-03).
+- [ ] In the Mintlify dashboard, install the Mintlify GitHub app for `NocoreNL/little-monkey-gene` (repository access for this repository only is enough).
+- [ ] Git settings: repository `NocoreNL/little-monkey-gene`, branch **`docs-site`**, docs at the repository root (not a monorepo path).
+- [ ] After the first publication, check the site at its `*.mintlify.app` address; add a custom domain later if wanted.
+
+The `docs-site` branch exists after the first push to `main` that runs `docs.yml` (the merge of the pull request that added the `publish` job does that).
+
+## Open work
+
+As of 2026-12-03:
+
+1. **Connecting Mintlify** (see "API docs" below): the account exists; the GitHub app and the deployment branch still have to be set in the Mintlify dashboard.
+2. **Rulesets for `main` and `v*` tags** (step 5): commands ready, not applied.
+3. **nuget.org trusted publishing** (step 4): before the first release. Check how nuget.org matches the immutable-ID OIDC subject of this repository.
+4. **First release** `v0.1.0`: when the API is ready; move the analyzer release notes first (see "Cutting a release").
