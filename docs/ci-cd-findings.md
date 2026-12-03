@@ -9,3 +9,26 @@ Date: 2026-12-03. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`. P
 - It finds documented projects by scanning the folder above the `.docsproj` for packable projects. `docs/api/` is two levels down, so the project sets `SolutionDir` to the repository root.
 - Output, all generated: `api-reference/`, `conceptual/` (placeholder `.mdz` files) and `docs.json`, next to the `.docsproj`. It warns when `index.mdx` is missing.
 - The extension method class in `Microsoft.Extensions.DependencyInjection` gets its own `Microsoft` namespace folder.
+
+## Packaging
+
+- The generator reaches the Core package through a `ProjectReference` with `ReferenceOutputAssembly="false"` and a target on `TargetsForTfmSpecificContentInPackage` that asks the generator project for its `GetTargetPath`. `build/check-package.sh` and `tests/PackageConsumer` prove the layout and that the generator runs from the package.
+- The consumer restores into its own `obj/packages`, because locally every pack before the first tag has the same version and the global packages folder would serve a stale copy.
+
+## Coverage
+
+- On Microsoft.Testing.Platform, `--coverage --coverage-output-format xml --report-trx` needs `Microsoft.Testing.Extensions.CodeCoverage` and `Microsoft.Testing.Extensions.TrxReport`; xunit.v3 4.0.3 did not conflict with the TRX extension.
+- The run writes the same coverage three times: top-level `TestResults/*.xml`, a per-machine copy and a `merged/` file. SonarCloud and ReportGenerator read only the top level.
+
+## SonarCloud
+
+- The SonarScanner's MSBuild targets set `TreatWarningsAsErrors` to `false` for the build they analyse (`SonarQube.Integration.targets`). The workflow therefore builds once with warnings as errors before `sonarscanner begin`, and again for analysis.
+
+## Signing
+
+- `sign` 0.9.1-beta.26552.4 names the provider `artifact-signing` (`trusted-signing` is kept as an alias); the options are `--artifact-signing-endpoint`, `--artifact-signing-account`, `--artifact-signing-certificate-profile`. The README does not document them; they were read from the tool itself.
+- The tool restores on macOS but only runs on Windows.
+
+## Aikido
+
+- Aikido's documented secret name is `AIKIDO_CLIENT_API_KEY`; the design said `AIKIDO_SECRET_KEY`. The workflow follows Aikido.
