@@ -14,3 +14,10 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /build/aikido
+    schedule:
+      interval: weekly
+    groups:
+      aikido-cli:
+        patterns: ["*"]

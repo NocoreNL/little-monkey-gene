@@ -11,8 +11,10 @@ on:
 permissions:
   contents: read
 
+# Pull requests cancel their superseded runs. Pushes to main and tags get a group of their own,
+# so a newer push can neither cancel nor replace a queued one and every merge publishes its preview.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -24,8 +26,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      release-tagged: ${{ steps.version.outputs.release-tagged }}
     env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      # Only whether a token exists; the token itself is passed to the two SonarCloud steps alone,
+      # so build-time code from dependencies never sees it.
+      HAS_SONAR: ${{ secrets.SONAR_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,8 +40,14 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Require SonarCloud on releases
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_SONAR != 'true'
+        run: |
+          echo "::error::SONAR_TOKEN is not set; a release cannot skip the SonarCloud analysis."
+          exit 1
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: env.SONAR_TOKEN != ''
+        if: env.HAS_SONAR == 'true'
         with:
           distribution: temurin
           java-version: "21"
@@ -49,7 +60,9 @@ jobs:
         run: dotnet build -c Release
 
       - name: SonarCloud begin
-        if: env.SONAR_TOKEN != ''
+        if: env.HAS_SONAR == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: >
           dotnet sonarscanner begin
           /k:"${{ vars.SONAR_PROJECT_KEY }}"
@@ -61,7 +74,7 @@ jobs:
           /d:sonar.exclusions="docs/**,build/**,tests/PackageConsumer/**"
 
       - name: Build for analysis
-        if: env.SONAR_TOKEN != ''
+        if: env.HAS_SONAR == 'true'
         run: dotnet build -c Release --no-incremental
 
       - name: Test
@@ -72,7 +85,9 @@ jobs:
           --report-trx
 
       - name: SonarCloud end
-        if: env.SONAR_TOKEN != ''
+        if: env.HAS_SONAR == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
 
       - name: Pack
@@ -86,6 +101,13 @@ jobs:
           version="${version%.nupkg}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "Package version: ${version}"
+          # A release version on main (the commit already carries its v* tag) is published by the tag run,
+          # after the Aikido gate, never as a preview.
+          if git tag --points-at HEAD | grep -qxF "v${version}"; then
+            echo "release-tagged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release-tagged=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Check the release tag
         # Before anything is signed: a v* tag must be semver, match the package version and be on main.
@@ -171,8 +193,10 @@ jobs:
           if-no-files-found: error
 
   publish-preview:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: sign
+    if: >
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.build.outputs.release-tagged != 'true'
+    needs: [build, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -188,10 +212,12 @@ jobs:
           dotnet-version: "11.0.x"
 
       - name: Push to GitHub Packages
+        env:
+          GITHUB_PACKAGES_KEY: ${{ secrets.GITHUB_TOKEN }}
         run: >
           dotnet nuget push "packages/*.nupkg"
           --source https://nuget.pkg.github.com/NocoreNL/index.json
-          --api-key "${{ secrets.GITHUB_TOKEN }}"
+          --api-key "${GITHUB_PACKAGES_KEY}"
           --no-symbols
           --skip-duplicate
 
@@ -200,23 +226,45 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     env:
-      AIKIDO_CLIENT_API_KEY: ${{ secrets.AIKIDO_CLIENT_API_KEY }}
+      HAS_AIKIDO: ${{ secrets.AIKIDO_CLIENT_API_KEY != '' }}
     steps:
       - name: Require the Aikido token
-        if: env.AIKIDO_CLIENT_API_KEY == ''
+        if: env.HAS_AIKIDO != 'true'
         run: |
           echo "::error::AIKIDO_CLIENT_API_KEY is not set; a release cannot skip the Aikido scan."
           exit 1
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The CLI and every dependency come from build/aikido/package-lock.json; no install scripts run.
+      - name: Install the Aikido CLI
+        run: npm ci --ignore-scripts --prefix build/aikido
+
       - name: Aikido release scan
+        env:
+          AIKIDO_CLIENT_API_KEY: ${{ secrets.AIKIDO_CLIENT_API_KEY }}
         run: >
-          npx --yes @aikidosec/ci-api-client@1.0.27
+          build/aikido/node_modules/.bin/aikido-api-client
           scan-release "${{ github.event.repository.name }}" "${GITHUB_SHA}"
           --apikey "${AIKIDO_CLIENT_API_KEY}"
           --fail-on-sast-scan
           --fail-on-iac-scan
           --fail-on-secrets-scan
           --fail-on-license-scan
+
+  aikido-cli:
+    # Proves on every pull request that the locked Aikido CLI installs and starts, so a broken
+    # lockfile is found before a release needs it. No secrets.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Aikido CLI
+        run: npm ci --ignore-scripts --prefix build/aikido
+
+      - name: Start the Aikido CLI
+        run: build/aikido/node_modules/.bin/aikido-api-client help scan-release
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -251,16 +299,20 @@ jobs:
           user: ${{ vars.NUGET_USER }}
 
       - name: Push to nuget.org
+        env:
+          NUGET_ORG_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: >
           dotnet nuget push "packages/*.nupkg"
           --source https://api.nuget.org/v3/index.json
-          --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}"
+          --api-key "${NUGET_ORG_KEY}"
           --skip-duplicate
 
       - name: Push to GitHub Packages
+        env:
+          GITHUB_PACKAGES_KEY: ${{ secrets.GITHUB_TOKEN }}
         run: >
           dotnet nuget push "packages/*.nupkg"
           --source https://nuget.pkg.github.com/NocoreNL/index.json
-          --api-key "${{ secrets.GITHUB_TOKEN }}"
+          --api-key "${GITHUB_PACKAGES_KEY}"
           --no-symbols
           --skip-duplicate

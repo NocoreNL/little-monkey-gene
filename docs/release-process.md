@@ -6,9 +6,9 @@ How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has t
 
 | Event | `ci.yml` jobs | Result |
 |---|---|---|
-| Pull request to `main` | `build` | Build (warnings as errors), tests with coverage, SonarCloud analysis, pack, package layout check, install in a consumer project |
-| Push to `main` | `build`, `sign`, `publish-preview` | Signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set |
-| Tag `v*` | `build`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org and GitHub Packages, after the Aikido scan passes and only if the tagged commit is on `main` |
+| Pull request to `main` | `build`, `aikido-cli` | Build (warnings as errors), tests with coverage, SonarCloud analysis, pack, package layout check, install in a consumer project; the locked Aikido CLI installs and starts |
+| Push to `main` | `build`, `sign`, `publish-preview` | Signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set. When the commit already carries its `v*` tag, the version is a release and only the tag run publishes it |
+| Tag `v*` | `build`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
 
 `docs.yml` builds the API reference with DotNetDocs on changes to `src/` or `docs/api/` and uploads it as the `docs-site` artifact.
 
@@ -16,7 +16,7 @@ Aikido also checks every pull request through its GitHub app (dashboard PR gatin
 
 ## Setup outside the repository
 
-Until a step is done, the jobs that need it skip on `main` and fail on a version tag.
+Until a step is done, the jobs that need it skip on pull requests and `main`, and fail on a version tag: a release never ships without signing, SonarCloud analysis or the Aikido scan.
 
 ### 1. SonarCloud
 
@@ -30,6 +30,7 @@ Until a step is done, the jobs that need it skip on `main` and fail on a version
 
 - [ ] Connect the repository in Aikido and turn on PR gating in the dashboard.
 - [ ] Create a CI token (Settings → Integrations → Continuous Integration) and store it as repository secret `AIKIDO_CLIENT_API_KEY`.
+- The release gate runs the CLI pinned in `build/aikido/package-lock.json`; Dependabot keeps it current. To regenerate the lock by hand, run `npm install --package-lock-only --ignore-scripts` twice in `build/aikido`: the first pass still lists the extraneous development packages from the CLI's published shrinkwrap, the second drops them.
 
 ### 3. Azure Artifact Signing
 
@@ -115,7 +116,7 @@ After SonarCloud has analysed the repository once, add its quality gate check (`
    ```
 3. `ci.yml` builds version `X.Y.Z` (MinVer reads the tag), signs it, runs the Aikido release scan, checks that the tag is on `main`, and publishes to nuget.org and GitHub Packages. If `nuget-org` requires a reviewer, approve the deployment in the run.
 
-A failed release can be re-run from the Actions tab. A version that reached nuget.org cannot be replaced; fix forward with a new patch version.
+A failed release can be re-run from the Actions tab; pushes skip versions that a feed already has. A version that reached nuget.org cannot be replaced; fix forward with a new patch version.
 
 ## Versions
 

@@ -5,7 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
-    <IsSourceProject>$(MSBuildProjectDirectory.Contains('/src/'))</IsSourceProject>
+    <!-- A project under this repository's own src folder; native separators on every OS, and a clone path containing "src" does not count. -->
+    <IsSourceProject>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)').StartsWith('$(MSBuildThisFileDirectory)src$([System.IO.Path]::DirectorySeparatorChar)'))</IsSourceProject>
   </PropertyGroup>
   <PropertyGroup Condition="'$(IsSourceProject)' == 'true'">
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

@@ -32,3 +32,10 @@ Date: 2026-12-03. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`. P
 ## Aikido
 
 - Aikido's documented secret name is `AIKIDO_CLIENT_API_KEY`; the design said `AIKIDO_SECRET_KEY`. The workflow follows Aikido.
+
+## Review follow-up
+
+- `IsSourceProject` used to test whether the project path contains `/src/`. A clone under any folder named `src` (for example `~/src/little-monkey-gene`) made the test projects source projects too, and on Windows nothing matched. It now compares against this repository's own `src` folder with native separators; checked with a worktree under `/tmp/src/`.
+- `SONAR_TOKEN` and the Aikido key reach only the steps that use them; the jobs see whether they exist, not their values. Push tokens go through `env:`, not into the generated scripts.
+- The Aikido CLI is installed from `build/aikido/package-lock.json` with `npm ci --ignore-scripts`. The CLI's published shrinkwrap lists its development packages (`ts-node` and others, 44 entries, one with a low-severity advisory in `diff`) as extraneous; a second `--package-lock-only` pass drops them, leaving 87 packages and no advisories. The `diff` override stays as a guard.
+- Pushes to `main` and tags no longer share a concurrency group, so no queued run is replaced. A `main` run whose commit already carries its `v*` tag does not publish a preview of the release version.
