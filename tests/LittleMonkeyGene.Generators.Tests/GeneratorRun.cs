@@ -8,5 +8,5 @@ internal sealed record GeneratorRun(
     GeneratorDriver Driver,
     Compilation Output)
 {
-    internal string Single => Assert.Single(Generated);
+    internal string Single => Generated.Should().ContainSingle().Subject;
 }

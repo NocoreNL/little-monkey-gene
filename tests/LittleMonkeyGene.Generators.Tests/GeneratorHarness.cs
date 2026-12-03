@@ -143,7 +143,7 @@ internal static class GeneratorHarness
     {
         var marker = $">(\"{setName}\",";
         var start = generated.IndexOf(marker, StringComparison.Ordinal);
-        Assert.True(start >= 0, $"No entity set '{setName}' in:\n{generated}");
+        (start >= 0).Should().BeTrue($"No entity set '{setName}' in:\n{generated}");
         start = generated.LastIndexOf("builder.Entity<", start, StringComparison.Ordinal);
         var end = generated.IndexOf(");\n", start, StringComparison.Ordinal);
         return generated[start..end];

@@ -12,77 +12,84 @@ public class FilterScopeTests
     [Fact]
     public void Everywhere_applies_at_any_place()
     {
-        Assert.True(ScopeDefinition.Everywhere.Applies(Root));
-        Assert.True(ScopeDefinition.Everywhere.Applies(ViaCategory));
+        ScopeDefinition.Everywhere.Applies(Root).Should().BeTrue();
+        ScopeDefinition.Everywhere.Applies(ViaCategory).Should().BeTrue();
     }
 
     [Fact]
     public void Inclusion_applies_only_where_listed()
     {
         var s = new FilterScope<Product>().AtRoot().Via<Category>(c => c.Products).Build();
-        Assert.True(s.Applies(Root));
-        Assert.True(s.Applies(ViaCategory));
-        Assert.False(s.Applies(ViaOther));
+        s.Applies(Root).Should().BeTrue();
+        s.Applies(ViaCategory).Should().BeTrue();
+        s.Applies(ViaOther).Should().BeFalse();
     }
 
     [Fact]
     public void Exclusion_applies_everywhere_else()
     {
         var s = new FilterScope<Product>().Except<Category>(c => c.Products).Build();
-        Assert.True(s.Applies(Root));
-        Assert.False(s.Applies(ViaCategory));
-        Assert.True(s.Applies(ViaOther));
+        s.Applies(Root).Should().BeTrue();
+        s.Applies(ViaCategory).Should().BeFalse();
+        s.Applies(ViaOther).Should().BeTrue();
     }
 
     [Fact]
     public void ExceptRoot_excludes_only_root()
     {
         var s = new FilterScope<Product>().ExceptRoot().Build();
-        Assert.False(s.Applies(Root));
-        Assert.True(s.Applies(ViaCategory));
+        s.Applies(Root).Should().BeFalse();
+        s.Applies(ViaCategory).Should().BeTrue();
     }
 
     [Fact]
     public void Reference_navigation_is_accepted()
     {
         var s = new FilterScope<Category>().Via<Product>(p => p.Category).Build();
-        Assert.True(s.Applies([new(typeof(Product), "Category")]));
+        s.Applies([new(typeof(Product), "Category")]).Should().BeTrue();
     }
 
     [Fact]
     public void Only_the_last_hop_decides()
     {
         var s = new FilterScope<Product>().Via<Category>(c => c.Products).Build();
-        Assert.True(s.Applies([new(typeof(Product), "Category"), new(typeof(Category), "Products")]));
+        s.Applies([new(typeof(Product), "Category"), new(typeof(Category), "Products")]).Should().BeTrue();
     }
 
     [Fact]
     public void Listed_parent_matches_derived_parent()
     {
         var s = new FilterScope<Product>().Via<Category>(c => c.Products).Build();
-        Assert.True(s.Applies([new(typeof(SpecialCategory), "Products")]));
+        s.Applies([new(typeof(SpecialCategory), "Products")]).Should().BeTrue();
     }
 
     [Fact]
     public void Empty_scope_throws()
-        => Assert.Throws<InvalidOperationException>(() => new FilterScope<Product>().Build());
+    {
+        var build = () => new FilterScope<Product>().Build();
+
+        build.Should().Throw<InvalidOperationException>();
+    }
 
     [Fact]
     public void Mixed_scope_throws()
-        => Assert.Throws<InvalidOperationException>(() =>
-            new FilterScope<Product>().AtRoot().Except<Category>(c => c.Products).Build());
+    {
+        var build = () => new FilterScope<Product>().AtRoot().Except<Category>(c => c.Products).Build();
+
+        build.Should().Throw<InvalidOperationException>();
+    }
 
     [Fact]
     public void Non_member_lambda_throws()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            new FilterScope<Product>().Via<Category>(c => c.Products.Where(p => p.Price > 1)).Build());
-        Assert.Contains(nameof(Product), ex.Message);
+        var build = () => new FilterScope<Product>().Via<Category>(c => c.Products.Where(p => p.Price > 1)).Build();
+
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(Product)}*");
     }
 
     [Fact]
     public void For_reads_an_explicitly_implemented_Scope()
-        => Assert.True(ScopeDefinition.For<ExplicitScopeFilter, Product>().Applies(Root));
+        => ScopeDefinition.For<ExplicitScopeFilter, Product>().Applies(Root).Should().BeTrue();
 
     [Fact]
     public void Other_collection_shapes_are_accepted()
@@ -91,8 +98,8 @@ public class FilterScopeTests
             .Via<Shelf>(x => x.AsCollection)
             .Via<Shelf>(x => x.AsReadOnly)
             .Build();
-        Assert.True(s.Applies([new(typeof(Shelf), "AsCollection")]));
-        Assert.True(s.Applies([new(typeof(Shelf), "AsReadOnly")]));
+        s.Applies([new(typeof(Shelf), "AsCollection")]).Should().BeTrue();
+        s.Applies([new(typeof(Shelf), "AsReadOnly")]).Should().BeTrue();
     }
 
     private sealed class SpecialCategory : Category;

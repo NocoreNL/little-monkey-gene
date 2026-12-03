@@ -11,89 +11,94 @@ public class ReadPipelineTests
 
     [Fact]
     public async Task No_hooks_returns_everything()
-        => Assert.Equal(["Drill", "Hammer", "Saw"], await Names(Shop(), Products));
+        => (await Names(Shop(), Products)).Should().Equal(["Drill", "Hammer", "Saw"]);
 
     [Fact]
     public async Task Base_type_filter_applies_to_entity()
-        => Assert.Equal(["Hammer", "Saw"], await Names(Tenanted(), Products));
+        => (await Names(Tenanted(), Products)).Should().Equal(["Hammer", "Saw"]);
 
     [Fact]
     public async Task Base_type_filter_uses_current_tenant()
-        => Assert.Equal(["Drill"], await Names(Tenanted(), Products, tenant: 2));
+        => (await Names(Tenanted(), Products, tenant: 2)).Should().Equal(["Drill"]);
 
     [Fact]
     public async Task Filters_are_anded()
-        => Assert.Equal(["Hammer"], await Names(TenantedAndActive(), Products));
+        => (await Names(TenantedAndActive(), Products)).Should().Equal(["Hammer"]);
 
     [Fact]
     public async Task Scoped_filter_is_skipped_elsewhere()
-        => Assert.Equal(["Hammer", "Saw"], await Names(TenantedAndActive(), ProductsViaCategory));
+        => (await Names(TenantedAndActive(), ProductsViaCategory)).Should().Equal(["Hammer", "Saw"]);
 
     [Fact]
     public async Task Unscoped_filter_applies_via_navigation()
-        => Assert.Equal(["Hammer", "Saw"], await Names(Tenanted(), ProductsViaCategory));
+        => (await Names(Tenanted(), ProductsViaCategory)).Should().Equal(["Hammer", "Saw"]);
 
     [Fact]
     public async Task Exclusion_scope_applies_at_root_only()
     {
         var model = Shop(p => p.ScopedFilter<ActiveExceptViaCategory>());
-        Assert.Equal(["Drill", "Hammer"], await Names(model, Products));
-        Assert.Equal(["Drill", "Hammer", "Saw"], await Names(model, ProductsViaCategory));
+        (await Names(model, Products)).Should().Equal(["Drill", "Hammer"]);
+        (await Names(model, ProductsViaCategory)).Should().Equal(["Drill", "Hammer", "Saw"]);
     }
 
     [Fact]
     public async Task Async_filter_is_awaited()
-        => Assert.Equal(["Hammer", "Saw"], await Names(Shop(p => p.AsyncFilter<CheapAsyncFilter>()), Products));
+        => (await Names(Shop(p => p.AsyncFilter<CheapAsyncFilter>()), Products)).Should().Equal(["Hammer", "Saw"]);
 
     [Fact]
     public async Task Explicit_scope_is_honoured()
     {
         var model = Shop(p => p.ScopedFilter<ExplicitScopeFilter>());
-        Assert.Equal(["Saw"], await Names(model, Products));
-        Assert.Equal(["Drill", "Hammer", "Saw"], await Names(model, ProductsViaCategory));
+        (await Names(model, Products)).Should().Equal(["Saw"]);
+        (await Names(model, ProductsViaCategory)).Should().Equal(["Drill", "Hammer", "Saw"]);
     }
 
     [Fact]
     public async Task Reference_navigation_reads_parent()
-        => Assert.Equal(["Tools", "Tools", "Tools"], await Names(Shop(), new ReadRequest("Products", "Category")));
+        => (await Names(Shop(), new ReadRequest("Products", "Category"))).Should().Equal(["Tools", "Tools", "Tools"]);
 
     [Fact]
     public async Task Filter_sees_its_path()
     {
         var recorder = new Recorder();
         await Read(Shop(p => p.Filter<PathRecordingFilter>()), ProductsViaCategory, recorder: recorder);
-        var path = Assert.Single(recorder.Paths);
-        Assert.Equal([new NavigationHop(typeof(Category), "Products")], path);
+        var path = recorder.Paths.Should().ContainSingle().Subject;
+        path.Should().Equal([new NavigationHop(typeof(Category), "Products")]);
     }
 
     [Fact]
     public async Task Unknown_set_is_not_found()
     {
         var result = await Read(Shop(), new ReadRequest("Nope"));
-        Assert.Equal(ProblemKind.NotFound, result.Problem!.Kind);
-        Assert.Empty(result.Items);
+        result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        result.Items.Should().BeEmpty();
     }
 
     [Fact]
     public async Task Unknown_navigation_is_not_found()
-        => Assert.Equal(
-            ProblemKind.NotFound,
-            (await Read(Shop(), new ReadRequest("Categories", "Nope"))).Problem!.Kind);
+    {
+        var result = await Read(Shop(), new ReadRequest("Categories", "Nope"));
+
+        result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+    }
 
     [Fact]
     public async Task Denied_read_on_navigation_target_rejects_whole_request()
     {
         var result = await Read(Shop(p => p.Authorize<DenyProducts>()), ProductsViaCategory);
-        Assert.Equal(ProblemKind.Forbidden, result.Problem!.Kind);
-        Assert.Empty(result.Items);
+        result.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
+        result.Items.Should().BeEmpty();
     }
 
     [Fact]
     public void Base_filter_on_unrelated_type_throws_at_build()
-        => Assert.Throws<InvalidOperationException>(() =>
-            new ApiModelBuilder()
-                .Entity<Category>("Categories", c => c.BaseFilter<ITenantOwned, TenantFilter>())
-                .Build());
+    {
+        var build = () => new ApiModelBuilder()
+            .Entity<Category>("Categories", c => c.BaseFilter<ITenantOwned, TenantFilter>())
+            .Build();
+
+        build.Should().Throw<InvalidOperationException>();
+    }
 
     [Fact]
     public async Task Filter_out_of_scope_is_never_resolved()
@@ -102,8 +107,8 @@ public class ReadPipelineTests
             Shop(p => p.ScopedFilter<ActiveOnlyFilter>()),
             ProductsViaCategory,
             registerHooks: false);
-        Assert.Null(result.Problem);
-        Assert.Equal(3, result.Items.Count);
+        result.Problem.Should().BeNull();
+        result.Items.Should().HaveCount(3);
     }
 
     [Fact]
@@ -111,7 +116,7 @@ public class ReadPipelineTests
     {
         var commands = new List<string>();
         await Read(TenantedAndActive(), ProductsViaCategory, log: commands.Add);
-        Assert.Single(commands);
+        commands.Should().ContainSingle();
     }
 
     private static ApiModel Tenanted()
@@ -131,7 +136,7 @@ public class ReadPipelineTests
     private static async Task<string[]> Names(ApiModel model, ReadRequest request, int tenant = 1)
     {
         var result = await Read(model, request, tenant);
-        Assert.Null(result.Problem);
+        result.Problem.Should().BeNull();
         return [.. result.Items.Select(i => i is Product p ? p.Name : ((Category)i).Name).Order()];
     }
 

@@ -30,15 +30,15 @@ public sealed class DerivedFilterTests : IDisposable
 
     [Fact]
     public async Task Derived_filter_applies_through_base_set()
-        => Assert.Equal(["Fido", "Tom"], await Names(new ReadRequest("Animals")));
+        => (await Names(new ReadRequest("Animals"))).Should().Equal(["Fido", "Tom"]);
 
     [Fact]
     public async Task Derived_filter_applies_through_base_typed_navigation()
-        => Assert.Equal(["Fido", "Tom"], await Names(new ReadRequest("Owners", "Pets")));
+        => (await Names(new ReadRequest("Owners", "Pets"))).Should().Equal(["Fido", "Tom"]);
 
     [Fact]
     public async Task Derived_async_filter_applies_through_base_set()
-        => Assert.Equal(["Fido", "Tom"], await Names(new ReadRequest("Animals"), async: true));
+        => (await Names(new ReadRequest("Animals"), async: true)).Should().Equal(["Fido", "Tom"]);
 
     private async Task<string[]> Names(ReadRequest request, bool async = false)
     {
@@ -57,7 +57,7 @@ public sealed class DerivedFilterTests : IDisposable
             request,
             new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal()),
             TestContext.Current.CancellationToken);
-        Assert.Null(result.Problem);
+        result.Problem.Should().BeNull();
         return [.. result.Items.Cast<Animal>().Select(a => a.Name).Order()];
     }
 

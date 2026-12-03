@@ -45,30 +45,30 @@ public sealed class EndToEndTests : IDisposable
 
     [Fact]
     public async Task Root_read_applies_tenant_and_active()
-        => Assert.Equal(["Hammer"], await Names(new ReadRequest("Products")));
+        => (await Names(new ReadRequest("Products"))).Should().Equal(["Hammer"]);
 
     [Fact]
     public async Task Navigation_read_applies_tenant_only()
-        => Assert.Equal(["Hammer", "Saw"], await Names(new ReadRequest("Categories", "Products")));
+        => (await Names(new ReadRequest("Categories", "Products"))).Should().Equal(["Hammer", "Saw"]);
 
     [Fact]
     public async Task Reference_navigation_is_generated()
-        => Assert.Equal(["Tools"], await Names(new ReadRequest("Products", "Category")));
+        => (await Names(new ReadRequest("Products", "Category"))).Should().Equal(["Tools"]);
 
     [Fact]
     public async Task Insert_runs_generated_hooks()
     {
         var result = await Insert(new Product { Name = "  Nail ", Price = 1, TenantId = 1, CategoryId = 1 });
-        Assert.Null(result.Problem);
-        Assert.Contains("Nail", await Names(new ReadRequest("Products")));
+        result.Problem.Should().BeNull();
+        (await Names(new ReadRequest("Products"))).Should().Contain("Nail");
     }
 
     [Fact]
     public async Task Insert_is_rejected_by_validator()
     {
         var result = await Insert(new Product { Name = "Nail", Price = -1, TenantId = 1, CategoryId = 1 });
-        Assert.Equal(ProblemKind.Invalid, result.Problem!.Kind);
-        Assert.DoesNotContain("Nail", await Names(new ReadRequest("Products")));
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        (await Names(new ReadRequest("Products"))).Should().NotContain("Nail");
     }
 
     private static OperationScope Operation(IServiceProvider services)
@@ -79,7 +79,7 @@ public sealed class EndToEndTests : IDisposable
         await using var scope = _provider.CreateAsyncScope();
         var result = await scope.ServiceProvider.GetRequiredService<ApiPipeline>()
             .ReadAsync(request, Operation(scope.ServiceProvider), TestContext.Current.CancellationToken);
-        Assert.Null(result.Problem);
+        result.Problem.Should().BeNull();
         return [.. result.Items.Select(i => i is Product p ? p.Name : ((Category)i).Name).Order()];
     }
 

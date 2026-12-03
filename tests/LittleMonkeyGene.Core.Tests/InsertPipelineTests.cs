@@ -15,9 +15,9 @@ public sealed class InsertPipelineTests : IDisposable
     public async Task Insert_without_hooks_persists()
     {
         var result = await Insert(_ => { });
-        Assert.Null(result.Problem);
-        Assert.Equal(["Nail"], Stored());
-        Assert.NotEqual(0, Assert.IsType<Product>(result.Item).Id);
+        result.Problem.Should().BeNull();
+        Stored().Should().Equal(["Nail"]);
+        result.Item.Should().BeOfType<Product>().Which.Id.Should().NotBe(0);
     }
 
     [Fact]
@@ -29,22 +29,22 @@ public sealed class InsertPipelineTests : IDisposable
             .AroundInsert<RecAround>()
             .Validate<RecValidate>()
             .BeforeInsert<RecBefore>());
-        Assert.Equal(["before", "validate", "around-in", "around-out", "after", "committed"], _recorder.Events);
+        _recorder.Events.Should().Equal(["before", "validate", "around-in", "around-out", "after", "committed"]);
     }
 
     [Fact]
     public async Task Before_can_change_the_item()
     {
         await Insert(p => p.BeforeInsert<RenameBefore>());
-        Assert.Equal(["Nail!"], Stored());
+        Stored().Should().Equal(["Nail!"]);
     }
 
     [Fact]
     public async Task Validate_sees_before_changes()
     {
         var result = await Insert(p => p.BeforeInsert<NegativePriceBefore>().Validate<PriceValidator>());
-        Assert.Equal(ProblemKind.Invalid, result.Problem!.Kind);
-        Assert.Empty(Stored());
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        Stored().Should().BeEmpty();
     }
 
     [Fact]
@@ -54,41 +54,43 @@ public sealed class InsertPipelineTests : IDisposable
             .BeforeInsert<RejectBefore>()
             .AfterInsert<RecAfter>()
             .AfterInsertCommitted<RecCommitted>());
-        Assert.NotNull(result.Problem);
-        Assert.Null(result.Item);
-        Assert.Empty(Stored());
-        Assert.Empty(_recorder.Events);
+        result.Problem.Should().NotBeNull();
+        result.Item.Should().BeNull();
+        Stored().Should().BeEmpty();
+        _recorder.Events.Should().BeEmpty();
     }
 
     [Fact]
     public async Task After_has_generated_key()
     {
         await Insert(p => p.AfterInsert<IdRecordingAfter>());
-        Assert.Equal(["id-set"], _recorder.Events);
+        _recorder.Events.Should().Equal(["id-set"]);
     }
 
     [Fact]
     public async Task After_rejection_rolls_back()
     {
         var result = await Insert(p => p.AfterInsert<RejectAfter>().AfterInsertCommitted<RecCommitted>());
-        Assert.Equal(ProblemKind.Conflict, result.Problem!.Kind);
-        Assert.Empty(Stored());
-        Assert.Empty(_recorder.Events);
+        result.Problem!.Kind.Should().Be(ProblemKind.Conflict);
+        Stored().Should().BeEmpty();
+        _recorder.Events.Should().BeEmpty();
     }
 
     [Fact]
     public async Task After_exception_rolls_back()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Insert(p => p.AfterInsert<ThrowAfter>()));
-        Assert.Empty(Stored());
+        var insert = () => Insert(p => p.AfterInsert<ThrowAfter>());
+
+        await insert.Should().ThrowAsync<InvalidOperationException>();
+        Stored().Should().BeEmpty();
     }
 
     [Fact]
     public async Task After_may_stage_more_changes()
     {
         var result = await Insert(p => p.AfterInsert<CopyAfter>());
-        Assert.Null(result.Problem);
-        Assert.Equal(["Nail", "Nail-copy"], Stored());
+        result.Problem.Should().BeNull();
+        Stored().Should().Equal(["Nail", "Nail-copy"]);
     }
 
     [Fact]
@@ -97,61 +99,61 @@ public sealed class InsertPipelineTests : IDisposable
         var result = await Insert(p => p
             .AfterInsertCommitted<ACommittedThrows>()
             .AfterInsertCommitted<BCommittedRecords>());
-        Assert.Null(result.Problem);
-        Assert.Equal(["Nail"], Stored());
-        Assert.Equal(["second-committed"], _recorder.Events);
+        result.Problem.Should().BeNull();
+        Stored().Should().Equal(["Nail"]);
+        _recorder.Events.Should().Equal(["second-committed"]);
     }
 
     [Fact]
     public async Task Wrapper_can_replace_staging()
     {
         var result = await Insert(p => p.AroundInsert<SkipAround>());
-        Assert.Null(result.Problem);
-        Assert.Empty(Stored());
+        result.Problem.Should().BeNull();
+        Stored().Should().BeEmpty();
     }
 
     [Fact]
     public async Task Order_wins_over_name()
     {
         await Insert(p => p.BeforeInsert<AFirst>().BeforeInsert<ZFirst>(order: -10));
-        Assert.Equal(["ZFirst", "AFirst"], _recorder.Events);
+        _recorder.Events.Should().Equal(["ZFirst", "AFirst"]);
     }
 
     [Fact]
     public async Task Ties_break_on_type_name()
     {
         await Insert(p => p.BeforeInsert<B>().BeforeInsert<A>());
-        Assert.Equal(["A", "B"], _recorder.Events);
+        _recorder.Events.Should().Equal(["A", "B"]);
     }
 
     [Fact]
     public async Task Lower_order_wrapper_is_outer()
     {
         await Insert(p => p.AroundInsert<Inner>().AroundInsert<Outer>(order: -1));
-        Assert.Equal(["Outer-in", "Inner-in", "Inner-out", "Outer-out"], _recorder.Events);
+        _recorder.Events.Should().Equal(["Outer-in", "Inner-in", "Inner-out", "Outer-out"]);
     }
 
     [Fact]
     public async Task Denied_insert_is_forbidden()
     {
         var result = await Insert(p => p.Authorize<DenyInsert>().BeforeInsert<RecBefore>());
-        Assert.Equal(ProblemKind.Forbidden, result.Problem!.Kind);
-        Assert.Empty(Stored());
-        Assert.Empty(_recorder.Events);
+        result.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
+        Stored().Should().BeEmpty();
+        _recorder.Events.Should().BeEmpty();
     }
 
     [Fact]
     public async Task Wrong_item_type_is_invalid()
     {
         var result = await Insert(_ => { }, new Category { Name = "Nope" });
-        Assert.Equal(ProblemKind.Invalid, result.Problem!.Kind);
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
     }
 
     [Fact]
     public async Task Unknown_set_is_not_found()
     {
         var result = await Insert(_ => { }, set: "Nope");
-        Assert.Equal(ProblemKind.NotFound, result.Problem!.Kind);
+        result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
     }
 
     [Fact]
@@ -160,9 +162,9 @@ public sealed class InsertPipelineTests : IDisposable
         var result = await Insert(p => p
             .AfterInsertCommitted<ACommittedUnresolvable>()
             .AfterInsertCommitted<BCommittedRecords>());
-        Assert.Null(result.Problem);
-        Assert.Equal(["Nail"], Stored());
-        Assert.Equal(["second-committed"], _recorder.Events);
+        result.Problem.Should().BeNull();
+        Stored().Should().Equal(["Nail"]);
+        _recorder.Events.Should().Equal(["second-committed"]);
     }
 
     [Fact]
@@ -171,16 +173,16 @@ public sealed class InsertPipelineTests : IDisposable
         var result = await Insert(
             p => p.BeforeInsert<IdRecordingBefore>().AfterInsert<FailOnceAfter>(),
             retrying: true);
-        Assert.Null(result.Problem);
-        Assert.Equal(["before-id:0", "failed", "before-id:0"], _recorder.Events);
-        Assert.Equal(["Nail"], Stored());
+        result.Problem.Should().BeNull();
+        _recorder.Events.Should().Equal(["before-id:0", "failed", "before-id:0"]);
+        Stored().Should().Equal(["Nail"]);
     }
 
     [Fact]
     public async Task Items_are_shared_across_hooks_of_one_operation()
     {
         await Insert(p => p.Authorize<ItemSettingAuthorizer>().BeforeInsert<ItemReadingBefore>());
-        Assert.Equal(["item:hello"], _recorder.Events);
+        _recorder.Events.Should().Equal(["item:hello"]);
     }
 
     private string[] Stored()

@@ -1,6 +1,6 @@
 # Spike 3 findings: hook pipeline
 
-Date: 2026-12-03. Stack: .NET SDK 11.0.100, EF Core 11.0.0 (SQLite provider in tests), Roslyn 5.12.0, xUnit v3 4.0.3, StyleCop.Analyzers 1.3.180.
+Date: 2026-12-03. Stack: .NET SDK 11.0.100, EF Core 11.0.0 (SQLite provider in tests), Roslyn 5.12.0, xUnit v3 4.0.3, AwesomeAssertions 9.6.0, StyleCop.Analyzers 1.3.180.
 
 Everything below was observed in this repository. The suite is 129 tests in three projects, all passing, and the solution builds with 0 warnings under `TreatWarningsAsErrors`.
 

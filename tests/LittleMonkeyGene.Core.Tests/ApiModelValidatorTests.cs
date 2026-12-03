@@ -19,8 +19,8 @@ public sealed class ApiModelValidatorTests : IDisposable
     public void Entity_missing_from_ef_model_is_reported()
     {
         var model = new ApiModelBuilder().Entity<Unmapped>("Unmapped", _ => { }).Build();
-        var error = Assert.Single(Errors(model));
-        Assert.Contains(nameof(Unmapped), error);
+        var error = Errors(model).Should().ContainSingle().Subject;
+        error.Should().Contain(nameof(Unmapped));
     }
 
     [Fact]
@@ -31,8 +31,8 @@ public sealed class ApiModelValidatorTests : IDisposable
             .Entity<Product>("Products", _ => { })
             .Collection<Category, Product>("Items", c => c.Products)
             .Build();
-        var error = Assert.Single(Errors(model));
-        Assert.Contains("Category.Items", error);
+        var error = Errors(model).Should().ContainSingle().Subject;
+        error.Should().Contain("Category.Items");
     }
 
     [Fact]
@@ -43,8 +43,8 @@ public sealed class ApiModelValidatorTests : IDisposable
             .Entity<Product>("Products", _ => { })
             .Reference<Product, Product>("Category", p => p)
             .Build();
-        var error = Assert.Single(Errors(model));
-        Assert.Contains("Product.Category", error);
+        var error = Errors(model).Should().ContainSingle().Subject;
+        error.Should().Contain("Product.Category");
     }
 
     [Fact]
@@ -55,10 +55,11 @@ public sealed class ApiModelValidatorTests : IDisposable
             .Entity<FeaturedCategory>("Categories", _ => { })
             .Entity<FeaturedProduct>("Products", p => p.ScopedFilter<FeaturedOnly>())
             .Build();
-        var exception = Assert.Throws<ApiModelValidationException>(() => ApiModelValidator.Validate(model, context.Model));
-        var error = Assert.Single(exception.Errors);
-        Assert.Contains("FeaturedCategory.Featured", error);
-        Assert.Contains(nameof(FeaturedOnly), error);
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+
+        var error = validate.Should().Throw<ApiModelValidationException>().Which.Errors.Should().ContainSingle().Subject;
+        error.Should().Contain("FeaturedCategory.Featured");
+        error.Should().Contain(nameof(FeaturedOnly));
     }
 
     [Fact]
@@ -82,7 +83,7 @@ public sealed class ApiModelValidatorTests : IDisposable
             .Entity<Product>("Products", _ => { })
             .Collection<Category, Product>("Items", c => c.Products)
             .Build();
-        Assert.Equal(2, Errors(model).Count);
+        Errors(model).Should().HaveCount(2);
     }
 
     private static ApiModel Shop(Action<EntityBuilder<Product>> product)
@@ -100,7 +101,11 @@ public sealed class ApiModelValidatorTests : IDisposable
     }
 
     private IReadOnlyList<string> Errors(ApiModel model)
-        => Assert.Throws<ApiModelValidationException>(() => Validate(model)).Errors;
+    {
+        var validate = () => Validate(model);
+
+        return validate.Should().Throw<ApiModelValidationException>().Which.Errors;
+    }
 
     private sealed class Unmapped
     {
