@@ -48,6 +48,8 @@ public class Sample
     public ProductStatus Status { get; set; }
 
     public int? MaybeInt { get; set; }
+
+    public ProductStatus? MaybeStatus { get; set; }
 }
 
 public class SampleContext(DbContextOptions<SampleContext> options) : DbContext(options)

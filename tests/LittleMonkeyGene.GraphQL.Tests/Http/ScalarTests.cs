@@ -41,7 +41,7 @@ public sealed class ScalarTests
 
     public static TheoryData<string> Orderings =>
     [
-        "long", "decimal", "day", "time", "maybeInt", "short", "byte", "double", "single", "text", "status", "id",
+        "long", "decimal", "day", "time", "maybeInt", "short", "byte", "double", "single", "text", "status", "maybeStatus", "id",
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -183,6 +183,60 @@ public sealed class ScalarTests
         paged.Should().Equal(5, 2, 3, 1, 4);
     }
 
+    [Fact]
+    public async Task Where_on_a_nullable_enum_matches_a_value_and_null()
+    {
+        await using var host = await StartAsync();
+
+        var value = await host.Client.QueryAsync(
+            "{ samples(where: { maybeStatus: { eq: OUT_OF_STOCK } }) { nodes { id } } }", cancellationToken: Ct);
+        var none = await host.Client.QueryAsync(
+            "{ samples(where: { maybeStatus: { eq: null } }) { nodes { id } } }", cancellationToken: Ct);
+
+        value.ErrorList.Should().BeEmpty();
+        none.ErrorList.Should().BeEmpty();
+        Ids(value.Data).Should().BeEquivalentTo([2, 5]);
+        Ids(none.Data).Should().BeEquivalentTo([1, 4]);
+    }
+
+    [Fact]
+    public async Task Nullable_enum_pages_across_its_nulls()
+    {
+        await using var host = await StartAsync();
+
+        // Enums order by their numbers (Active 0, OutOfStock 1); null first ascending, last descending.
+        var ascending = await PageAsync(host.Client, "order: { maybeStatus: ASC }");
+        var descending = await PageAsync(host.Client, "order: { maybeStatus: DESC }");
+
+        ascending.Should().Equal(1, 4, 3, 2, 5);
+        descending.Should().Equal(2, 5, 3, 1, 4);
+    }
+
+    [Fact]
+    public async Task Nullable_enum_cursor_round_trips_a_null_and_a_value()
+    {
+        await using var host = await StartAsync();
+
+        // After the second null (id 4) come the values; after the active row (id 3) come the out-of-stock rows.
+        var first = await host.Client.QueryAsync(
+            "{ samples(first: 2 order: { maybeStatus: ASC }) { nodes { id } pageInfo { endCursor } } }", cancellationToken: Ct);
+        first.ErrorList.Should().BeEmpty();
+        Ids(first.Data).Should().Equal(1, 4);
+        var afterNull = first.Data.GetProperty("samples").GetProperty("pageInfo").GetProperty("endCursor").GetString();
+
+        var second = await host.Client.QueryAsync(
+            $"{{ samples(first: 1 order: {{ maybeStatus: ASC }} after: \"{afterNull}\") {{ nodes {{ id maybeStatus }} pageInfo {{ endCursor }} }} }}",
+            cancellationToken: Ct);
+        second.ErrorList.Should().BeEmpty();
+        Ids(second.Data).Should().Equal(3);
+        var afterValue = second.Data.GetProperty("samples").GetProperty("pageInfo").GetProperty("endCursor").GetString();
+
+        var third = await host.Client.QueryAsync(
+            $"{{ samples(order: {{ maybeStatus: ASC }} after: \"{afterValue}\") {{ nodes {{ id }} }} }}", cancellationToken: Ct);
+        third.ErrorList.Should().BeEmpty();
+        Ids(third.Data).Should().Equal(2, 5);
+    }
+
     private static async Task<List<int>> PageAsync(HttpClient client, string order)
     {
         var ids = new List<int>();
@@ -229,6 +283,14 @@ public sealed class ScalarTests
         Bytes = [(byte)id, (byte)id],
         Status = id % 2 == 1 ? ProductStatus.OutOfStock : ProductStatus.Active,
         MaybeInt = maybeInt,
+
+        // Null, a value and a tie, in an order of their own: 1 and 4 null, 2 and 5 out of stock, 3 active.
+        MaybeStatus = id switch
+        {
+            1 or 4 => null,
+            3 => ProductStatus.Active,
+            _ => ProductStatus.OutOfStock,
+        },
     };
 
     private static async Task<SampleHost> StartAsync()

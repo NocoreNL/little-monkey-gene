@@ -44,8 +44,8 @@ internal static class SortInputFactory
     {
         ArgumentNullException.ThrowIfNull(schema);
         var direction = new EnumTypeConfiguration(Direction, "The direction of an ordering.");
-        direction.Values.Add(new EnumValueConfiguration(Ascending, runtimeValue: Ascending) { Description = "Smallest first; null before every value." });
-        direction.Values.Add(new EnumValueConfiguration(Descending, runtimeValue: Descending) { Description = "Largest first; null after every value." });
+        direction.Values.Add(new EnumValueConfiguration(Ascending, runtimeValue: Ascending) { Description = "Smallest first; null before every value, on every database." });
+        direction.Values.Add(new EnumValueConfiguration(Descending, runtimeValue: Descending) { Description = "Largest first; null after every value, on every database." });
         var types = new List<ITypeSystemMember> { EnumType.CreateUnsafe(direction) };
         foreach (var entity in schema.Entities.Where(CanOrder))
         {

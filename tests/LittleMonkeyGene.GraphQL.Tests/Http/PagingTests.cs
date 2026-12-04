@@ -258,6 +258,30 @@ public sealed class PagingTests
         with.Data.GetProperty("products").GetProperty("totalCount").GetInt32().Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("ASC")]
+    [InlineData("DESC")]
+    public async Task Nullable_column_is_ordered_by_its_null_rank_first(string direction)
+    {
+        await using var host = await GraphQLTestHost.StartAsync();
+        var client = host.Client();
+
+        var nullable = await client.QueryAsync($"{{ products(order: {{ replacedById: {direction} }}) {{ nodes {{ id }} }} }}", cancellationToken: Ct);
+        var nullableSql = host.Commands[^1];
+        var required = await client.QueryAsync($"{{ products(order: {{ name: {direction} }}) {{ nodes {{ id }} }} }}", cancellationToken: Ct);
+        var requiredSql = host.Commands[^1];
+
+        nullable.ErrorList.Should().BeEmpty();
+        required.ErrorList.Should().BeEmpty();
+
+        // The rank puts null first ascending and last descending on every provider, not only SQLite.
+        var suffix = direction == "DESC" ? " DESC" : string.Empty;
+        var orderBy = nullableSql[nullableSql.IndexOf("ORDER BY", StringComparison.Ordinal)..];
+        orderBy.Should().MatchRegex(
+            $@"^ORDER BY CASE\s+WHEN ""p""\.""ReplacedById"" IS NULL THEN 0\s+ELSE 1\s+END{suffix}, ""p""\.""ReplacedById""{suffix}, ""p""\.""Id""");
+        requiredSql.Should().NotContain("CASE", "a column that cannot be null needs no rank");
+    }
+
     [Fact]
     public async Task Order_through_a_navigation_is_refused_by_validation()
     {

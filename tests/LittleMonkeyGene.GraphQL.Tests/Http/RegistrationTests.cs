@@ -220,7 +220,7 @@ public sealed class RegistrationTests
         /// </summary>
         /// <param name="context">The resolver context.</param>
         /// <returns><see langword="true"/>; the field fails with the stored error when there is no caller.</returns>
-        public bool? CallerReady(IResolverContext context) => GraphQLRequestState.Get(context).Caller is not null;
+        public bool? CallerReady(IResolverContext context) => GraphQLRequestState.Get(context).Caller(context.Path) is not null;
     }
 
     /// <summary>

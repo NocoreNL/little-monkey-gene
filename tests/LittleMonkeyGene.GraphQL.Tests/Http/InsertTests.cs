@@ -295,6 +295,35 @@ public abstract class InsertTests : HostScenarios
     }
 
     [Fact]
+    public async Task Re_read_over_the_request_cap_nulls_only_the_entity()
+    {
+        await using var host = await StartHostAsync(options: o =>
+        {
+            o.PageSize = 1;
+            o.MaxEntitiesPerField = 1;
+            o.MaxEntitiesPerRequest = 1;
+        });
+
+        // The first re-read answers the request's one entity; the second insert commits, its re-read is refused.
+        var response = await host.Client().QueryAsync(
+            """
+            mutation {
+              a: createProduct(input: { name: "First", price: 1, categoryId: 1 }) { id product { name } }
+              b: createProduct(input: { name: "Second", price: 1, categoryId: 1 }) { id product { name } }
+            }
+            """,
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
+        Path(response.ErrorList[0]).Should().Equal("b", "product");
+        response.Data.GetProperty("a").GetProperty("product").GetProperty("name").GetString().Should().Be("First");
+        var b = response.Data.GetProperty("b");
+        b.ValueKind.Should().Be(JsonValueKind.Object, "a committed insert never fails the mutation field");
+        b.GetProperty("product").ValueKind.Should().Be(JsonValueKind.Null);
+        (await FindProductAsync(host, b.GetProperty("id").GetInt32()))!.Name.Should().Be("Second");
+    }
+
+    [Fact]
     public async Task Mutations_of_one_request_run_in_order_each_with_its_re_read()
     {
         await using var host = await StartHostAsync();

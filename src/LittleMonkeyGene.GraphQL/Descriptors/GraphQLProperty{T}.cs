@@ -73,13 +73,16 @@ public abstract class GraphQLProperty<T> : IGraphQLProperty
     internal abstract Expression Literal(object? value);
 
     /// <summary>
-    /// Orders a query by this property.
+    /// Orders a query by this property. A property that can be null is ordered first by its null rank,
+    /// <c>e =&gt; e.Property == null ? 0 : 1</c>, in the same direction, so that null comes before every value
+    /// ascending and after every value descending on every provider, as <see cref="KeysetPredicate"/> expects.
     /// </summary>
     /// <param name="query">The query.</param>
     /// <param name="descending">Whether to order descending.</param>
     /// <param name="then">Whether to add to an earlier ordering rather than replace it.</param>
+    /// <param name="nullable">Whether the EF Core model allows the property to be null, which adds the null rank.</param>
     /// <returns>The ordered query.</returns>
-    internal abstract ApiQuery<T> Order(ApiQuery<T> query, bool descending, bool then);
+    internal abstract ApiQuery<T> Order(ApiQuery<T> query, bool descending, bool then, bool nullable);
 
     /// <summary>
     /// Reads the property's value from an item.

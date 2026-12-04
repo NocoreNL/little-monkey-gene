@@ -50,7 +50,7 @@ internal static class ReadResolvers
             }
 
             var size = Math.Min(first ?? options.PageSize, options.PageSize);
-            var caller = state.Caller;
+            var caller = state.Caller(context.Path);
 
             // Every argument is read before the operation runs, so that a refused one reaches no hook.
             var where = context.ArgumentLiteral<IValueNode>(WhereTranslator.Argument);
@@ -67,18 +67,31 @@ internal static class ReadResolvers
             // selected or not, so a cursor holds nothing the caller could not have selected.
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth, columns.Select(c => c.Column));
 
-            // One more than the page, to know whether another page follows.
+            // One more than the page, to know whether another page follows. The request's cap is checked and charged
+            // while the operation holds the request's lock, so that root fields sharing the context meet it in order.
+            IReadOnlyList<object> nodes = [];
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Set.ListAsync(
-                    caller,
-                    predicate,
-                    [.. columns.Select(c => (c.Column.Descriptor, c.Descending))],
-                    ordered,
-                    after,
-                    selection,
-                    size == int.MaxValue ? size : size + 1,
-                    context.RequestAborted),
+                async () =>
+                {
+                    state.EnsureEntitiesLeft(options.MaxEntitiesPerRequest);
+                    var loaded = await entity.Set.ListAsync(
+                        caller,
+                        predicate,
+                        [.. columns.Select(c => (c.Column.Descriptor, c.Descending, c.Column.IsNullable))],
+                        ordered,
+                        after,
+                        selection,
+                        size == int.MaxValue ? size : size + 1,
+                        context.RequestAborted).ConfigureAwait(false);
+                    if (loaded.IsSuccess)
+                    {
+                        nodes = loaded.Value.Count > size ? [.. loaded.Value.Take(size)] : loaded.Value;
+                        CountEntities(state, entity, selection, nodes, options);
+                    }
+
+                    return loaded;
+                },
                 context.RequestAborted).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
@@ -86,8 +99,6 @@ internal static class ReadResolvers
             }
 
             var rows = result.Value;
-            IReadOnlyList<object> nodes = rows.Count > size ? [.. rows.Take(size)] : rows;
-            CheckEntityCount(entity, selection, nodes, options.MaxEntitiesPerField);
 
             int? total = null;
             if (SelectionBuilder.Selects(context.Selection, context, TotalCount))
@@ -121,26 +132,55 @@ internal static class ReadResolvers
         => context => ResolveAsync(context, logger, async state =>
         {
             var options = schema.Options;
-            var caller = state.Caller;
+            var caller = state.Caller(context.Path);
             IReadOnlyList<(IGraphQLProperty, object?)> key =
                 [.. entity.Keys.Select(k => (k.Descriptor, context.ArgumentValue<object?>(k.FieldName)))];
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
-            var result = await OperationGate.RunAsync(
-                state,
-                () => entity.Set.FindAsync(caller, key, selection, context.RequestAborted),
-                context.RequestAborted).ConfigureAwait(false);
-            if (!result.IsSuccess)
-            {
-                throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
-            }
-
-            if (result.Value is { } item)
-            {
-                CheckEntityCount(entity, selection, [item], options.MaxEntitiesPerField);
-            }
-
-            return result.Value;
+            return await FindAsync(state, entity, caller, key, selection, options, context).ConfigureAwait(false);
         });
+
+    /// <summary>
+    /// Finds one entity by key as one operation of the request, for a lookup field or a mutation payload's re-read,
+    /// counting what it loaded against <see cref="GraphQLApiOptions.MaxEntitiesPerField"/> and the request's
+    /// <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.
+    /// </summary>
+    /// <param name="state">The request's state.</param>
+    /// <param name="entity">The entity type.</param>
+    /// <param name="caller">The request's caller.</param>
+    /// <param name="key">The key's values, one per key property.</param>
+    /// <param name="selection">What to load of the entity.</param>
+    /// <param name="options">The schema's options.</param>
+    /// <param name="context">The field's resolver context.</param>
+    /// <returns>The entity, or <see langword="null"/> when it is missing or hidden.</returns>
+    /// <exception cref="GraphQLException">The operation was stopped by a problem.</exception>
+    /// <exception cref="GraphQLArgumentException">A cap was reached.</exception>
+    internal static async Task<object?> FindAsync(
+        GraphQLRequestState state,
+        GraphQLSchemaModel.Entity entity,
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        EntitySelection selection,
+        GraphQLApiOptions options,
+        IResolverContext context)
+    {
+        var result = await OperationGate.RunAsync(
+            state,
+            async () =>
+            {
+                state.EnsureEntitiesLeft(options.MaxEntitiesPerRequest);
+                var found = await entity.Set.FindAsync(caller, key, selection, context.RequestAborted).ConfigureAwait(false);
+                if (found is { IsSuccess: true, Value: { } item })
+                {
+                    CountEntities(state, entity, selection, [item], options);
+                }
+
+                return found;
+            },
+            context.RequestAborted).ConfigureAwait(false);
+        return result.IsSuccess
+            ? result.Value
+            : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
+    }
 
     /// <summary>
     /// Gives the resolver of a scalar field of an entity type, which reads the loaded value.
@@ -208,12 +248,26 @@ internal static class ReadResolvers
     /// <param name="selection">What the field loaded of each entity.</param>
     /// <param name="items">The entities the field loaded.</param>
     /// <param name="max">The cap, <see cref="GraphQLApiOptions.MaxEntitiesPerField"/>.</param>
+    /// <returns>The number of entities.</returns>
     /// <exception cref="GraphQLArgumentException">The field loaded more than <paramref name="max"/> entities.</exception>
-    internal static void CheckEntityCount(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items, int max)
+    internal static int CheckEntityCount(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items, int max)
     {
         var count = 0;
         Count(entity, selection, items, ref count, max);
+        return count;
     }
+
+    /// <summary>
+    /// Counts the entities a root field loaded against the field's cap and then the request's, refusing the field when
+    /// either is exceeded.
+    /// </summary>
+    private static void CountEntities(
+        GraphQLRequestState state,
+        GraphQLSchemaModel.Entity entity,
+        EntitySelection selection,
+        IEnumerable<object> items,
+        GraphQLApiOptions options)
+        => state.CountEntities(CheckEntityCount(entity, selection, items, options.MaxEntitiesPerField), options.MaxEntitiesPerRequest);
 
     private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
     {

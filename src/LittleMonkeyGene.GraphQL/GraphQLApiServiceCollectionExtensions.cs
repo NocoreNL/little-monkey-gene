@@ -32,9 +32,21 @@ public static class GraphQLApiServiceCollectionExtensions
     /// endpoint is served with <see cref="GraphQLApiEndpointRouteBuilderExtensions.MapGraphQLApi{TContext}"/>.
     /// </para>
     /// <para>
+    /// Introspection off does not hide the schema: Hot Chocolate still serves its SDL at <c>GET /graphql?sdl</c> in
+    /// every environment, Production included. A host that must not publish its schema has to refuse that request itself.
+    /// </para>
+    /// <para>
     /// A field the host adds to a generated type sees only what the root query loaded: a navigation the client did not
     /// select reads as its default (an empty list or <see langword="null"/>). Host fields do not run through the hook
     /// pipeline unless they call the in-process API.
+    /// </para>
+    /// <para>
+    /// Root fields run in parallel, and the adapter's operations hold a per-request lock on the request's
+    /// <typeparamref name="TContext"/> that host fields do not take. A host field must therefore not use the request's
+    /// <typeparamref name="TContext"/> unless an <see cref="IDbContextFactory{TContext}"/> is registered, which gives
+    /// each adapter operation a context of its own. The caller context classes must be thread-safe as well as
+    /// idempotent: they are applied once when the request arrives and again by every operation, and with a context
+    /// factory the operations of one request run at the same time, beside the host's fields.
     /// </para>
     /// <para>
     /// Every HTTP request gets one caller, whose caller context classes are applied to the request's scope when the

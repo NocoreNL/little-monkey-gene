@@ -38,6 +38,8 @@ public sealed class CursorTests
         { typeof(TimeSpan), new TimeSpan(3, 4, 5, 6, 789).Add(TimeSpan.FromTicks(1234)) },
         { typeof(TimeSpan), TimeSpan.FromMinutes(-90) },
         { typeof(ProductStatus), ProductStatus.OutOfStock },
+        { typeof(ProductStatus?), ProductStatus.OutOfStock },
+        { typeof(ProductStatus?), null },
         { typeof(int?), 3 },
         { typeof(int?), null },
         { typeof(Guid?), null },

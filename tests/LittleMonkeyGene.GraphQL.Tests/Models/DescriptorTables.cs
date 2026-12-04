@@ -108,6 +108,7 @@ public static class SampleGraphQL
                 new GraphQLProperty<Sample, byte[]>("Bytes", e => e.Bytes, e => e.Bytes, (e, v) => e.Bytes = v),
                 new GraphQLProperty<Sample, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
                 new GraphQLProperty<Sample, int?>("MaybeInt", e => e.MaybeInt, e => e.MaybeInt, (e, v) => e.MaybeInt = v),
+                new GraphQLProperty<Sample, ProductStatus?>("MaybeStatus", e => e.MaybeStatus, e => e.MaybeStatus, (e, v) => e.MaybeStatus = v),
             ],
             []),
     ];

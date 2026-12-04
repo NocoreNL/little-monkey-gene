@@ -202,6 +202,62 @@ public abstract class NestingTests : HostScenarios
     }
 
     [Fact]
+    public async Task Request_cap_refuses_the_root_fields_that_do_not_fit_and_starts_fresh_per_request()
+    {
+        await using var host = await StartHostAsync(options: o =>
+        {
+            o.PageSize = 5;
+            o.MaxEntitiesPerField = 5;
+            o.MaxEntitiesPerRequest = 5;
+        });
+        var client = host.Client(tenant: "1");
+
+        // Each field is within the field cap: two categories, or one product. Together they are nine.
+        const string Query = """
+            {
+              a: categories { nodes { name } }
+              b: categories { nodes { name } }
+              c: categories { nodes { name } }
+              d: product(id: 1) { name }
+              e: categories { nodes { name } }
+            }
+            """;
+        var sizes = new Dictionary<string, int> { ["a"] = 2, ["b"] = 2, ["c"] = 2, ["d"] = 1, ["e"] = 2 };
+
+        for (var request = 0; request < 2; request++)
+        {
+            var before = host.Commands.Count;
+            var response = await client.QueryAsync(Query, cancellationToken: Ct);
+
+            response.ErrorCodes.Should().AllBe("INVALID_ARGUMENT");
+            response.ErrorList.Should().AllSatisfy(e => e.GetProperty("message").GetString().Should().Contain("5 entities"));
+            var refused = response.ErrorList.Select(e => e.GetProperty("path")[0].GetString()!).ToList();
+            var answered = sizes.Keys.Except(refused).ToList();
+            foreach (var field in refused)
+            {
+                response.Data.GetProperty(field).ValueKind.Should().Be(JsonValueKind.Null);
+            }
+
+            if (ContextFactory)
+            {
+                // The fields run side by side; whichever come first are answered, and the rest refused.
+                answered.Sum(f => sizes[f]).Should().BeInRange(3, 5);
+                refused.Should().HaveCountGreaterThanOrEqualTo(2);
+            }
+            else
+            {
+                // One after another: a and b fill four, c does not fit after its load, d fills the fifth, and e is
+                // refused before it loads.
+                answered.Should().BeEquivalentTo(["a", "b", "d"], $"request {request} starts with the whole cap");
+                refused.Should().BeEquivalentTo(["c", "e"]);
+                (host.Commands.Count - before).Should().Be(4, "e is refused before it runs a query");
+            }
+
+            Nodes(response.Data, answered.First(f => f != "d")).Should().HaveCount(2);
+        }
+    }
+
+    [Fact]
     public async Task Nested_lists_and_connections_carry_list_sizes_for_cost_analysis()
     {
         await using var host = await StartHostAsync(options: o => o.AssumedNestedListSize = 7);

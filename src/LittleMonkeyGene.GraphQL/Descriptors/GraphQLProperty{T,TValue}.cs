@@ -15,6 +15,7 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     private readonly Expression<Func<T, TValue>> _template;
     private readonly Func<T, TValue> _get;
     private readonly Action<T, TValue>? _set;
+    private readonly Expression<Func<T, int>>? _nullRank;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphQLProperty{T, TValue}"/> class.
@@ -35,6 +36,19 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
         // What EntitySelection accepts as a member: a property with a setter, read on the template's own parameter.
         CanProject = template.Body is MemberExpression { Member: PropertyInfo { SetMethod: not null } } read
             && read.Expression == template.Parameters[0];
+
+        // The null rank of a value that can be null, e => e.Property == null ? 0 : 1, ordered before the property
+        // itself so that every provider puts null where the keyset predicate expects it. Its constants are fixed
+        // ranks, not argument values.
+        if (!typeof(TValue).IsValueType || Nullable.GetUnderlyingType(typeof(TValue)) is not null)
+        {
+            _nullRank = Expression.Lambda<Func<T, int>>(
+                Expression.Condition(
+                    Expression.Equal(template.Body, Expression.Constant(null, typeof(TValue))),
+                    Expression.Constant(0),
+                    Expression.Constant(1)),
+                template.Parameters);
+        }
     }
 
     /// <inheritdoc/>
@@ -61,16 +75,17 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
         => Literals.Of(Convert(value)); // A closure of Literals, not of this class: its type must not name the entity type.
 
     /// <inheritdoc/>
-    internal override ApiQuery<T> Order(ApiQuery<T> query, bool descending, bool then)
+    internal override ApiQuery<T> Order(ApiQuery<T> query, bool descending, bool then, bool nullable)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return (descending, then) switch
+        if (nullable && _nullRank is not null)
         {
-            (false, false) => query.OrderBy(_template),
-            (true, false) => query.OrderByDescending(_template),
-            (false, true) => query.ThenBy(_template),
-            (true, true) => query.ThenByDescending(_template),
-        };
+            // The rank in the property's direction: null (0) first ascending, last descending.
+            query = Order(query, _nullRank, descending, then);
+            then = true;
+        }
+
+        return Order(query, _template, descending, then);
     }
 
     /// <inheritdoc/>
@@ -91,6 +106,15 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
 
         _set(item, Convert(value));
     }
+
+    private static ApiQuery<T> Order<TKey>(ApiQuery<T> query, Expression<Func<T, TKey>> key, bool descending, bool then)
+        => (descending, then) switch
+        {
+            (false, false) => query.OrderBy(key),
+            (true, false) => query.OrderByDescending(key),
+            (false, true) => query.ThenBy(key),
+            (true, true) => query.ThenByDescending(key),
+        };
 
     private TValue Convert(object? value)
         => GraphQLValueConverter.TryConvert(value, out TValue result)

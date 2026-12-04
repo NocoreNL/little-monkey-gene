@@ -5,13 +5,16 @@ using HotChocolate.Resolvers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Path = HotChocolate.Path;
 
 namespace LittleMonkeyGene;
 
 /// <summary>
 /// What the adapter's resolvers share within one HTTP request: the caller, built once from the request's user and the
 /// host's caller values so that every operation of the request runs for the same caller in the request's scope, and
-/// the lock that runs those operations one after another when they share the request's database context. Built by
+/// the lock that runs those operations one after another when they share the request's database context, and the count
+/// of entities the request's root fields have answered, against <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.
+/// Built by
 /// <see cref="GraphQLRequestInterceptor{TContext}"/> and kept in the request's global state.
 /// </summary>
 internal sealed class GraphQLRequestState
@@ -29,6 +32,9 @@ internal sealed class GraphQLRequestState
     private readonly IApiCaller? _caller;
     private readonly IError? _failure;
 
+    // The entities the request's root fields have answered; root fields run in parallel, so it changes atomically.
+    private int _entities;
+
     private GraphQLRequestState(ClaimsPrincipal user, IApiCaller? caller, IError? failure, SemaphoreSlim? operationLock)
     {
         User = user;
@@ -41,16 +47,6 @@ internal sealed class GraphQLRequestState
     /// Gets the user of the request, the caller's user, taken when the request arrived.
     /// </summary>
     internal ClaimsPrincipal User { get; }
-
-    /// <summary>
-    /// Gets the caller of the request.
-    /// </summary>
-    /// <exception cref="GraphQLException">
-    /// The host's caller values callback failed: with <c>INVALID_ARGUMENT</c> and the exception's message when it threw
-    /// a <see cref="GraphQLArgumentException"/>, else with <c>INTERNAL</c> and no detail (the failure was logged). Also
-    /// <c>INTERNAL</c> when applying the caller context classes failed, for example for a missing required value.
-    /// </exception>
-    internal IApiCaller Caller => _caller ?? throw new GraphQLException(_failure!);
 
     /// <summary>
     /// Gets the lock every operation of the request takes, so that they run one after another on the request's
@@ -115,16 +111,75 @@ internal sealed class GraphQLRequestState
     internal static IError Internal() => ErrorBuilder.New().SetMessage(InternalMessage).SetCode(GraphQLErrorCodes.Internal).Build();
 
     /// <summary>
+    /// Gives the caller of the request.
+    /// </summary>
+    /// <param name="path">The path of the field that needs the caller, which a failure's error carries.</param>
+    /// <returns>The caller.</returns>
+    /// <exception cref="GraphQLException">
+    /// The host's caller values callback failed: with <c>INVALID_ARGUMENT</c> and the exception's message when it threw
+    /// a <see cref="GraphQLArgumentException"/>, else with <c>INTERNAL</c> and no detail (the failure was logged). Also
+    /// <c>INTERNAL</c> when applying the caller context classes failed, for example for a missing required value. The
+    /// error carries <paramref name="path"/>.
+    /// </exception>
+    internal IApiCaller Caller(Path path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return _caller ?? throw new GraphQLException(ErrorBuilder.FromError(_failure!).SetPath(path).Build());
+    }
+
+    /// <summary>
     /// Gives the caller of the request as the caller of <typeparamref name="TContext"/>.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <param name="path">The path of the field that needs the caller, which a failure's error carries.</param>
     /// <returns>The caller.</returns>
     /// <exception cref="GraphQLException">The host's caller values callback failed, as for <see cref="Caller"/>.</exception>
     /// <exception cref="InvalidOperationException">The request's caller is for another context.</exception>
-    internal ApiCaller<TContext> CallerFor<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>()
+    internal ApiCaller<TContext> CallerFor<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(Path path)
         where TContext : DbContext
-        => Caller as ApiCaller<TContext>
+        => Caller(path) as ApiCaller<TContext>
             ?? throw new InvalidOperationException($"The GraphQL request's caller is not a caller of {typeof(TContext).Name}.");
+
+    /// <summary>
+    /// Refuses a root field before it loads when the request's root fields have already answered
+    /// <paramref name="max"/> entities.
+    /// </summary>
+    /// <param name="max">The request's cap, <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.</param>
+    /// <exception cref="GraphQLArgumentException">Nothing is left of the request's cap.</exception>
+    internal void EnsureEntitiesLeft(int max)
+    {
+        if (Volatile.Read(ref _entities) >= max)
+        {
+            throw new GraphQLArgumentException(RequestCapMessage(max));
+        }
+    }
+
+    /// <summary>
+    /// Counts the entities a root field loaded against the request's cap, or refuses the field, counting nothing, when
+    /// they do not fit what is left of it. Safe for root fields that run in parallel.
+    /// </summary>
+    /// <param name="count">The entities the field loaded, at every level.</param>
+    /// <param name="max">The request's cap, <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.</param>
+    /// <exception cref="GraphQLArgumentException">The entities do not fit what is left of the cap.</exception>
+    internal void CountEntities(int count, int max)
+    {
+        var current = Volatile.Read(ref _entities);
+        while (true)
+        {
+            if (count > max - current)
+            {
+                throw new GraphQLArgumentException(RequestCapMessage(max));
+            }
+
+            var seen = Interlocked.CompareExchange(ref _entities, current + count, current);
+            if (seen == current)
+            {
+                return;
+            }
+
+            current = seen;
+        }
+    }
 
     private static async Task<GraphQLRequestState> CreateAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         GraphQLService<TContext> service,
@@ -173,6 +228,10 @@ internal sealed class GraphQLRequestState
 
         return new GraphQLRequestState(user, caller, null, operationLock);
     }
+
+    private static string RequestCapMessage(int max)
+        => $"The request loads more than {max} entities, the most one request may load; select fewer root fields or "
+            + $"nested lists, or ask for fewer with '{ReadResolvers.First}'.";
 
     private static GraphQLRequestState Failed(ClaimsPrincipal user, IError error) => new(user, null, error, null);
 }

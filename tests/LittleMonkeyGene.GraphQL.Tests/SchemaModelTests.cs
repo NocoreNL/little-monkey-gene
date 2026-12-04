@@ -71,6 +71,7 @@ public sealed class SchemaModelTests
                 ["Bytes"] = "Base64String",
                 ["Status"] = "ProductStatus",
                 ["MaybeInt"] = "Int",
+                ["MaybeStatus"] = "ProductStatus",
             });
         schema.Warnings.Should().BeEmpty();
     }
@@ -360,6 +361,7 @@ public sealed class SchemaModelTests
         options.MaxSelectionDepth.Should().Be(3);
         options.PageSize.Should().Be(100);
         options.MaxEntitiesPerField.Should().Be(10_000);
+        options.MaxEntitiesPerRequest.Should().Be(50_000);
         options.AssumedNestedListSize.Should().Be(50);
         options.MaxFilterDepth.Should().Be(32);
         options.MaxFilterNodes.Should().Be(200);
@@ -372,6 +374,7 @@ public sealed class SchemaModelTests
     [InlineData(nameof(GraphQLApiOptions.MaxSelectionDepth))]
     [InlineData(nameof(GraphQLApiOptions.PageSize))]
     [InlineData(nameof(GraphQLApiOptions.MaxEntitiesPerField))]
+    [InlineData(nameof(GraphQLApiOptions.MaxEntitiesPerRequest))]
     [InlineData(nameof(GraphQLApiOptions.AssumedNestedListSize))]
     [InlineData(nameof(GraphQLApiOptions.MaxFilterDepth))]
     [InlineData(nameof(GraphQLApiOptions.MaxFilterNodes))]
@@ -384,6 +387,7 @@ public sealed class SchemaModelTests
             case nameof(GraphQLApiOptions.MaxSelectionDepth): options.MaxSelectionDepth = 0; break;
             case nameof(GraphQLApiOptions.PageSize): options.PageSize = 0; break;
             case nameof(GraphQLApiOptions.MaxEntitiesPerField): options.MaxEntitiesPerField = -1; break;
+            case nameof(GraphQLApiOptions.MaxEntitiesPerRequest): options.MaxEntitiesPerRequest = 0; break;
             case nameof(GraphQLApiOptions.AssumedNestedListSize): options.AssumedNestedListSize = 0; break;
             case nameof(GraphQLApiOptions.MaxFilterDepth): options.MaxFilterDepth = 0; break;
             case nameof(GraphQLApiOptions.MaxFilterNodes): options.MaxFilterNodes = 0; break;
@@ -401,6 +405,14 @@ public sealed class SchemaModelTests
         var act = new GraphQLApiOptions { PageSize = 101, MaxEntitiesPerField = 100 }.Validate;
 
         act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLApiOptions.PageSize));
+    }
+
+    [Fact]
+    public void Entities_per_request_must_not_be_less_than_the_entities_per_field()
+    {
+        var act = new GraphQLApiOptions { MaxEntitiesPerField = 100, MaxEntitiesPerRequest = 99 }.Validate;
+
+        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLApiOptions.MaxEntitiesPerRequest));
     }
 
     [Fact]

@@ -20,11 +20,21 @@ public sealed class GraphQLApiOptions
     public int PageSize { get; set; } = 100;
 
     /// <summary>
-    /// Gets or sets the most entities one root field may load, nested lists included; a field that would load more is
-    /// answered with <c>INVALID_ARGUMENT</c>. Nested lists are not paged, so this is what bounds them. The default is
-    /// 10 000.
+    /// Gets or sets the most entities one root field may answer, nested lists included. The cap applies to the
+    /// response after the load: the field's entities are loaded first, then counted, and a field that loaded more is
+    /// answered with <c>INVALID_ARGUMENT</c> instead of a truncated graph. Nested lists are not paged, so this is what
+    /// bounds them in the response; it does not bound what the database reads. The default is 10 000.
     /// </summary>
     public int MaxEntitiesPerField { get; set; } = 10_000;
+
+    /// <summary>
+    /// Gets or sets the most entities one request may answer across all of the adapter's root fields, aliases and
+    /// mutation payloads included. Like <see cref="MaxEntitiesPerField"/> it caps the response after the load: a root
+    /// field is refused with <c>INVALID_ARGUMENT</c> before it loads when the request has already answered this many,
+    /// and after its load when its entities do not fit what is left (a mutation payload's entity is then null, the
+    /// mutation field is not). The default is 50 000; it may not be less than <see cref="MaxEntitiesPerField"/>.
+    /// </summary>
+    public int MaxEntitiesPerRequest { get; set; } = 50_000;
 
     /// <summary>
     /// Gets or sets the size Hot Chocolate's cost analysis assumes for a nested list, whose length it cannot know. The
@@ -61,22 +71,28 @@ public sealed class GraphQLApiOptions
     /// <remarks>
     /// Hot Chocolate's cost analysis assumes the worst case for every list, and at the adapter's default sizes it
     /// refuses queries with nested lists that the adapter serves. Unless this is set, the enforced limits are the
-    /// adapter's own: <see cref="MaxSelectionDepth"/>, <see cref="MaxEntitiesPerField"/> and the <c>where</c> limits
+    /// adapter's own: <see cref="MaxSelectionDepth"/>, <see cref="MaxEntitiesPerField"/>,
+    /// <see cref="MaxEntitiesPerRequest"/> and the <c>where</c> limits
     /// (<see cref="MaxFilterDepth"/>, <see cref="MaxFilterNodes"/>, <see cref="MaxFilterNavigations"/>). The costs are
     /// still computed, so a client can ask for them.
     /// </remarks>
     public bool EnforceCostLimits { get; set; }
 
     /// <summary>
-    /// Checks that every limit is positive and the page size at most <see cref="MaxEntitiesPerField"/>.
+    /// Checks that every limit is positive, the page size at most <see cref="MaxEntitiesPerField"/>, and
+    /// <see cref="MaxEntitiesPerRequest"/> at least <see cref="MaxEntitiesPerField"/>.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A limit is zero or negative, or the page size too large.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A limit is zero or negative, the page size too large, or the request's cap smaller than a field's.
+    /// </exception>
     internal void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxSelectionDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxEntitiesPerField);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(PageSize, MaxEntitiesPerField);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxEntitiesPerRequest);
+        ArgumentOutOfRangeException.ThrowIfLessThan(MaxEntitiesPerRequest, MaxEntitiesPerField);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(AssumedNestedListSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodes);
