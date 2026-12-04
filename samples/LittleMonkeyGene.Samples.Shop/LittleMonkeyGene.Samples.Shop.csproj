@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene.Samples.Shop</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- One warning per call site, not one per assembly, so that a warning in our own code is never folded away. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+  <!-- A trimmed or Native AOT publish uses the compiled model in CompiledModels/ (dotnet ef dbcontext optimize, NativeAOT option). -->
+  <PropertyGroup Condition="'$(PublishTrimmed)' == 'true' Or '$(PublishAot)' == 'true'">
+    <DefineConstants>$(DefineConstants);COMPILED_MODEL</DefineConstants>
+  </PropertyGroup>
+  <!--
+    Third-party trim and AOT warnings stay warnings; everything else is still an error (TreatWarningsAsErrors). The
+    list is per code, and these codes are generic, so build/check-publish-warnings.sh fails the publish on any trim or
+    AOT warning located in this repository's own code (src/, samples/) whatever its code. See docs/spike-1-findings.md.
+  -->
+  <PropertyGroup Condition="'$(PublishTrimmed)' == 'true' Or '$(PublishAot)' == 'true'">
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026</WarningsNotAsErrors> <!-- EF Core (Microsoft.EntityFrameworkCore*), Microsoft.OData.Core (UriParserHelper.TryRemoveQuotes) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2046</WarningsNotAsErrors> <!-- EF Core (Migrator vs IMigrator annotations; Native AOT only) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2055</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2060</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2062</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2067</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2069</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2070</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Edm (InterfaceValidator, PlatformHelper) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2071</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2072</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Edm (InterfaceValidator) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2073</WarningsNotAsErrors> <!-- EF Core (trimmed only) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2074</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2075</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2076</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2077</WarningsNotAsErrors> <!-- EF Core (trimmed only) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2081</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2087</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2090</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2091</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2092</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2093</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2111</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3002</WarningsNotAsErrors> <!-- Microsoft.EntityFrameworkCore.Sqlite (SpatialiteLoader), Microsoft.Extensions.DependencyModel (DependencyContext); Native AOT only -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3050</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Core (TryRemoveQuotes), and EF's generated compiled model (Enum.GetValues); Native AOT only -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3051</WarningsNotAsErrors> <!-- EF Core; Native AOT only -->
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <!-- For dotnet ef dbcontext optimize only; not part of the published application. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!--
+      The generated assembly attribute would make EF pick the compiled model in every build, tests included. Only a
+      published build uses it, through UseModel under COMPILED_MODEL; a JIT build keeps building the model from
+      OnModelCreating, so a stale compiled model cannot hide a model change from the tests.
+    -->
+    <Compile Remove="CompiledModels/ShopContextAssemblyAttributes.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
+    <!-- The generators the packages ship as analyzers: the Core one writes AddShopContextApi, the OData one AddShopContextOData. -->
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -16,6 +16,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" />
+    <!-- The OData package is left out of the harness's default references; ODataGeneratorTests add it where wanted. -->
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="AwesomeAssertions" />

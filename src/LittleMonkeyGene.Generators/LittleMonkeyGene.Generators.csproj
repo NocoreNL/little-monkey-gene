@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed;PublishAot">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>LittleMonkeyGene.Generators</RootNamespace>
@@ -6,6 +6,10 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <!-- Ships inside the LittleMonkeyGene.Core package, under analyzers/dotnet/cs. -->
     <IsPackable>false</IsPackable>
+    <!-- A compiler plug-in is never trimmed: a trimmed or Native AOT publish of an app (-p:PublishTrimmed=true) reaches
+         this netstandard2.0 project as a global property, which the SDK refuses with NETSDK1124. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishAot>false</PublishAot>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />

@@ -1,14 +1,35 @@
+using System.Net;
 using LittleMonkeyGene;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PackageConsumer;
 
-var services = new ServiceCollection();
-services.AddDbContext<ConsumerContext>(options => options.UseSqlite("DataSource=:memory:"));
-services.AddConsumerContextApi();
-using var provider = services.BuildServiceProvider();
-provider.ValidateConsumerContextApi();
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.Services.AddDbContext<ConsumerContext>(options => options.UseSqlite("DataSource=:memory:"));
+builder.Services.AddConsumerContextApi();
+builder.Services.AddConsumerContextOData();
+
+await using var app = builder.Build();
+app.MapOData<ConsumerContext>("odata");
+await app.StartAsync();
+
+var address = app.Urls.First();
+using var client = new HttpClient { BaseAddress = new Uri(address) };
+using var response = await client.GetAsync("/odata/$metadata");
+var body = await response.Content.ReadAsStringAsync();
+await app.StopAsync();
+
+if (response.StatusCode != HttpStatusCode.OK || !body.Contains("Items", StringComparison.Ordinal))
+{
+    Console.Error.WriteLine($"$metadata failed: {(int)response.StatusCode} {body}");
+    return 1;
+}
+
 Console.WriteLine("package ok");
+return 0;
 
 namespace PackageConsumer
 {

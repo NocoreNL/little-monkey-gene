@@ -1,0 +1,132 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene.Samples.Shop;
+
+/// <summary>
+/// The tenant of a request, taken from the <c>X-Tenant</c> header.
+/// </summary>
+/// <param name="Id">The tenant's number.</param>
+public sealed record Tenant(int Id);
+
+/// <summary>
+/// The tenant of the current scope, set by <see cref="TenantContext"/>.
+/// </summary>
+public sealed class CurrentTenant
+{
+    /// <summary>
+    /// Gets or sets the tenant's number.
+    /// </summary>
+    public int Id { get; set; }
+}
+
+/// <summary>
+/// Makes the caller's tenant the scope's tenant. It only sets a value, so running it twice is harmless.
+/// </summary>
+/// <param name="current">The scope's tenant.</param>
+public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant>
+{
+    /// <inheritdoc/>
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        current.Id = value.Id;
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Shows every tenant-owned entity to its own tenant only.
+/// </summary>
+/// <param name="tenant">The scope's tenant.</param>
+public sealed class TenantFilter(CurrentTenant tenant) : IFilter<ITenantOwned>
+{
+    /// <inheritdoc/>
+    public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == tenant.Id;
+}
+
+/// <summary>
+/// Hides retired products from every read.
+/// </summary>
+public sealed class RetiredHiddenFilter : IFilter<Product>
+{
+    /// <inheritdoc/>
+    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => p.Status != ProductStatus.Retired;
+}
+
+/// <summary>
+/// Hides the archive category from every read, so that a product in it has a category nobody can see.
+/// </summary>
+public sealed class ArchivedCategoryFilter : IFilter<Category>
+{
+    /// <summary>
+    /// The name of the hidden category.
+    /// </summary>
+    public const string ArchiveName = "Archive";
+
+    /// <inheritdoc/>
+    public Expression<Func<Category, bool>> Filter(ReadContext context) => c => c.Name != ArchiveName;
+}
+
+/// <summary>
+/// Lets signed-in users only work with products.
+/// </summary>
+public sealed class ProductAuthorizer : IAuthorize<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.User.Identity?.IsAuthenticated == true
+            ? HookResult.Continue
+            : HookResult.Reject(ProblemKind.Forbidden, "Sign in to work with products.");
+    }
+}
+
+/// <summary>
+/// Refuses negative prices.
+/// </summary>
+public sealed class PriceValidator : IValidate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Validate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Price < 0 ? HookResult.Reject(ProblemKind.Invalid, "The price cannot be negative.") : HookResult.Continue;
+    }
+}
+
+/// <summary>
+/// Gives a new product the caller's tenant when the client left the tenant out. Read filters do not apply to writes,
+/// so tenant ownership on insert is a hook's job.
+/// </summary>
+/// <param name="tenant">The scope's tenant.</param>
+public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.TenantId == 0)
+        {
+            item.TenantId = tenant.Id;
+        }
+
+        return HookResult.Continue;
+    }
+}
+
+/// <summary>
+/// Refuses a product that names another tenant than the caller's, so that a client cannot insert into another tenant.
+/// </summary>
+/// <param name="tenant">The scope's tenant.</param>
+public sealed class TenantCheck(CurrentTenant tenant) : IValidate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Validate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.TenantId != 0 && item.TenantId != tenant.Id
+            ? HookResult.Reject(ProblemKind.Invalid, "A product can only be added to your own tenant.")
+            : HookResult.Continue;
+    }
+}

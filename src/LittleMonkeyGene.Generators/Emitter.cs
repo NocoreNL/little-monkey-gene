@@ -1,5 +1,4 @@
 using System.Text;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace LittleMonkeyGene.Generators;
 
@@ -11,7 +10,6 @@ internal static class Emitter
     private const string Services = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
     private const string TryAdd = "global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions";
     private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
-    private const string PrincipalType = "global::System.Security.Claims.ClaimsPrincipal";
     private const string Core = "global::LittleMonkeyGene";
 
     internal static string Emit(ContextModel context, EquatableArray<HookModel> hooks, EquatableArray<CallerContextModel> callerContexts)
@@ -63,7 +61,7 @@ internal static class Emitter
                 relations.Append("            builder.")
                     .Append(navigation.IsCollection ? "Collection" : "Reference")
                     .Append('<').Append(entity.Type).Append(", ").Append(navigation.Target).Append(">(\"")
-                    .Append(navigation.Name).Append("\", static parent => parent.").Append(Identifier(navigation.Name)).Append("!);\n");
+                    .Append(navigation.Name).Append("\", static parent => parent.").Append(SourceText.Identifier(navigation.Name)).Append("!);\n");
             }
         }
 
@@ -74,7 +72,7 @@ internal static class Emitter
             foreach (var value in caller.ValueTypes)
             {
                 // A principal-derived value can only throw at run time through For (LMG015), so it gets no overload.
-                if (value != PrincipalType && !caller.PrincipalValueTypes.Contains(value))
+                if (ModelReader.HasTypedOverload(caller, value))
                 {
                     overloads[value] = context.IsPublic && !caller.NonPublicValueTypes.Contains(value);
                 }
@@ -151,7 +149,7 @@ internal static class Emitter
         source.Append("            return builder.Build();\n        }\n");
         foreach (var overload in overloads)
         {
-            source.Append("\n        /// <summary>Passes a ").Append(TypeReference(overload.Key)).Append(" to the caller context classes of this operation.</summary>\n")
+            source.Append("\n        /// <summary>Passes a ").Append(SourceText.TypeReference(overload.Key)).Append(" to the caller context classes of this operation.</summary>\n")
                 .Append("        ").Append(overload.Value ? "public" : "internal").Append(" static ").Append(Core).Append(".ApiCaller<").Append(context.Type)
                 .Append("> For(this ").Append(Core).Append(".ApiCaller<").Append(context.Type).Append("> caller, ").Append(overload.Key)
                 .Append(" value)\n            => caller.With(value);\n");
@@ -165,21 +163,6 @@ internal static class Emitter
 
         return source.ToString();
     }
-
-    /// <summary>
-    /// Writes a type for an XML doc comment: a cref for a plain named type, escaped text for a generic, array,
-    /// pointer or tuple type, which a cref cannot always express.
-    /// </summary>
-    private static string TypeReference(string type)
-        => type.IndexOfAny(['<', '>', '[', ']', '(', ')', '*', '?']) < 0
-            ? "<see cref=\"" + type + "\"/>"
-            : "<c>" + System.Security.SecurityElement.Escape(type) + "</c>";
-
-    /// <summary>
-    /// Escapes a member name that is a C# keyword.
-    /// </summary>
-    private static string Identifier(string name)
-        => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
 
     private static string? Registration(EntityModel entity, HookModel hook, HookImplementation implementation)
     {

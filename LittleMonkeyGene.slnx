@@ -2,10 +2,16 @@
   <Folder Name="/src/">
     <Project Path="src/LittleMonkeyGene.Core/LittleMonkeyGene.Core.csproj" />
     <Project Path="src/LittleMonkeyGene.Generators/LittleMonkeyGene.Generators.csproj" />
+    <Project Path="src/LittleMonkeyGene.OData.Generators/LittleMonkeyGene.OData.Generators.csproj" />
+    <Project Path="src/LittleMonkeyGene.OData/LittleMonkeyGene.OData.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/LittleMonkeyGene.Samples.Shop/LittleMonkeyGene.Samples.Shop.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LittleMonkeyGene.Core.Tests/LittleMonkeyGene.Core.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.Generators.Tests/LittleMonkeyGene.Generators.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.EndToEnd.Tests/LittleMonkeyGene.EndToEnd.Tests.csproj" />
+    <Project Path="tests/LittleMonkeyGene.OData.Tests/LittleMonkeyGene.OData.Tests.csproj" />
   </Folder>
 </Solution>

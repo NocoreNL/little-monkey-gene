@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Checks the layout of a LittleMonkeyGene.Core package. Usage: build/check-package.sh <path-to.nupkg>
+# Checks the layout of a LittleMonkeyGene package. Usage: build/check-package.sh <path-to.nupkg> [core|odata]
 set -euo pipefail
 
-package="${1:?usage: check-package.sh <nupkg>}"
+package="${1:?usage: check-package.sh <nupkg> [core|odata]}"
+kind="${2:-core}"
 listing="$(unzip -Z1 "$package")"
 nuspec="$(unzip -p "$package" '*.nuspec')"
 failed=0
@@ -14,12 +15,27 @@ require_file() {
   fi
 }
 
-require_file 'lib/net11.0/LittleMonkeyGene.Core.dll'
-require_file 'lib/net11.0/LittleMonkeyGene.Core.xml'
-require_file 'analyzers/dotnet/cs/LittleMonkeyGene.Generators.dll'
+case "$kind" in
+  core)
+    require_file 'lib/net11.0/LittleMonkeyGene.Core.dll'
+    require_file 'lib/net11.0/LittleMonkeyGene.Core.xml'
+    require_file 'analyzers/dotnet/cs/LittleMonkeyGene.Generators.dll'
+    generator='LittleMonkeyGene\.Generators\.dll'
+    ;;
+  odata)
+    require_file 'lib/net11.0/LittleMonkeyGene.OData.dll'
+    require_file 'lib/net11.0/LittleMonkeyGene.OData.xml'
+    require_file 'analyzers/dotnet/cs/LittleMonkeyGene.OData.Generators.dll'
+    generator='LittleMonkeyGene\.OData\.Generators\.dll'
+    ;;
+  *)
+    echo "unknown package kind: $kind (expected core or odata)" >&2
+    exit 2
+    ;;
+esac
 require_file 'README.md'
 
-if grep -q '^lib/.*LittleMonkeyGene\.Generators\.dll$' <<<"$listing"; then
+if grep -Eq "^lib/.*${generator}\$" <<<"$listing"; then
   echo "generator must not be under lib/" >&2
   failed=1
 fi
@@ -37,6 +53,19 @@ fi
 if grep -q 'id="LittleMonkeyGene.Generators"' <<<"$nuspec"; then
   echo "nuspec: must not depend on LittleMonkeyGene.Generators" >&2
   failed=1
+fi
+
+if [[ "$kind" == "odata" ]]; then
+  version="$(grep -Eo '<version>[^<]+</version>' <<<"$nuspec" | head -n1 | sed -E 's#</?version>##g')"
+  core_dependency="$(grep -E '<dependency id="LittleMonkeyGene\.Core"' <<<"$nuspec" || true)"
+  if ! grep -Fq "version=\"[${version}]\"" <<<"$core_dependency"; then
+    echo "nuspec: must depend on LittleMonkeyGene.Core version=\"[${version}]\"" >&2
+    failed=1
+  fi
+  if grep -Eq 'exclude="[^"]*Analyzers' <<<"$core_dependency"; then
+    echo "nuspec: the LittleMonkeyGene.Core dependency must not exclude Analyzers" >&2
+    failed=1
+  fi
 fi
 
 if [[ "$failed" -ne 0 ]]; then

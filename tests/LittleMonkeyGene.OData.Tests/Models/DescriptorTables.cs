@@ -1,0 +1,165 @@
+namespace LittleMonkeyGene.OData.Tests.Models;
+
+/// <summary>
+/// The descriptor table the OData generator would write for <see cref="ShopContext"/>.
+/// </summary>
+public static class ShopOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Category>(
+            "Categories",
+            () => new Category(),
+            [
+                new ODataProperty<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            [
+                new ODataCollection<Category, Product>("Products", e => e.Products),
+            ]),
+        new ODataEntitySet<Product>(
+            "Products",
+            () => new Product(),
+            [
+                new ODataProperty<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new ODataProperty<Product, double>("Price", e => e.Price, e => e.Price, (e, v) => e.Price = v),
+                new ODataProperty<Product, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
+                new ODataProperty<Product, int?>("Stock", e => e.Stock, e => e.Stock, (e, v) => e.Stock = v),
+                new ODataProperty<Product, bool>("Discontinued", e => e.Discontinued, e => e.Discontinued, (e, v) => e.Discontinued = v),
+                new ODataProperty<Product, DateTimeOffset>("Created", e => e.Created, e => e.Created, (e, v) => e.Created = v),
+                new ODataProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
+            ],
+            [
+                new ODataReference<Product, Category>("Category", e => e.Category),
+            ]),
+    ];
+
+    /// <summary>
+    /// Gets the table with no factory for categories, as the generator writes it for an entity type without a
+    /// usable parameterless constructor.
+    /// </summary>
+    public static IReadOnlyList<ODataEntitySet> SetsWithoutCategoryCreate { get; } =
+    [
+        new ODataEntitySet<Category>(
+            "Categories",
+            null,
+            [
+                new ODataProperty<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            [
+                new ODataCollection<Category, Product>("Products", e => e.Products),
+            ]),
+        Sets[1],
+    ];
+}
+
+public static class StockOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<StockLevel>(
+            "StockLevels",
+            () => new StockLevel(),
+            [
+                new ODataProperty<StockLevel, int>("ProductId", e => e.ProductId, e => e.ProductId, (e, v) => e.ProductId = v),
+                new ODataProperty<StockLevel, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
+                new ODataProperty<StockLevel, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
+            ],
+            []),
+    ];
+}
+
+public static class SupplierOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Supplier>(
+            "Suppliers",
+            () => new Supplier(),
+            [
+                new ODataProperty<Supplier, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Supplier, Address>("Address", e => e.Address, e => e.Address, (e, v) => e.Address = v),
+                new ODataProperty<Supplier, List<Phone>>("Phones", e => e.Phones, e => e.Phones, (e, v) => e.Phones = v),
+            ],
+            []),
+    ];
+}
+
+public static class NoteOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Note>(
+            "Notes",
+            () => new Note(),
+            [
+                new ODataProperty<Note, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Note, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+            ],
+            []),
+    ];
+}
+
+public static class KeylessOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        .. NoteOData.Sets,
+        new ODataEntitySet<Report>(
+            "Reports",
+            () => new Report(),
+            [
+                new ODataProperty<Report, string>("Title", e => e.Title, e => e.Title, (e, v) => e.Title = v),
+            ],
+            []),
+    ];
+}
+
+public static class LinkOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Link>(
+            "Links",
+            () => new Link(),
+            [
+                new ODataProperty<Link, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Link, Uri>("Target", e => e.Target, e => e.Target, (e, v) => e.Target = v),
+            ],
+            []),
+    ];
+}
+
+/// <summary>
+/// The key property <see cref="Widget.Code"/> has no descriptor.
+/// </summary>
+public static class WidgetOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Widget>(
+            "Widgets",
+            () => new Widget(),
+            [
+                new ODataProperty<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+            ],
+            []),
+    ];
+}
+
+public static class ZooOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Animal>(
+            "Animals",
+            () => new Animal(),
+            [
+                new ODataProperty<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            []),
+    ];
+}

@@ -1,0 +1,59 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Maps the OData endpoints.
+/// </summary>
+public static class ODataEndpointRouteBuilderExtensions
+{
+    /// <summary>
+    /// Serves <typeparamref name="TContext"/> as an OData service at <paramref name="prefix"/>: the service document,
+    /// <c>$metadata</c>, and the entity sets, all through one catch-all route for <c>GET</c> and <c>POST</c>. Every
+    /// operation runs in the request's scope as the request's user, with the values <paramref name="values"/> adds.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <param name="endpoints">The endpoints of the application.</param>
+    /// <param name="prefix">The literal route prefix, such as <c>odata</c>.</param>
+    /// <param name="values">
+    /// Adds, per request, the values for the caller context classes, such as the tenant; the user is always
+    /// <see cref="Microsoft.AspNetCore.Http.HttpContext.User"/>. A required class without a value makes every data
+    /// request fail with <c>500</c>.
+    /// </param>
+    /// <param name="configure">Changes the limits and defaults.</param>
+    /// <returns>The route group, so that the host can add authorization, rate limiting or CORS to the whole service.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="ODataServiceCollectionExtensions.AddOData{TContext}"/> was not called.
+    /// </exception>
+    public static RouteGroupBuilder MapOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        this IEndpointRouteBuilder endpoints,
+        string prefix,
+        Action<ODataCallerValues<TContext>>? values = null,
+        Action<ODataOptions>? configure = null)
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        var trimmed = prefix.Trim('/');
+        if (trimmed.Contains('{', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The prefix must be literal; route parameters are not supported.", nameof(prefix));
+        }
+
+        var service = endpoints.ServiceProvider.GetService<ODataService<TContext>>()
+            ?? throw new InvalidOperationException($"Call AddOData<{typeof(TContext).Name}> on the services before MapOData.");
+        var options = new ODataOptions();
+        configure?.Invoke(options);
+        options.Validate();
+
+        var handler = new ODataRequestHandler<TContext>(service, trimmed, values, options);
+        var group = endpoints.MapGroup(trimmed);
+        group.MapMethods("{**path}", [HttpMethods.Get, HttpMethods.Post], handler.HandleAsync);
+        return group;
+    }
+}

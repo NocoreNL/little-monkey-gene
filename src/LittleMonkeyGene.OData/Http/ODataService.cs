@@ -1,0 +1,93 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// What every OData request of one context shares: the hook table, the logger and the schema, which is built once,
+/// when the host starts (<see cref="ODataSchemaStartup{TContext}"/>), from a context resolved in a fresh scope with no
+/// caller context applied.
+/// </summary>
+/// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
+    where TContext : DbContext
+{
+    /// <summary>
+    /// The category of the adapter's log messages.
+    /// </summary>
+    internal const string LogCategory = "LittleMonkeyGene.OData";
+
+    private readonly IServiceScopeFactory _scopes;
+    private readonly Func<IReadOnlyList<ODataEntitySet>> _sets;
+    private readonly Lazy<Task<ODataSchema>> _schema;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ODataService{TContext}"/> class.
+    /// </summary>
+    /// <param name="scopes">Creates the scope the schema's context is resolved in.</param>
+    /// <param name="model">The hook table.</param>
+    /// <param name="loggers">Creates the adapter's logger.</param>
+    /// <param name="sets">Gives the entity set descriptors.</param>
+    internal ODataService(IServiceScopeFactory scopes, ApiModel model, ILoggerFactory loggers, Func<IReadOnlyList<ODataEntitySet>> sets)
+    {
+        _scopes = scopes;
+        _sets = sets;
+        Model = model;
+        Logger = loggers.CreateLogger(LogCategory);
+        _schema = new Lazy<Task<ODataSchema>>(BuildSchemaAsync, LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    /// <summary>
+    /// Gets the hook table.
+    /// </summary>
+    internal ApiModel Model { get; }
+
+    /// <summary>
+    /// Gets the adapter's logger.
+    /// </summary>
+    internal ILogger Logger { get; }
+
+    /// <summary>
+    /// Gives the schema, building it on the first call, which is the host's start; requests get the built schema.
+    /// </summary>
+    /// <returns>The schema.</returns>
+    internal Task<ODataSchema> GetSchemaAsync() => _schema.Value;
+
+    private async Task<ODataSchema> BuildSchemaAsync()
+    {
+        var scope = _scopes.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var services = scope.ServiceProvider;
+            if (services.GetService<IDbContextFactory<TContext>>() is { } factory)
+            {
+                var context = await factory.CreateDbContextAsync().ConfigureAwait(false);
+                await using (context.ConfigureAwait(false))
+                {
+                    return Build(context);
+                }
+            }
+
+            return Build(services.GetRequiredService<TContext>());
+        }
+    }
+
+    private ODataSchema Build(TContext context)
+        => EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, CanNavigate);
+
+    private bool CanNavigate(Type parentType, string name, Type targetType, bool isCollection)
+    {
+        // Looked up as ApiQuery looks it up: on the parent type or a base type.
+        for (var type = parentType; type is not null; type = type.BaseType)
+        {
+            if (Model.FindNavigation(type, name) is { } binding)
+            {
+                return binding.ChildType == targetType && binding.IsCollection == isCollection;
+            }
+        }
+
+        return false;
+    }
+}

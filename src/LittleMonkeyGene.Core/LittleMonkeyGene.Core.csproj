@@ -14,6 +14,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LittleMonkeyGene.Core.Tests" />
+    <InternalsVisibleTo Include="LittleMonkeyGene.OData" />
+    <InternalsVisibleTo Include="LittleMonkeyGene.OData.Tests" />
   </ItemGroup>
   <Target Name="AddGeneratorToPackage">
     <MSBuild Projects="..\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">

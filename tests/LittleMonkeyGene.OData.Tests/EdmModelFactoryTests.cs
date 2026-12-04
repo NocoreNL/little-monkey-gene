@@ -1,0 +1,214 @@
+using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.OData.Edm;
+using Microsoft.OData.Edm.Validation;
+
+namespace LittleMonkeyGene.OData.Tests;
+
+public sealed class EdmModelFactoryTests
+{
+    [Fact]
+    public void Builds_sets_keys_properties_and_navigation_bindings()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var model = schema.Model;
+
+        model.EntityContainer.Name.Should().Be("Container");
+        var products = model.FindDeclaredEntitySet("Products");
+        var categories = model.FindDeclaredEntitySet("Categories");
+        products.Should().NotBeNull();
+        categories.Should().NotBeNull();
+
+        var product = products.EntityType;
+        product.Namespace.Should().Be("LittleMonkeyGene.OData.Tests.Models");
+        product.Key().Select(k => k.Name).Should().Equal("Id");
+        var price = product.FindProperty("Price").Type;
+        price.FullName().Should().Be("Edm.Double");
+        price.IsNullable.Should().BeFalse();
+        product.FindProperty("Name").Type.FullName().Should().Be("Edm.String");
+        product.FindProperty("Stock").Type.IsNullable.Should().BeTrue();
+
+        var category = (IEdmNavigationProperty)product.FindProperty("Category");
+        category.Type.IsCollection().Should().BeFalse();
+        products.FindNavigationTarget(category).Should().BeSameAs(categories);
+
+        var productList = (IEdmNavigationProperty)categories.EntityType.FindProperty("Products");
+        productList.Type.IsCollection().Should().BeTrue();
+        categories.FindNavigationTarget(productList).Should().BeSameAs(products);
+
+        schema.FindSet(products)!.ClrType.Should().Be<Product>();
+        schema.FindSet(typeof(Category))!.Name.Should().Be("Categories");
+        schema.Warnings.Should().BeEmpty();
+        model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Composite_key_from_fluent_configuration()
+    {
+        var schema = Build(ModelOf.Build<StockContext>(), StockOData.Sets);
+
+        schema.Model.FindDeclaredEntitySet("StockLevels").EntityType.Key().Select(k => k.Name)
+            .Should().Equal("ProductId", "Warehouse");
+    }
+
+    [Fact]
+    public void Generated_keys_are_set_by_the_server()
+    {
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var stock = Build(ModelOf.Build<StockContext>(), StockOData.Sets);
+
+        var products = shop.FindSet(typeof(Product))!;
+        shop.IsSetByServer(products, "Id").Should().BeTrue();
+        shop.IsSetByServer(products, "Name").Should().BeFalse();
+        var levels = stock.FindSet(typeof(StockLevel))!;
+        stock.IsSetByServer(levels, "ProductId").Should().BeFalse("a composite key is not generated");
+    }
+
+    [Fact]
+    public void Enum_becomes_an_edm_enum_type()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+
+        var status = schema.Model.FindDeclaredEntitySet("Products").EntityType.FindProperty("Status").Type;
+        status.IsEnum().Should().BeTrue();
+        var enumType = (IEdmEnumType)status.Definition;
+        enumType.Name.Should().Be("ProductStatus");
+        enumType.Members.Select(m => (m.Name, m.Value.Value)).Should().Equal(("Active", 0L), ("Retired", 1L));
+        schema.Model.FindDeclaredType("LittleMonkeyGene.OData.Tests.Models.ProductStatus").Should().BeSameAs(enumType);
+    }
+
+    [Fact]
+    public void Owned_reference_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<SupplierContext>(), SupplierOData.Sets);
+
+        schema.Model.FindDeclaredEntitySet("Suppliers").EntityType.FindProperty("Address").Should().BeNull();
+        schema.Model.SchemaElements.OfType<IEdmComplexType>().Should().BeEmpty();
+        schema.Warnings.Should().ContainSingle().Which.Should().Contain("Address");
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Complex_properties_are_left_out_with_a_warning_each()
+    {
+        var schema = Build(ModelOf.Build<ComplexSupplierContext>(), SupplierOData.Sets);
+
+        var supplier = schema.Model.FindDeclaredEntitySet("Suppliers").EntityType;
+        supplier.FindProperty("Address").Should().BeNull();
+        supplier.FindProperty("Phones").Should().BeNull();
+        schema.Warnings.Should().BeEquivalentTo(
+            "Complex property 'Address' of entity type Supplier is not supported; it is left out.",
+            "Complex collection 'Phones' of entity type Supplier is not supported; it is left out.");
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Exposed_descriptors_are_those_in_the_model()
+    {
+        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
+        var links = (ODataEntitySet<Link>)LinkOData.Sets[0];
+        var ignored = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
+        var unsupported = Build(ModelOf.Build<LinkContext>(), LinkOData.Sets);
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var products = (ODataEntitySet<Product>)ShopOData.Sets[1];
+
+        ignored.ExposedProperties(notes).Select(p => p.Name).Should().Equal("Id");
+        ignored.IsExposed(notes, "Text").Should().BeFalse();
+        unsupported.ExposedProperties(links).Select(p => p.Name).Should().Equal("Id");
+        unsupported.IsExposed(links, "Target").Should().BeFalse();
+        shop.IsExposed(products, "Price").Should().BeTrue();
+        shop.ExposedNavigations(products).Select(n => n.Name).Should().Equal("Category");
+        shop.IsExposed(notes, "Id").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Shadow_property_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<ShadowContext>(), NoteOData.Sets);
+
+        schema.Model.FindDeclaredEntitySet("Notes").EntityType.FindProperty("ShadowNote").Should().BeNull();
+        schema.Warnings.Should().ContainSingle().Which.Should().Contain("ShadowNote");
+    }
+
+    [Fact]
+    public void Keyless_entity_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<KeylessContext>(), KeylessOData.Sets);
+
+        schema.Model.FindDeclaredEntitySet("Reports").Should().BeNull();
+        schema.Model.FindDeclaredEntitySet("Notes").Should().NotBeNull();
+        schema.FindSet(typeof(Report)).Should().BeNull();
+        schema.Warnings.Should().ContainSingle().Which.Should().Contain("Report");
+    }
+
+    [Fact]
+    public void Owned_collection_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<PhoneBookContext>(), SupplierOData.Sets);
+
+        schema.IsExposed(SupplierOData.Sets[0], "Phones").Should().BeFalse();
+        schema.Model.FindDeclaredEntitySet("Suppliers").EntityType.FindProperty("Phones").Should().BeNull();
+        schema.Warnings.Should().ContainSingle().Which.Should().Contain("Phones");
+    }
+
+    [Fact]
+    public void Unsupported_property_type_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<LinkContext>(), LinkOData.Sets);
+
+        schema.Model.FindDeclaredEntitySet("Links").EntityType.FindProperty("Target").Should().BeNull();
+        schema.Warnings.Should().ContainSingle().Which.Should().Contain("Target");
+    }
+
+    [Fact]
+    public void Derived_type_without_a_set_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<ZooContext>(), ZooOData.Sets);
+
+        var animal = schema.Model.FindDeclaredEntitySet("Animals").EntityType;
+        animal.FindProperty("Barks").Should().BeNull();
+        animal.FindProperty("Name").Should().NotBeNull();
+        schema.Model.FindDeclaredType("LittleMonkeyGene.OData.Tests.Models.Dog").Should().BeNull();
+        schema.Warnings.Should().ContainSingle().Which.Should().Contain("Dog");
+    }
+
+    [Fact]
+    public void Key_without_descriptor_fails()
+    {
+        var model = ModelOf.Build<WidgetContext>();
+
+        var act = () => Build(model, WidgetOData.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Widget*Code*");
+    }
+
+    [Fact]
+    public void Ignored_property_is_not_in_the_model()
+    {
+        var schema = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
+
+        schema.Model.FindDeclaredEntitySet("Notes").EntityType.FindProperty("Text").Should().BeNull();
+        schema.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Namespace_defaults_to_Default()
+    {
+        var schema = EdmModelFactory.Build(ModelOf.Build<StockContext>(), StockOData.Sets, NullLogger.Instance);
+
+        schema.Model.FindDeclaredEntitySet("StockLevels").EntityType.Namespace.Should().Be("Default");
+        schema.Model.EntityContainer.Namespace.Should().Be("Default");
+    }
+
+    [Fact]
+    public void Set_for_an_unmapped_type_fails()
+    {
+        var act = () => Build(ModelOf.Build<StockContext>(), NoteOData.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Note*");
+    }
+
+    private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)
+        => EdmModelFactory.Build(model, sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
+}
