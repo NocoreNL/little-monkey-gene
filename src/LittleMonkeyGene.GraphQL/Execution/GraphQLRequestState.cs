@@ -40,7 +40,8 @@ internal sealed class GraphQLRequestState
     /// </summary>
     /// <exception cref="GraphQLException">
     /// The host's caller values callback failed: with <c>INVALID_ARGUMENT</c> and the exception's message when it threw
-    /// a <see cref="GraphQLArgumentException"/>, else with <c>INTERNAL</c> and no detail (the failure was logged).
+    /// a <see cref="GraphQLArgumentException"/>, else with <c>INTERNAL</c> and no detail (the failure was logged). Also
+    /// <c>INTERNAL</c> when applying the caller context classes failed, for example for a missing required value.
     /// </exception>
     internal IApiCaller Caller => _caller ?? throw new GraphQLException(_failure!);
 
@@ -72,15 +73,20 @@ internal sealed class GraphQLRequestState
 
     /// <summary>
     /// Gives the state of an HTTP request, building it on the first call for the request: the caller from the
-    /// request's user and the values <paramref name="service"/>'s callback adds, or the callback's failure.
+    /// request's user and the values <paramref name="service"/>'s callback adds, entered into the request's scope so
+    /// that its caller context classes have filled the scope's state (a tenant) before any field runs, the host's
+    /// fields included. When the callback or the entry fails, the state holds the failure instead and nothing more is
+    /// applied.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="service">The adapter's service, with the hook table, the callback and the logger.</param>
     /// <param name="http">The request.</param>
+    /// <param name="cancellationToken">Cancels the entry.</param>
     /// <returns>The request's state.</returns>
-    internal static GraphQLRequestState For<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+    internal static async ValueTask<GraphQLRequestState> ForAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         GraphQLService<TContext> service,
-        HttpContext http)
+        HttpContext http,
+        CancellationToken cancellationToken)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(service);
@@ -90,7 +96,7 @@ internal sealed class GraphQLRequestState
             return built;
         }
 
-        var state = Create(service, http);
+        var state = await CreateAsync(service, http, cancellationToken).ConfigureAwait(false);
         http.Items[typeof(GraphQLRequestState)] = state;
         return state;
     }
@@ -107,9 +113,10 @@ internal sealed class GraphQLRequestState
         => Caller as ApiCaller<TContext>
             ?? throw new InvalidOperationException($"The GraphQL request's caller is not a caller of {typeof(TContext).Name}.");
 
-    private static GraphQLRequestState Create<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+    private static async Task<GraphQLRequestState> CreateAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         GraphQLService<TContext> service,
-        HttpContext http)
+        HttpContext http,
+        CancellationToken cancellationToken)
         where TContext : DbContext
     {
         // The user is taken before the host's callback runs, so the callback cannot change it through Http.User.
@@ -121,16 +128,29 @@ internal sealed class GraphQLRequestState
         }
         catch (GraphQLArgumentException e)
         {
-            return new GraphQLRequestState(null, ErrorBuilder.New().SetMessage(e.Message).SetCode(GraphQLErrorCodes.InvalidArgument).Build(), null);
+            return Failed(ErrorBuilder.New().SetMessage(e.Message).SetCode(GraphQLErrorCodes.InvalidArgument).Build());
         }
         catch (Exception e)
         {
             // A fault of the host's callback: logged, and answered without its detail by every field that needs the caller.
             GraphQLLog.CallerValuesFailed(service.Logger, e, http.Request.Method, http.Request.Path);
-            return new GraphQLRequestState(null, ErrorBuilder.New().SetMessage(InternalMessage).SetCode(GraphQLErrorCodes.Internal).Build(), null);
+            return Failed(Internal());
         }
 
         var caller = RequestCallers.Create<TContext>(http.RequestServices, service.Model, user, values.Values);
+        try
+        {
+            // Once per request: host fields read the scope's state without running an operation. Operations apply
+            // the classes again, which are idempotent.
+            await caller.EnterAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // A required caller value missing, a value without a class, or a fault of a class: a server fault.
+            GraphQLLog.CallerEntryFailed(service.Logger, e, http.Request.Method, http.Request.Path);
+            return Failed(Internal());
+        }
+
         SemaphoreSlim? operationLock = null;
         if (http.RequestServices.GetService<IDbContextFactory<TContext>>() is null)
         {
@@ -140,4 +160,8 @@ internal sealed class GraphQLRequestState
 
         return new GraphQLRequestState(caller, null, operationLock);
     }
+
+    private static GraphQLRequestState Failed(IError error) => new(null, error, null);
+
+    private static IError Internal() => ErrorBuilder.New().SetMessage(InternalMessage).SetCode(GraphQLErrorCodes.Internal).Build();
 }

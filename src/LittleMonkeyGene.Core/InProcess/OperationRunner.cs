@@ -85,6 +85,34 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
         }
     }
 
+    /// <summary>
+    /// Enters the request scope for a caller without running an operation: records the caller as the scope's caller,
+    /// as the scope's first operation would, and applies the caller context classes to the scope, so that code which
+    /// runs in the request without an operation (a protocol adapter's host fields) sees the caller's scoped state.
+    /// Operations still apply the classes again, which must therefore be idempotent.
+    /// </summary>
+    /// <param name="user">The caller.</param>
+    /// <param name="values">The values passed with <c>With</c>, with their static types, in chain order.</param>
+    /// <param name="cancellationToken">Signals cancellation.</param>
+    /// <returns>A task that completes when the classes are applied.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The runner creates a scope per operation; an earlier operation in the scope ran for a different caller; a
+    /// value has no caller context class; or a required caller context class was not applied.
+    /// </exception>
+    internal async Task EnterAsync(
+        ClaimsPrincipal user,
+        IReadOnlyList<(Type Type, object Value)> values,
+        CancellationToken cancellationToken)
+    {
+        if (_requestServices is null)
+        {
+            throw new InvalidOperationException("Only a runner of a request scope can enter it.");
+        }
+
+        RequestCallers.Enter(_requestServices, this, user, values);
+        await ApplyCallerContextsAsync(_requestServices, user, values, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<ApiResult<TResult>> RunInScopeAsync<TResult>(
         IServiceProvider services,
         ClaimsPrincipal user,

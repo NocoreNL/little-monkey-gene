@@ -37,6 +37,13 @@ public static class GraphQLApiServiceCollectionExtensions
     /// pipeline unless they call the in-process API.
     /// </para>
     /// <para>
+    /// Every HTTP request gets one caller, whose caller context classes are applied to the request's scope when the
+    /// request arrives, so a host field that injects scoped state (a tenant) sees the request's, even when no adapter
+    /// field runs. When the mapping's caller values callback fails, or a required caller context value is missing,
+    /// nothing is applied: host fields then see unfilled caller context state, and every adapter field fails with the
+    /// stored error (<c>INVALID_ARGUMENT</c> for a <see cref="GraphQLArgumentException"/>, else <c>INTERNAL</c>).
+    /// </para>
+    /// <para>
     /// The registration installs the schema's HTTP request interceptor, which gives every request its caller; a host
     /// interceptor registered with <c>AddHttpRequestInterceptor</c> replaces it, and the adapter's fields then fail.
     /// </para>

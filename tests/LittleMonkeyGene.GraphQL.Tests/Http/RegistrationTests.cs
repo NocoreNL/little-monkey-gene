@@ -128,7 +128,7 @@ public sealed class RegistrationTests
     }
 
     [Fact]
-    public async Task Host_field_injecting_CurrentTenant_sees_the_tenant_of_the_request()
+    public async Task Host_field_injecting_CurrentTenant_sees_the_tenant_of_the_request_without_an_adapter_field()
     {
         await using var shop = await ShopFactory.StartAsync(TestFields);
 
@@ -139,7 +139,7 @@ public sealed class RegistrationTests
     }
 
     [Theory]
-    [InlineData("{ tenant }", "tenant")]
+    [InlineData("{ callerReady }", "callerReady")]
     [InlineData("{ products { nodes { id } } }", "products")]
     public async Task Malformed_tenant_header_is_INVALID_ARGUMENT(string query, string field)
     {
@@ -152,6 +152,29 @@ public sealed class RegistrationTests
         error.GetProperty("message").GetString().Should().Be("X-Tenant must be a positive number.");
         error.GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal(field);
         response.Data.GetProperty(field).ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Malformed_tenant_header_applies_nothing_so_host_fields_see_no_tenant()
+    {
+        await using var shop = await ShopFactory.StartAsync(TestFields);
+
+        var response = await shop.Client(tenant: "abc").QueryAsync("{ tenant }", cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        response.Data.GetProperty("tenant").GetInt32().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Missing_required_caller_value_is_INTERNAL_without_detail()
+    {
+        await using var shop = await ShopFactory.StartAsync(TestFields);
+
+        // TenantContext is a required caller context class of the sample.
+        var response = await shop.Client(tenant: null).QueryAsync("{ callerReady }", cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INTERNAL");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("The server could not process the request.");
     }
 
     [Fact]
@@ -185,19 +208,19 @@ public sealed class RegistrationTests
             => Ids.GetValue(GraphQLRequestState.Get(context), _ => Guid.NewGuid().ToString("N"));
 
         /// <summary>
-        /// Runs one operation through the request's caller, which applies the caller context classes to the request
-        /// scope, then answers the tenant held by the injected (request-scoped) <see cref="CurrentTenant"/>.
+        /// Answers the tenant held by the injected (request-scoped) <see cref="CurrentTenant"/>, without running any
+        /// operation: the adapter applied the caller context classes when the request arrived.
         /// </summary>
-        /// <param name="context">The resolver context.</param>
         /// <param name="tenant">The scope's tenant, injected by Hot Chocolate.</param>
         /// <returns>The tenant's number.</returns>
-        public async Task<int?> Tenant(IResolverContext context, [Service] CurrentTenant tenant)
-        {
-            var caller = GraphQLRequestState.Get(context).CallerFor<ShopContext>();
-            var result = await caller.Query<Category>().CountAsync(context.RequestAborted);
-            result.IsSuccess.Should().BeTrue();
-            return tenant.Id;
-        }
+        public int? Tenant([Service] CurrentTenant tenant) => tenant.Id;
+
+        /// <summary>
+        /// Asks for the request's caller, as every adapter field does, and answers whether it was there.
+        /// </summary>
+        /// <param name="context">The resolver context.</param>
+        /// <returns><see langword="true"/>; the field fails with the stored error when there is no caller.</returns>
+        public bool? CallerReady(IResolverContext context) => GraphQLRequestState.Get(context).Caller is not null;
     }
 
     /// <summary>

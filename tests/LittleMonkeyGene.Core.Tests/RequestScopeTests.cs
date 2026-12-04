@@ -31,6 +31,53 @@ public sealed class RequestScopeTests : IDisposable
     }
 
     [Fact]
+    public async Task Entering_applies_the_caller_context_without_an_operation()
+    {
+        var provider = Build(useFactory: false);
+        using var scope = provider.CreateScope();
+        var caller = Caller(scope, new Tenant(1));
+
+        await caller.EnterAsync(Ct);
+
+        scope.ServiceProvider.GetRequiredService<CurrentTenant>().Id.Should().Be(1);
+        Recorder.Events.Should().BeEmpty("no operation ran, so no filter did");
+
+        // The caller that entered owns the scope: its operations run, another caller's do not.
+        (await caller.Query<Customer>().ToListAsync(Ct)).Value.Select(c => c.Name).Should().Equal("Ann", "Cid");
+        var other = () => Caller(scope, new Tenant(2)).Query<Customer>().ToListAsync(Ct);
+        await other.Should().ThrowAsync<InvalidOperationException>().WithMessage("*one caller*");
+        scope.ServiceProvider.GetRequiredService<CurrentTenant>().Id.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Entering_without_a_required_value_throws_and_applies_nothing()
+    {
+        var provider = Build(useFactory: false);
+        using var scope = provider.CreateScope();
+        var caller = RequestCallers.Create<SalesContext>(
+            scope.ServiceProvider,
+            scope.ServiceProvider.GetRequiredService<ApiModel>(),
+            User,
+            []);
+
+        var enter = () => caller.EnterAsync(Ct);
+
+        await enter.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Required caller context*TenantContext*");
+        scope.ServiceProvider.GetRequiredService<CurrentTenant>().Id.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_caller_with_its_own_scopes_cannot_enter_a_request()
+    {
+        var provider = Build(useFactory: false);
+        var caller = provider.GetRequiredService<IApi<SalesContext>>().For(User).With(new Tenant(1));
+
+        var enter = () => caller.EnterAsync(Ct);
+
+        await enter.Should().ThrowAsync<InvalidOperationException>().WithMessage("*request scope*");
+    }
+
+    [Fact]
     public async Task Operations_share_the_request_context_and_leave_its_tracker_alone()
     {
         var provider = Build(useFactory: false);
