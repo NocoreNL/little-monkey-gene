@@ -93,8 +93,8 @@ internal sealed class EntitySelection
     /// <param name="maxDepth">The largest number of navigation hops allowed.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDepth"/> is negative.</exception>
     /// <returns>
-    /// The first path of <paramref name="maxDepth"/> + 1 hops, with each navigation name starting in lower case as
-    /// the protocols show them (<c>products/stockLevels/product</c>); <see langword="null"/> when the selection is within the limit.
+    /// The first path of <paramref name="maxDepth"/> + 1 hops, of registered navigation names as they are
+    /// (<c>Orders/Customer/Address</c>); <see langword="null"/> when the selection is within the limit.
     /// </returns>
     internal static string? PathDeeperThan(EntitySelection selection, int maxDepth)
     {
@@ -110,7 +110,7 @@ internal sealed class EntitySelection
         {
             // Following a deepest navigation always reaches a path over the limit.
             var next = current.Navigations.First(n => n.Child.Depth == current.Depth - 1);
-            path.Add(char.ToLowerInvariant(next.Name[0]) + next.Name[1..]);
+            path.Add(next.Name);
             current = next.Child;
         }
 

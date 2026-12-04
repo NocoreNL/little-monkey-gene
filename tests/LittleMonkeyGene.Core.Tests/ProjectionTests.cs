@@ -106,7 +106,7 @@ public sealed partial class ProjectionTests : IDisposable
             new NavigationSelection("Orders", OrdersToAddresses()));
 
         threeLevelSelection.Depth.Should().Be(3);
-        EntitySelection.PathDeeperThan(threeLevelSelection, 2).Should().Be("orders/customer/address");
+        EntitySelection.PathDeeperThan(threeLevelSelection, 2).Should().Be("Orders/Customer/Address");
         EntitySelection.PathDeeperThan(threeLevelSelection, 3).Should().BeNull();
         Customers([M((Customer c) => c.Id)]).Depth.Should().Be(0);
     }
