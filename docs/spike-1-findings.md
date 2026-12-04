@@ -54,17 +54,17 @@ Conclusion: a service provider is not required; supplying a shared one is option
 
 Command: `dotnet publish samples/Probes/ODataProbes -c Release -r osx-arm64 --self-contained -p:PublishTrimmed=true -p:TrimmerSingleWarn=false -p:TreatWarningsAsErrors=false` (osx-arm64 instead of linux-x64). Exit 0, output 36 MB.
 
-Warnings (distinct, from the first run, before a compiled model existed; 459 total `IL` trim warnings, plus `NU1903` x2). Grouped by the assembly owning the warned method:
+Warnings: 455 distinct trim warnings (final publish, compiled model present; an earlier publish without the compiled model gave 459 with the same shape), plus `NU1903` x2. Full deduplicated list, one line per `file(line): message` or `ILLink: message` as the log gives it: `docs/spike-1-warnings-trimmed.txt`. Grouped by the assembly owning the warned method (attribution is by method namespace, so approximate):
 
 | Assembly | Count | Codes |
 |---|---|---|
-| Microsoft.EntityFrameworkCore | 435 | IL2026 x66, IL2055 x2, IL2060 x106, IL2062 x8, IL2067 x33, IL2069 x7, IL2070 x1, IL2071 x2, IL2072 x125, IL2073 x1, IL2074 x2, IL2075 x19, IL2076 x10, IL2077 x1, IL2081 x3, IL2087 x10, IL2090 x5, IL2091 x12, IL2092 x6, IL2093 x4, IL2111 x12 |
-| Microsoft.OData (Core and Edm) | 5 | IL2026 x1 (`UriParserHelper.TryRemoveQuotes`, `JsonSerializer.Deserialize<string>`), IL2070 x3 (`Edm.PlatformHelper.GetNonPublicNestedTypes`, `Edm.Validation.InterfaceValidator` x2), IL2072 x1 (`InterfaceValidator.CreateInterfaceVisitorsMap`, `Activator.CreateInstance`) |
-| Microsoft.OpenApi.OData | 2 | IL2026 x2 (`NavigationPropertyPathItemHandler.SetExtensions`, `OperationPathItemHandler.SetExtensions`, `JsonArray.Add`) |
+| Microsoft.EntityFrameworkCore | 431 | IL2026 x66, IL2055 x2, IL2060 x105, IL2062 x8, IL2067 x33, IL2069 x7, IL2070 x1, IL2071 x2, IL2072 x123, IL2073 x1, IL2074 x2, IL2075 x18, IL2076 x10, IL2077 x1, IL2081 x3, IL2087 x10, IL2090 x5, IL2091 x12, IL2092 x6, IL2093 x4, IL2111 x12 |
+| Microsoft.OData (Core and Edm) | 5 | IL2026 x1 (`UriParserHelper.TryRemoveQuotes`, `JsonSerializer.Deserialize<string>`), IL2070 x3, IL2072 x1 (`Edm.Validation.InterfaceValidator`, `Edm.PlatformHelper`) |
+| Microsoft.OpenApi.OData | 2 | IL2026 x2 (`JsonArray.Add` in the two `SetExtensions` methods) |
 | ProbeContext (probe code) | 1 | IL2026 (`DbContext()` ctor) |
-| EF Core shared internals (`System.SharedTypeExtensions`, `System.Reflection.*Extensions`, compiled into EF) | 16 | IL2067 x7, IL2070 x3, IL2072 x3, IL2075 x3 |
+| EF Core shared internals (`System.SharedTypeExtensions`, `System.Reflection.*Extensions`) | 16 | IL2067 x7, IL2070 x3, IL2072 x3, IL2075 x3 |
 
-A second publish after the compiled model was generated (Step 5) shows 455 distinct warnings with the same shape (EF 431, OData 5, OpenApi.OData 2, probe 1, shared 16); the compiled model does not remove EF's warnings in a trimmed (non-AOT) build.
+Total 431+5+2+1+16 = 455. The compiled model does not remove EF's warnings in a trimmed (non-AOT) build.
 
 Runtime behaviour of the published trimmed binary:
 
@@ -76,21 +76,23 @@ Runtime behaviour of the published trimmed binary:
 
 Steps: `dotnet ef dbcontext optimize --project samples/Probes/ODataProbes --nativeaot` generated `CompiledModels/` (ProbeContextModel, ProbeContextModelBuilder, ItemEntityType, ItemUnsafeAccessors, assembly attributes); "NativeAOT support is experimental and can change in the future." Publish: `dotnet publish ... -r osx-arm64 --self-contained -p:PublishAot=true -p:TrimmerSingleWarn=false -p:TreatWarningsAsErrors=false`. The toolchain is present and publish succeeds (exit 0, 33 MB binary, "Generating native code").
 
-Warnings: 610 distinct (`IL2xxx` trim + `IL3050`/`IL3051` AOT), grouped by owning assembly:
+Warnings: 610 distinct (`IL2xxx` trim + `IL3050`/`IL3051` AOT) from the final publish; the full list is `docs/spike-1-warnings-aot.txt` (the 8 `will always throw` ILC lines are appended at the end and are not counted in the 610). An earlier AOT publish before the probe was edited gave 621; the table below is recounted from the final log. Grouped by owning assembly (by method namespace, approximate):
 
 | Assembly | Count | Codes |
 |---|---|---|
-| Microsoft.EntityFrameworkCore | 594 | IL2026 x66, IL2046 x3, IL2055 x2, IL2060 x94, IL2062 x4, IL2067 x16, IL2069 x1, IL2070 x1, IL2071 x2, IL2072 x68, IL2074 x2, IL2075 x18, IL2076 x9, IL2081 x3, IL2087 x5, IL2090 x3, IL2091 x5, IL2092 x2, IL2093 x1, IL2111 x12, IL3050 x272, IL3051 x5 |
+| Microsoft.EntityFrameworkCore | 589 | IL2026 x66, IL2046 x3, IL2055 x2, IL2060 x93, IL2062 x4, IL2067 x16, IL2069 x1, IL2070 x1, IL2071 x2, IL2072 x66, IL2074 x2, IL2075 x17, IL2076 x9, IL2081 x3, IL2087 x5, IL2090 x3, IL2091 x5, IL2092 x2, IL2093 x1, IL2111 x12, IL3050 x271, IL3051 x5 |
 | Microsoft.OData (Core and Edm) | 6 | IL2026 x1, IL2070 x3, IL2072 x1, IL3050 x1 (`UriParserHelper.TryRemoveQuotes`, `JsonSerializer.Deserialize<string>`) |
 | Microsoft.OpenApi.OData | 4 | IL2026 x2, IL3050 x2 (`JsonArray.Add<string>` in the two `SetExtensions` methods) |
-| ProbeContext / Program (probe code) | 4 | IL2026 x1, IL3050 x3 (`DbContext()` ctor; `Program` minimal-API lambda dynamic code) |
-| EF Core shared internals / BCL-attributed | 13 | IL2067 x4, IL2070 x3, IL2072 x3, IL2075 x2, IL3050 x1 |
+| ProbeContext (probe code) | 2 | IL2026 x1, IL3050 x1 (`DbContext()` ctor) |
+| EF Core shared internals / BCL-attributed | 9 | IL2067 x2, IL2070 x3, IL2072 x1, IL2075 x2, IL3050 x1 |
+
+Total 589+6+4+2+9 = 610.
 
 Additionally ILC reports 8 `will always throw` methods, all in Microsoft.OpenApi.OData (the Edm 9 incompatibility listed under "OpenAPI on Edm 9"). No warning of any kind is attributed to the Microsoft.OData message-writing path beyond the single `TryRemoveQuotes` (URI parser) one; the `ODataMessageWriter` JSON writing path is warning-free.
 
 Runtime behaviour of the AOT binary:
 
-- OData messages: both endpoints work, output identical to JIT. This is the AOT-safe part of OData.
+- OData messages: both endpoints work, output identical to JIT. This is the AOT-safe part of OData, but only a flat two-property feed was probed (no enums, navigations, `$select`/`$filter` or URI parsing; the URI parser carries the one OData AOT warning).
 - OpenAPI: `MissingMethodException: Method not found: 'IEdmOperationReturn ExtensionMethods.GetReturn(IEdmOperation)'` (thrown through `Internal.Runtime.TypeLoaderExceptionHelper`).
 - EF with the compiled model: raw SQL schema creation and `SaveChanges` insert work. The runtime-composed query fails exactly as expected:
   `QUERY FAILED at step [runtime-composed query (Where captured value, OrderBy, Take)]: System.InvalidOperationException: Query wasn't precompiled and dynamic code isn't supported with NativeAOT.`
@@ -100,5 +102,5 @@ Runtime behaviour of the AOT binary:
 
 - Drop the OpenAPI endpoint for now (library incompatible with Edm 9, regardless of publish mode).
 - `ODataMessageWriter` works without a service provider and without synchronous IO; use async writer APIs only.
-- Under Native AOT, queries must be precompiled (`dotnet ef dbcontext optimize --nativeaot --precompile-queries`) or composed in a way EF can precompile; runtime-composed `IQueryable` pipelines (the generic OData adapter shape) will not run.
+- Under Native AOT, EF queries must be precompiled; `dotnet ef dbcontext optimize --nativeaot --precompile-queries` is the likely route but is unverified (not run in this spike). Only one runtime-composed query (`Where` with captured value, `OrderBy`, `Take`) was probed and it failed; other shapes were not tried, so whether the generic OData adapter pipeline can run under AOT is not established beyond that.
 - Trimmed (non-AOT) publish works for the probed paths only with a compiled model; EF warnings (~430) remain and cannot be silenced by the adapter.
