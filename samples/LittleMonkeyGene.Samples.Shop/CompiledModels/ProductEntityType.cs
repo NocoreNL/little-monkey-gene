@@ -27,10 +27,10 @@ public partial class ProductEntityType
             "LittleMonkeyGene.Samples.Shop.Product",
             typeof(Product),
             baseEntityType,
-            propertyCount: 7,
-            navigationCount: 1,
-            foreignKeyCount: 1,
-            unnamedIndexCount: 1,
+            propertyCount: 8,
+            navigationCount: 3,
+            foreignKeyCount: 2,
+            unnamedIndexCount: 2,
             keyCount: 1);
 
         var id = runtimeEntityType.AddProperty(
@@ -214,6 +214,44 @@ public partial class ProductEntityType
             mappingInfo: new RelationalTypeMappingInfo(
                 storeTypeName: "REAL"));
 
+        var replacedById = runtimeEntityType.AddProperty(
+            "ReplacedById",
+            typeof(int?),
+            propertyInfo: typeof(Product).GetProperty("ReplacedById", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(Product).GetField("<ReplacedById>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            nullable: true);
+        replacedById.SetGetter(
+            int? (Product instance) => ProductUnsafeAccessors.ReplacedById(instance),
+            bool (Product instance) => !(ProductUnsafeAccessors.ReplacedById(instance).HasValue));
+        replacedById.SetSetter(
+            Product (Product instance, int? value) =>
+            {
+                ProductUnsafeAccessors.ReplacedById(instance) = value;
+                return instance;
+            });
+        replacedById.SetMaterializationSetter(
+            Product (Product instance, int? value) =>
+            {
+                ProductUnsafeAccessors.ReplacedById(instance) = value;
+                return instance;
+            });
+        replacedById.SetAccessors(
+            int? (IInternalEntry entry) => (entry.FlaggedAsStoreGenerated(5) ? entry.ReadStoreGeneratedValue<int?>(2) : (entry.FlaggedAsTemporary(5) && !(ProductUnsafeAccessors.ReplacedById(((Product)(entry.Entity))).HasValue) ? entry.ReadTemporaryValue<int?>(2) : ProductUnsafeAccessors.ReplacedById(((Product)(entry.Entity))))),
+            int? (IInternalEntry entry) => ProductUnsafeAccessors.ReplacedById(((Product)(entry.Entity))),
+            int? (IInternalEntry entry) => entry.ReadOriginalValue<int?>(replacedById, 5),
+            int? (IInternalEntry entry) => ((InternalEntityEntry)entry).ReadRelationshipSnapshotValue<int?>(replacedById, 2));
+        replacedById.SetPropertyIndexes(
+            index: 5,
+            originalValueIndex: 5,
+            shadowIndex: -1,
+            relationshipIndex: 2,
+            storeGenerationIndex: 2);
+        replacedById.TypeMapping = IntTypeMapping.Default.Clone(
+            mappingInfo: new RelationalTypeMappingInfo(
+                storeTypeName: "INTEGER"));
+        replacedById.SetCurrentValueComparer(new EntryCurrentValueComparer<int?>(replacedById));
+        replacedById.SetComparer(new NullableValueComparer<int>(replacedById.TypeMapping.Comparer));
+
         var status = runtimeEntityType.AddProperty(
             "Status",
             typeof(ProductStatus),
@@ -237,11 +275,11 @@ public partial class ProductEntityType
         status.SetAccessors(
             ProductStatus (IInternalEntry entry) => ProductUnsafeAccessors.Status(((Product)(entry.Entity))),
             ProductStatus (IInternalEntry entry) => ProductUnsafeAccessors.Status(((Product)(entry.Entity))),
-            ProductStatus (IInternalEntry entry) => entry.ReadOriginalValue<ProductStatus>(status, 5),
+            ProductStatus (IInternalEntry entry) => entry.ReadOriginalValue<ProductStatus>(status, 6),
             ProductStatus (IInternalEntry entry) => entry.GetCurrentValue<ProductStatus>(status));
         status.SetPropertyIndexes(
-            index: 5,
-            originalValueIndex: 5,
+            index: 6,
+            originalValueIndex: 6,
             shadowIndex: -1,
             relationshipIndex: -1,
             storeGenerationIndex: -1);
@@ -280,11 +318,11 @@ public partial class ProductEntityType
         tenantId.SetAccessors(
             int (IInternalEntry entry) => ProductUnsafeAccessors.TenantId(((Product)(entry.Entity))),
             int (IInternalEntry entry) => ProductUnsafeAccessors.TenantId(((Product)(entry.Entity))),
-            int (IInternalEntry entry) => entry.ReadOriginalValue<int>(tenantId, 6),
+            int (IInternalEntry entry) => entry.ReadOriginalValue<int>(tenantId, 7),
             int (IInternalEntry entry) => entry.GetCurrentValue<int>(tenantId));
         tenantId.SetPropertyIndexes(
-            index: 6,
-            originalValueIndex: 6,
+            index: 7,
+            originalValueIndex: 7,
             shadowIndex: -1,
             relationshipIndex: -1,
             storeGenerationIndex: -1);
@@ -298,6 +336,9 @@ public partial class ProductEntityType
 
         var index = runtimeEntityType.AddIndex(
             new[] { categoryId });
+
+        var index0 = runtimeEntityType.AddIndex(
+            new[] { replacedById });
 
         return runtimeEntityType;
     }
@@ -341,7 +382,7 @@ public partial class ProductEntityType
             index: 0,
             originalValueIndex: -1,
             shadowIndex: -1,
-            relationshipIndex: 2,
+            relationshipIndex: 3,
             storeGenerationIndex: -1);
         var products = principalEntityType.AddNavigation("Products",
             runtimeForeignKey,
@@ -385,6 +426,48 @@ public partial class ProductEntityType
         return runtimeForeignKey;
     }
 
+    public static RuntimeForeignKey CreateForeignKey2(RuntimeEntityType declaringEntityType, RuntimeEntityType principalEntityType)
+    {
+        var runtimeForeignKey = declaringEntityType.AddForeignKey(new[] { declaringEntityType.FindProperty("ReplacedById") },
+            principalEntityType.FindKey(new[] { principalEntityType.FindProperty("Id") }),
+            principalEntityType);
+
+        var replacedBy = declaringEntityType.AddNavigation("ReplacedBy",
+            runtimeForeignKey,
+            onDependent: true,
+            typeof(Product),
+            propertyInfo: typeof(Product).GetProperty("ReplacedBy", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(Product).GetField("<ReplacedBy>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly));
+
+        replacedBy.SetGetter(
+            Product (Product instance) => ProductUnsafeAccessors.ReplacedBy(instance),
+            bool (Product instance) => ProductUnsafeAccessors.ReplacedBy(instance) == null);
+        replacedBy.SetSetter(
+            Product (Product instance, Product value) =>
+            {
+                ProductUnsafeAccessors.ReplacedBy(instance) = value;
+                return instance;
+            });
+        replacedBy.SetMaterializationSetter(
+            Product (Product instance, Product value) =>
+            {
+                ProductUnsafeAccessors.ReplacedBy(instance) = value;
+                return instance;
+            });
+        replacedBy.SetAccessors(
+            Product (IInternalEntry entry) => ProductUnsafeAccessors.ReplacedBy(((Product)(entry.Entity))),
+            Product (IInternalEntry entry) => ProductUnsafeAccessors.ReplacedBy(((Product)(entry.Entity))),
+            null,
+            Product (IInternalEntry entry) => entry.GetCurrentValue<Product>(replacedBy));
+        replacedBy.SetPropertyIndexes(
+            index: 1,
+            originalValueIndex: -1,
+            shadowIndex: -1,
+            relationshipIndex: 4,
+            storeGenerationIndex: -1);
+        return runtimeForeignKey;
+    }
+
     public static void CreateAnnotations(RuntimeEntityType runtimeEntityType)
     {
         var id = runtimeEntityType.FindProperty("Id");
@@ -392,22 +475,25 @@ public partial class ProductEntityType
         var discontinued = runtimeEntityType.FindProperty("Discontinued");
         var name = runtimeEntityType.FindProperty("Name");
         var price = runtimeEntityType.FindProperty("Price");
+        var replacedById = runtimeEntityType.FindProperty("ReplacedById");
         var status = runtimeEntityType.FindProperty("Status");
         var tenantId = runtimeEntityType.FindProperty("TenantId");
         var key = runtimeEntityType.FindKey(new[] { id });
         key.SetPrincipalKeyValueFactory(KeyValueFactoryFactory.CreateSimpleNonNullableFactory<int>(key));
         key.SetIdentityMapFactory(IdentityMapFactoryFactory.CreateFactory<int>(key));
         var category = runtimeEntityType.FindNavigation("Category");
+        var replacedBy = runtimeEntityType.FindNavigation("ReplacedBy");
+        var stockLevels = runtimeEntityType.FindNavigation("StockLevels");
         runtimeEntityType.SetOriginalValuesFactory(
             ISnapshot (IInternalEntry source) =>
             {
                 var structuralType = ((Product)(source.Entity));
-                return ((ISnapshot)(new Snapshot<int, int, bool, string, double, ProductStatus, int>(((ValueComparer<int>)(((IProperty)id).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(id)), ((ValueComparer<int>)(((IProperty)categoryId).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(categoryId)), ((ValueComparer<bool>)(((IProperty)discontinued).GetValueComparer())).Snapshot(source.GetCurrentValue<bool>(discontinued)), (source.GetCurrentValue<string>(name) == null ? null : ((ValueComparer<string>)(((IProperty)name).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(name))), ((ValueComparer<double>)(((IProperty)price).GetValueComparer())).Snapshot(source.GetCurrentValue<double>(price)), ((ValueComparer<ProductStatus>)(((IProperty)status).GetValueComparer())).Snapshot(source.GetCurrentValue<ProductStatus>(status)), ((ValueComparer<int>)(((IProperty)tenantId).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(tenantId)))));
+                return ((ISnapshot)(new Snapshot<int, int, bool, string, double, int?, ProductStatus, int>(((ValueComparer<int>)(((IProperty)id).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(id)), ((ValueComparer<int>)(((IProperty)categoryId).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(categoryId)), ((ValueComparer<bool>)(((IProperty)discontinued).GetValueComparer())).Snapshot(source.GetCurrentValue<bool>(discontinued)), (source.GetCurrentValue<string>(name) == null ? null : ((ValueComparer<string>)(((IProperty)name).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(name))), ((ValueComparer<double>)(((IProperty)price).GetValueComparer())).Snapshot(source.GetCurrentValue<double>(price)), (source.GetCurrentValue<int?>(replacedById) == null ? null : ((ValueComparer<int?>)(((IProperty)replacedById).GetValueComparer())).Snapshot(source.GetCurrentValue<int?>(replacedById))), ((ValueComparer<ProductStatus>)(((IProperty)status).GetValueComparer())).Snapshot(source.GetCurrentValue<ProductStatus>(status)), ((ValueComparer<int>)(((IProperty)tenantId).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(tenantId)))));
             });
         runtimeEntityType.SetStoreGeneratedValuesFactory(
-            ISnapshot () => ((ISnapshot)(new Snapshot<int, int>(((ValueComparer<int>)(((IProperty)id).GetValueComparer())).Snapshot(default(int)), ((ValueComparer<int>)(((IProperty)categoryId).GetValueComparer())).Snapshot(default(int))))));
+            ISnapshot () => ((ISnapshot)(new Snapshot<int, int, int?>(((ValueComparer<int>)(((IProperty)id).GetValueComparer())).Snapshot(default(int)), ((ValueComparer<int>)(((IProperty)categoryId).GetValueComparer())).Snapshot(default(int)), (default(int? ) == null ? null : ((ValueComparer<int?>)(((IProperty)replacedById).GetValueComparer())).Snapshot(default(int? )))))));
         runtimeEntityType.SetTemporaryValuesFactory(
-            ISnapshot (IInternalEntry source) => ((ISnapshot)(new Snapshot<int, int>(default(int), default(int)))));
+            ISnapshot (IInternalEntry source) => ((ISnapshot)(new Snapshot<int, int, int?>(default(int), default(int), default(int? )))));
         runtimeEntityType.SetShadowValuesFactory(
             ISnapshot (IDictionary<string, object> source) => Snapshot.Empty);
         runtimeEntityType.SetEmptyShadowValuesFactory(
@@ -416,17 +502,17 @@ public partial class ProductEntityType
             ISnapshot (IInternalEntry source) =>
             {
                 var structuralType = ((Product)(source.Entity));
-                return ((ISnapshot)(new Snapshot<int, int, object>(((ValueComparer<int>)(((IProperty)id).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<int>(id)), ((ValueComparer<int>)(((IProperty)categoryId).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<int>(categoryId)), source.GetCurrentValue<Category>(category))));
+                return ((ISnapshot)(new Snapshot<int, int, int?, object, object, object>(((ValueComparer<int>)(((IProperty)id).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<int>(id)), ((ValueComparer<int>)(((IProperty)categoryId).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<int>(categoryId)), (source.GetCurrentValue<int?>(replacedById) == null ? null : ((ValueComparer<int?>)(((IProperty)replacedById).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<int?>(replacedById))), source.GetCurrentValue<Category>(category), source.GetCurrentValue<Product>(replacedBy), SnapshotFactoryFactory.SnapshotCollection(source.GetCurrentValue<List<StockLevel>>(stockLevels)))));
             });
         runtimeEntityType.SetCounts(new PropertyCounts(
-            propertyCount: 7,
-            navigationCount: 1,
+            propertyCount: 8,
+            navigationCount: 3,
             complexPropertyCount: 0,
             complexCollectionCount: 0,
-            originalValueCount: 7,
+            originalValueCount: 8,
             shadowCount: 0,
-            relationshipCount: 3,
-            storeGeneratedCount: 2));
+            relationshipCount: 6,
+            storeGeneratedCount: 3));
         runtimeEntityType.AddAnnotation("Relational:FunctionName", null);
         runtimeEntityType.AddAnnotation("Relational:Schema", null);
         runtimeEntityType.AddAnnotation("Relational:SqlQuery", null);

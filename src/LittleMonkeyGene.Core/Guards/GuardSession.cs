@@ -175,6 +175,22 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     /// <returns><see langword="true"/> when the model gives the type a primary key.</returns>
     internal bool HasPrimaryKey(Type entityType) => _index.HasPrimaryKey(entityType);
 
+    /// <summary>
+    /// Gets the names of the primary key properties of an entity type.
+    /// </summary>
+    /// <param name="entityType">The entity type.</param>
+    /// <returns>The key property names, in key order.</returns>
+    /// <exception cref="InvalidOperationException">The type is not an entity, or it has no primary key.</exception>
+    internal IReadOnlyList<string> KeyNames(Type entityType) => _index.KeyNames(entityType);
+
+    /// <summary>
+    /// Says how a member of an entity type is mapped in the Entity Framework Core model.
+    /// </summary>
+    /// <param name="entityType">The entity type the member is read on.</param>
+    /// <param name="member">The member.</param>
+    /// <returns>The kind of mapping.</returns>
+    internal MemberKind Classify(Type entityType, System.Reflection.MemberInfo member) => _index.Classify(entityType, member);
+
     private void AddOccurrence(Occurrence occurrence)
     {
         if (!_occurrences.Contains(occurrence))

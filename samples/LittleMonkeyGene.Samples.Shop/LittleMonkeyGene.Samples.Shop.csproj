@@ -14,35 +14,47 @@
   <!--
     Third-party trim and AOT warnings stay warnings; everything else is still an error (TreatWarningsAsErrors). The
     list is per code, and these codes are generic, so build/check-publish-warnings.sh fails the publish on any trim or
-    AOT warning located in this repository's own code (src/, samples/) whatever its code. See docs/spike-1-findings.md.
+    AOT warning located in this repository's own code (src/, samples/) whatever its code. See docs/spike-1-findings.md
+    and docs/spike-2-findings.md.
   -->
   <PropertyGroup Condition="'$(PublishTrimmed)' == 'true' Or '$(PublishAot)' == 'true'">
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026</WarningsNotAsErrors> <!-- EF Core (Microsoft.EntityFrameworkCore*), Microsoft.OData.Core (UriParserHelper.TryRemoveQuotes) -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2046</WarningsNotAsErrors> <!-- EF Core (Migrator vs IMigrator annotations; Native AOT only) -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2055</WarningsNotAsErrors> <!-- EF Core -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2060</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2055</WarningsNotAsErrors> <!-- EF Core, Hot Chocolate -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2060</WarningsNotAsErrors> <!-- EF Core, Hot Chocolate -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2062</WarningsNotAsErrors> <!-- EF Core -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2067</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2067</WarningsNotAsErrors> <!-- EF Core, Hot Chocolate -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2069</WarningsNotAsErrors> <!-- EF Core -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2070</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Edm (InterfaceValidator, PlatformHelper) -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2071</WarningsNotAsErrors> <!-- EF Core -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2072</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Edm (InterfaceValidator) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2070</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Edm (InterfaceValidator, PlatformHelper), Hot Chocolate -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2071</WarningsNotAsErrors> <!-- EF Core, Hot Chocolate -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2072</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Edm (InterfaceValidator), Hot Chocolate -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2073</WarningsNotAsErrors> <!-- EF Core (trimmed only) -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2074</WarningsNotAsErrors> <!-- EF Core -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2075</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2075</WarningsNotAsErrors> <!-- EF Core, Hot Chocolate -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2076</WarningsNotAsErrors> <!-- EF Core -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2077</WarningsNotAsErrors> <!-- EF Core (trimmed only) -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2081</WarningsNotAsErrors> <!-- EF Core -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2087</WarningsNotAsErrors> <!-- EF Core -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2087</WarningsNotAsErrors> <!-- EF Core, Hot Chocolate -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2090</WarningsNotAsErrors> <!-- EF Core -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2091</WarningsNotAsErrors> <!-- EF Core -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2092</WarningsNotAsErrors> <!-- EF Core -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2093</WarningsNotAsErrors> <!-- EF Core -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2111</WarningsNotAsErrors> <!-- EF Core -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3002</WarningsNotAsErrors> <!-- Microsoft.EntityFrameworkCore.Sqlite (SpatialiteLoader), Microsoft.Extensions.DependencyModel (DependencyContext); Native AOT only -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3050</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Core (TryRemoveQuotes), and EF's generated compiled model (Enum.GetValues); Native AOT only -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3000</WarningsNotAsErrors> <!-- Hot Chocolate (XmlDocumentationFileResolver, Assembly.Location); Native AOT only -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3002</WarningsNotAsErrors> <!-- Microsoft.EntityFrameworkCore.Sqlite (SpatialiteLoader), Microsoft.Extensions.DependencyModel (DependencyContext), Hot Chocolate (XmlDocumentationFileResolver); Native AOT only -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3050</WarningsNotAsErrors> <!-- EF Core, Microsoft.OData.Core (TryRemoveQuotes), Hot Chocolate (enum inference, MakeGenericType in Relay and paging helpers), and EF's generated compiled model (Enum.GetValues); Native AOT only -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3051</WarningsNotAsErrors> <!-- EF Core; Native AOT only -->
   </PropertyGroup>
+  <!--
+    Hot Chocolate creates internal type interceptors with ActivatorUtilities, and the trimmer removes their constructors
+    without a warning: a trimmed or Native AOT build then fails to build its GraphQL schema. The GraphQL package roots
+    the two assemblies through buildTransitive/LittleMonkeyGene.GraphQL.props; a project reference does not import that
+    file, so the sample roots them itself. See docs/spike-2-findings.md, "Trimmed and AOT publish".
+  -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="HotChocolate.Types" />
+    <TrimmerRootAssembly Include="HotChocolate.CostAnalysis" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <!-- For dotnet ef dbcontext optimize only; not part of the published application. -->
@@ -59,8 +71,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
-    <!-- The generators the packages ship as analyzers: the Core one writes AddShopContextApi, the OData one AddShopContextOData. -->
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
+    <!--
+      The generators the packages ship as analyzers: the Core one writes AddShopContextApi, the OData one
+      AddShopContextOData, the GraphQL one AddShopContextGraphQL.
+    -->
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL.Generators\LittleMonkeyGene.GraphQL.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 </Project>

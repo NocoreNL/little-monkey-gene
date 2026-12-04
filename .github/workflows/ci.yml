@@ -132,6 +132,7 @@ jobs:
         run: |
           build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${VERSION}.nupkg" core
           build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.OData.${VERSION}.nupkg" odata
+          build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.GraphQL.${VERSION}.nupkg" graphql
 
       - name: Install the package in a consumer project
         env:
@@ -151,7 +152,7 @@ jobs:
           path: TestResults
 
   publish-trimmed:
-    # Trimmed publish of the OData sample, then the smoke scenarios against the running binary.
+    # Trimmed publish of the sample (OData and GraphQL endpoints), then both smoke lists against the running binary.
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -161,6 +162,7 @@ jobs:
       RID: linux-x64
       PUBLISH_DIR: artifacts/shop-trimmed
       ODATA_SMOKE_URL: http://127.0.0.1:5199
+      GRAPHQL_SMOKE_URL: http://127.0.0.1:5199
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -208,6 +210,9 @@ jobs:
       - name: Smoke tests
         run: dotnet test --project tests/LittleMonkeyGene.OData.Tests --filter-class "*PublishedSmokeTests"
 
+      - name: GraphQL smoke tests
+        run: dotnet test --project tests/LittleMonkeyGene.GraphQL.Tests --filter-class "*PublishedSmokeTests"
+
       - name: Console output of the sample
         if: always()
         run: cat "${RUNNER_TEMP}/shop.log" || true
@@ -217,7 +222,7 @@ jobs:
         run: kill "$(cat "${RUNNER_TEMP}/shop.pid")" 2>/dev/null || true
 
   publish-aot:
-    # Native AOT publish of the OData sample, then the smoke scenarios against the running binary.
+    # Native AOT publish of the sample (OData and GraphQL endpoints), then both smoke lists against the running binary.
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -228,6 +233,8 @@ jobs:
       PUBLISH_DIR: artifacts/shop-aot
       ODATA_SMOKE_URL: http://127.0.0.1:5199
       ODATA_SMOKE_AOT: "1"
+      GRAPHQL_SMOKE_URL: http://127.0.0.1:5199
+      GRAPHQL_SMOKE_AOT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -283,8 +290,11 @@ jobs:
       - name: Smoke tests
         run: dotnet test --project tests/LittleMonkeyGene.OData.Tests --filter-class "*PublishedSmokeTests"
 
-      # The smoke tests accept a 500 on data reads under Native AOT; this proves the 500 came from EF refusing the
-      # runtime-composed query, not from a startup or DI fault that answers 500 the same way.
+      - name: GraphQL smoke tests
+        run: dotnet test --project tests/LittleMonkeyGene.GraphQL.Tests --filter-class "*PublishedSmokeTests"
+
+      # The smoke tests accept a 500 (OData) and an INTERNAL field error (GraphQL) on data reads under Native AOT; this
+      # proves they came from EF refusing the runtime-composed query, not from a startup or DI fault that answers the same way.
       - name: The data reads failed in EF's query compiler
         run: |
           if ! grep -q "Query wasn't precompiled" "${RUNNER_TEMP}/shop.log"; then
@@ -466,11 +476,31 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
+      # The GraphQL package pulls in ChilliCream.Nitro.App, which is not MIT; its licence is decided before the first
+      # nuget.org release of LittleMonkeyGene.GraphQL. Until the repository variable GRAPHQL_NUGET_RELEASE is 'true',
+      # the GraphQL packages are left out of nuget.org (GitHub Packages still gets them, as do the previews from main).
+      - name: Choose the packages for nuget.org
+        env:
+          GRAPHQL_NUGET_RELEASE: ${{ vars.GRAPHQL_NUGET_RELEASE }}
+        run: |
+          shopt -s nullglob
+          mkdir -p nuget-org
+          for package in packages/*.nupkg packages/*.snupkg; do
+            name="$(basename "$package")"
+            if [[ "$name" == LittleMonkeyGene.GraphQL* && "${GRAPHQL_NUGET_RELEASE}" != "true" ]]; then
+              echo "::notice title=GraphQL package not released to nuget.org::Skipping ${name}: the repository variable GRAPHQL_NUGET_RELEASE is not 'true' (the Nitro licence decision is pending; see docs/release-process.md)."
+              continue
+            fi
+            cp "$package" nuget-org/
+          done
+          echo "Packages for nuget.org:"
+          ls -1 nuget-org
+
       - name: Push to nuget.org
         env:
           NUGET_ORG_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: >
-          dotnet nuget push "packages/*.nupkg"
+          dotnet nuget push "nuget-org/*.nupkg"
           --source https://api.nuget.org/v3/index.json
           --api-key "${NUGET_ORG_KEY}"
           --skip-duplicate

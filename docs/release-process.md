@@ -10,7 +10,7 @@ How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has t
 |---|---|---|
 | Pull request to `main` | `build`, `aikido-cli` | Build (warnings as errors), tests with coverage, SonarCloud analysis, pack, package layout check, install in a consumer project; the locked Aikido CLI installs and starts |
 | Push to `main` | `build`, `sign`, `publish-preview` | Signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set. When the commit already carries its `v*` tag, the version is a release and only the tag run publishes it |
-| Tag `v*` | `build`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
+| Tag `v*` | `build`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org (the GraphQL package only when `GRAPHQL_NUGET_RELEASE` is `'true'`, see "The GraphQL package and nuget.org") and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
 
 `docs.yml` builds the API reference with DotNetDocs on changes to `src/`, `docs/api/` or the build configuration, and on `main` publishes it to the `docs-site` branch that Mintlify deploys (see "API docs").
 
@@ -125,6 +125,14 @@ After SonarCloud has analysed the repository once, its quality gate check (`Sona
    git push origin vX.Y.Z
    ```
 3. `ci.yml` builds version `X.Y.Z` (MinVer reads the tag), signs it, runs the Aikido release scan, checks that the tag is on `main`, and publishes to nuget.org and GitHub Packages. If `nuget-org` requires a reviewer, approve the deployment in the run.
+
+### The GraphQL package and nuget.org
+
+`LittleMonkeyGene.GraphQL` depends on Hot Chocolate's `ChilliCream.Nitro.App`, which is not MIT-licensed. The licence decision is revisited before the first nuget.org release of the GraphQL package (see the GraphQL adapter design and `docs/spike-2-findings.md`). Until then the release job leaves it out of nuget.org:
+
+- The step *Choose the packages for nuget.org* in `publish-release` copies the signed packages (and their symbol packages) to the folder the nuget.org push reads, **skipping `LittleMonkeyGene.GraphQL*.nupkg` and `.snupkg` unless the repository variable `GRAPHQL_NUGET_RELEASE` is `'true'`**. Each skipped package is logged as a notice (*GraphQL package not released to nuget.org*) in the run's summary, and the step lists what does go to nuget.org.
+- GitHub Packages is unaffected: the release job pushes every package there, and so do the previews from `main`.
+- To release the GraphQL package to nuget.org once the licence is settled: Settings → Secrets and variables → Actions → Variables → New repository variable `GRAPHQL_NUGET_RELEASE` = `true` (or `gh variable set GRAPHQL_NUGET_RELEASE --body true`).
 
 A failed release can be re-run from the Actions tab; pushes skip versions that a feed already has. A version that reached nuget.org cannot be replaced; fix forward with a new patch version.
 

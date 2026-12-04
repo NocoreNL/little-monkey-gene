@@ -9,7 +9,7 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **API reference:** https://nocore.mintlify.site
 
-**Status:** pre-release. The core pipeline, the generator and the in-process API exist; the OData and GraphQL endpoints do not yet. The API will change.
+**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. The API will change.
 
 ## Install
 
@@ -40,6 +40,24 @@ reportgenerator "-reports:TestResults/*.xml" -targetdir:TestResults/CoverageRepo
 ```
 
 Read only the top-level `TestResults/*.xml`: the folders below it hold copies of the same coverage.
+
+## Known issues
+
+### The GraphQL adapter pulls in a non-MIT package
+
+The GraphQL adapter (`LittleMonkeyGene.GraphQL`) builds on Hot Chocolate's `HotChocolate.AspNetCore`, which is needed for HTTP, WebSockets and subscriptions. That package depends on `ChilliCream.Nitro.App`, the middleware that serves ChilliCream's Nitro GraphQL IDE, so every application that uses the adapter gets it too:
+
+- `ChilliCream.Nitro.App` is not MIT. It is under the source-available [ChilliCream License 1.0](https://chillicream.com/licensing/chillicream-license). Check it against your licence policy.
+- It adds about 17 MB to the output and pulls in `Yarp.ReverseProxy`.
+- The IDE can be switched off, but the package is still referenced.
+
+Hot Chocolate plans to make Nitro optional in version 17 ([ChilliCream/graphql-platform#9687](https://github.com/ChilliCream/graphql-platform/issues/9687)). We will move to it when it ships. The OData adapter and the core package are not affected.
+
+The licence decision is revisited before the GraphQL package's first nuget.org release; until then a release publishes it to GitHub Packages only (see [the release process](docs/release-process.md#the-graphql-package-and-nugetorg)).
+
+### Nested lists on SQLite are loaded in full
+
+The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField`. A limited list of scalars only needs `ROW_NUMBER`, which SQLite has, but a limited list with a navigation below it (`stockLevels { product { ... } }`) needs `APPLY` or `LATERAL`, which SQLite lacks. So on SQLite nested lists are not limited: they are loaded in full and only then counted against the row caps, and the response is bounded but the database work is not. In production, use a database with `APPLY` / `LATERAL` support (SQL Server, PostgreSQL). The automatic choice only recognises SQLite: on any other provider without `APPLY` / `LATERAL` (for example MariaDB, or MySQL before 8.0.14), set `LimitNestedCollectionsInDatabase = false`, or such selections answer `INTERNAL`. Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times `MaxEntitiesPerField + 1` rows (100 × 10 001 at the defaults) before the field is refused. See `GraphQLOptions.LimitNestedCollectionsInDatabase` and `docs/spike-2-findings.md`.
 
 ## Releases
 

@@ -22,6 +22,7 @@
     <Compile Include="..\LittleMonkeyGene.Generators\ModelReader.cs" Link="Shared\ModelReader.cs" />
     <Compile Include="..\LittleMonkeyGene.Generators\SourceText.cs" Link="Shared\SourceText.cs" />
     <Compile Include="..\LittleMonkeyGene.Generators\SymbolExtensions.cs" Link="Shared\SymbolExtensions.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\Tables\*.cs" Link="Shared\Tables\%(Filename)%(Extension)" />
     <Compile Include="..\LittleMonkeyGene.Generators\Models\CallerContextModel.cs" Link="Shared\Models\CallerContextModel.cs" />
     <Compile Include="..\LittleMonkeyGene.Generators\Models\HookKind.cs" Link="Shared\Models\HookKind.cs" />
     <Compile Include="..\LittleMonkeyGene.Generators\Models\NavigationModel.cs" Link="Shared\Models\NavigationModel.cs" />

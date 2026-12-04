@@ -18,9 +18,11 @@ public sealed class ApiQuery<T>
     private readonly QueryStep<T>[] _ordering;
     private readonly int _skip;
     private readonly int? _take;
+    private readonly EntitySelection? _projection;
+    private readonly int? _collectionLimit;
 
     internal ApiQuery(IApiCaller caller, QuerySource<T> source)
-        : this(caller, source, [], [], 0, null)
+        : this(caller, source, [], [], 0, null, null)
     {
     }
 
@@ -30,7 +32,9 @@ public sealed class ApiQuery<T>
         QueryStep<T>[] filters,
         QueryStep<T>[] ordering,
         int skip,
-        int? take)
+        int? take,
+        EntitySelection? projection,
+        int? collectionLimit = null)
     {
         _caller = caller;
         _source = source;
@@ -38,6 +42,8 @@ public sealed class ApiQuery<T>
         _ordering = ordering;
         _skip = skip;
         _take = take;
+        _projection = projection;
+        _collectionLimit = collectionLimit;
     }
 
     private bool IsPaged => _skip > 0 || _take is not null;
@@ -53,7 +59,7 @@ public sealed class ApiQuery<T>
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ThrowIfPaged(nameof(Where));
-        return new(_caller, _source, [.. _filters, new QueryStep<T>.Filter(predicate)], _ordering, _skip, _take);
+        return new(_caller, _source, [.. _filters, new QueryStep<T>.Filter(predicate)], _ordering, _skip, _take, null);
     }
 
     /// <summary>
@@ -106,9 +112,10 @@ public sealed class ApiQuery<T>
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, int.MaxValue - _skip);
+        ThrowIfProjected(nameof(Skip));
 
         // As in LINQ, skipping after a Take shortens what that Take left.
-        return new(_caller, _source, _filters, _ordering, _skip + count, _take is { } take ? Math.Max(take - count, 0) : null);
+        return new(_caller, _source, _filters, _ordering, _skip + count, _take is { } take ? Math.Max(take - count, 0) : null, null);
     }
 
     /// <summary>
@@ -121,7 +128,8 @@ public sealed class ApiQuery<T>
     public ApiQuery<T> Take(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        return new(_caller, _source, _filters, _ordering, _skip, _take is { } take ? Math.Min(take, count) : count);
+        ThrowIfProjected(nameof(Take));
+        return new(_caller, _source, _filters, _ordering, _skip, _take is { } take ? Math.Min(take, count) : count, null);
     }
 
     /// <summary>
@@ -211,6 +219,41 @@ public sealed class ApiQuery<T>
     public Task<ApiResult<bool>> AnyAsync(CancellationToken cancellationToken = default)
         => RunAsync(first: false, QueryOperators.AnyAsync, cancellationToken);
 
+    /// <summary>
+    /// Shapes the rows into new entities that carry only what a selection names, with the filters of every entity
+    /// the selection reaches through a navigation applied at that navigation: a collection keeps only the elements
+    /// its filters accept, and a hidden or missing reference reads as <see langword="null"/>. The read authorization
+    /// of every entity type reached is part of the operation. It does not change which rows the query yields, so it
+    /// comes after any filters, ordering and paging, and only once.
+    /// </summary>
+    /// <param name="selection">The selection, of <typeparamref name="T"/>.</param>
+    /// <param name="collectionLimit">
+    /// The most elements to read of every collection the selection reaches, per parent: each is ordered by its
+    /// element's key and taken in the database, so that it stops reading there; <see langword="null"/> reads them all.
+    /// A caller that must not answer a truncated collection asks for one more than it accepts and refuses a collection
+    /// that reaches the limit.
+    /// </param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="ArgumentException">The selection is not of <typeparamref name="T"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is negative.</exception>
+    /// <exception cref="InvalidOperationException">The query is already projected.</exception>
+    internal ApiQuery<T> Project(EntitySelection selection, int? collectionLimit = null)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (collectionLimit is { } limit)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(limit, nameof(collectionLimit));
+        }
+
+        if (selection.EntityType != typeof(T))
+        {
+            throw new ArgumentException($"The selection is of {selection.EntityType.Name}, not of {typeof(T).Name}.", nameof(selection));
+        }
+
+        ThrowIfProjected(nameof(Project));
+        return new(_caller, _source, _filters, _ordering, _skip, _take, selection, collectionLimit);
+    }
+
     private static NotSupportedException NotANavigation(LambdaExpression navigation, bool collection)
         => new($"'{navigation}' is not supported: the lambda must read one registered {(collection ? "collection" : "reference")} navigation of {typeof(T).Name} on its parameter.");
 
@@ -224,9 +267,9 @@ public sealed class ApiQuery<T>
             throw new NotSupportedException($"'{navigation}' is not supported: one navigation hop is supported per query.");
         }
 
-        if (_ordering.Length > 0 || IsPaged)
+        if (_ordering.Length > 0 || IsPaged || _projection is not null)
         {
-            throw new InvalidOperationException($"{method} must come before ordering, Skip and Take.");
+            throw new InvalidOperationException($"{method} must come before ordering, Skip, Take and Project.");
         }
 
         return new(_caller, new QuerySource<TChild>.Hop<T>(_source, _filters, binding));
@@ -268,11 +311,22 @@ public sealed class ApiQuery<T>
         }
 
         var step = new QueryStep<T>.Ordering<TKey>(key, descending, then);
-        return new(_caller, _source, _filters, then ? [.. _ordering, step] : [step], _skip, _take);
+        return new(_caller, _source, _filters, then ? [.. _ordering, step] : [step], _skip, _take, null);
+    }
+
+    private void ThrowIfProjected(string method)
+    {
+        // A projection shapes the rows; whatever picks or orders them must come before it.
+        if (_projection is not null)
+        {
+            throw new InvalidOperationException($"{method} must come before Project, which is allowed once.");
+        }
     }
 
     private void ThrowIfPaged(string method)
     {
+        ThrowIfProjected(method);
+
         // Filters and ordering always apply before paging; accepting them after Skip or Take would silently change
         // what LINQ means by that order.
         if (IsPaged)
@@ -309,6 +363,11 @@ public sealed class ApiQuery<T>
             step.AddTo(session, _source.Path);
         }
 
+        if (_projection is not null)
+        {
+            ProjectionBuilder.Analyse(_projection, session, _source.Path, model);
+        }
+
         return null;
     }
 
@@ -343,6 +402,11 @@ public sealed class ApiQuery<T>
         if (_take is { } take)
         {
             query = QueryOperators.Take(query, take);
+        }
+
+        if (_projection is not null)
+        {
+            query = QueryOperators.Select(query, ProjectionBuilder.Build<T>(_projection, session, _source.Path, model, _collectionLimit));
         }
 
         return query;

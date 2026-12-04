@@ -194,7 +194,7 @@ internal static class FilterTranslator
 
         private static Expression Constant(ConstantNode node)
             => node.TypeReference is IEdmPrimitiveTypeReference type && node.Value is not null
-                ? Literals.ForPrimitive(node.Value, type)
+                ? ODataLiterals.ForPrimitive(node.Value, type)
                 : throw Unsupported($"the literal '{node.LiteralText}' outside a comparison with a property");
 
         private Expression Condition(SingleValueNode node)
@@ -332,7 +332,7 @@ internal static class FilterTranslator
                     // value, so the literal's own text is read as a double.
                     var nullable = value.Type == typeof(float?);
                     value = Expression.Convert(value, nullable ? typeof(double?) : typeof(double));
-                    return Literals.ForPrimitive(AsDouble(constant), EdmCoreModel.Instance.GetPrimitive(EdmPrimitiveTypeKind.Double, nullable));
+                    return ODataLiterals.ForPrimitive(AsDouble(constant), EdmCoreModel.Instance.GetPrimitive(EdmPrimitiveTypeKind.Double, nullable));
                 }
 
                 if (constant.Value is not null || !CannotBeNull(value.Type))
@@ -355,7 +355,7 @@ internal static class FilterTranslator
             if (constant.Value is not null)
             {
                 return literalNode.TypeReference is IEdmPrimitiveTypeReference primitive
-                    ? Literals.ForPrimitive(constant.Value, primitive)
+                    ? ODataLiterals.ForPrimitive(constant.Value, primitive)
                     : throw Unsupported($"a literal of type {literalNode.TypeReference?.FullName()} here");
             }
 
@@ -368,7 +368,7 @@ internal static class FilterTranslator
             return schema.FindSet(value.Type) is not null
                 ? Expression.Constant(null, value.Type)
                 : valueNode.TypeReference is IEdmPrimitiveTypeReference type
-                    ? Literals.ForPrimitive(null, EdmCoreModel.Instance.GetPrimitive(type.PrimitiveKind(), isNullable: true))
+                    ? ODataLiterals.ForPrimitive(null, EdmCoreModel.Instance.GetPrimitive(type.PrimitiveKind(), isNullable: true))
                     : throw Unsupported($"a comparison of {TypeNames.Of(value.Type)} with null");
         }
 
@@ -381,7 +381,7 @@ internal static class FilterTranslator
                     // Only a change of kind becomes a conversion, keeping the source's nullability. A promotion to
                     // nullable, which the parser makes for the operands of and, or and comparisons, is left out: a
                     // comparison matches nullability itself, and a condition stays a bool.
-                    var target = Literals.ClrType(
+                    var target = ODataLiterals.ClrType(
                         EdmCoreModel.Instance.GetPrimitive(primitive.PrimitiveKind(), isNullable: !CannotBeNull(source.Type)));
                     try
                     {

@@ -12,10 +12,12 @@ set -euo pipefail
 
 log="${1:?usage: check-publish-warnings.sh <publish log>}"
 
-# The namespaces whose trim and AOT warnings are accepted (see docs/spike-1-findings.md, "Final warning baselines").
-# EF's shared helpers live in System.Reflection.*, System.SharedTypeExtensions and an EF-owned type in
-# Microsoft.Extensions.DependencyInjection.
-third_party='^(Microsoft\.EntityFrameworkCore|Microsoft\.Data\.Sqlite|SQLitePCL|Microsoft\.OData|Microsoft\.Spatial|Microsoft\.Extensions\.DependencyModel|Microsoft\.Extensions\.DependencyInjection\.EntityFrameworkServiceCollectionExtensions|System\.Reflection\.|System\.SharedTypeExtensions)'
+# The namespaces whose trim and AOT warnings are accepted (see docs/spike-1-findings.md and docs/spike-2-findings.md,
+# "Final warning baselines"). EF's shared helpers live in System.Reflection.*, System.SharedTypeExtensions and an
+# EF-owned type in Microsoft.Extensions.DependencyInjection. Hot Chocolate includes GreenDonut, its DataLoader library;
+# ChilliCream.Nitro (the IDE middleware Hot Chocolate's ASP.NET Core package depends on) and Yarp (which Nitro pulls in)
+# raise none today and are listed because they ship with Hot Chocolate.
+third_party='^(Microsoft\.EntityFrameworkCore|Microsoft\.Data\.Sqlite|SQLitePCL|Microsoft\.OData|Microsoft\.Spatial|Microsoft\.Extensions\.DependencyModel|Microsoft\.Extensions\.DependencyInjection\.EntityFrameworkServiceCollectionExtensions|System\.Reflection\.|System\.SharedTypeExtensions|HotChocolate\.|GreenDonut\.|ChilliCream\.Nitro\.|Yarp\.)'
 
 # Distinct diagnostics, without the trailing [project] that MSBuild appends.
 diagnostics="$(grep -E '(warning|error) IL[23][0-9]{3}' "$log" | sed -E 's/ \[[^]]*\]$//' | sort -u || true)"

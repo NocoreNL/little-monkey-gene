@@ -120,4 +120,17 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken)
         => _runner.RunAsync(_user, _values, analyse, execute, cancellationToken);
+
+    /// <summary>
+    /// Enters the request scope of a caller created for a request, without running an operation: the caller becomes
+    /// the scope's caller and its caller context classes are applied to the scope. Used by protocol adapters once per
+    /// request, so that the request's own code sees the caller's scoped state (a tenant) before any operation runs.
+    /// </summary>
+    /// <param name="cancellationToken">Signals cancellation.</param>
+    /// <returns>A task that completes when the classes are applied.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The caller does not run in a request scope; the scope serves another caller; a value has no caller context
+    /// class; or a required caller context class was not applied.
+    /// </exception>
+    internal Task EnterAsync(CancellationToken cancellationToken) => _runner.EnterAsync(_user, _values, cancellationToken);
 }

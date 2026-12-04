@@ -1,0 +1,237 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// An entity set of entities of type <typeparamref name="T"/>, with the typed access the GraphQL adapter uses
+/// instead of reflection.
+/// </summary>
+/// <typeparam name="T">The entity type.</typeparam>
+public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : GraphQLEntitySet
+    where T : class
+{
+    private readonly Dictionary<string, GraphQLProperty<T>> _properties;
+    private readonly Dictionary<string, GraphQLNavigation<T>> _navigations;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="GraphQLEntitySet{T}"/> class.
+    /// </summary>
+    /// <param name="name">The name of the entity set, from which the GraphQL list field is named.</param>
+    /// <param name="create">
+    /// The call of the parameterless constructor as an expression, <c>() =&gt; new T()</c>, from which projections
+    /// build entities; <see langword="null"/> if the entity type has no constructor the generated code can call,
+    /// which leaves the entity type out of the GraphQL schema with a warning, because it cannot be projected.
+    /// </param>
+    /// <param name="createInstance">
+    /// Creates a new, empty entity, for inserts; <see langword="null"/> if the entity type has no constructor the
+    /// generated code can call.
+    /// </param>
+    /// <param name="properties">The descriptors of the entity's scalar properties.</param>
+    /// <param name="navigations">The descriptors of the entity's navigations.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="create"/> does not call the parameterless constructor of <typeparamref name="T"/>, or two
+    /// descriptors share a name.
+    /// </exception>
+    public GraphQLEntitySet(
+        string name,
+        Expression<Func<T>>? create,
+        Func<T>? createInstance,
+        IReadOnlyList<GraphQLProperty<T>> properties,
+        IReadOnlyList<GraphQLNavigation<T>> navigations)
+        : base(name)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
+        ArgumentNullException.ThrowIfNull(navigations);
+        if (create is not null)
+        {
+            CreateExpression = create.Body as NewExpression;
+            if (CreateExpression is not { Arguments.Count: 0 } || CreateExpression.Type != typeof(T))
+            {
+                throw new ArgumentException($"'{create}' must call the parameterless constructor of {typeof(T).Name}.", nameof(create));
+            }
+        }
+
+        CreateInstance = createInstance;
+        Properties = properties;
+        Navigations = navigations;
+        _properties = ToDictionary(properties, p => p.Name);
+        _navigations = ToDictionary(navigations, n => n.Name);
+    }
+
+    /// <inheritdoc/>
+    public override Type ClrType => typeof(T);
+
+    /// <inheritdoc/>
+    internal override NewExpression? CreateExpression { get; }
+
+    /// <inheritdoc/>
+    internal override bool CanCreateInstance => CreateInstance is not null;
+
+    /// <summary>
+    /// Gets the factory of new, empty entities, or <see langword="null"/> if entities cannot be created over GraphQL.
+    /// </summary>
+    internal Func<T>? CreateInstance { get; }
+
+    /// <summary>
+    /// Gets the property descriptors, in the order given.
+    /// </summary>
+    internal IReadOnlyList<GraphQLProperty<T>> Properties { get; }
+
+    /// <summary>
+    /// Gets the navigation descriptors, in the order given.
+    /// </summary>
+    internal IReadOnlyList<GraphQLNavigation<T>> Navigations { get; }
+
+    /// <summary>
+    /// Finds a property descriptor by name.
+    /// </summary>
+    /// <param name="name">The property name.</param>
+    /// <returns>The descriptor, or <see langword="null"/>.</returns>
+    internal GraphQLProperty<T>? FindProperty(string name) => _properties.GetValueOrDefault(name);
+
+    /// <summary>
+    /// Finds a navigation descriptor by name.
+    /// </summary>
+    /// <param name="name">The navigation name.</param>
+    /// <returns>The descriptor, or <see langword="null"/>.</returns>
+    internal GraphQLNavigation<T>? FindNavigation(string name) => _navigations.GetValueOrDefault(name);
+
+    /// <inheritdoc/>
+    internal override IGraphQLProperty? PropertyDescriptor(string name) => FindProperty(name);
+
+    /// <inheritdoc/>
+    internal override IGraphQLNavigation? NavigationDescriptor(string name) => FindNavigation(name);
+
+    /// <inheritdoc/>
+    internal override LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLOptions options)
+        => WhereTranslator.Translate<T>(entity, where, options);
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<IReadOnlyList<object>>> ListAsync(
+        IApiCaller caller,
+        LambdaExpression? predicate,
+        IReadOnlyList<(IGraphQLProperty Property, bool Descending, bool Nullable)> columns,
+        int ordered,
+        IReadOnlyList<object?>? after,
+        EntitySelection selection,
+        int take,
+        int? collectionLimit,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(selection);
+        IReadOnlyList<(GraphQLProperty<T> Column, bool Descending)> typed =
+            [.. columns.Select(c => (c.Property as GraphQLProperty<T> ?? throw new ArgumentException($"'{c.Property.Name}' is not a property of {typeof(T).Name}.", nameof(columns)), c.Descending))];
+        var query = Filtered(caller, predicate);
+        if (after is not null)
+        {
+            query = query.Where(KeysetPredicate.Build(typed, after));
+        }
+
+        for (var i = 0; i < ordered; i++)
+        {
+            query = typed[i].Column.Order(query, typed[i].Descending, then: i > 0, nullable: columns[i].Nullable);
+        }
+
+        var result = await query
+            .Take(take)
+            .Project(selection, collectionLimit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return result.IsSuccess
+            ? ApiResult<IReadOnlyList<object>>.Success(result.Value)
+            : ApiResult<IReadOnlyList<object>>.Failure(result.Problem!);
+    }
+
+    /// <inheritdoc/>
+    internal override Task<ApiResult<int>> CountAsync(IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return Filtered(caller, predicate).CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<object?>> FindAsync(
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        EntitySelection selection,
+        int? collectionLimit,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(selection);
+
+        // One equality per key property, each value a parameter.
+        var entity = Expression.Parameter(typeof(T), "e");
+        Expression? body = null;
+        foreach (var (property, value) in key)
+        {
+            var equal = Expression.Equal(property.Access(entity), property.Literal(value));
+            body = body is null ? equal : Expression.AndAlso(body, equal);
+        }
+
+        var predicate = Expression.Lambda<Func<T, bool>>(
+            body ?? throw new ArgumentException("The key has no properties.", nameof(key)),
+            entity);
+        var result = await new ApiQuery<T>(caller, new QuerySource<T>.Root())
+            .Where(predicate)
+            .Project(selection, collectionLimit)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return result.IsSuccess ? ApiResult<object?>.Success(result.Value) : ApiResult<object?>.Failure(result.Problem!);
+    }
+
+    /// <inheritdoc/>
+    internal override object CreateItem(IReadOnlyList<(IGraphQLProperty Property, object? Value)> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var item = (CreateInstance ?? throw new InvalidOperationException($"Entity set '{Name}' cannot create entities."))();
+        foreach (var (property, value) in values)
+        {
+            (property as GraphQLProperty<T> ?? throw new ArgumentException($"'{property.Name}' is not a property of {typeof(T).Name}.", nameof(values)))
+                .Set(item, value);
+        }
+
+        return item;
+    }
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<object>> InsertAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        ApiCaller<TContext> caller,
+        object item,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var result = await caller.InsertAsync(
+            item as T ?? throw new ArgumentException($"The item is not a {typeof(T).Name}.", nameof(item)),
+            cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess ? ApiResult<object>.Success(result.Value) : ApiResult<object>.Failure(result.Problem!);
+    }
+
+    private static ApiQuery<T> Filtered(IApiCaller caller, LambdaExpression? predicate)
+    {
+        var query = new ApiQuery<T>(caller, new QuerySource<T>.Root());
+        return predicate is null
+            ? query
+            : query.Where(predicate as Expression<Func<T, bool>>
+                ?? throw new ArgumentException($"The predicate is not over {typeof(T).Name}.", nameof(predicate)));
+    }
+
+    private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)
+    {
+        var result = new Dictionary<string, TItem>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            if (!result.TryAdd(name(item), item))
+            {
+                throw new ArgumentException($"Entity set of {typeof(T).Name} has two descriptors named '{name(item)}'.");
+            }
+        }
+
+        return result;
+    }
+}

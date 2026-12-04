@@ -1,0 +1,121 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// What every GraphQL request of one context shares: the options, the hook table, the logger, the caller values
+/// callback of the mapping, and the schema model, which is built once, when the host starts
+/// (<see cref="GraphQLSchemaStartup{TContext}"/>), from a context resolved in a fresh scope with no caller context
+/// applied.
+/// </summary>
+/// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
+    where TContext : DbContext
+{
+    /// <summary>
+    /// The category of the adapter's log messages.
+    /// </summary>
+    internal const string LogCategory = "LittleMonkeyGene.GraphQL";
+
+    private readonly IServiceScopeFactory _scopes;
+    private readonly Func<IReadOnlyList<GraphQLEntitySet>> _sets;
+    private readonly Lazy<Task<GraphQLSchemaModel>> _schema;
+    private int _mapped;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="GraphQLService{TContext}"/> class.
+    /// </summary>
+    /// <param name="scopes">Creates the scope the schema's context is resolved in.</param>
+    /// <param name="model">The hook table.</param>
+    /// <param name="loggers">Creates the adapter's logger.</param>
+    /// <param name="options">The validated options.</param>
+    /// <param name="sets">Gives the entity set descriptors.</param>
+    internal GraphQLService(
+        IServiceScopeFactory scopes,
+        ApiModel model,
+        ILoggerFactory loggers,
+        GraphQLOptions options,
+        Func<IReadOnlyList<GraphQLEntitySet>> sets)
+    {
+        _scopes = scopes;
+        _sets = sets;
+        Model = model;
+        Options = options;
+        Logger = loggers.CreateLogger(LogCategory);
+        _schema = new Lazy<Task<GraphQLSchemaModel>>(BuildSchemaAsync, LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    /// <summary>
+    /// Gets the name of the Hot Chocolate schema, the context's type name.
+    /// </summary>
+    internal static string SchemaName => typeof(TContext).Name;
+
+    /// <summary>
+    /// Gets the hook table.
+    /// </summary>
+    internal ApiModel Model { get; }
+
+    /// <summary>
+    /// Gets the adapter's options.
+    /// </summary>
+    internal GraphQLOptions Options { get; }
+
+    /// <summary>
+    /// Gets the adapter's logger.
+    /// </summary>
+    internal ILogger Logger { get; }
+
+    /// <summary>
+    /// Gets the callback that adds the caller values of a request; <see langword="null"/> for none.
+    /// </summary>
+    internal Action<GraphQLCallerValues<TContext>>? Values { get; private set; }
+
+    /// <summary>
+    /// Records the mapping of the endpoint and its caller values callback.
+    /// </summary>
+    /// <param name="values">Adds the caller values of a request; <see langword="null"/> for none.</param>
+    /// <exception cref="InvalidOperationException">The endpoint was already mapped.</exception>
+    internal void Map(Action<GraphQLCallerValues<TContext>>? values)
+    {
+        if (Interlocked.Exchange(ref _mapped, 1) != 0)
+        {
+            throw new InvalidOperationException(
+                $"MapGraphQLApi<{typeof(TContext).Name}> can be called once: the schema has one caller values callback.");
+        }
+
+        Values = values;
+    }
+
+    /// <summary>
+    /// Gives the schema model, building it on the first call, which is the host's start; requests get the built model.
+    /// </summary>
+    /// <returns>The schema model.</returns>
+    internal Task<GraphQLSchemaModel> GetSchemaAsync() => _schema.Value;
+
+    private async Task<GraphQLSchemaModel> BuildSchemaAsync()
+    {
+        var scope = _scopes.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var services = scope.ServiceProvider;
+            if (services.GetService<IDbContextFactory<TContext>>() is { } factory)
+            {
+                var context = await factory.CreateDbContextAsync().ConfigureAwait(false);
+                await using (context.ConfigureAwait(false))
+                {
+                    return Build(context);
+                }
+            }
+
+            return Build(services.GetRequiredService<TContext>());
+        }
+    }
+
+    // The context the schema is built from comes from the same registration as the operations' contexts, so its
+    // provider is theirs.
+    private GraphQLSchemaModel Build(TContext context)
+        => GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName);
+}

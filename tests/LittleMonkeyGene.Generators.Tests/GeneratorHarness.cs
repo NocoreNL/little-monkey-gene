@@ -116,15 +116,17 @@ internal static class GeneratorHarness
 
         """;
 
-    // The OData package is referenced by the test project but not by the harness's compilations, so that a
-    // compilation without it can be tested; WithOData adds it.
+    // The OData and GraphQL packages are referenced by the test project but not by the harness's compilations, so
+    // that a compilation without them can be tested; RunOData and RunGraphQL add them.
     private static readonly string ODataAssembly = typeof(ODataEntitySet).Assembly.Location;
+    private static readonly string GraphQLAssembly = typeof(GraphQLEntitySet).Assembly.Location;
 
     private static readonly ImmutableArray<MetadataReference> References =
     [
         .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
-            .Where(path => !string.Equals(Path.GetFileName(path), Path.GetFileName(ODataAssembly), StringComparison.OrdinalIgnoreCase))
+            .Where(path => !string.Equals(Path.GetFileName(path), Path.GetFileName(ODataAssembly), StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(Path.GetFileName(path), Path.GetFileName(GraphQLAssembly), StringComparison.OrdinalIgnoreCase))
             .Select(path => MetadataReference.CreateFromFile(path)),
     ];
 
@@ -150,6 +152,22 @@ internal static class GeneratorHarness
     /// </summary>
     internal static GeneratorRun RunODataDiagnosingDocumentation(params string[] sources)
         => RunOData(true, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose), sources);
+
+    /// <summary>
+    /// Runs the GraphQL generator, with or without the GraphQL package referenced; with documentation comments of the
+    /// generated files diagnosed if asked.
+    /// </summary>
+    internal static GeneratorRun RunGraphQL(bool withPackage, bool diagnoseDocumentation, params string[] sources)
+    {
+        var compilation = Compile(sources);
+        if (withPackage)
+        {
+            compilation = compilation.AddReferences(MetadataReference.CreateFromFile(GraphQLAssembly));
+        }
+
+        var parseOptions = diagnoseDocumentation ? new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose) : null;
+        return Run([new GraphQL.Generators.GraphQLGenerator()], parseOptions, compilation);
+    }
 
     /// <summary>
     /// Runs the generator with documentation comments of the generated files diagnosed, the way a consumer that

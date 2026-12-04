@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Installs the packed LittleMonkeyGene.OData (and the Core generator it brings) from artifacts/unsigned, the way an application does.
-    It compiles only when the generator inside the package runs. Not part of the solution.
+    Installs the packed LittleMonkeyGene.OData and LittleMonkeyGene.GraphQL (and the Core generator they bring) from
+    artifacts/unsigned, the way an application does. It compiles only when the generators inside the packages run.
+    Not part of the solution.
     Run with: dotnet run, project tests/PackageConsumer, property LittleMonkeyGeneVersion=<version> (see ci.yml).
   -->
   <PropertyGroup>
@@ -13,6 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="LittleMonkeyGene.OData" VersionOverride="$(LittleMonkeyGeneVersion)" />
+    <PackageReference Include="LittleMonkeyGene.GraphQL" VersionOverride="$(LittleMonkeyGeneVersion)" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
 </Project>

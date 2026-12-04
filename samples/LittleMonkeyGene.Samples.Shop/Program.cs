@@ -29,6 +29,10 @@ builder.Services.AddScoped<CurrentTenant>();
 builder.Services.AddShopContextApi();
 builder.Services.AddShopContextOData();
 
+// Hot Chocolate turns introspection off outside Development; the sample keeps it on so that clients and the published
+// smoke tests can read the schema.
+builder.Services.AddShopContextGraphQL().DisableIntrospection(false);
+
 // SAMPLE ONLY: the header scheme believes whatever user name the client sends in X-User. Never copy this registration;
 // use a real authentication scheme (JWT bearer, cookies, OpenID Connect) instead.
 builder.Services
@@ -50,6 +54,19 @@ app.MapOData<ShopContext>("odata", static values =>
             int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
                 ? id
                 : throw new ODataBadRequestException("X-Tenant must be a positive number.")));
+    }
+});
+
+// The GraphQL endpoint takes its caller exactly as the OData endpoint does. A rejected value fails every field that
+// needs the caller with INVALID_ARGUMENT.
+app.MapGraphQLApi<ShopContext>("graphql", static values =>
+{
+    if (values.Http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
+    {
+        values.Add(new Tenant(
+            int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+                ? id
+                : throw new GraphQLBadRequestException("X-Tenant must be a positive number.")));
     }
 });
 

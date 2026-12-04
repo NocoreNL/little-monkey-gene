@@ -11,20 +11,32 @@ builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Services.AddDbContext<ConsumerContext>(options => options.UseSqlite("DataSource=:memory:"));
 builder.Services.AddConsumerContextApi();
 builder.Services.AddConsumerContextOData();
+builder.Services.AddConsumerContextGraphQL();
 
 await using var app = builder.Build();
 app.MapOData<ConsumerContext>("odata");
+app.MapGraphQLApi<ConsumerContext>("graphql");
 await app.StartAsync();
 
 var address = app.Urls.First();
 using var client = new HttpClient { BaseAddress = new Uri(address) };
 using var response = await client.GetAsync("/odata/$metadata");
 var body = await response.Content.ReadAsStringAsync();
+
+// The schema as SDL: Hot Chocolate serves it even where introspection is off (outside Development).
+using var schema = await client.GetAsync("/graphql?sdl");
+var sdl = await schema.Content.ReadAsStringAsync();
 await app.StopAsync();
 
 if (response.StatusCode != HttpStatusCode.OK || !body.Contains("Items", StringComparison.Ordinal))
 {
     Console.Error.WriteLine($"$metadata failed: {(int)response.StatusCode} {body}");
+    return 1;
+}
+
+if (schema.StatusCode != HttpStatusCode.OK || !sdl.Contains("items(", StringComparison.Ordinal))
+{
+    Console.Error.WriteLine($"GraphQL SDL failed: {(int)schema.StatusCode} {sdl}");
     return 1;
 }
 

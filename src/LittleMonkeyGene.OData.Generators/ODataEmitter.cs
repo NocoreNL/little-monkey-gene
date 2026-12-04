@@ -1,5 +1,6 @@
 using System.Text;
 using LittleMonkeyGene.Generators;
+using LittleMonkeyGene.Generators.Tables;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace LittleMonkeyGene.OData.Generators;
@@ -13,7 +14,7 @@ internal static class ODataEmitter
     private const string OData = "global::LittleMonkeyGene";
     private const string EntityIndent = "                    ";
 
-    internal static string Emit(ODataContextModel context, EquatableArray<CallerContextModel> callerContexts)
+    internal static string Emit(EntityTableModel context, EquatableArray<CallerContextModel> callerContexts)
     {
         var source = new StringBuilder();
 
@@ -30,19 +31,19 @@ internal static class ODataEmitter
         var access = context.IsPublic ? "public" : "internal";
         source.Append($$"""
                 /// <summary>
-                /// Generated OData descriptor table for <see cref="{{context.Type}}"/>: typed access to every entity set,
+                /// Generated OData descriptor table for <see cref="{{context.ContextFullName}}"/>: typed access to every entity set,
                 /// property and navigation, so the OData adapter needs no reflection.
                 /// </summary>
                 [global::System.CodeDom.Compiler.GeneratedCode("LittleMonkeyGene.OData.Generators", "1.0")]
-                {{access}} static partial class {{context.Name}}OData
+                {{access}} static partial class {{context.ContextName}}OData
                 {
                     /// <summary>
-                    /// Registers the OData adapter for <see cref="{{context.Type}}"/> with the generated descriptor table.
+                    /// Registers the OData adapter for <see cref="{{context.ContextFullName}}"/> with the generated descriptor table.
                     /// </summary>
                     /// <param name="services">The service collection to add to.</param>
                     /// <returns>The same service collection.</returns>
-                    public static {{Services}} Add{{context.Name}}OData(this {{Services}} services)
-                        => {{OData}}.ODataServiceCollectionExtensions.AddOData<{{context.Type}}>(
+                    public static {{Services}} Add{{context.ContextName}}OData(this {{Services}} services)
+                        => {{OData}}.ODataServiceCollectionExtensions.AddOData<{{context.ContextFullName}}>(
                             services,
                             static () =>
                             [
@@ -64,22 +65,22 @@ internal static class ODataEmitter
         return source.ToString();
     }
 
-    private static void AppendEntity(StringBuilder source, ODataEntityModel entity)
+    private static void AppendEntity(StringBuilder source, EntityModel entity)
     {
         // An entity type generated code cannot construct gets no factory; the adapter refuses inserts into its set.
         var create = entity.NotCreatableBecause is null
-            ? "static () => new " + entity.Type + "(),"
+            ? "static () => new " + entity.TypeFullName + "(),"
             : "null, // Not creatable over OData: " + entity.NotCreatableBecause;
         var properties = entity.Properties.Select(p =>
         {
             var member = "e." + SourceText.Identifier(p.Name);
-            return $"new {OData}.ODataProperty<{entity.Type}, {p.Type}>({SymbolDisplay.FormatLiteral(p.Name, quote: true)}, static e => {member}, static e => {member}, "
+            return $"new {OData}.ODataProperty<{entity.TypeFullName}, {p.TypeFullName}>({SymbolDisplay.FormatLiteral(p.Name, quote: true)}, static e => {member}, static e => {member}, "
                 + (p.CanWrite ? $"static (e, v) => {member} = v" : "null") + ")";
         });
         var navigations = entity.Navigations.Select(n =>
-            $"new {OData}.{(n.IsCollection ? "ODataCollection" : "ODataReference")}<{entity.Type}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => e.{SourceText.Identifier(n.Name)})");
+            $"new {OData}.{(n.IsCollection ? "ODataCollection" : "ODataReference")}<{entity.TypeFullName}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => e.{SourceText.Identifier(n.Name)})");
 
-        source.Append(EntityIndent).Append("new ").Append(OData).Append(".ODataEntitySet<").Append(entity.Type).Append(">(\n")
+        source.Append(EntityIndent).Append("new ").Append(OData).Append(".ODataEntitySet<").Append(entity.TypeFullName).Append(">(\n")
             .Append(EntityIndent).Append("    ").Append(SymbolDisplay.FormatLiteral(entity.SetName, quote: true)).Append(",\n")
             .Append(EntityIndent).Append("    ").Append(create).Append('\n');
         AppendList(source, properties);
@@ -104,7 +105,7 @@ internal static class ODataEmitter
         source.Append(any ? EntityIndent + "    ]" : "]");
     }
 
-    private static void AppendOverloads(StringBuilder source, ODataContextModel context, EquatableArray<CallerContextModel> callerContexts)
+    private static void AppendOverloads(StringBuilder source, EntityTableModel context, EquatableArray<CallerContextModel> callerContexts)
     {
         // One overload per value type, public unless the context or the value type is not.
         var overloads = new SortedDictionary<string, bool>(StringComparer.Ordinal);
@@ -119,7 +120,7 @@ internal static class ODataEmitter
             }
         }
 
-        var callerValues = OData + ".ODataCallerValues<" + context.Type + ">";
+        var callerValues = OData + ".ODataCallerValues<" + context.ContextFullName + ">";
         foreach (var overload in overloads)
         {
             source.Append("\n        /// <summary>Passes a ").Append(SourceText.TypeReference(overload.Key)).Append(" to the caller context classes of this request.</summary>\n")

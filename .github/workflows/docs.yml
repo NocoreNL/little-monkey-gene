@@ -47,6 +47,7 @@ jobs:
         run: |
           dotnet build src/LittleMonkeyGene.Core -c Release
           dotnet build src/LittleMonkeyGene.OData -c Release
+          dotnet build src/LittleMonkeyGene.GraphQL -c Release
 
       - name: Generate the API reference
         run: dotnet build docs/api/LittleMonkeyGene.Docs.docsproj -c Release
@@ -55,6 +56,7 @@ jobs:
         run: |
           test -f docs/api/docs.json
           test -f docs/api/api-reference/LittleMonkeyGene/ApiContextAttribute.mdx
+          test -f docs/api/api-reference/LittleMonkeyGene/GraphQLOptions.mdx
 
       - name: Remove empty navigation groups
         # DotNetDocs adds a "Getting Started" group even when there are no conceptual pages.

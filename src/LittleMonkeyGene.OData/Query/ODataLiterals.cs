@@ -4,24 +4,11 @@ using Microsoft.OData.Edm;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Turns values from a URL into expressions that Entity Framework Core sends as SQL parameters: a member read on a
-/// captured closure, never a constant, so that one cached query serves every value.
+/// Turns literals of a URL into parameter expressions through <see cref="Literals"/>, typed after the EDM types the
+/// OData parser gives.
 /// </summary>
-internal static class Literals
+internal static class ODataLiterals
 {
-    /// <summary>
-    /// Gives a value as the body of <c>() =&gt; value</c>.
-    /// </summary>
-    /// <typeparam name="TValue">The type of the value.</typeparam>
-    /// <param name="value">The value.</param>
-    /// <returns>A member read on a closure constant, of type <typeparamref name="TValue"/>.</returns>
-    internal static Expression Of<TValue>(TValue value)
-    {
-        // The compiler captures the parameter in a closure, so the body reads a field of a constant: EF parameterises it.
-        Expression<Func<TValue>> holder = () => value;
-        return holder.Body;
-    }
-
     /// <summary>
     /// Gives a literal of an EDM primitive type as a parameter of the matching CLR type, the same types the EDM model
     /// maps properties to.
@@ -72,6 +59,6 @@ internal static class Literals
 
     private static Expression Typed<TValue>(object? value, IEdmPrimitiveTypeReference type)
         => ValueConverter.TryConvert(value, out TValue result)
-            ? Of(result)
+            ? Literals.Of(result)
             : throw new ODataTranslationException($"$filter: the value '{value}' is not a valid {type.FullName()}.");
 }
