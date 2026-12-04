@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    Throwaway probes for spike 2 (GraphQL on Hot Chocolate 16). Not in LittleMonkeyGene.slnx, no tests.
+    Results are recorded in docs/spike-2-findings.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- Probe code: no XML docs, no StyleCop layout rules. -->
+    <NoWarn>$(NoWarn);SA0001;SA1101;SA1200;SA1600;SA1601;SA1602;SA1633;SA1649;SA1402;SA1516;SA1413;SA1512;SA1515;SA1118;SA1116;SA1117;SA1009;SA1111;SA1201;SA1204;SA1124;SA1503;SA1500;SA1501;SA1502;SA1513;SA1311;SA1312;SA1313;SA1310;SA1306;SA1028;CS1591</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishTrimmed)' == 'true' Or '$(PublishAot)' == 'true'">
+    <DefineConstants>$(DefineConstants);COMPILED_MODEL</DefineConstants>
+  </PropertyGroup>
+  <!-- -p:RootHotChocolate=true: keep whole Hot Chocolate assemblies (see docs/spike-2-findings.md, "Trimmed and AOT publish"). -->
+  <ItemGroup Condition="'$(RootHotChocolate)' == 'true'">
+    <TrimmerRootAssembly Include="HotChocolate.Types" />
+    <TrimmerRootAssembly Include="HotChocolate.CostAnalysis" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="HotChocolate.AspNetCore" />
+    <PackageReference Include="Autofac.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Only a published build uses the compiled model (UseModel under COMPILED_MODEL). -->
+    <Compile Remove="CompiledModels/ProbeShopContextAssemblyAttributes.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+  </ItemGroup>
+</Project>
