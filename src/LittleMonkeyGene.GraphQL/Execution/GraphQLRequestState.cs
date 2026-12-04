@@ -150,19 +150,6 @@ internal sealed class GraphQLRequestState
     }
 
     /// <summary>
-    /// Gives the caller of the request as the caller of <typeparamref name="TContext"/>.
-    /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-    /// <param name="path">The path of the field that needs the caller, which a failure's error carries.</param>
-    /// <returns>The caller.</returns>
-    /// <exception cref="GraphQLException">The host's caller values callback failed, as for <see cref="Caller"/>.</exception>
-    /// <exception cref="InvalidOperationException">The request's caller is for another context.</exception>
-    internal ApiCaller<TContext> CallerFor<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(Path path)
-        where TContext : DbContext
-        => Caller(path) as ApiCaller<TContext>
-            ?? throw new InvalidOperationException($"The GraphQL request's caller is not a caller of {typeof(TContext).Name}.");
-
-    /// <summary>
     /// Counts a root field of the adapter, refusing it before it does any work when the request already has
     /// <paramref name="max"/> of them. Safe for root fields that run in parallel.
     /// </summary>
