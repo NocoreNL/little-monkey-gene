@@ -248,11 +248,11 @@ public abstract class NestingTests : HostScenarios
             }
             else
             {
-                // One after another: a and b fill four, c does not fit after its load, d fills the fifth, and e is
-                // refused before it loads.
-                answered.Should().BeEquivalentTo(["a", "b", "d"], $"request {request} starts with the whole cap");
-                refused.Should().BeEquivalentTo(["c", "e"]);
-                (host.Commands.Count - before).Should().Be(4, "e is refused before it runs a query");
+                // One after another: a and b fill four, c does not fit after its load and exhausts the cap, so d and e
+                // are refused before they load.
+                answered.Should().BeEquivalentTo(["a", "b"], $"request {request} starts with the whole cap");
+                refused.Should().BeEquivalentTo(["c", "d", "e"]);
+                (host.Commands.Count - before).Should().Be(3, "d and e are refused before they run a query");
             }
 
             Nodes(response.Data, answered.First(f => f != "d")).Should().HaveCount(2);

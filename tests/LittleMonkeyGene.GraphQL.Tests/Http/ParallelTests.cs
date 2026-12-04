@@ -92,6 +92,35 @@ public sealed class ParallelTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_a_field_is_refused_over_the_request_cap_no_further_field_loads(bool factory)
+    {
+        var probe = new OverlapProbe();
+
+        // One operation at a time with a factory too, so that the fields reserve in order.
+        await using var host = await StartAsync(probe, factory, o =>
+        {
+            o.PageSize = 5;
+            o.MaxEntitiesPerField = 5;
+            o.MaxEntitiesPerRequest = 5;
+            o.MaxConcurrentOperations = 1;
+        });
+
+        // a takes one of five; b reserves the four left, loads five (the hammer and the saw with their three stock
+        // levels), does not fit and exhausts the cap; c and d, one entity each, would fit what b did not use but are
+        // refused before they load.
+        var response = await host.Client(tenant: "1").QueryAsync(
+            "{ a: product(id: 1) { name } b: products { nodes { name stockLevels { quantity } } } c: product(id: 1) { name } d: product(id: 2) { name } }",
+            cancellationToken: Ct);
+
+        response.Data.GetProperty("a").GetProperty("name").GetString().Should().Be("Hammer");
+        response.ErrorCodes.Should().Equal("INVALID_ARGUMENT", "INVALID_ARGUMENT", "INVALID_ARGUMENT");
+        response.ErrorList.Select(e => e.GetProperty("path")[0].GetString()).Should().BeEquivalentTo(["b", "c", "d"]);
+        probe.Calls.Should().Be(2, "only a and b loaded; after b's refusal nothing loads");
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(4)]

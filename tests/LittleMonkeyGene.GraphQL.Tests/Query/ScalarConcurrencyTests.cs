@@ -62,7 +62,9 @@ public sealed class ScalarConcurrencyTests
 
         using var start = new Barrier(Tasks);
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
-        var workers = Enumerable.Range(0, Tasks).Select(t => Task.Run(
+
+        // Dedicated threads: every worker blocks on the barrier, which would starve a small thread pool.
+        var workers = Enumerable.Range(0, Tasks).Select(t => Task.Factory.StartNew(
             () =>
             {
                 start.SignalAndWait(TestContext.Current.CancellationToken);
@@ -81,7 +83,9 @@ public sealed class ScalarConcurrencyTests
                     }
                 }
             },
-            TestContext.Current.CancellationToken));
+            TestContext.Current.CancellationToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default));
 
         await Task.WhenAll(workers);
 

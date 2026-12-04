@@ -86,12 +86,14 @@ internal static class ReadResolvers
                         selection,
                         take,
                         context.RequestAborted).ConfigureAwait(false);
+                    IReadOnlyList<object> extra = [];
                     if (loaded.IsSuccess)
                     {
                         nodes = loaded.Value.Count > size ? [.. loaded.Value.Take(size)] : loaded.Value;
+                        extra = loaded.Value.Count > size ? [.. loaded.Value.Skip(size)] : [];
                     }
 
-                    return (loaded, nodes);
+                    return (loaded, nodes, extra);
                 }),
                 context.RequestAborted).ConfigureAwait(false);
             if (!result.IsSuccess)
@@ -171,7 +173,7 @@ internal static class ReadResolvers
             {
                 var found = await entity.Set.FindAsync(caller, key, selection, context.RequestAborted).ConfigureAwait(false);
                 IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
-                return (found, items);
+                return (found, items, (IReadOnlyList<object>)[]);
             }),
             context.RequestAborted).ConfigureAwait(false);
         return result.IsSuccess
@@ -256,9 +258,12 @@ internal static class ReadResolvers
 
     /// <summary>
     /// Runs a field's load within the request's cap: reserves <paramref name="wanted"/> entities of it (or what is
-    /// left) before the load, refusing the field when nothing is left, and after a successful load charges what the
-    /// field answers, at every level, against the field's cap and the reservation, giving back what it did not use.
-    /// A failed or refused load gives the whole reservation back.
+    /// left) before the load, refusing the field when nothing is left. After a successful load it checks what the
+    /// field answers, at every level, against the field's cap, and charges what the field loaded (the answered
+    /// entities and the look-ahead row of a page with its nested entities) against the reservation, giving back what
+    /// it did not use. A field whose load does not fit what is left of the request's cap exhausts it, so that every
+    /// later root field of the request is refused before it loads. A failed load, or one refused by the field's cap,
+    /// gives the whole reservation back.
     /// </summary>
     /// <typeparam name="TResult">The type of the load's result.</typeparam>
     /// <param name="state">The request's state.</param>
@@ -266,7 +271,10 @@ internal static class ReadResolvers
     /// <param name="selection">What the field loads of each entity.</param>
     /// <param name="options">The schema's options.</param>
     /// <param name="wanted">The entities to reserve: one more than a page, or one.</param>
-    /// <param name="load">Loads, giving the result and the entities the field answers (none when it failed).</param>
+    /// <param name="load">
+    /// Loads, giving the result, the entities the field answers (none when it failed) and those it loaded beyond them
+    /// (the look-ahead row of a page).
+    /// </param>
     /// <returns>The load's result.</returns>
     /// <exception cref="GraphQLBadRequestException">A cap was reached.</exception>
     private static async Task<TResult> LoadWithinCapAsync<TResult>(
@@ -275,18 +283,23 @@ internal static class ReadResolvers
         EntitySelection selection,
         GraphQLOptions options,
         int wanted,
-        Func<Task<(TResult Result, IReadOnlyList<object> Answered)>> load)
+        Func<Task<(TResult Result, IReadOnlyList<object> Answered, IReadOnlyList<object> Extra)>> load)
     {
         var reserved = state.Reserve(wanted, options.MaxEntitiesPerRequest);
         var charged = false;
         try
         {
-            var (result, answered) = await load().ConfigureAwait(false);
-            if (answered.Count > 0)
+            var (result, answered, extra) = await load().ConfigureAwait(false);
+            if (answered.Count + extra.Count > 0)
             {
-                var count = CheckEntityCount(entity, selection, answered, options.MaxEntitiesPerField);
-                state.Charge(reserved, count, options.MaxEntitiesPerRequest);
+                // The field's cap applies to what it answers; the request's to everything it loaded.
+                var count = CheckEntityCount(entity, selection, answered, options.MaxEntitiesPerField)
+                    + CheckEntityCount(entity, selection, extra, int.MaxValue);
+
+                // Charge settles the reservation, or, when the load does not fit, exhausts the request's cap: either
+                // way the reservation is used up and is not given back.
                 charged = true;
+                state.Charge(reserved, count, options.MaxEntitiesPerRequest);
             }
 
             return result;

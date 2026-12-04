@@ -28,23 +28,39 @@ public sealed class GraphQLOptions
     public int MaxEntitiesPerField { get; set; } = 10_000;
 
     /// <summary>
-    /// Gets or sets the most entities one request may answer across all of the adapter's root fields, aliases and
-    /// mutation payloads included. The budget is reserved before a field loads: a root list field reserves one more
-    /// than its page (or what is left, when less is left), a lookup and a mutation payload's re-read reserve one, and
-    /// a field is refused with <c>INVALID_ARGUMENT</c> before it loads when nothing is left. After the load the field
-    /// is charged what it answered, its nested lists included, and gives back the rest of its reservation; when that
-    /// does not fit what is left, the field is refused after its load (a mutation payload's entity is then null, the
-    /// mutation field is not). Root fields that run side by side therefore cannot all load past the budget; how many
-    /// run at once is bounded by <see cref="MaxConcurrentOperations"/>, and how many there may be by
-    /// <see cref="MaxRootFieldsPerRequest"/>. The default is 50 000; it may not be less than
-    /// <see cref="MaxEntitiesPerField"/>.
+    /// Gets or sets the most entities one request may load across all of the adapter's root fields, aliases and
+    /// mutation payloads included. The default is 50 000; it may not be less than <see cref="MaxEntitiesPerField"/>.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Before a field loads it reserves part of the budget: a root list field one more than its page (or what is left,
+    /// when less is left), a lookup and a mutation payload's re-read one. A field is refused with
+    /// <c>INVALID_ARGUMENT</c> before it loads when nothing is left. After the load the field is charged everything it
+    /// loaded, its nested lists and the look-ahead row of a page included, and gives back the rest of its reservation.
+    /// </para>
+    /// <para>
+    /// What this bounds: the top level of every field is reserved before it loads, but nested lists are only counted
+    /// after it. One field may therefore load past the budget (up to <see cref="MaxEntitiesPerField"/> and the look-ahead
+    /// row's nested entities); it is then refused (a mutation payload's entity is null, the mutation field is not), the
+    /// budget counts as used up, and every later root field of the request is refused before it loads. So a request
+    /// loads at most this many entities plus what one field loads; with a context factory, the fields already loading
+    /// side by side at that moment may each overrun the same way, so at most this many plus
+    /// <see cref="MaxConcurrentOperations"/> fields' loads.
+    /// </para>
+    /// <para>
+    /// The reservation is cautious: a list field holds one more than its page while it loads, so with a small budget,
+    /// fields running side by side (with a context factory) can be refused although what they would have loaded fits.
+    /// How many run at once is bounded by <see cref="MaxConcurrentOperations"/>, and how many there may be by
+    /// <see cref="MaxRootFieldsPerRequest"/>.
+    /// </para>
+    /// </remarks>
     public int MaxEntitiesPerRequest { get; set; } = 50_000;
 
     /// <summary>
     /// Gets or sets the most root fields of the adapter one request may have, aliases and mutations included; the
     /// fields beyond it are refused with <c>INVALID_ARGUMENT</c> before they do any work. The host's own fields do not
-    /// count. The default is 32.
+    /// count. Query root fields run side by side, so which of them are refused depends on the order in which Hot
+    /// Chocolate starts them, not on their order in the document. The default is 32.
     /// </summary>
     public int MaxRootFieldsPerRequest { get; set; } = 32;
 

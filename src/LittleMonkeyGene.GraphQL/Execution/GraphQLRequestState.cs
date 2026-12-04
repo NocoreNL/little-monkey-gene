@@ -40,6 +40,9 @@ internal sealed class GraphQLRequestState
     // The adapter's root fields the request has started, changed atomically for the same reason.
     private int _rootFields;
 
+    // Set once a field's load did not fit what was left of the cap: no later field may reserve.
+    private volatile bool _exhausted;
+
     private GraphQLRequestState(
         ClaimsPrincipal user,
         IApiCaller? caller,
@@ -177,7 +180,8 @@ internal sealed class GraphQLRequestState
     /// <summary>
     /// Reserves entities of the request's cap before a field loads: <paramref name="wanted"/>, or what is left of the
     /// cap when less is left. Safe for fields that run in parallel. The reservation is settled with
-    /// <see cref="Charge"/> or given back with <see cref="Release"/>.
+    /// <see cref="Charge"/> or given back with <see cref="Release"/>. Once a load has not fit (see <see cref="Charge"/>)
+    /// nothing more can be reserved.
     /// </summary>
     /// <param name="wanted">The entities the field means to load at its top level: one more than a page, or one.</param>
     /// <param name="max">The request's cap, <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.</param>
@@ -186,6 +190,11 @@ internal sealed class GraphQLRequestState
     internal int Reserve(int wanted, int max)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wanted);
+        if (_exhausted)
+        {
+            throw new GraphQLBadRequestException(RequestCapMessage(max));
+        }
+
         var current = Volatile.Read(ref _entities);
         while (true)
         {
@@ -206,13 +215,14 @@ internal sealed class GraphQLRequestState
     }
 
     /// <summary>
-    /// Settles a reservation with the entities the field answered, at every level: gives back what it reserved and
-    /// did not use, or takes the difference from what is left of the cap. When the difference does not fit, nothing
-    /// changes and the field is refused; the caller then gives the reservation back with <see cref="Release"/>. Safe
-    /// for fields that run in parallel.
+    /// Settles a reservation with the entities the field loaded, at every level: gives back what it reserved and did
+    /// not use, or takes the difference from what is left of the cap. When the difference does not fit, the field is
+    /// refused and the request's cap is exhausted: the reservation is kept and no later field of the request can
+    /// reserve, so one field may load past the cap, but none after it loads at all. Either way the reservation is
+    /// used up; it must not be given back with <see cref="Release"/>. Safe for fields that run in parallel.
     /// </summary>
     /// <param name="reserved">The entities <see cref="Reserve"/> gave the field.</param>
-    /// <param name="count">The entities the field answered, at every level.</param>
+    /// <param name="count">The entities the field loaded, at every level.</param>
     /// <param name="max">The request's cap, <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.</param>
     /// <exception cref="GraphQLBadRequestException">The entities do not fit what is left of the cap.</exception>
     internal void Charge(int reserved, int count, int max)
@@ -229,6 +239,7 @@ internal sealed class GraphQLRequestState
         {
             if (extra > max - current)
             {
+                _exhausted = true;
                 throw new GraphQLBadRequestException(RequestCapMessage(max));
             }
 
