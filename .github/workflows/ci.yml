@@ -476,11 +476,31 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
+      # The GraphQL package pulls in ChilliCream.Nitro.App, which is not MIT; its licence is decided before the first
+      # nuget.org release of LittleMonkeyGene.GraphQL. Until the repository variable GRAPHQL_NUGET_RELEASE is 'true',
+      # the GraphQL packages are left out of nuget.org (GitHub Packages still gets them, as do the previews from main).
+      - name: Choose the packages for nuget.org
+        env:
+          GRAPHQL_NUGET_RELEASE: ${{ vars.GRAPHQL_NUGET_RELEASE }}
+        run: |
+          shopt -s nullglob
+          mkdir -p nuget-org
+          for package in packages/*.nupkg packages/*.snupkg; do
+            name="$(basename "$package")"
+            if [[ "$name" == LittleMonkeyGene.GraphQL* && "${GRAPHQL_NUGET_RELEASE}" != "true" ]]; then
+              echo "::notice title=GraphQL package not released to nuget.org::Skipping ${name}: the repository variable GRAPHQL_NUGET_RELEASE is not 'true' (the Nitro licence decision is pending; see docs/release-process.md)."
+              continue
+            fi
+            cp "$package" nuget-org/
+          done
+          echo "Packages for nuget.org:"
+          ls -1 nuget-org
+
       - name: Push to nuget.org
         env:
           NUGET_ORG_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: >
-          dotnet nuget push "packages/*.nupkg"
+          dotnet nuget push "nuget-org/*.nupkg"
           --source https://api.nuget.org/v3/index.json
           --api-key "${NUGET_ORG_KEY}"
           --skip-duplicate

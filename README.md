@@ -53,6 +53,8 @@ The GraphQL adapter (`LittleMonkeyGene.GraphQL`) builds on Hot Chocolate's `HotC
 
 Hot Chocolate plans to make Nitro optional in version 17 ([ChilliCream/graphql-platform#9687](https://github.com/ChilliCream/graphql-platform/issues/9687)). We will move to it when it ships. The OData adapter and the core package are not affected.
 
+The licence decision is revisited before the GraphQL package's first nuget.org release; until then a release publishes it to GitHub Packages only (see [the release process](docs/release-process.md#the-graphql-package-and-nugetorg)).
+
 ## Releases
 
 Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`.
