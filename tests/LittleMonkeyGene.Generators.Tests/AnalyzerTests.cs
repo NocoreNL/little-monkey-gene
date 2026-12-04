@@ -17,6 +17,9 @@ public class AnalyzerTests
     private const string BaseContext = "public record Base(int Id); public sealed record Derived(int Id) : Base(Id); "
         + "public sealed class TenantContext : ICallerContext<Base> { public ValueTask Apply(Base value, System.Threading.CancellationToken cancellationToken) => default; }";
 
+    private const string AnimalsOnly = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Dog : Animal { } "
+        + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Animal> Animals => Set<Animal>(); } }";
+
     [Fact]
     public async Task Clean_shop_has_no_diagnostics()
     {
@@ -31,6 +34,22 @@ public class AnalyzerTests
         var diagnostics = await Analyze(Model, "namespace Shop { public class Other { } public class Stray : IFilter<Other> { public Expression<Func<Other, bool>> Filter(ReadContext context) => o => true; } }");
 
         diagnostics.Should().Equal(["LMG001:Stray"]);
+    }
+
+    [Fact]
+    public async Task LMG001_is_silent_for_a_filter_on_a_type_derived_from_an_entity()
+    {
+        var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogFilter : IFilter<Dog> { public Expression<Func<Dog, bool>> Filter(ReadContext context) => d => true; } }");
+
+        diagnostics.Should().NotContain(d => d.StartsWith("LMG001", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LMG001_reports_a_step_on_a_type_derived_from_an_entity()
+    {
+        var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
+
+        diagnostics.Should().ContainSingle(d => d.StartsWith("LMG001", StringComparison.Ordinal));
     }
 
     [Fact]

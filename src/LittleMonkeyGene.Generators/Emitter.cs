@@ -179,6 +179,9 @@ internal static class Emitter
                 return $".BaseFilter<{implementation.Argument}, {hook.Type}>()";
             case HookKind.AsyncFilter when entity.BaseTypes.Contains(implementation.Argument):
                 return $".BaseAsyncFilter<{implementation.Argument}, {hook.Type}>()";
+
+            // A filter on a type derived from an entity is wired; HookClassAnalyzer.AnalyzeEntities
+            // accepts the same hooks for LMG001, so change the two rule sets together.
             case HookKind.Filter when implementation.ArgumentBaseClasses.Contains(entity.Type):
                 return $".DerivedFilter<{implementation.Argument}, {hook.Type}>()";
             case HookKind.AsyncFilter when implementation.ArgumentBaseClasses.Contains(entity.Type):

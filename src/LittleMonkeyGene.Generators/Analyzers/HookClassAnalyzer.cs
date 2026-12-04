@@ -207,6 +207,13 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
+                // A filter on a type derived from an entity is wired by the generator; this mirrors
+                // Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), so change the two rule sets together.
+                if (!isBase && kind is (HookKind.Filter or HookKind.AsyncFilter) && DerivesFromEntity(argument, entities))
+                {
+                    continue;
+                }
+
                 if (!isBase)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -226,5 +233,18 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 }
             }
         }
+    }
+
+    private static bool DerivesFromEntity(ITypeSymbol argument, HashSet<ITypeSymbol> entities)
+    {
+        for (var current = argument.BaseType; current is not null; current = current.BaseType)
+        {
+            if (entities.Contains(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
