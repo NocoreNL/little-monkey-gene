@@ -138,6 +138,13 @@ public sealed class TenantCheck(CurrentTenant tenant) : IValidate<Product>
 /// up with the same conditions as the read filters on <see cref="Product"/> (<see cref="TenantFilter"/> and
 /// <see cref="RetiredHiddenFilter"/>), so a hidden product and a missing one are refused alike.
 /// </summary>
+/// <remarks>
+/// The conditions are a hand-written copy of those filters and must mirror them: a change to
+/// <see cref="TenantFilter"/> or <see cref="RetiredHiddenFilter"/>, or a new read filter on <see cref="Product"/>, must
+/// be made here too. Hooks get no request-scoped caller to read through, by design, so the check cannot ask the API
+/// what the caller sees. A test holds the copy to the filters: for every seeded product and both tenants, this check
+/// accepts exactly the products the in-process API shows.
+/// </remarks>
 /// <param name="tenant">The scope's tenant.</param>
 public sealed class StockLevelProductCheck(CurrentTenant tenant) : IValidate<StockLevel>
 {
@@ -146,6 +153,8 @@ public sealed class StockLevelProductCheck(CurrentTenant tenant) : IValidate<Sto
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(context);
+
+        // Mirrors TenantFilter (p.TenantId == tenant.Id) and RetiredHiddenFilter (p.Status != Retired); keep in step.
         var visible = await context.Set<Product>().AnyAsync(
             p => p.Id == item.ProductId && p.TenantId == tenant.Id && p.Status != ProductStatus.Retired,
             context.CancellationToken);
