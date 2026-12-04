@@ -393,7 +393,7 @@ public sealed class FilterTranslatorTests
     [MemberData(nameof(PrimitiveLiterals), DisableDiscoveryEnumeration = true)]
     public void Primitive_literals_are_closure_reads(EdmPrimitiveTypeKind kind, bool nullable, object? value, Type type)
     {
-        var literal = Literals.ForPrimitive(value, EdmCoreModel.Instance.GetPrimitive(kind, nullable));
+        var literal = ODataLiterals.ForPrimitive(value, EdmCoreModel.Instance.GetPrimitive(kind, nullable));
 
         literal.Type.Should().Be(type);
         literal.Should().BeAssignableTo<MemberExpression>().Which.Expression.Should().BeOfType<ConstantExpression>();
@@ -407,7 +407,7 @@ public sealed class FilterTranslatorTests
     [InlineData(EdmPrimitiveTypeKind.Stream, "x")]
     public void Primitive_literal_that_does_not_fit_is_refused(EdmPrimitiveTypeKind kind, object? value)
     {
-        var act = () => Literals.ForPrimitive(value, EdmCoreModel.Instance.GetPrimitive(kind, isNullable: false));
+        var act = () => ODataLiterals.ForPrimitive(value, EdmCoreModel.Instance.GetPrimitive(kind, isNullable: false));
 
         act.Should().Throw<ODataTranslationException>();
     }

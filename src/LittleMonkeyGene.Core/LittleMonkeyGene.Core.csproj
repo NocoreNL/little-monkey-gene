@@ -14,6 +14,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LittleMonkeyGene.Core.Tests" />
+    <InternalsVisibleTo Include="LittleMonkeyGene.GraphQL" />
+    <InternalsVisibleTo Include="LittleMonkeyGene.GraphQL.Tests" />
     <InternalsVisibleTo Include="LittleMonkeyGene.OData" />
     <InternalsVisibleTo Include="LittleMonkeyGene.OData.Tests" />
   </ItemGroup>
