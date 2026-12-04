@@ -13,15 +13,43 @@ namespace LittleMonkeyGene;
 /// so a lambda the guard refuses still throws before any hook runs.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-/// <param name="scopes">Creates the scope of each operation; from the root provider, so no scoped service is inherited.</param>
-/// <param name="model">The hook table.</param>
-internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(IServiceScopeFactory scopes, ApiModel model)
+/// <remarks>
+/// A runner built with a request's service provider instead runs every operation in that scope, which it does not
+/// dispose, so that caller context classes fill the state the rest of the request sees.
+/// </remarks>
+internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
     where TContext : DbContext
 {
+    private readonly IServiceScopeFactory? _scopes;
+    private readonly IServiceProvider? _requestServices;
+    private readonly ApiModel _model;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OperationRunner{TContext}"/> class that creates a new scope for each operation.
+    /// </summary>
+    /// <param name="scopes">Creates the scope of each operation; from the root provider, so no scoped service is inherited.</param>
+    /// <param name="model">The hook table.</param>
+    internal OperationRunner(IServiceScopeFactory scopes, ApiModel model)
+    {
+        _scopes = scopes;
+        _model = model;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OperationRunner{TContext}"/> class that runs every operation in the current request's scope.
+    /// </summary>
+    /// <param name="requestServices">The request's service provider; the runner never disposes its scope.</param>
+    /// <param name="model">The hook table.</param>
+    internal OperationRunner(IServiceProvider requestServices, ApiModel model)
+    {
+        _requestServices = requestServices;
+        _model = model;
+    }
+
     /// <summary>
     /// Gets the hook table.
     /// </summary>
-    internal ApiModel Model => model;
+    internal ApiModel Model => _model;
 
     /// <summary>
     /// Runs one operation.
@@ -44,36 +72,57 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken)
     {
-        var scope = scopes.CreateAsyncScope();
+        if (_requestServices is not null)
+        {
+            return await RunInScopeAsync(_requestServices, user, values, analyse, execute, cancellationToken).ConfigureAwait(false);
+        }
+
+        var scope = _scopes!.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
-            var services = scope.ServiceProvider;
-            await ApplyCallerContextsAsync(services, user, values, cancellationToken).ConfigureAwait(false);
-            var factory = services.GetService<IDbContextFactory<TContext>>();
-            var db = factory is null
-                ? services.GetRequiredService<TContext>()
-                : await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                var operation = new OperationScope(services, db, user);
-                var session = new GuardSession(model, operation);
-                if (analyse(model, session) is { } missing)
-                {
-                    return ApiResult<TResult>.Failure(missing);
-                }
+            return await RunInScopeAsync(scope.ServiceProvider, user, values, analyse, execute, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
-                var denied = await session.PrepareAsync(cancellationToken).ConfigureAwait(false);
-                return denied is not null
-                    ? ApiResult<TResult>.Failure(denied)
-                    : ApiResult<TResult>.Success(await execute(model, operation, session, cancellationToken).ConfigureAwait(false));
-            }
-            finally
+    private async Task<ApiResult<TResult>> RunInScopeAsync<TResult>(
+        IServiceProvider services,
+        ClaimsPrincipal user,
+        IReadOnlyList<(Type Type, object Value)> values,
+        Func<ApiModel, GuardSession, Problem?> analyse,
+        Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
+        CancellationToken cancellationToken)
+    {
+        await ApplyCallerContextsAsync(services, user, values, cancellationToken).ConfigureAwait(false);
+        var factory = services.GetService<IDbContextFactory<TContext>>();
+        var db = factory is null
+            ? services.GetRequiredService<TContext>()
+            : await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (factory is null && _requestServices is not null)
             {
-                // A context from the factory belongs to the operation; one from the scope is disposed with it.
-                if (factory is not null)
-                {
-                    await db.DisposeAsync().ConfigureAwait(false);
-                }
+                // The request's context outlives one operation; none may see what an earlier one tracked.
+                db.ChangeTracker.Clear();
+            }
+
+            var operation = new OperationScope(services, db, user);
+            var session = new GuardSession(_model, operation);
+            if (analyse(_model, session) is { } missing)
+            {
+                return ApiResult<TResult>.Failure(missing);
+            }
+
+            var denied = await session.PrepareAsync(cancellationToken).ConfigureAwait(false);
+            return denied is not null
+                ? ApiResult<TResult>.Failure(denied)
+                : ApiResult<TResult>.Success(await execute(_model, operation, session, cancellationToken).ConfigureAwait(false));
+        }
+        finally
+        {
+            // A context from the factory belongs to the operation; one from the scope is disposed with it.
+            if (factory is not null)
+            {
+                await db.DisposeAsync().ConfigureAwait(false);
             }
         }
     }
@@ -86,10 +135,10 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     {
         // The classes for the user first, then those for each value in chain order. The whole plan is checked before
         // any class runs, so a caller mistake leaves nothing half applied.
-        var plan = model.FindCallerContexts(typeof(ClaimsPrincipal)).Select(r => (Registration: r, Value: (object)user)).ToList();
+        var plan = _model.FindCallerContexts(typeof(ClaimsPrincipal)).Select(r => (Registration: r, Value: (object)user)).ToList();
         foreach (var (type, value) in values)
         {
-            var registrations = model.FindCallerContexts(type);
+            var registrations = _model.FindCallerContexts(type);
             if (registrations.Count == 0)
             {
                 throw new InvalidOperationException(
@@ -101,7 +150,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
 
         // Required is per class: one application through any of its value types satisfies it.
         var applied = plan.Select(p => p.Registration.ClassType).ToHashSet();
-        var missing = model.CallerContexts
+        var missing = _model.CallerContexts
             .Where(r => !r.Optional && !applied.Contains(r.ClassType))
             .GroupBy(r => r.ClassType)
             .Select(g => $"{g.Key.FullName} (pass {string.Join(" or ", g.Select(r => r.ValueType.Name))})")
