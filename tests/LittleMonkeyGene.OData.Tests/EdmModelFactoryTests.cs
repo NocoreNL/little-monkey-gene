@@ -66,20 +66,33 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
-    public void Owned_reference_becomes_a_complex_type()
+    public void Owned_reference_is_left_out_with_a_warning()
     {
         var schema = Build(ModelOf.Build<SupplierContext>(), SupplierOData.Sets);
 
-        var address = schema.Model.FindDeclaredEntitySet("Suppliers").EntityType.FindProperty("Address");
-        address.Should().NotBeNull();
-        address.Type.IsComplex().Should().BeTrue();
-        var complex = (IEdmComplexType)address.Type.Definition;
-        complex.Name.Should().Be("Address");
-        complex.DeclaredProperties.Select(p => p.Name).Should().BeEquivalentTo("Street", "City");
-        complex.FindProperty("City").Type.IsNullable.Should().BeTrue();
-        complex.FindProperty("Street").Type.IsNullable.Should().BeFalse();
-        schema.Warnings.Should().BeEmpty();
+        schema.Model.FindDeclaredEntitySet("Suppliers").EntityType.FindProperty("Address").Should().BeNull();
+        schema.Model.SchemaElements.OfType<IEdmComplexType>().Should().BeEmpty();
+        schema.Warnings.Should().ContainSingle().Which.Should().Contain("Address");
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Exposed_descriptors_are_those_in_the_model()
+    {
+        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
+        var links = (ODataEntitySet<Link>)LinkOData.Sets[0];
+        var ignored = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
+        var unsupported = Build(ModelOf.Build<LinkContext>(), LinkOData.Sets);
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var products = (ODataEntitySet<Product>)ShopOData.Sets[1];
+
+        ignored.ExposedProperties(notes).Select(p => p.Name).Should().Equal("Id");
+        ignored.IsExposed(notes, "Text").Should().BeFalse();
+        unsupported.ExposedProperties(links).Select(p => p.Name).Should().Equal("Id");
+        unsupported.IsExposed(links, "Target").Should().BeFalse();
+        shop.IsExposed(products, "Price").Should().BeTrue();
+        shop.ExposedNavigations(products).Select(n => n.Name).Should().Equal("Category");
+        shop.IsExposed(notes, "Id").Should().BeFalse();
     }
 
     [Fact]
@@ -107,6 +120,7 @@ public sealed class EdmModelFactoryTests
     {
         var schema = Build(ModelOf.Build<PhoneBookContext>(), SupplierOData.Sets);
 
+        schema.IsExposed(SupplierOData.Sets[0], "Phones").Should().BeFalse();
         schema.Model.FindDeclaredEntitySet("Suppliers").EntityType.FindProperty("Phones").Should().BeNull();
         schema.Warnings.Should().ContainSingle().Which.Should().Contain("Phones");
     }

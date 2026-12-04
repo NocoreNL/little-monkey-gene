@@ -113,5 +113,44 @@ public sealed class DescriptorTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*Id*");
     }
 
+    [Fact]
+    public void Integer_out_of_range_of_the_enum_underlying_type_is_refused()
+    {
+        var size = new ODataProperty<Gadget, Size>("Size", g => g.Size, g => g.Size, null);
+
+        Expression.Lambda<Func<Size>>(size.Literal(1L)).Compile()().Should().Be(Size.Large);
+        var act = () => size.Literal(257L);
+        act.Should().Throw<ODataTranslationException>().WithMessage("*Size*");
+    }
+
+    [Fact]
+    public void Finite_value_too_large_for_a_float_is_refused()
+    {
+        var weight = new ODataProperty<Gadget, float>("Weight", g => g.Weight, g => g.Weight, null);
+
+        Expression.Lambda<Func<float>>(weight.Literal(2.5)).Compile()().Should().Be(2.5f);
+        var act = () => weight.Literal(1e300);
+        act.Should().Throw<ODataTranslationException>().WithMessage("*Weight*");
+    }
+
+    [Fact]
+    public void Message_names_the_underlying_type_of_a_nullable_property()
+    {
+        var act = () => Property("Stock").Literal("many");
+
+        act.Should().Throw<ODataTranslationException>().WithMessage("*Stock*Int32 (nullable)*");
+    }
+
+    [Fact]
+    public void Order_refuses_a_path_that_does_not_lead_to_the_declaring_type()
+    {
+        var query = new ApiQuery<Category>(null!, null!);
+        Expression<Func<Category, Category>> wrongTarget = c => c;
+
+        var act = () => Property("Price").Order(query, wrongTarget, descending: false, then: false);
+
+        act.Should().Throw<ArgumentException>().WithMessage("*Price*Category*Product*");
+    }
+
     private static ODataProperty<Product> Property(string name) => Products.Properties.Single(p => p.Name == name);
 }

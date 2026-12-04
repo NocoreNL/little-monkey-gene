@@ -7,8 +7,8 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Builds the EDM model from EF Core's <see cref="IModel"/> and the generated entity set descriptors. The EF model
-/// decides the shape (keys, owned types, ignored properties); the descriptors supply the typed access, and whatever
-/// has no descriptor or no EDM equivalent is left out with a warning.
+/// decides the shape (keys, ignored properties); the descriptors supply the typed access, and whatever has no
+/// descriptor or no EDM equivalent, owned types included, is left out with a warning.
 /// </summary>
 internal sealed class EdmModelFactory
 {
@@ -19,7 +19,7 @@ internal sealed class EdmModelFactory
     private readonly string _namespace;
     private readonly EdmTypes _types;
     private readonly List<string> _warnings = [];
-    private readonly Dictionary<Type, EdmComplexType> _complexTypes = [];
+    private readonly Dictionary<string, HashSet<string>> _exposed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _typeNames = new(StringComparer.Ordinal);
 
     private EdmModelFactory(string schemaNamespace)
@@ -101,7 +101,7 @@ internal sealed class EdmModelFactory
         if (descriptorType != modelType)
         {
             throw new InvalidOperationException(
-                $"The descriptor of '{member}' of entity type {entity} has type {descriptorType.Name}, but the EF Core model maps it as {modelType.Name}.");
+                $"The descriptor of '{member}' of entity type {entity} has type {TypeNames.Of(descriptorType)}, but the EF Core model maps it as {TypeNames.Of(modelType)}.");
         }
     }
 
@@ -146,7 +146,7 @@ internal sealed class EdmModelFactory
         }
 
         WarnAboutTypesWithoutSet(model, sets);
-        return new ODataSchema(_edm, [.. exposed.Select(e => e.Set)], [.. _warnings]);
+        return new ODataSchema(_edm, [.. exposed.Select(e => e.Set)], _exposed, [.. _warnings]);
     }
 
     private void AddProperties(ODataEntitySet set, IEntityType entityType, IKey key, EdmEntityType edmType)
@@ -181,94 +181,30 @@ internal sealed class EdmModelFactory
                 if (isKey)
                 {
                     throw new InvalidOperationException(
-                        $"The key of entity type {entity} includes property '{property.Name}' of type {property.ClrType.Name}, which has no EDM type.");
+                        $"The key of entity type {entity} includes property '{property.Name}' of type {TypeNames.Of(property.ClrType)}, which has no EDM type.");
                 }
 
-                Warn($"Property '{property.Name}' of entity type {entity} has type {property.ClrType.Name}, which has no EDM type; it is left out.");
+                Warn($"Property '{property.Name}' of entity type {entity} has type {TypeNames.Of(property.ClrType)}, which has no EDM type; it is left out.");
                 continue;
             }
 
             structural[property.Name] = edmType.AddStructuralProperty(property.Name, type);
+            Expose(set, property.Name);
         }
 
         edmType.AddKeys(key.Properties.Select(p => structural[p.Name]));
 
+        // Owned types are left out in this version: nothing gives typed access to their members.
         foreach (var navigation in entityType.GetNavigations().Where(IsOwnership))
         {
-            AddOwned(set, entity, navigation, edmType);
+            WarnOwned(entity, navigation);
         }
     }
 
-    private void AddOwned(ODataEntitySet set, string entity, INavigation navigation, EdmEntityType edmType)
-    {
-        if (navigation.IsCollection)
-        {
-            Warn($"Owned collection '{navigation.Name}' of entity type {entity} is not supported; it is left out.");
-            return;
-        }
-
-        if (!set.TryGetPropertyType(navigation.Name, out var descriptorType))
-        {
-            Warn($"Owned reference '{navigation.Name}' of entity type {entity} has no descriptor; it is left out.");
-            return;
-        }
-
-        CheckType(entity, navigation.Name, descriptorType, navigation.ClrType);
-        var complexType = ComplexType(navigation.TargetEntityType);
-        edmType.AddStructuralProperty(
-            navigation.Name,
-            new EdmComplexTypeReference(complexType, isNullable: !navigation.ForeignKey.IsRequiredDependent));
-    }
-
-    private EdmComplexType ComplexType(IEntityType owned)
-    {
-        if (_complexTypes.TryGetValue(owned.ClrType, out var known))
-        {
-            return known;
-        }
-
-        var complexType = new EdmComplexType(_namespace, ReserveName(owned.ClrType));
-        _complexTypes[owned.ClrType] = complexType;
-        _edm.AddElement(complexType);
-
-        var name = owned.ClrType.Name;
-        foreach (var property in owned.GetProperties())
-        {
-            if (property.IsShadowProperty())
-            {
-                // The key an owned type shares with its owner is EF's bookkeeping, not part of the value.
-                if (!property.IsPrimaryKey() && !property.IsForeignKey())
-                {
-                    Warn($"Property '{property.Name}' of owned type {name} is a shadow property; it is left out.");
-                }
-
-                continue;
-            }
-
-            if (_types.Reference(property.ClrType, property.IsNullable) is not { } type)
-            {
-                Warn($"Property '{property.Name}' of owned type {name} has type {property.ClrType.Name}, which has no EDM type; it is left out.");
-                continue;
-            }
-
-            complexType.AddStructuralProperty(property.Name, type);
-        }
-
-        foreach (var navigation in owned.GetNavigations().Where(IsOwnership))
-        {
-            if (navigation.IsCollection)
-            {
-                Warn($"Owned collection '{navigation.Name}' of owned type {name} is not supported; it is left out.");
-                continue;
-            }
-
-            complexType.AddStructuralProperty(
-                navigation.Name,
-                new EdmComplexTypeReference(ComplexType(navigation.TargetEntityType), isNullable: !navigation.ForeignKey.IsRequiredDependent));
-        }
-
-        return complexType;
-    }
+    private void WarnOwned(string entity, INavigation navigation)
+        => Warn(navigation.IsCollection
+            ? $"Owned collection '{navigation.Name}' of entity type {entity} is not supported; it is left out."
+            : $"Owned reference '{navigation.Name}' of entity type {entity} is not supported; it is left out.");
 
     private void AddNavigations(
         ODataEntitySet set,
@@ -307,6 +243,7 @@ internal sealed class EdmModelFactory
                 TargetMultiplicity = Multiplicity(navigation),
             });
             edmSet.AddNavigationTarget(edmNavigation, targetSet);
+            Expose(set, navigation.Name);
         }
     }
 
@@ -331,6 +268,16 @@ internal sealed class EdmModelFactory
             ? clrType.Name
             : throw new InvalidOperationException(
                 $"Two types in the OData model are named {clrType.Name}; EDM type names must be unique within the namespace.");
+
+    private void Expose(ODataEntitySet set, string member)
+    {
+        if (!_exposed.TryGetValue(set.Name, out var members))
+        {
+            _exposed[set.Name] = members = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        members.Add(member);
+    }
 
     private void Warn(string warning) => _warnings.Add(warning);
 }

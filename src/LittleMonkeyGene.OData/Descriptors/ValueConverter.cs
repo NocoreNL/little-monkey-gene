@@ -5,7 +5,8 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Converts a value as the OData library gives it (a parsed literal or a value read from a body) to the CLR type of
-/// the property it belongs to, without losing information.
+/// the property it belongs to, refusing values that do not fit: fractions for integers, out-of-range numbers and
+/// undefined enum members. Floating-point targets may still round to the nearest representable value.
 /// </summary>
 internal static class ValueConverter
 {
@@ -62,7 +63,9 @@ internal static class ValueConverter
         {
             try
             {
-                member = Enum.ToObject(enumType, System.Convert.ToInt64(value, CultureInfo.InvariantCulture));
+                // Range-checked against the underlying type first: Enum.ToObject would silently truncate.
+                var underlying = System.Convert.ChangeType(value, Enum.GetUnderlyingType(enumType), CultureInfo.InvariantCulture);
+                member = Enum.ToObject(enumType, underlying);
             }
             catch (OverflowException)
             {
@@ -90,16 +93,24 @@ internal static class ValueConverter
         {
             var converted = System.Convert.ChangeType(value, target, CultureInfo.InvariantCulture);
 
-            // Refuse a fraction rather than round it.
-            var exact = !IsInteger(converted)
-                || System.Convert.ToDecimal(value, CultureInfo.InvariantCulture) == System.Convert.ToDecimal(converted, CultureInfo.InvariantCulture);
-            return exact ? converted : null;
+            // Refuse a fraction rather than round it, and a finite value that does not fit a floating-point type.
+            var fits = IsInteger(converted)
+                ? System.Convert.ToDecimal(value, CultureInfo.InvariantCulture) == System.Convert.ToDecimal(converted, CultureInfo.InvariantCulture)
+                : IsFinite(converted) || !IsFinite(value);
+            return fits ? converted : null;
         }
         catch (OverflowException)
         {
             return null;
         }
     }
+
+    private static bool IsFinite(object value) => value switch
+    {
+        float f => float.IsFinite(f),
+        double d => double.IsFinite(d),
+        _ => true,
+    };
 
     private static bool IsInteger(object value) => Type.GetTypeCode(value.GetType()) is >= TypeCode.SByte and <= TypeCode.UInt64;
 
