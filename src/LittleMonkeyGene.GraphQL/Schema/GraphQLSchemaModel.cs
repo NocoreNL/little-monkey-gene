@@ -113,6 +113,7 @@ internal sealed class GraphQLSchemaModel
             FilterTypeName = TypeName + "FilterInput";
             ReferenceFilterTypeName = TypeName + "ReferenceFilterInput";
             ListFilterTypeName = TypeName + "ListFilterInput";
+            SortTypeName = TypeName + "SortInput";
             Keys = keys;
             Scalars = scalars;
             InsertInputs = insertInputs;
@@ -173,6 +174,11 @@ internal sealed class GraphQLSchemaModel
         /// (<c>ProductListFilterInput</c>), with <c>some</c>, <c>all</c> and <c>none</c>.
         /// </summary>
         internal string ListFilterTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the input type of an <c>order</c> over the entity type (<c>ProductSortInput</c>).
+        /// </summary>
+        internal string SortTypeName { get; }
 
         /// <summary>
         /// Gets the key properties, in the order of the EF Core key; each is an argument of the lookup field.

@@ -8,10 +8,12 @@ using Microsoft.Extensions.Logging;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Builds the Hot Chocolate types of a schema model: an object type per entity type with its scalar and navigation
-/// fields, a connection and an edge type per entity set, the shared <c>PageInfo</c>, an enum type per CLR enum, the
-/// filter input types of <see cref="FilterInputFactory"/>, and a <c>Query</c> type with a root list field (with
-/// <c>where</c> and <c>first</c>) and a key lookup field per entity set.
+/// Builds the Hot Chocolate types of a schema model: the scalars it uses beyond the specification's, an object type per
+/// entity type with its scalar and navigation fields, a connection (with <c>totalCount</c>) and an edge type (with
+/// <c>cursor</c>) per entity set, the shared <c>PageInfo</c>, an enum type per CLR enum, the filter input types of
+/// <see cref="FilterInputFactory"/>, the sort input types of <see cref="SortInputFactory"/>, and a <c>Query</c> type
+/// with a root list field (with <c>where</c>, <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per
+/// entity set.
 /// </summary>
 /// <remarks>
 /// Root fields are nullable, so that a root field that fails is null on its own instead of nulling every other root
@@ -37,7 +39,9 @@ internal static class GraphQLTypeFactory
             types.Add(EnumType.CreateUnsafe(Enum(model)));
         }
 
+        types.AddRange(GraphQLScalars.Create(schema.Entities.SelectMany(e => e.Scalars).Select(s => s.TypeName)));
         types.AddRange(FilterInputFactory.Create(schema));
+        types.AddRange(SortInputFactory.Create(schema));
         types.Add(ObjectType.CreateUnsafe(PageInfo()));
         var query = new ObjectTypeConfiguration("Query");
         foreach (var entity in schema.Entities)
@@ -57,17 +61,29 @@ internal static class GraphQLTypeFactory
     {
         var field = new ObjectFieldConfiguration(
             entity.ListField,
-            $"The {entity.Set.Name} the caller may see, a page at a time, ordered by key.",
+            $"The {entity.Set.Name} the caller may see, a page at a time, in the order asked for and then by key.",
             TypeReference.Parse(entity.ConnectionTypeName),
             resolver: ReadResolvers.List(schema, entity, logger));
         field.Arguments.Add(new ArgumentConfiguration(
             WhereTranslator.Argument,
             $"Conditions the {entity.Set.Name} must meet; through navigations they see only what the caller may see.",
             TypeReference.Parse(entity.FilterTypeName)));
+        if (SortInputFactory.CanOrder(entity))
+        {
+            field.Arguments.Add(new ArgumentConfiguration(
+                SortInputFactory.Argument,
+                $"The order of the {entity.Set.Name}, by their own properties; the key breaks ties.",
+                TypeReference.Parse($"[{entity.SortTypeName}!]")));
+        }
+
         field.Arguments.Add(new ArgumentConfiguration(
             ReadResolvers.First,
             $"The most entities to return; at most and by default {schema.Options.PageSize}.",
             TypeReference.Parse("Int")));
+        field.Arguments.Add(new ArgumentConfiguration(
+            ReadResolvers.After,
+            "The cursor of the entity after which the page starts, from a page with the same order.",
+            TypeReference.Parse("String")));
         field.Directives.Add(new DirectiveConfiguration(new DirectiveNode(
             "listSize",
             new ArgumentNode("slicingArguments", new ListValueNode(new StringValueNode(ReadResolvers.First))),
@@ -147,6 +163,12 @@ internal static class GraphQLTypeFactory
             "Where the page is among the pages.",
             TypeReference.Parse(GraphQLNames.PageInfo + "!"),
             pureResolver: static ctx => ctx.Parent<ConnectionPage>()));
+        type.Fields.Add(new ObjectFieldConfiguration(
+            ReadResolvers.TotalCount,
+            "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between.",
+            TypeReference.Parse("Int!"),
+            pureResolver: static ctx => ctx.Parent<ConnectionPage>().TotalCount
+                ?? throw new InvalidOperationException("totalCount was not counted.")));
         return type;
     }
 
@@ -158,6 +180,11 @@ internal static class GraphQLTypeFactory
             "The entity.",
             TypeReference.Parse(entity.TypeName + "!"),
             pureResolver: static ctx => ctx.Parent<ConnectionPage.Edge>().Node));
+        type.Fields.Add(new ObjectFieldConfiguration(
+            "cursor",
+            "The cursor of the entity, for the after argument of the next page.",
+            TypeReference.Parse("String!"),
+            pureResolver: static ctx => ctx.Parent<ConnectionPage.Edge>().Cursor));
         return type;
     }
 
@@ -174,6 +201,16 @@ internal static class GraphQLTypeFactory
             "Whether entities come before the page; always false, as pages are only read forwards.",
             TypeReference.Parse("Boolean!"),
             pureResolver: static _ => false));
+        type.Fields.Add(new ObjectFieldConfiguration(
+            "startCursor",
+            "The cursor of the first entity of the page; null when the page is empty.",
+            TypeReference.Parse("String"),
+            pureResolver: static ctx => ctx.Parent<ConnectionPage>().StartCursor));
+        type.Fields.Add(new ObjectFieldConfiguration(
+            "endCursor",
+            "The cursor of the last entity of the page, the after argument of the next page; null when the page is empty.",
+            TypeReference.Parse("String"),
+            pureResolver: static ctx => ctx.Parent<ConnectionPage>().EndCursor));
         return type;
     }
 

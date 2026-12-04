@@ -13,31 +13,13 @@ internal static class GraphQLNames
     /// </summary>
     internal const string PageInfo = "PageInfo";
 
-    private static readonly Dictionary<Type, string> Scalars = new()
-    {
-        [typeof(int)] = "Int",
-        [typeof(long)] = "Long",
-        [typeof(short)] = "Short",
-        [typeof(byte)] = "Byte",
-        [typeof(decimal)] = "Decimal",
-        [typeof(double)] = "Float",
-        [typeof(float)] = "Float",
-        [typeof(bool)] = "Boolean",
-        [typeof(string)] = "String",
-        [typeof(Guid)] = "UUID",
-        [typeof(DateTimeOffset)] = "DateTime",
-        [typeof(DateOnly)] = "Date",
-        [typeof(TimeOnly)] = "LocalTime",
-        [typeof(TimeSpan)] = "TimeSpan",
-        [typeof(byte[])] = "Base64String",
-    };
-
     /// <summary>
     /// Gets the type names an entity or enum type cannot take: the scalars the schema uses, the specification's
-    /// scalars, the root operation types and the types the adapter adds whatever the model (<see cref="PageInfo"/>).
+    /// scalars, the root operation types and the types the adapter adds whatever the model (<see cref="PageInfo"/> and
+    /// the sort direction).
     /// </summary>
     internal static IReadOnlySet<string> Reserved { get; } = new HashSet<string>(
-        [.. Scalars.Values, "ID", "Query", "Mutation", "Subscription", PageInfo],
+        [.. GraphQLScalars.Names, "ID", "Query", "Mutation", "Subscription", PageInfo, SortInputFactory.Direction],
         StringComparer.Ordinal);
 
     /// <summary>
@@ -45,7 +27,7 @@ internal static class GraphQLNames
     /// </summary>
     /// <param name="clrType">The CLR type, not <see cref="Nullable{T}"/>.</param>
     /// <returns>The scalar's name, or <see langword="null"/> if the type has none.</returns>
-    internal static string? ScalarOf(Type clrType) => Scalars.GetValueOrDefault(clrType);
+    internal static string? ScalarOf(Type clrType) => GraphQLScalars.Of(clrType)?.Name;
 
     /// <summary>
     /// Gives the name of the input type of the operations (<c>eq</c>, <c>gt</c>, ...) on a scalar or enum.

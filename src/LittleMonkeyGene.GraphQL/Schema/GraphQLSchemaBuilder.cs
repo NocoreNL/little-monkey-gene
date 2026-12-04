@@ -86,6 +86,7 @@ internal sealed class GraphQLSchemaBuilder
             ReserveTypeName(entity.FilterTypeName, $"the filter input type of entity type {entity.TypeName}");
             ReserveTypeName(entity.ReferenceFilterTypeName, $"the reference filter input type of entity type {entity.TypeName}");
             ReserveTypeName(entity.ListFilterTypeName, $"the list filter input type of entity type {entity.TypeName}");
+            ReserveTypeName(entity.SortTypeName, $"the sort input type of entity type {entity.TypeName}");
         }
 
         // The operation filter input types are named after the scalars and enums the properties have.

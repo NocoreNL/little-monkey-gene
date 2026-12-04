@@ -44,6 +44,27 @@ internal static class GraphQLValueConverter
     }
 
     /// <summary>
+    /// Converts a value to a type known only at run time, with the same rules as
+    /// <see cref="TryConvert{TValue}(object?, out TValue)"/>.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="type">The CLR type of the property, possibly <see cref="Nullable{T}"/>.</param>
+    /// <param name="result">The converted value, boxed; a boxed <c>T</c> for <c>T?</c>.</param>
+    /// <returns>Whether the value fits <paramref name="type"/>.</returns>
+    internal static bool TryConvert(object? value, Type type, out object? result)
+    {
+        result = null;
+        var target = Nullable.GetUnderlyingType(type) ?? type;
+        if (value is null)
+        {
+            return !type.IsValueType || target != type;
+        }
+
+        result = target.IsInstanceOfType(value) ? value : target.IsEnum ? ToEnum(value, target) : ToNumber(value, target);
+        return result is not null;
+    }
+
+    /// <summary>
     /// Takes an enum value by its GraphQL name (<c>OUT_OF_STOCK</c>) or its CLR name (<c>OutOfStock</c>); never by number,
     /// and never a combination of flags, which the schema leaves out.
     /// </summary>

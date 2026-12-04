@@ -20,8 +20,20 @@ internal static class ReadResolvers
     internal const string First = "first";
 
     /// <summary>
+    /// The argument of a root list field that takes the cursor after which the page starts.
+    /// </summary>
+    internal const string After = "after";
+
+    /// <summary>
+    /// The field of a connection that counts the entities of all its pages.
+    /// </summary>
+    internal const string TotalCount = "totalCount";
+
+    /// <summary>
     /// Gives the resolver of a root list field: a page of at most <c>first</c> entities (default and cap
-    /// <see cref="GraphQLApiOptions.PageSize"/>) that meet <c>where</c>, ordered by key, and whether more follow.
+    /// <see cref="GraphQLApiOptions.PageSize"/>) that meet <c>where</c> and follow the <c>after</c> cursor, in the
+    /// ordering of <c>order</c> and then by key; whether more follow; and, when selected, <c>totalCount</c>, counted
+    /// with the same <c>where</c> as a second operation.
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The field's entity type.</param>
@@ -40,15 +52,33 @@ internal static class ReadResolvers
             var size = Math.Min(first ?? options.PageSize, options.PageSize);
             var caller = state.Caller;
 
-            // Translated before the operation runs, so that an argument over a limit reaches no hook.
+            // Every argument is read before the operation runs, so that a refused one reaches no hook.
             var where = context.ArgumentLiteral<IValueNode>(WhereTranslator.Argument);
             var predicate = where is NullValueNode ? null : entity.Set.Where(entity, where, options);
-            var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
+            var (columns, ordered) = SortInputFactory.Read(
+                entity,
+                SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(SortInputFactory.Argument) : NullValueNode.Default);
+            var signature = CursorCodec.Signature(columns.Select(c => (c.Column.FieldName, c.Descending)));
+            var after = context.ArgumentValue<string?>(After) is { } cursor
+                ? CursorCodec.Decode(cursor, signature, [.. columns.Select(c => c.Column.Descriptor.ValueType)])
+                : null;
+
+            // The cursor's columns are root scalars, loaded with the page through the guarded projection whether
+            // selected or not, so a cursor holds nothing the caller could not have selected.
+            var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth, columns.Select(c => c.Column));
 
             // One more than the page, to know whether another page follows.
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Set.ListAsync(caller, predicate, selection, size == int.MaxValue ? size : size + 1, context.RequestAborted),
+                () => entity.Set.ListAsync(
+                    caller,
+                    predicate,
+                    [.. columns.Select(c => (c.Column.Descriptor, c.Descending))],
+                    ordered,
+                    after,
+                    selection,
+                    size == int.MaxValue ? size : size + 1,
+                    context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
@@ -58,7 +88,25 @@ internal static class ReadResolvers
             var rows = result.Value;
             IReadOnlyList<object> nodes = rows.Count > size ? [.. rows.Take(size)] : rows;
             CheckEntityCount(entity, selection, nodes, options.MaxEntitiesPerField);
-            return new ConnectionPage(nodes, rows.Count > size);
+
+            int? total = null;
+            if (SelectionBuilder.Selects(context.Selection, context, TotalCount))
+            {
+                // Its own operation, with the same where and no cursor or paging.
+                var count = await OperationGate.RunAsync(
+                    state,
+                    () => entity.Set.CountAsync(caller, predicate, context.RequestAborted),
+                    context.RequestAborted).ConfigureAwait(false);
+                total = count.IsSuccess
+                    ? count.Value
+                    : throw new GraphQLException(ProblemErrors.ToError(count.Problem!, state.User, context.Path));
+            }
+
+            return new ConnectionPage(
+                nodes,
+                rows.Count > size,
+                node => CursorCodec.Encode(signature, [.. columns.Select(c => c.Column.Descriptor.GetValue(node))]),
+                total);
         });
 
     /// <summary>

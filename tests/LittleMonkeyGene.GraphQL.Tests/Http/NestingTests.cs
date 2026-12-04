@@ -211,7 +211,7 @@ public sealed class NestingTests
         var flat = System.Text.RegularExpressions.Regex.Replace(sdl, @"\s+", " ");
         flat.Should().Contain("stockLevels: [StockLevel!]! @listSize(assumedSize: 7)");
         flat.Should().Contain(
-            """first: Int ): ProductsConnection @listSize( slicingArguments: ["first"] slicingArgumentDefaultValue: 100 sizedFields: ["edges", "nodes"] requireOneSlicingArgument: false )""");
+            """after: String ): ProductsConnection @listSize( slicingArguments: ["first"] slicingArgumentDefaultValue: 100 sizedFields: ["edges", "nodes"] requireOneSlicingArgument: false )""");
     }
 
     /// <summary>

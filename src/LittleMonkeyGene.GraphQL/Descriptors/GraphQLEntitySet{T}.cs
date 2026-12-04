@@ -111,17 +111,27 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     internal override async Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
+        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
+        int ordered,
+        IReadOnlyList<object?>? after,
         EntitySelection selection,
         int take,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(columns);
         ArgumentNullException.ThrowIfNull(selection);
-        var query = new ApiQuery<T>(caller, new QuerySource<T>.Root());
-        if (predicate is not null)
+        IReadOnlyList<(GraphQLProperty<T> Column, bool Descending)> typed =
+            [.. columns.Select(c => (c.Property as GraphQLProperty<T> ?? throw new ArgumentException($"'{c.Property.Name}' is not a property of {typeof(T).Name}.", nameof(columns)), c.Descending))];
+        var query = Filtered(caller, predicate);
+        if (after is not null)
         {
-            query = query.Where(predicate as Expression<Func<T, bool>>
-                ?? throw new ArgumentException($"The predicate is not over {typeof(T).Name}.", nameof(predicate)));
+            query = query.Where(KeysetPredicate.Build(typed, after));
+        }
+
+        for (var i = 0; i < ordered; i++)
+        {
+            query = typed[i].Column.Order(query, typed[i].Descending, then: i > 0);
         }
 
         var result = await query
@@ -132,6 +142,13 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
         return result.IsSuccess
             ? ApiResult<IReadOnlyList<object>>.Success(result.Value)
             : ApiResult<IReadOnlyList<object>>.Failure(result.Problem!);
+    }
+
+    /// <inheritdoc/>
+    internal override Task<ApiResult<int>> CountAsync(IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return Filtered(caller, predicate).CountAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -163,6 +180,15 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
         return result.IsSuccess ? ApiResult<object?>.Success(result.Value) : ApiResult<object?>.Failure(result.Problem!);
+    }
+
+    private static ApiQuery<T> Filtered(IApiCaller caller, LambdaExpression? predicate)
+    {
+        var query = new ApiQuery<T>(caller, new QuerySource<T>.Root());
+        return predicate is null
+            ? query
+            : query.Where(predicate as Expression<Func<T, bool>>
+                ?? throw new ArgumentException($"The predicate is not over {typeof(T).Name}.", nameof(predicate)));
     }
 
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)

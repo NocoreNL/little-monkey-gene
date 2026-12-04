@@ -64,20 +64,39 @@ public abstract class GraphQLEntitySet
 
     /// <summary>
     /// Reads a page of the set as one operation of the caller: at most <paramref name="take"/> entities that match
-    /// <paramref name="predicate"/>, ordered by key, shaped by <paramref name="selection"/>.
+    /// <paramref name="predicate"/> and come after <paramref name="after"/>, ordered by <paramref name="columns"/> (Core
+    /// appends the key), shaped by <paramref name="selection"/>.
     /// </summary>
     /// <param name="caller">The request's caller.</param>
     /// <param name="predicate">The predicate from <see cref="Where"/>, or <see langword="null"/> for every entity.</param>
-    /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys included.</param>
+    /// <param name="columns">
+    /// The ordering's columns, properties of <see cref="ClrType"/> from the schema model, ending with the key properties.
+    /// </param>
+    /// <param name="ordered">How many of the first columns to order by; the rest are the key, which Core appends.</param>
+    /// <param name="after">The values of a cursor, one per column, or <see langword="null"/> for the first page.</param>
+    /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys and every column included.</param>
     /// <param name="take">The largest number of entities to read.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entities, or the problem that stopped the operation.</returns>
+    /// <exception cref="GraphQLArgumentException">A cursor value does not fit its column.</exception>
     internal abstract Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
+        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
+        int ordered,
+        IReadOnlyList<object?>? after,
         EntitySelection selection,
         int take,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Counts the entities of the set that match <paramref name="predicate"/> as one operation of the caller.
+    /// </summary>
+    /// <param name="caller">The request's caller.</param>
+    /// <param name="predicate">The predicate from <see cref="Where"/>, or <see langword="null"/> for every entity.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The number of entities, or the problem that stopped the operation.</returns>
+    internal abstract Task<ApiResult<int>> CountAsync(IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads the entity with a key as one operation of the caller: a <c>Where</c> with one equality per key property,

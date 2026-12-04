@@ -35,11 +35,19 @@ internal static class SelectionBuilder
     /// <param name="selection">The root field's selection.</param>
     /// <param name="context">The root field's resolver context.</param>
     /// <param name="maxDepth">The most navigation hops allowed below the root field.</param>
+    /// <param name="members">
+    /// Properties of the root entity to load whether selected or not, such as the columns a cursor is made of.
+    /// </param>
     /// <returns>The selection.</returns>
     /// <exception cref="GraphQLArgumentException">
     /// The selection makes more than <paramref name="maxDepth"/> hops; the message names the path in field names.
     /// </exception>
-    internal static EntitySelection Build(GraphQLSchemaModel.Entity entity, Selection selection, IResolverContext context, int maxDepth)
+    internal static EntitySelection Build(
+        GraphQLSchemaModel.Entity entity,
+        Selection selection,
+        IResolverContext context,
+        int maxDepth,
+        IEnumerable<GraphQLSchemaModel.Scalar>? members = null)
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(selection);
@@ -73,7 +81,7 @@ internal static class SelectionBuilder
         }
 
         // Collected one hop beyond the limit at most, which is enough to name a path that is too deep.
-        var result = Collect(entity, roots, context, maxDepth + 1);
+        var result = Collect(entity, roots, context, maxDepth + 1, members ?? []);
         if (EntitySelection.PathDeeperThan(result, maxDepth) is { } path)
         {
             throw new GraphQLArgumentException(
@@ -83,14 +91,45 @@ internal static class SelectionBuilder
         return result;
     }
 
+    /// <summary>
+    /// Tells whether a field selects a field of its type, after fragments and <c>@skip</c> / <c>@include</c>.
+    /// </summary>
+    /// <param name="selection">The field's selection.</param>
+    /// <param name="context">The field's resolver context.</param>
+    /// <param name="field">The name of the field of the field's type.</param>
+    /// <returns>Whether the field is selected.</returns>
+    internal static bool Selects(Selection selection, IResolverContext context, string field)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(context);
+        foreach (var child in context.GetSelections((ObjectType)selection.Type.NamedType(), selection))
+        {
+            if (child.Field.Name == field)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static EntitySelection Collect(
         GraphQLSchemaModel.Entity entity,
         List<Selection> selections,
         IResolverContext context,
-        int hopsLeft)
+        int hopsLeft,
+        IEnumerable<GraphQLSchemaModel.Scalar> required)
     {
-        // The keys first and always, then every other selected property once.
+        // The keys first and always, then the required ones, then every other selected property, each once.
         var members = new List<GraphQLSchemaModel.Scalar>(entity.Keys);
+        foreach (var member in required)
+        {
+            if (!members.Contains(member))
+            {
+                members.Add(member);
+            }
+        }
+
         var navigations = new List<(GraphQLSchemaModel.Navigation Navigation, List<Selection> Selections)>();
         foreach (var selection in selections)
         {
@@ -125,7 +164,7 @@ internal static class SelectionBuilder
         return new EntitySelection(
             entity.Set.CreateExpression!,
             [.. members.Select(m => m.Descriptor.Template)],
-            [.. navigations.Select(n => new NavigationSelection(n.Navigation.Name, Collect(n.Navigation.Target, n.Selections, context, hopsLeft - 1)))]);
+            [.. navigations.Select(n => new NavigationSelection(n.Navigation.Name, Collect(n.Navigation.Target, n.Selections, context, hopsLeft - 1, [])))]);
     }
 
     /// <summary>

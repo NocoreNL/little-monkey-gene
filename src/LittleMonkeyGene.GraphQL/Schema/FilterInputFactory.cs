@@ -25,9 +25,6 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class FilterInputFactory
 {
-    // Scalars without an order a client can rely on: comparisons of them are equality only.
-    private static readonly HashSet<string> Unordered = new(StringComparer.Ordinal) { "Boolean", "UUID", "Base64String" };
-
     /// <summary>
     /// Creates the input types.
     /// </summary>
@@ -65,7 +62,7 @@ internal static class FilterInputFactory
     /// </summary>
     /// <param name="typeName">The scalar's or enum's GraphQL name.</param>
     /// <returns>Whether the operation input of the type has the orderings.</returns>
-    internal static bool HasOrder(string typeName) => !Unordered.Contains(typeName);
+    internal static bool HasOrder(string typeName) => GraphQLScalars.HasOrder(typeName);
 
     /// <summary>
     /// Tells whether a member's field takes a name the filter input of its entity type already uses.

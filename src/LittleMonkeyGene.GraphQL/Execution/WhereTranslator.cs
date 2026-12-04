@@ -108,38 +108,6 @@ internal static class WhereTranslator
     /// </summary>
     internal const string None = "none";
 
-    // Enum ordering compares the underlying values; these are the underlying types an enum can have.
-    private static readonly Dictionary<Type, Type> NullableUnderlying = new()
-    {
-        [typeof(byte)] = typeof(byte?),
-        [typeof(sbyte)] = typeof(sbyte?),
-        [typeof(short)] = typeof(short?),
-        [typeof(ushort)] = typeof(ushort?),
-        [typeof(int)] = typeof(int?),
-        [typeof(uint)] = typeof(uint?),
-        [typeof(long)] = typeof(long?),
-        [typeof(ulong)] = typeof(ulong?),
-    };
-
-    // Hot Chocolate's scalars, by the names GraphQLNames gives, to read literals the way the schema validated them.
-    private static readonly Dictionary<string, ILeafType> Scalars = new(StringComparer.Ordinal)
-    {
-        ["Int"] = new IntType(),
-        ["Long"] = new LongType(),
-        ["Short"] = new ShortType(),
-        ["Byte"] = new ByteType(),
-        ["Decimal"] = new DecimalType(),
-        ["Float"] = new FloatType(),
-        ["Boolean"] = new BooleanType(),
-        ["String"] = new StringType(),
-        ["UUID"] = new UuidType(),
-        ["DateTime"] = new DateTimeType(),
-        ["Date"] = new DateType(),
-        ["LocalTime"] = new LocalTimeType(),
-        ["TimeSpan"] = new DurationType(),
-        ["Base64String"] = new Base64StringType(),
-    };
-
     /// <summary>
     /// Translates a <c>where</c> argument.
     /// </summary>
@@ -355,24 +323,9 @@ internal static class WhereTranslator
             Lt => ExpressionType.LessThan,
             _ => ExpressionType.LessThanOrEqual,
         };
-        if (left.Type == typeof(string))
-        {
-            // string has no ordering operators: string.Compare(a, b) > 0, which EF translates to a > b.
-            return Expression.MakeBinary(type, Expression.Call(StringMethods.Compare, left, right), StringMethods.Zero);
-        }
-
-        var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
-        if (underlying.IsEnum)
-        {
-            // Enums have no ordering operators either; their underlying values are ordered as the members are declared.
-            var number = Enum.GetUnderlyingType(underlying);
-            var target = underlying == left.Type ? number : NullableUnderlying[number];
-            (left, right) = (Expression.Convert(left, target), Expression.Convert(right, target));
-        }
-
         try
         {
-            return Expression.MakeBinary(type, left, right);
+            return ValueComparison.Make(type, left, right);
         }
         catch (InvalidOperationException)
         {
@@ -405,7 +358,7 @@ internal static class WhereTranslator
                 ?? throw new GraphQLArgumentException(
                     $"The value '{Excerpt.Of(literal.ToString())}' is not a value of {enumType.Name} for property '{scalar.FieldName}' of {entity.TypeName}.");
         }
-        else if (Scalars.TryGetValue(scalar.TypeName, out var leaf))
+        else if (GraphQLScalars.Named(scalar.TypeName)?.Literals is { } leaf)
         {
             try
             {
@@ -436,13 +389,6 @@ internal static class WhereTranslator
         internal static MethodInfo StartsWith { get; } = Method(s => s.StartsWith(string.Empty));
 
         internal static MethodInfo EndsWith { get; } = Method(s => s.EndsWith(string.Empty));
-
-        internal static MethodInfo Compare { get; } = ((MethodCallExpression)((BinaryExpression)CompareTemplate.Body).Left).Method;
-
-        // The compiler's 0 from the same template: the shape Entity Framework Core turns into a comparison of the strings.
-        internal static Expression Zero { get; } = ((BinaryExpression)CompareTemplate.Body).Right;
-
-        private static Expression<Func<string, string, bool>> CompareTemplate => (a, b) => string.Compare(a, b) > 0;
 
         private static MethodInfo Method(Expression<Func<string, bool>> template) => ((MethodCallExpression)template.Body).Method;
     }
