@@ -57,7 +57,7 @@ Deferred on 2026-12-03 until the first release. Nothing needs it before a `v*` t
 The repository is public, so the Free plan allows these.
 
 - [x] Environments `signing` (`main`, tags `v*`) and `nuget-org` (tags `v*`), created 2026-12-03.
-- [ ] The `main` ruleset and the tag ruleset below: not applied yet. With the `main` ruleset, every change to `main`, also by admins, needs a pull request and a green `build`.
+- [ ] The `main` ruleset and the tag ruleset below: not applied yet. (Checked 2026-12-05: a lighter ruleset, "Protect main branch", has been active since 2026-12-04. It blocks deletion and force pushes of the default branch, with bypass for organisation and repository admins; it requires neither a pull request nor a green `build`, and there is no tag ruleset.) With the `main` ruleset, every change to `main`, also by admins, needs a pull request and a green `build`.
 
 The commands, to run once as a repository admin (the environment commands are already done):
 
@@ -170,6 +170,6 @@ The `docs-site` branch exists after the first push to `main` that runs `docs.yml
 As of 2026-12-03:
 
 1. ~~Connecting Mintlify~~ Done 2026-12-04: https://nocore.mintlify.site deploys the `docs-site` branch.
-2. **Rulesets for `main` and `v*` tags** (step 5): commands ready, not applied.
+2. **Rulesets for `main` and `v*` tags** (step 5): commands ready, not applied; a lighter "Protect main branch" ruleset is active since 2026-12-04 (see step 5).
 3. **nuget.org trusted publishing** (step 4): before the first release. Check how nuget.org matches the immutable-ID OIDC subject of this repository.
 4. **First release** `v0.1.0`: when the API is ready; move the analyzer release notes first (see "Cutting a release").
