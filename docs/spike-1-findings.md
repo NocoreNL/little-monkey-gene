@@ -24,7 +24,7 @@ The first half of this document is the result of the spike. The second half ("Pr
 
 ### The warning gate
 
-`TreatWarningsAsErrors` stays on for the publish (ILLink and ILC honour it), and `TrimmerSingleWarn=false` reports every call site. The third-party codes below are `WarningsNotAsErrors` in the sample's project, one line per code with the assemblies that raise it. Because that list is per code and the codes are generic (IL2026 is raised by EF and would be by us), `build/check-publish-warnings.sh` fails the job on any trim or AOT warning located in this repository's code (`src/`, `samples/`) or about a `LittleMonkeyGene` member, whatever its code. It reports, without failing, warnings in EF's generated compiled model.
+`TreatWarningsAsErrors` stays on for the publish (ILLink and ILC honour it), and `TrimmerSingleWarn=false` reports every call site. The third-party codes below are `WarningsNotAsErrors` in the sample's project, one line per code with the assemblies that raise it. Because that list is per code and the codes are generic (IL2026 is raised by EF and would be by us), `build/check-publish-warnings.sh` fails closed: a warning is accepted only when it has no location in this repository (`src/`, `samples/`) and the member it is about lies in a listed third-party namespace (EF Core and its shared helpers, SQLite, ODataLib, `Microsoft.Extensions.DependencyModel`); any other warning fails the job, whatever its code, including one about the sample's top-level `Program`. It reports, without failing, warnings in EF's generated compiled model.
 
 Our code needed three changes to publish without warnings:
 
@@ -107,7 +107,7 @@ Found during the build:
 - **Native AOT data path:** EF Core cannot run the adapter's runtime-composed queries; precompiled queries (`--precompile-queries`) cover only queries known at build time and were not tried.
 - **`DateTime` as `Edm.DateTimeOffset`:** map it across the EDM, the writer, the reader and the `$filter` literals (today such properties are left out with a warning).
 - **Paging edge cases:** `$skip` plus page size near `int.MaxValue` overflows to `500`; `$top=0` still queries; unpaged `$orderby` ties are unordered.
-- **Insert edge cases:** an omitted required reference gives `409`; Kestrel's `413` for an oversized body surfaces as `500`; the sample's `TenantStamp` accepts tenant `0` when no tenant was set; no tests yet for a duplicated JSON property, tenant `0` or a computed column.
+- **Insert edge cases:** an omitted required reference gives `409`; Kestrel's `413` for an oversized body surfaces as `500`; the sample refuses an `X-Tenant` that is not a positive number (`400`), so tenant `0`, which `TenantStamp` and `TenantCheck` read as "not given", cannot be named; no tests yet for a duplicated JSON property or a computed column.
 - **Reads:** navigation reads run caller contexts twice (document for host authors); a flags enum value with undefined bits may abort a response mid-write; the "not exposed" message on a navigation read can mislead.
 - **Startup:** calling `AddOData` twice silently keeps the first registration; no test for a callback that throws something other than `InvalidOperationException`.
 - **Descriptors:** `ExposedProperties` / `ExposedNavigations` are recomputed per call (cache them if used per request); the Core version pin relies on NuGet's internal `_ProjectReferencesWithVersions`; caller-context discovery runs without the OData package; the emitted "not creatable" comment embeds the reason verbatim.

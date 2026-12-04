@@ -330,15 +330,19 @@ public sealed class ReadTests
         (await ErrorOf(response)).Message.Should().Contain(named);
     }
 
-    [Fact]
-    public async Task Malformed_tenant_header_is_400()
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData(" 1")]
+    public async Task Malformed_tenant_header_is_400(string tenant)
     {
         await using var shop = await ShopFactory.StartAsync();
 
-        var response = await shop.Client(tenant: "abc").GetAsync("/odata/Products", Ct);
+        var response = await shop.Client(tenant: tenant).GetAsync("/odata/Products", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Be("X-Tenant must be a number.");
+        (await ErrorOf(response)).Message.Should().Be("X-Tenant must be a positive number.");
     }
 
     [Fact]
