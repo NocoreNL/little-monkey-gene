@@ -10,7 +10,7 @@ var connectionString = builder.Configuration.GetConnectionString("Shop") ?? "Dat
 builder.Services.AddDbContext<ShopContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddScoped<CurrentTenant>();
 builder.Services.AddShopContextApi();
-builder.Services.AddOData<ShopContext>(static () => ShopDescriptors.Sets);
+builder.Services.AddShopContextOData();
 builder.Services
     .AddAuthentication(HeaderAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>(HeaderAuthenticationHandler.SchemeName, null);

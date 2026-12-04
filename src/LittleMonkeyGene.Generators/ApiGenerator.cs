@@ -27,7 +27,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
             static (syntax, cancellationToken) =>
                 syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
-                    ? new ClassModels(ReadHook(type), ReadCallerContext(type))
+                    ? new ClassModels(ReadHook(type), ModelReader.ReadCallerContext(type))
                     : null)
             .Where(static models => models is { Hook: not null } or { CallerContext: not null })
             .Select(static (models, _) => models!)
@@ -53,17 +53,12 @@ public sealed class ApiGenerator : IIncrementalGenerator
             return null;
         }
 
-        var sets = context.EntitySets().ToList();
-        var entityTypes = new HashSet<ITypeSymbol>(sets.Select(s => (ITypeSymbol)s.Entity), SymbolEqualityComparer.Default);
-        var entities = sets
-            .GroupBy(s => s.Entity, SymbolEqualityComparer.Default)
-            .Select(g => g.First())
+        var entities = ModelReader.ExposedEntities(context, out var entityTypes)
             .Select(s => new EntityModel(
                 s.SetName,
                 s.Entity.FullName(),
                 new EquatableArray<string>(BaseTypes(s.Entity).ToImmutableArray()),
-                new EquatableArray<NavigationModel>(Navigations(s.Entity, entityTypes).ToImmutableArray())))
-            .OrderBy(e => e.SetName, StringComparer.Ordinal)
+                new EquatableArray<NavigationModel>(ModelReader.Navigations(s.Entity, entityTypes).ToImmutableArray())))
             .ToImmutableArray();
         return new ContextModel(
             context.ContainingNamespace.IsGlobalNamespace ? null : context.ContainingNamespace.ToDisplayString(),
@@ -92,84 +87,6 @@ public sealed class ApiGenerator : IIncrementalGenerator
         {
             yield return implemented.FullName();
         }
-    }
-
-    private static IEnumerable<NavigationModel> Navigations(INamedTypeSymbol entity, HashSet<ITypeSymbol> entityTypes)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var found = new List<NavigationModel>();
-        for (INamedTypeSymbol? current = entity; current is not null; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers())
-            {
-                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public } property
-                    || property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.NotMappedAttribute)
-                    || !seen.Add(property.Name))
-                {
-                    continue;
-                }
-
-                if (entityTypes.Contains(property.Type.WithNullableAnnotation(NullableAnnotation.None)))
-                {
-                    found.Add(new NavigationModel(property.Name, property.Type.WithNullableAnnotation(NullableAnnotation.None).FullName(), IsCollection: false));
-                }
-                else if (ElementType(property.Type) is { } element && entityTypes.Contains(element))
-                {
-                    found.Add(new NavigationModel(property.Name, element.FullName(), IsCollection: true));
-                }
-            }
-        }
-
-        return found.OrderBy(n => n.Name, StringComparer.Ordinal);
-    }
-
-    private static ITypeSymbol? ElementType(ITypeSymbol type)
-    {
-        if (type is not INamedTypeSymbol { TypeArguments.Length: 1 } named)
-        {
-            return null;
-        }
-
-        var element = named.TypeArguments[0];
-        foreach (var candidate in named.AllInterfaces.Concat([named]))
-        {
-            if (candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T
-                && SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], element))
-            {
-                return element;
-            }
-        }
-
-        return null;
-    }
-
-    private static CallerContextModel? ReadCallerContext(INamedTypeSymbol type)
-    {
-        if (!type.IsRegistrableCallerContext())
-        {
-            return null;
-        }
-
-        var found = type.CallerContextValues()
-            .Select(v => (Name: v.FullName(), IsPublic: v.IsPublicEverywhere()))
-            .Distinct()
-            .OrderBy(v => v.Name, StringComparer.Ordinal)
-            .ToImmutableArray();
-        var values = found.Select(v => v.Name).ToImmutableArray();
-        var nonPublic = found.Where(v => !v.IsPublic).Select(v => v.Name).ToImmutableArray();
-        var principals = type.CallerContextValues()
-            .Where(static v => v.DerivesFrom(KnownNames.ClaimsPrincipal))
-            .Select(static v => v.FullName())
-            .Distinct()
-            .OrderBy(static n => n, StringComparer.Ordinal)
-            .ToImmutableArray();
-
-        return new CallerContextModel(
-            type.FullName(),
-            new EquatableArray<string>(values),
-            new EquatableArray<string>(nonPublic),
-            new EquatableArray<string>(principals),
-            type.IsOptionalCallerContext());
     }
 
     private static HookModel? ReadHook(INamedTypeSymbol type)

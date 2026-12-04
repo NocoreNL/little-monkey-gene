@@ -1,0 +1,298 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
+
+namespace LittleMonkeyGene.Generators.Tests;
+
+public class ODataGeneratorTests
+{
+    private const string Tenant = "public sealed record Tenant(int Id);";
+
+    [Fact]
+    public void Emits_nothing_without_the_odata_package()
+        => RunOData(withPackage: false, Model).Generated.Should().BeEmpty();
+
+    [Fact]
+    public void Emits_nothing_without_a_marked_context()
+        => RunOData(withPackage: true, Model.Replace("[ApiContext]", string.Empty)).Generated.Should().BeEmpty();
+
+    [Fact]
+    public void Emits_the_table_for_the_harness_model()
+    {
+        var run = RunOData(withPackage: true, Model);
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        text.Should().Contain("public static partial class ShopContextOData");
+        text.Should().Contain("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddShopContextOData(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)");
+        text.Should().Contain("global::LittleMonkeyGene.ODataServiceCollectionExtensions.AddOData<global::Shop.ShopContext>(");
+        text.Should().Contain("new global::LittleMonkeyGene.ODataProperty<global::Shop.Product, double>(\"Price\"");
+        text.Should().Contain("ODataCollection<global::Shop.Category, global::Shop.Product>(\"Products\"");
+        text.Should().Contain("new global::LittleMonkeyGene.ODataReference<global::Shop.Product, global::Shop.Category>(\"Category\", static e => e.Category)");
+    }
+
+    [Fact]
+    public void Generated_file_is_named_after_the_context()
+    {
+        var run = RunOData(withPackage: true, Model);
+        run.Driver.GetRunResult().GeneratedTrees.Should().ContainSingle()
+            .Which.FilePath.Should().EndWith("Shop.ShopContextOData.g.cs");
+    }
+
+    [Fact]
+    public void Navigations_are_not_properties()
+    {
+        var text = RunOData(withPackage: true, Model).Single;
+        text.Should().NotContain("ODataProperty<global::Shop.Product, global::Shop.Category>");
+        text.Should().NotContain("ODataProperty<global::Shop.Category, global::System.Collections.Generic.List<global::Shop.Product>>");
+    }
+
+    [Fact]
+    public void Read_only_and_init_properties_get_no_setter()
+    {
+        var run = RunOData(withPackage: true, Model.Replace(
+            "public bool Discontinued { get; set; }",
+            "public bool Discontinued { get; init; } public string Label => Name; public int Stock { get; private set; } public int Rank { get; internal set; }"));
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        text.Should().Contain("ODataProperty<global::Shop.Product, bool>(\"Discontinued\", static e => e.Discontinued, static e => e.Discontinued, null)");
+        text.Should().Contain("ODataProperty<global::Shop.Product, string>(\"Label\", static e => e.Label, static e => e.Label, null)");
+        text.Should().Contain("ODataProperty<global::Shop.Product, int>(\"Stock\", static e => e.Stock, static e => e.Stock, null)");
+        text.Should().Contain("ODataProperty<global::Shop.Product, int>(\"Rank\", static e => e.Rank, static e => e.Rank, null)");
+        text.Should().Contain("ODataProperty<global::Shop.Product, double>(\"Price\", static e => e.Price, static e => e.Price, static (e, v) => e.Price = v)");
+    }
+
+    [Fact]
+    public void Members_that_cannot_be_described_are_skipped()
+    {
+        var run = RunOData(withPackage: true, Model.Replace(
+            "public bool Discontinued { get; set; }",
+            """
+            public bool Discontinued { get; set; }
+            public static int Shared { get; set; }
+            public int this[int i] => i;
+            internal int Hidden { get; set; }
+            public int WriteOnly { set { } }
+            public int Protected { protected get; set; }
+            public System.ReadOnlySpan<byte> Bytes => default;
+            private int store;
+            public ref int ByRef => ref store;
+            int ITenantOwned.TenantId => TenantId;
+            """));
+        run.Problems.Should().BeEmpty();
+        var block = ODataEntityBlock(run.Single, "Product");
+        block.Should().NotContainAny("\"Shared\"", "\"this[]\"", "\"Item\"", "\"Hidden\"", "\"WriteOnly\"", "\"Protected\"", "\"Bytes\"", "\"ByRef\"", "ITenantOwned");
+        block.Should().Contain("\"TenantId\"");
+    }
+
+    [Fact]
+    public void Properties_keep_declaration_order_with_inherited_ones_first()
+    {
+        var run = RunOData(withPackage: true, Zoo);
+        run.Problems.Should().BeEmpty();
+        var block = ODataEntityBlock(run.Single, "Dog");
+        block.IndexOf("\"Id\"", StringComparison.Ordinal).Should().BeLessThan(block.IndexOf("\"Dangerous\"", StringComparison.Ordinal));
+        block.Should().Contain("ODataProperty<global::Zoo.Dog, int>(\"Id\"");
+    }
+
+    [Fact]
+    public void Hidden_property_is_described_once_with_the_derived_type()
+    {
+        var run = RunOData(withPackage: true, Zoo.Replace(
+            "public class Dog : Animal { public bool Dangerous { get; set; } }",
+            "public class Dog : Animal { public bool Dangerous { get; set; } public new long Id { get; set; } }"));
+        run.Problems.Should().BeEmpty();
+        var block = ODataEntityBlock(run.Single, "Dog");
+        block.Should().Contain("ODataProperty<global::Zoo.Dog, long>(\"Id\"");
+        block.Split("(\"Id\"").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Nullable_and_keyword_named_properties_compile()
+    {
+        var run = RunOData(withPackage: true, Model.Replace(
+            "public bool Discontinued { get; set; }",
+            "public bool Discontinued { get; set; } public int? Stock { get; set; } public string? Note { get; set; } public int @class { get; set; } public (int A, string B) Pair { get; set; }"));
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        text.Should().Contain("ODataProperty<global::Shop.Product, int?>(\"Stock\"");
+        text.Should().Contain("ODataProperty<global::Shop.Product, string?>(\"Note\"");
+        text.Should().Contain("(\"class\", static e => e.@class, static e => e.@class, static (e, v) => e.@class = v)");
+        text.Should().Contain("ODataProperty<global::Shop.Product, (int A, string B)>(\"Pair\"");
+    }
+
+    [Fact]
+    public void Obsolete_members_compile_without_warnings()
+    {
+        var run = RunOData(withPackage: true, Model.Replace(
+            "public bool Discontinued { get; set; }",
+            "public bool Discontinued { get; set; } [System.Obsolete] public bool Older { get; set; } [System.Obsolete(\"gone\")] public int Old { get; set; } [System.Obsolete(\"gone\", true)] public int Gone { get; set; }"));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("\"Old\"").And.Contain("\"Older\"").And.NotContain("\"Gone\"");
+    }
+
+    [Fact]
+    public void Entity_without_a_parameterless_constructor_cannot_be_created()
+    {
+        var run = RunOData(withPackage: true, Model.Replace(
+            "public class Category\n    {",
+            "public class Category\n    {\n        public Category(string name) => Name = name;"));
+        run.Problems.Should().BeEmpty();
+        var block = ODataEntityBlock(run.Single, "Category");
+        block.Should().Contain("static () => throw new global::System.NotSupportedException(\"Entities of type Shop.Category cannot be created over OData: the type has no accessible parameterless constructor.\")");
+        ODataEntityBlock(run.Single, "Product").Should().Contain("static () => new global::Shop.Product()");
+    }
+
+    [Fact]
+    public void Entity_with_a_protected_constructor_or_required_members_cannot_be_created()
+    {
+        var run = RunOData(withPackage: true, Model
+            .Replace("public class Category\n    {", "public class Category\n    {\n        protected Category() { }")
+            .Replace("public string Name { get; set; } = \"\";\n        public double", "public required string Name { get; set; }\n        public double"));
+        run.Problems.Should().BeEmpty();
+        ODataEntityBlock(run.Single, "Category").Should().Contain("NotSupportedException(\"Entities of type Shop.Category cannot be created over OData: the type has no accessible parameterless constructor.\")");
+        ODataEntityBlock(run.Single, "Product").Should().Contain("NotSupportedException(\"Entities of type Shop.Product cannot be created over OData: the type has required members.\")");
+    }
+
+    [Fact]
+    public void Constructor_that_sets_required_members_can_create()
+    {
+        var run = RunOData(withPackage: true, Model.Replace(
+            "public string Name { get; set; } = \"\";\n        public double",
+            "[System.Diagnostics.CodeAnalysis.SetsRequiredMembers] public Product() { Name = \"\"; }\n        public required string Name { get; set; }\n        public double"));
+        run.Problems.Should().BeEmpty();
+        ODataEntityBlock(run.Single, "Product").Should().Contain("static () => new global::Shop.Product()");
+    }
+
+    [Fact]
+    public void Abstract_entity_cannot_be_created()
+    {
+        var run = RunOData(withPackage: true, Zoo.Replace("public class Animal", "public abstract class Animal"));
+        run.Problems.Should().BeEmpty();
+        ODataEntityBlock(run.Single, "Animal").Should().Contain("NotSupportedException(\"Entities of type Zoo.Animal cannot be created over OData: the type is abstract.\")");
+    }
+
+    [Fact]
+    public void Emits_typed_Add_for_caller_context_values()
+    {
+        var run = RunOData(withPackage: true, Model, "namespace Shop { " + Tenant + " public sealed record Region(int Id); " + Caller("TenantContext", "Tenant") + Caller("RegionContext", "Region", optional: true) + Caller("Other", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        text.Should().Contain("public static global::LittleMonkeyGene.ODataCallerValues Add(this global::LittleMonkeyGene.ODataCallerValues values, global::Shop.Tenant value)");
+        text.Should().Contain("=> values.Add<global::Shop.Tenant>(value);");
+        text.Should().Contain("Add(this global::LittleMonkeyGene.ODataCallerValues values, global::Shop.Region value)");
+        text.Split("global::Shop.Tenant value)").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void No_Add_for_principals()
+    {
+        var run = RunOData(withPackage: true, Model, "namespace Shop { public sealed class MyPrincipal : System.Security.Claims.ClaimsPrincipal { } " + Caller("PrincipalContext", "System.Security.Claims.ClaimsPrincipal") + Caller("MineContext", "MyPrincipal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(" Add(this");
+    }
+
+    [Fact]
+    public void Non_public_value_type_or_context_gives_internal_Add()
+    {
+        var run = RunOData(withPackage: true, Model, "namespace Shop { internal sealed record Secret(int Id); " + Caller("SecretContext", "Secret", access: "internal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ODataCallerValues Add(this global::LittleMonkeyGene.ODataCallerValues values, global::Shop.Secret value)");
+
+        var hidden = RunOData(withPackage: true, Model.Replace("public class ShopContext", "internal class ShopContext"), "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
+        hidden.Problems.Should().BeEmpty();
+        hidden.Single.Should().Contain("internal static partial class ShopContextOData");
+        hidden.Single.Should().Contain("internal static global::LittleMonkeyGene.ODataCallerValues Add(");
+    }
+
+    [Fact]
+    public void Generic_value_type_gets_valid_doc_comment()
+    {
+        var run = RunODataDiagnosingDocumentation(Model, "namespace Shop { public sealed class ListContext : ICallerContext<IReadOnlyList<int>> { public ValueTask Apply(IReadOnlyList<int> value, System.Threading.CancellationToken cancellationToken) => default; } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("<c>global::System.Collections.Generic.IReadOnlyList&lt;int&gt;</c>");
+    }
+
+    [Fact]
+    public void Documentation_of_the_generated_class_is_valid()
+        => RunODataDiagnosingDocumentation(Model).Problems.Should().BeEmpty();
+
+    [Fact]
+    public void Context_in_the_global_namespace_compiles()
+    {
+        var run = RunOData(withPackage: true, """
+            public class Item { public int Id { get; set; } }
+            public class Empty { }
+
+            [ApiContext]
+            internal class GlobalContext : DbContext
+            {
+                public DbSet<Item> Items => Set<Item>();
+                public DbSet<Empty> Empties => Set<Empty>();
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("static () => new global::Empty(),\n                        [],\n                        []),");
+        run.Driver.GetRunResult().GeneratedTrees.Should().ContainSingle().Which.FilePath.Should().EndWith("GlobalContextOData.g.cs");
+        run.Single.Should().NotContain("namespace");
+    }
+
+    [Fact]
+    public void Generic_context_produces_no_output()
+        => RunOData(withPackage: true, Model.Replace("public class ShopContext : DbContext", "public class ShopContext<T> : DbContext").Replace("DbContextOptions<ShopContext>", "DbContextOptions<ShopContext<T>>"))
+            .Generated.Should().BeEmpty();
+
+    [Fact]
+    public void Unrelated_edit_does_not_rerun_emission()
+    {
+        var first = RunOData(withPackage: true, Model);
+        var edited = first.Output
+            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(1))
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText("class Unrelated { }", cancellationToken: TestContext.Current.CancellationToken));
+        var second = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        var reasons = second.Results.Single().TrackedOutputSteps
+            .SelectMany(step => step.Value)
+            .SelectMany(step => step.Outputs)
+            .Select(output => output.Reason)
+            .ToArray();
+        reasons.Should().NotBeEmpty();
+        reasons.Should().OnlyContain(
+            reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
+            "an edit that does not change the model must not re-run emission");
+    }
+
+    [Fact]
+    public void Snapshot_of_one_entity()
+    {
+        var block = ODataEntityBlock(RunOData(withPackage: true, Model).Single, "Category");
+        block.Should().Be("""
+            new global::LittleMonkeyGene.ODataEntitySet<global::Shop.Category>(
+                "Categories",
+                static () => new global::Shop.Category(),
+                [
+                    new global::LittleMonkeyGene.ODataProperty<global::Shop.Category, int>("Id", static e => e.Id, static e => e.Id, static (e, v) => e.Id = v),
+                    new global::LittleMonkeyGene.ODataProperty<global::Shop.Category, string>("Name", static e => e.Name, static e => e.Name, static (e, v) => e.Name = v),
+                ],
+                [
+                    new global::LittleMonkeyGene.ODataCollection<global::Shop.Category, global::Shop.Product>("Products", static e => e.Products),
+                ]),
+            """.Replace("\r\n", "\n"));
+    }
+
+    private static string Caller(string name, string value, string access = "public", bool optional = false)
+        => $"{(optional ? "[OptionalCallerContext] " : string.Empty)}{access} sealed class {name} : ICallerContext<{value}> {{ public ValueTask Apply({value} value, System.Threading.CancellationToken cancellationToken) => default; }} ";
+
+    /// <summary>
+    /// Returns the entity set descriptor of one entity type, from its first line to its closing <c>]),</c>, with the
+    /// indentation of its first line removed from every line.
+    /// </summary>
+    private static string ODataEntityBlock(string generated, string entity)
+    {
+        var start = generated.IndexOf($"ODataEntitySet<global::{(entity is "Dog" or "Animal" ? "Zoo" : "Shop")}.{entity}>(", StringComparison.Ordinal);
+        (start >= 0).Should().BeTrue($"No entity set of '{entity}' in:\n{generated}");
+        start = generated.LastIndexOf('\n', start) + 1;
+        var end = generated.IndexOf("]),\n", start, StringComparison.Ordinal) + "]),".Length;
+        var lines = generated[start..end].Split('\n');
+        var indent = lines[0].Length - lines[0].TrimStart().Length;
+        return string.Join("\n", lines.Select(l => l.Length >= indent ? l[indent..] : l.TrimStart()));
+    }
+}

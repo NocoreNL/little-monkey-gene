@@ -1,0 +1,124 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+
+namespace LittleMonkeyGene.Generators;
+
+/// <summary>
+/// Reads what the generators share from the symbols of a marked context: its exposed entities, their navigations
+/// and the caller context classes. Linked into every generator, so that they agree on the model.
+/// </summary>
+internal static class ModelReader
+{
+    /// <summary>
+    /// Lists the entities a context exposes, one per entity type (the first set that names it), ordered by set name,
+    /// together with every entity type of the context.
+    /// </summary>
+    internal static ImmutableArray<(string SetName, INamedTypeSymbol Entity)> ExposedEntities(INamedTypeSymbol context, out HashSet<ITypeSymbol> entityTypes)
+    {
+        var sets = context.EntitySets().ToList();
+        entityTypes = new HashSet<ITypeSymbol>(sets.Select(s => (ITypeSymbol)s.Entity), SymbolEqualityComparer.Default);
+        return sets
+            .GroupBy(s => s.Entity, SymbolEqualityComparer.Default)
+            .Select(g => g.First())
+            .OrderBy(e => e.SetName, StringComparer.Ordinal)
+            .ToImmutableArray();
+    }
+
+    /// <summary>
+    /// Lists the public navigations of an entity to other entity types of the context, by name.
+    /// </summary>
+    internal static IEnumerable<NavigationModel> Navigations(INamedTypeSymbol entity, HashSet<ITypeSymbol> entityTypes)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var found = new List<NavigationModel>();
+        for (INamedTypeSymbol? current = entity; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public } property
+                    || property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.NotMappedAttribute)
+                    || !seen.Add(property.Name))
+                {
+                    continue;
+                }
+
+                if (entityTypes.Contains(property.Type.WithNullableAnnotation(NullableAnnotation.None)))
+                {
+                    found.Add(new NavigationModel(property.Name, property.Type.WithNullableAnnotation(NullableAnnotation.None).FullName(), IsCollection: false));
+                }
+                else if (ElementType(property.Type) is { } element && entityTypes.Contains(element))
+                {
+                    found.Add(new NavigationModel(property.Name, element.FullName(), IsCollection: true));
+                }
+            }
+        }
+
+        return found.OrderBy(n => n.Name, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Tells whether a type is an entity type of the context or a collection of one: the types of navigations.
+    /// </summary>
+    internal static bool IsEntityOrEntityCollection(ITypeSymbol type, HashSet<ITypeSymbol> entityTypes)
+        => entityTypes.Contains(type.WithNullableAnnotation(NullableAnnotation.None))
+            || (ElementType(type) is { } element && entityTypes.Contains(element));
+
+    /// <summary>
+    /// Reads a caller context class, or returns <see langword="null"/> if the type is not one the generators register.
+    /// </summary>
+    internal static CallerContextModel? ReadCallerContext(INamedTypeSymbol type)
+    {
+        if (!type.IsRegistrableCallerContext())
+        {
+            return null;
+        }
+
+        var found = type.CallerContextValues()
+            .Select(v => (Name: v.FullName(), IsPublic: v.IsPublicEverywhere()))
+            .Distinct()
+            .OrderBy(v => v.Name, StringComparer.Ordinal)
+            .ToImmutableArray();
+        var values = found.Select(v => v.Name).ToImmutableArray();
+        var nonPublic = found.Where(v => !v.IsPublic).Select(v => v.Name).ToImmutableArray();
+        var principals = type.CallerContextValues()
+            .Where(static v => v.DerivesFrom(KnownNames.ClaimsPrincipal))
+            .Select(static v => v.FullName())
+            .Distinct()
+            .OrderBy(static n => n, StringComparer.Ordinal)
+            .ToImmutableArray();
+
+        return new CallerContextModel(
+            type.FullName(),
+            new EquatableArray<string>(values),
+            new EquatableArray<string>(nonPublic),
+            new EquatableArray<string>(principals),
+            type.IsOptionalCallerContext());
+    }
+
+    /// <summary>
+    /// Tells whether a caller value type gets a typed overload: every type but a <c>ClaimsPrincipal</c> or a type
+    /// derived from it, which can only throw at run time (LMG015).
+    /// </summary>
+    internal static bool HasTypedOverload(CallerContextModel caller, string valueType)
+        => valueType != "global::" + KnownNames.ClaimsPrincipal && !caller.PrincipalValueTypes.Contains(valueType);
+
+    private static ITypeSymbol? ElementType(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol { TypeArguments.Length: 1 } named)
+        {
+            return null;
+        }
+
+        var element = named.TypeArguments[0];
+        foreach (var candidate in named.AllInterfaces.Concat([named]))
+        {
+            if (candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T
+                && SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], element))
+            {
+                return element;
+            }
+        }
+
+        return null;
+    }
+}

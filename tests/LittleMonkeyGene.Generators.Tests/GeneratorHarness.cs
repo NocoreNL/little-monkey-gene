@@ -85,10 +85,15 @@ internal static class GeneratorHarness
 
         """;
 
+    // The OData package is referenced by the test project but not by the harness's compilations, so that a
+    // compilation without it can be tested; WithOData adds it.
+    private static readonly string ODataAssembly = typeof(ODataEntitySet).Assembly.Location;
+
     private static readonly ImmutableArray<MetadataReference> References =
     [
         .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
+            .Where(path => !string.Equals(Path.GetFileName(path), Path.GetFileName(ODataAssembly), StringComparison.OrdinalIgnoreCase))
             .Select(path => MetadataReference.CreateFromFile(path)),
     ];
 
@@ -101,6 +106,19 @@ internal static class GeneratorHarness
 
     internal static GeneratorRun Run(params string[] sources)
         => Run(null, sources);
+
+    /// <summary>
+    /// Runs the OData generator, with or without the OData package referenced.
+    /// </summary>
+    internal static GeneratorRun RunOData(bool withPackage, params string[] sources)
+        => RunOData(withPackage, null, sources);
+
+    /// <summary>
+    /// Runs the OData generator with the OData package referenced and documentation comments of the generated files
+    /// diagnosed.
+    /// </summary>
+    internal static GeneratorRun RunODataDiagnosingDocumentation(params string[] sources)
+        => RunOData(true, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose), sources);
 
     /// <summary>
     /// Runs the generator with documentation comments of the generated files diagnosed, the way a consumer that
@@ -157,14 +175,28 @@ internal static class GeneratorHarness
         return generated[start..end];
     }
 
+    private static GeneratorRun RunOData(bool withPackage, CSharpParseOptions? parseOptions, string[] sources)
+    {
+        var compilation = Compile(sources);
+        if (withPackage)
+        {
+            compilation = compilation.AddReferences(MetadataReference.CreateFromFile(ODataAssembly));
+        }
+
+        return Run([new OData.Generators.ODataGenerator()], parseOptions, compilation);
+    }
+
     private static GeneratorRun Run(CSharpParseOptions? parseOptions, string[] sources)
+        => Run([new ApiGenerator()], parseOptions, Compile(sources));
+
+    private static GeneratorRun Run(IIncrementalGenerator[] generators, CSharpParseOptions? parseOptions, CSharpCompilation compilation)
     {
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
-            [new ApiGenerator().AsSourceGenerator()],
+            [.. generators.Select(g => g.AsSourceGenerator())],
             parseOptions: parseOptions,
             driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
         driver = driver.RunGeneratorsAndUpdateCompilation(
-            Compile(sources),
+            compilation,
             out var output,
             out _,
             TestContext.Current.CancellationToken);

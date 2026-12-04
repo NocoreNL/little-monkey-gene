@@ -3,6 +3,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace>LittleMonkeyGene</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddGeneratorToPackage</TargetsForTfmSpecificContentInPackage>
     <Description>Serves an OData API over an Entity Framework Core model described by Little Monkey Gene, through its hook pipeline.</Description>
   </PropertyGroup>
   <ItemGroup>
@@ -14,6 +15,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+    <!-- Builds the generator first; it is not referenced, it is packed as an analyzer (see AddGeneratorToPackage). -->
+    <ProjectReference Include="..\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LittleMonkeyGene.OData.Tests" />
@@ -27,6 +30,14 @@
       <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'LittleMonkeyGene.Core'">
         <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
       </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+  <Target Name="AddGeneratorToPackage">
+    <MSBuild Projects="..\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="GeneratorAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(GeneratorAssembly)" PackagePath="analyzers/dotnet/cs" />
     </ItemGroup>
   </Target>
 </Project>
