@@ -128,7 +128,13 @@ internal static class InsertHandler
             return;
         }
 
-        if (reread.Value is { } visible)
+        if (reread.Value is not { } visible)
+        {
+            http.Response.StatusCode = StatusCodes.Status201Created;
+            return;
+        }
+
+        try
         {
             await ResourceWriter.WriteEntityAsync(
                 http,
@@ -139,8 +145,14 @@ internal static class InsertHandler
                 visible,
                 StatusCodes.Status201Created).ConfigureAwait(false);
         }
-        else
+        catch (Exception e) when (e is not OperationCanceledException && !http.Response.HasStarted)
         {
+            // Same reasoning as the read-back: the insert has committed, so a body that cannot be written
+            // is answered as 201 with its location and no body, never 500.
+            ODataLog.ReadBackFailed(request.Logger, e, set.Name, location);
+            http.Response.Clear();
+            http.Response.Headers.Location = location;
+            http.Response.Headers[EntityIdHeader] = location;
             http.Response.StatusCode = StatusCodes.Status201Created;
         }
     }

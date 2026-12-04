@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -308,6 +309,20 @@ public sealed class SkeletonTests
         var response = await host.Client.GetAsync("/odata/$metadata", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("//")]
+    public void MapOData_refuses_a_prefix_without_a_segment(string prefix)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
+        using var app = builder.Build();
+
+        var act = () => app.MapOData<ShopContext>(prefix);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("prefix");
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)

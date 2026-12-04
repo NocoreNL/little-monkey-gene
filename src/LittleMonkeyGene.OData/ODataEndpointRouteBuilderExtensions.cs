@@ -40,6 +40,11 @@ public static class ODataEndpointRouteBuilderExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
         var trimmed = prefix.Trim('/');
+        if (trimmed.Length == 0)
+        {
+            throw new ArgumentException("The prefix must name at least one path segment.", nameof(prefix));
+        }
+
         if (trimmed.Contains('{', StringComparison.Ordinal))
         {
             throw new ArgumentException("The prefix must be literal; route parameters are not supported.", nameof(prefix));
