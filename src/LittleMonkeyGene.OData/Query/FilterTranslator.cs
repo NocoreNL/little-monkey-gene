@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -88,6 +89,15 @@ internal static class FilterTranslator
     private static ODataTranslationException Unsupported(string what) => new($"$filter: {what} is not supported.");
 
     private static bool CannotBeNull(Type type) => type.IsValueType && Nullable.GetUnderlyingType(type) is null;
+
+    private static double AsDouble(ConstantNode constant)
+    {
+        // A literal may carry a type suffix (1.5f, 1.5d, 1.5m); without one it is the number as written.
+        var text = constant.LiteralText?.TrimEnd('f', 'F', 'd', 'D', 'm', 'M');
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : System.Convert.ToDouble(constant.Value, CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     /// One translation: the range variables in scope and the numbers of nodes and navigations visited so far.
@@ -315,6 +325,16 @@ internal static class FilterTranslator
                 Count();
                 var property = Property(propertyNode);
                 value = property.Access;
+                if (constant.Value is float or double or decimal && (value.Type == typeof(float) || value.Type == typeof(float?)))
+                {
+                    // OData promotes Edm.Single to Edm.Double; narrowing the literal to float instead would make
+                    // 0.1 equal to a stored 0.1f and not less than it. ODataLib may already have narrowed the
+                    // value, so the literal's own text is read as a double.
+                    var nullable = value.Type == typeof(float?);
+                    value = Expression.Convert(value, nullable ? typeof(double?) : typeof(double));
+                    return Literals.ForPrimitive(AsDouble(constant), EdmCoreModel.Instance.GetPrimitive(EdmPrimitiveTypeKind.Double, nullable));
+                }
+
                 if (constant.Value is not null || !CannotBeNull(value.Type))
                 {
                     return property.Set.Literal(property.Name, constant.Value);

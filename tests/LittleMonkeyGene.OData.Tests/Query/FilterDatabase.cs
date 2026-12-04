@@ -120,8 +120,8 @@ internal sealed class FilterDatabase : IAsyncDisposable
         var garden = new Category { Id = 2, Name = "Garden" };
         var hidden = new Category { Id = 3, Name = "Hidden" };
         var empty = new Category { Id = 4, Name = "Empty" };
-        Add(tools, new Product { Id = 1, Name = "Saw", Price = 20, Status = ProductStatus.Active, Stock = 5 });
-        Add(tools, new Product { Id = 2, Name = "Hammer", Price = 30, Status = ProductStatus.Retired, Stock = null });
+        Add(tools, new Product { Id = 1, Name = "Saw", Price = 20, Status = ProductStatus.Active, Stock = 5, Rating = 0.1f });
+        Add(tools, new Product { Id = 2, Name = "Hammer", Price = 30, Status = ProductStatus.Retired, Stock = null, Rating = 0.5f });
         Add(garden, new Product { Id = 3, Name = "Rake", Price = 4.5, Status = ProductStatus.Active, Stock = 0, Discontinued = true });
         Add(hidden, new Product { Id = 4, Name = "Mower", Price = 200, Status = ProductStatus.Active, Stock = 1 });
         Add(garden, new Product { Id = 5, Name = "Secret", Price = 500, Status = ProductStatus.Retired, Stock = 2 });
