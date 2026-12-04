@@ -375,3 +375,34 @@ public static class GizmoGraphQL
             []),
     ];
 }
+
+/// <summary>
+/// The descriptor table the GraphQL generator would write for <see cref="BlogContext"/>: a skip navigation is a
+/// collection of the other entity type like any other.
+/// </summary>
+public static class BlogGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    [
+        new GraphQLEntitySet<Article>(
+            "Articles",
+            () => new Article(),
+            () => new Article(),
+            [
+                new GraphQLProperty<Article, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Article, string>("Title", e => e.Title, e => e.Title, (e, v) => e.Title = v),
+                new GraphQLProperty<Article, bool>("Draft", e => e.Draft, e => e.Draft, (e, v) => e.Draft = v),
+            ],
+            [new GraphQLCollection<Article, Topic>("Topics", e => e.Topics, e => e.Topics)]),
+        new GraphQLEntitySet<Topic>(
+            "Topics",
+            () => new Topic(),
+            () => new Topic(),
+            [
+                new GraphQLProperty<Topic, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Topic, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new GraphQLProperty<Topic, bool>("Hidden", e => e.Hidden, e => e.Hidden, (e, v) => e.Hidden = v),
+            ],
+            [new GraphQLCollection<Topic, Article>("Articles", e => e.Articles, e => e.Articles)]),
+    ];
+}
