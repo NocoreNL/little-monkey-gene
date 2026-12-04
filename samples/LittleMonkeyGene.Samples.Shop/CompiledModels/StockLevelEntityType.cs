@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.ChangeTracking.Internal;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -25,6 +26,8 @@ public partial class StockLevelEntityType
             typeof(StockLevel),
             baseEntityType,
             propertyCount: 3,
+            navigationCount: 1,
+            foreignKeyCount: 1,
             keyCount: 1);
 
         var productId = runtimeEntityType.AddProperty(
@@ -50,7 +53,7 @@ public partial class StockLevelEntityType
                 return instance;
             });
         productId.SetAccessors(
-            int (IInternalEntry entry) => StockLevelUnsafeAccessors.ProductId(((StockLevel)(entry.Entity))),
+            int (IInternalEntry entry) => (entry.FlaggedAsStoreGenerated(0) ? entry.ReadStoreGeneratedValue<int>(0) : (entry.FlaggedAsTemporary(0) && StockLevelUnsafeAccessors.ProductId(((StockLevel)(entry.Entity))) == 0 ? entry.ReadTemporaryValue<int>(0) : StockLevelUnsafeAccessors.ProductId(((StockLevel)(entry.Entity))))),
             int (IInternalEntry entry) => StockLevelUnsafeAccessors.ProductId(((StockLevel)(entry.Entity))),
             int (IInternalEntry entry) => entry.ReadOriginalValue<int>(productId, 0),
             int (IInternalEntry entry) => ((InternalEntityEntry)entry).ReadRelationshipSnapshotValue<int>(productId, 0));
@@ -59,7 +62,7 @@ public partial class StockLevelEntityType
             originalValueIndex: 0,
             shadowIndex: -1,
             relationshipIndex: 0,
-            storeGenerationIndex: -1);
+            storeGenerationIndex: 0);
         productId.TypeMapping = IntTypeMapping.Default.Clone(
             mappingInfo: new RelationalTypeMappingInfo(
                 storeTypeName: "INTEGER"));
@@ -143,6 +146,89 @@ public partial class StockLevelEntityType
         return runtimeEntityType;
     }
 
+    public static RuntimeForeignKey CreateForeignKey1(RuntimeEntityType declaringEntityType, RuntimeEntityType principalEntityType)
+    {
+        var runtimeForeignKey = declaringEntityType.AddForeignKey(new[] { declaringEntityType.FindProperty("ProductId") },
+            principalEntityType.FindKey(new[] { principalEntityType.FindProperty("Id") }),
+            principalEntityType,
+            deleteBehavior: DeleteBehavior.Cascade,
+            required: true);
+
+        var product = declaringEntityType.AddNavigation("Product",
+            runtimeForeignKey,
+            onDependent: true,
+            typeof(Product),
+            propertyInfo: typeof(StockLevel).GetProperty("Product", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(StockLevel).GetField("<Product>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly));
+
+        product.SetGetter(
+            Product (StockLevel instance) => StockLevelUnsafeAccessors.Product(instance),
+            bool (StockLevel instance) => StockLevelUnsafeAccessors.Product(instance) == null);
+        product.SetSetter(
+            StockLevel (StockLevel instance, Product value) =>
+            {
+                StockLevelUnsafeAccessors.Product(instance) = value;
+                return instance;
+            });
+        product.SetMaterializationSetter(
+            StockLevel (StockLevel instance, Product value) =>
+            {
+                StockLevelUnsafeAccessors.Product(instance) = value;
+                return instance;
+            });
+        product.SetAccessors(
+            Product (IInternalEntry entry) => StockLevelUnsafeAccessors.Product(((StockLevel)(entry.Entity))),
+            Product (IInternalEntry entry) => StockLevelUnsafeAccessors.Product(((StockLevel)(entry.Entity))),
+            null,
+            Product (IInternalEntry entry) => entry.GetCurrentValue<Product>(product));
+        product.SetPropertyIndexes(
+            index: 0,
+            originalValueIndex: -1,
+            shadowIndex: -1,
+            relationshipIndex: 2,
+            storeGenerationIndex: -1);
+        var stockLevels = principalEntityType.AddNavigation("StockLevels",
+            runtimeForeignKey,
+            onDependent: false,
+            typeof(List<StockLevel>),
+            propertyInfo: typeof(Product).GetProperty("StockLevels", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(Product).GetField("<StockLevels>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly));
+
+        stockLevels.SetGetter(
+            List<StockLevel> (Product instance) => ProductUnsafeAccessors.StockLevels(instance),
+            bool (Product instance) => ProductUnsafeAccessors.StockLevels(instance) == null);
+        stockLevels.SetSetter(
+            Product (Product instance, List<StockLevel> value) =>
+            {
+                ProductUnsafeAccessors.StockLevels(instance) = value;
+                return instance;
+            });
+        stockLevels.SetMaterializationSetter(
+            Product (Product instance, List<StockLevel> value) =>
+            {
+                ProductUnsafeAccessors.StockLevels(instance) = value;
+                return instance;
+            });
+        stockLevels.SetAccessors(
+            List<StockLevel> (IInternalEntry entry) => ProductUnsafeAccessors.StockLevels(((Product)(entry.Entity))),
+            List<StockLevel> (IInternalEntry entry) => ProductUnsafeAccessors.StockLevels(((Product)(entry.Entity))),
+            null,
+            List<StockLevel> (IInternalEntry entry) => entry.GetCurrentValue<List<StockLevel>>(stockLevels));
+        stockLevels.SetPropertyIndexes(
+            index: 2,
+            originalValueIndex: -1,
+            shadowIndex: -1,
+            relationshipIndex: 5,
+            storeGenerationIndex: -1);
+        stockLevels.SetCollectionAccessor<Product, List<StockLevel>, StockLevel>(
+            List<StockLevel> (Product entity) => ProductUnsafeAccessors.StockLevels(entity),
+            (Product entity, List<StockLevel> collection) => ProductUnsafeAccessors.StockLevels(entity) = ((List<StockLevel>)collection),
+            (Product entity, List<StockLevel> collection) => ProductUnsafeAccessors.StockLevels(entity) = ((List<StockLevel>)collection),
+            List<StockLevel> (Product entity, Action<Product, List<StockLevel>> setter) => ClrCollectionAccessorFactory.CreateAndSet<Product, List<StockLevel>, List<StockLevel>>(entity, setter),
+            List<StockLevel> () => new List<StockLevel>());
+        return runtimeForeignKey;
+    }
+
     public static void CreateAnnotations(RuntimeEntityType runtimeEntityType)
     {
         var productId = runtimeEntityType.FindProperty("ProductId");
@@ -151,6 +237,7 @@ public partial class StockLevelEntityType
         var key = runtimeEntityType.FindKey(new[] { productId, warehouse });
         key.SetPrincipalKeyValueFactory(KeyValueFactoryFactory.CreateCompositeFactory(key));
         key.SetIdentityMapFactory(IdentityMapFactoryFactory.CreateFactory<IReadOnlyList<object>>(key));
+        var product = runtimeEntityType.FindNavigation("Product");
         runtimeEntityType.SetOriginalValuesFactory(
             ISnapshot (IInternalEntry source) =>
             {
@@ -158,9 +245,9 @@ public partial class StockLevelEntityType
                 return ((ISnapshot)(new Snapshot<int, string, int>(((ValueComparer<int>)(((IProperty)productId).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(productId)), (source.GetCurrentValue<string>(warehouse) == null ? null : ((ValueComparer<string>)(((IProperty)warehouse).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(warehouse))), ((ValueComparer<int>)(((IProperty)quantity).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(quantity)))));
             });
         runtimeEntityType.SetStoreGeneratedValuesFactory(
-            ISnapshot () => Snapshot.Empty);
+            ISnapshot () => ((ISnapshot)(new Snapshot<int>(((ValueComparer<int>)(((IProperty)productId).GetValueComparer())).Snapshot(default(int))))));
         runtimeEntityType.SetTemporaryValuesFactory(
-            ISnapshot (IInternalEntry source) => Snapshot.Empty);
+            ISnapshot (IInternalEntry source) => ((ISnapshot)(new Snapshot<int>(default(int)))));
         runtimeEntityType.SetShadowValuesFactory(
             ISnapshot (IDictionary<string, object> source) => Snapshot.Empty);
         runtimeEntityType.SetEmptyShadowValuesFactory(
@@ -169,17 +256,17 @@ public partial class StockLevelEntityType
             ISnapshot (IInternalEntry source) =>
             {
                 var structuralType = ((StockLevel)(source.Entity));
-                return ((ISnapshot)(new Snapshot<int, string>(((ValueComparer<int>)(((IProperty)productId).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<int>(productId)), (source.GetCurrentValue<string>(warehouse) == null ? null : ((ValueComparer<string>)(((IProperty)warehouse).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<string>(warehouse))))));
+                return ((ISnapshot)(new Snapshot<int, string, object>(((ValueComparer<int>)(((IProperty)productId).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<int>(productId)), (source.GetCurrentValue<string>(warehouse) == null ? null : ((ValueComparer<string>)(((IProperty)warehouse).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<string>(warehouse))), source.GetCurrentValue<Product>(product))));
             });
         runtimeEntityType.SetCounts(new PropertyCounts(
             propertyCount: 3,
-            navigationCount: 0,
+            navigationCount: 1,
             complexPropertyCount: 0,
             complexCollectionCount: 0,
             originalValueCount: 3,
             shadowCount: 0,
-            relationshipCount: 2,
-            storeGeneratedCount: 0));
+            relationshipCount: 3,
+            storeGeneratedCount: 1));
         runtimeEntityType.AddAnnotation("Relational:FunctionName", null);
         runtimeEntityType.AddAnnotation("Relational:Schema", null);
         runtimeEntityType.AddAnnotation("Relational:SqlQuery", null);

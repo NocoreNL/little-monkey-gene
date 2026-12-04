@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Samples.Shop;
 
@@ -128,5 +129,26 @@ public sealed class TenantCheck(CurrentTenant tenant) : IValidate<Product>
         return item.TenantId != 0 && item.TenantId != tenant.Id
             ? HookResult.Reject(ProblemKind.Invalid, "A product can only be added to your own tenant.")
             : HookResult.Continue;
+    }
+}
+
+/// <summary>
+/// Refuses a stock level for a product the caller cannot see. Stock levels belong to no tenant, and read filters do
+/// not apply to writes, so without this a client could add stock to another tenant's product. The product is looked
+/// up with the same conditions as the read filters on <see cref="Product"/> (<see cref="TenantFilter"/> and
+/// <see cref="RetiredHiddenFilter"/>), so a hidden product and a missing one are refused alike.
+/// </summary>
+/// <param name="tenant">The scope's tenant.</param>
+public sealed class StockLevelProductCheck(CurrentTenant tenant) : IValidate<StockLevel>
+{
+    /// <inheritdoc/>
+    public async ValueTask<HookResult> Validate(StockLevel item, WriteContext<StockLevel> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
+        var visible = await context.Set<Product>().AnyAsync(
+            p => p.Id == item.ProductId && p.TenantId == tenant.Id && p.Status != ProductStatus.Retired,
+            context.CancellationToken);
+        return visible ? HookResult.Continue : HookResult.Reject(ProblemKind.Invalid, "The product does not exist.");
     }
 }

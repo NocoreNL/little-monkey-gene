@@ -59,8 +59,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
-    <!-- The generators the packages ship as analyzers: the Core one writes AddShopContextApi, the OData one AddShopContextOData. -->
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
+    <!--
+      The generators the packages ship as analyzers: the Core one writes AddShopContextApi, the OData one
+      AddShopContextOData, the GraphQL one AddShopContextGraphQL.
+    -->
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL.Generators\LittleMonkeyGene.GraphQL.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 </Project>

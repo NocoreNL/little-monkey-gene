@@ -55,4 +55,12 @@ public abstract class GraphQLEntitySet
     /// <param name="canProject">Whether a projection can set the navigation, which reads need.</param>
     /// <returns>Whether the navigation has a descriptor.</returns>
     internal abstract bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection, out bool canProject);
+
+    /// <summary>
+    /// Gives a reader of a property that has a descriptor, which reads it from an entity of <see cref="ClrType"/>.
+    /// </summary>
+    /// <param name="name">The property name.</param>
+    /// <returns>The reader, which takes the entity and returns the property's value, boxed.</returns>
+    /// <exception cref="ArgumentException">The property has no descriptor.</exception>
+    internal abstract Func<object, object?> Reader(string name);
 }

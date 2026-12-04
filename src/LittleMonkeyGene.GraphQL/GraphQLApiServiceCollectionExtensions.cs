@@ -1,7 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
+using HotChocolate;
+using HotChocolate.AspNetCore;
+using HotChocolate.Execution;
 using HotChocolate.Execution.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -12,12 +17,33 @@ public static class GraphQLApiServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the GraphQL schema of <typeparamref name="TContext"/>: a Hot Chocolate schema named after the context,
-    /// whose types and fields come from the EF Core model and the entity set descriptors. The <see cref="ApiModel"/>,
-    /// the database context and the hooks are registered by the application.
+    /// whose types and fields come from the EF Core model and the entity set descriptors. The schema is built once,
+    /// when the host starts, from a <typeparamref name="TContext"/> resolved in a fresh scope with no caller context
+    /// applied, so a context that reads request state when it is created must allow that state to be missing; a
+    /// descriptor table that does not match the EF Core model, such as a key property without a descriptor, makes the
+    /// host fail to start. The <see cref="ApiModel"/>, the database context and the hooks are registered by the
+    /// application. A second call for the same context changes nothing and returns the builder of the same schema.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The schema keeps Hot Chocolate's default security (introspection off outside Development, a field cycle depth of
+    /// 3, the cost analyser, whose limits are enforced only when <see cref="GraphQLApiOptions.EnforceCostLimits"/> is
+    /// set). Query resolvers take their services from the request's scope, HTTP request batching is off, and the
+    /// endpoint is served with <see cref="GraphQLApiEndpointRouteBuilderExtensions.MapGraphQLApi{TContext}"/>.
+    /// </para>
+    /// <para>
+    /// A field the host adds to a generated type sees only what the root query loaded: a navigation the client did not
+    /// select reads as its default (an empty list or <see langword="null"/>). Host fields do not run through the hook
+    /// pipeline unless they call the in-process API.
+    /// </para>
+    /// <para>
+    /// The registration installs the schema's HTTP request interceptor, which gives every request its caller; a host
+    /// interceptor registered with <c>AddHttpRequestInterceptor</c> replaces it, and the adapter's fields then fail.
+    /// </para>
+    /// </remarks>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Gives the entity set descriptors, normally the generated table; called once.</param>
+    /// <param name="sets">Gives the entity set descriptors, normally the generated table; called once, at the host's start.</param>
     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
     /// <returns>The builder of the context's schema, for adding the host's own types and options.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
@@ -29,10 +55,35 @@ public static class GraphQLApiServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(sets);
+        var name = GraphQLService<TContext>.SchemaName;
+        if (services.Any(d => d.ServiceType == typeof(GraphQLService<TContext>)))
+        {
+            // AddGraphQL only gives the builder of the named schema; AddGraphQLServer would add its defaults again.
+            return services.AddGraphQL(name);
+        }
+
         var options = new GraphQLApiOptions();
         configure?.Invoke(options);
         options.Validate();
-        services.AddSingleton(new GraphQLRegistration<TContext>(options, sets));
-        return services.AddGraphQLServer(typeof(TContext).Name);
+        services.AddSingleton(sp => new GraphQLService<TContext>(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<ApiModel>(),
+            sp.GetRequiredService<ILoggerFactory>(),
+            options,
+            sets));
+
+        // Before AddGraphQLServer, whose own warm-up service would otherwise meet a descriptor problem first, wrapped.
+        services.AddSingleton<IHostedService>(sp => new GraphQLSchemaStartup<TContext>(
+            sp.GetRequiredService<GraphQLService<TContext>>(),
+            sp.GetRequiredService<IRequestExecutorProvider>()));
+
+        return services
+            .AddGraphQLServer(name)
+            .AddApplicationService<GraphQLService<TContext>>()
+            .AddTypeModule(sp => new GraphQLTypeModule<TContext>(sp.GetRequiredService<GraphQLService<TContext>>()))
+            .ModifyOptions(o => o.DefaultQueryDependencyInjectionScope = DependencyInjectionScope.Request)
+            .ModifyCostOptions(o => o.EnforceCostLimits = options.EnforceCostLimits)
+            .ModifyServerOptions(o => o.Batching = AllowedBatching.None)
+            .AddHttpRequestInterceptor(sp => new GraphQLRequestInterceptor<TContext>(sp.GetRequiredService<GraphQLService<TContext>>()));
     }
 }

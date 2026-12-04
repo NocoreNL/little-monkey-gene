@@ -2,7 +2,8 @@ namespace LittleMonkeyGene.Samples.Shop;
 
 /// <summary>
 /// The sample's data: two tenants' products, used by the tests, the smoke tests and <c>--seed</c>. Tenant 2's lantern
-/// is in the hidden archive category, so its category navigation answers 204.
+/// is in the hidden archive category, so its category navigation answers 204. Tenant 1's rake is retired, so nobody
+/// sees it, but a stock level points at it.
 /// </summary>
 public static class ShopSeed
 {
@@ -27,17 +28,31 @@ public static class ShopSeed
         var garden = new Category { Id = 2, Name = "Garden" };
         var archive = new Category { Id = 3, Name = ArchivedCategoryFilter.ArchiveName };
         context.Categories.AddRange(tools, garden, archive);
-        context.Products.AddRange(
-            new Product { Id = 1, Name = "Hammer", Price = 10.0, TenantId = 1, Category = tools },
-            new Product { Id = 2, Name = "Saw", Price = 20.0, Discontinued = true, TenantId = 1, Category = tools },
-            new Product { Id = 3, Name = "Drill", Price = 30.0, TenantId = 2, Category = tools },
-            new Product { Id = 4, Name = "Lantern", Price = 15.0, TenantId = 2, Category = archive });
+        var hammer = new Product { Id = 1, Name = "Hammer", Price = 10.0, TenantId = 1, Category = tools };
+        var saw = new Product { Id = 2, Name = "Saw", Price = 20.0, Discontinued = true, TenantId = 1, Category = tools };
+        var drill = new Product { Id = 3, Name = "Drill", Price = 30.0, TenantId = 2, Category = tools };
+        var lantern = new Product { Id = 4, Name = "Lantern", Price = 15.0, TenantId = 2, Category = archive };
+        var rake = new Product { Id = 50, Name = "Rake", Price = 8.0, Status = ProductStatus.Retired, TenantId = 1, Category = garden };
+
+        // ReplacedBy, an optional reference: the hammer has none (missing); the saw's is the drill, which tenant 1
+        // cannot see (hidden); the lantern's is the drill, which tenant 2 can see.
+        saw.ReplacedBy = drill;
+        lantern.ReplacedBy = drill;
+        context.Products.AddRange(hammer, saw, drill, lantern, rake);
         context.Suppliers.AddRange(
             new Supplier { Code = "A/B", Name = "Slash Supplies" },
             new Supplier { Code = "O'Brien", Name = "O'Brien and Sons" });
+
+        // Stock in two warehouses. Stock levels belong to no tenant, so every caller sees all of them; their product is
+        // visible (the hammer and the saw to tenant 1), another tenant's (the drill and the lantern), or retired (the
+        // rake, hidden from everyone). The lantern's category is the hidden archive.
         context.StockLevels.AddRange(
-            new StockLevel { ProductId = 1, Warehouse = "North", Quantity = 5 },
-            new StockLevel { ProductId = 1, Warehouse = "South", Quantity = 0 });
+            new StockLevel { Product = hammer, Warehouse = "North", Quantity = 5 },
+            new StockLevel { Product = hammer, Warehouse = "South", Quantity = 0 },
+            new StockLevel { Product = saw, Warehouse = "North", Quantity = 3 },
+            new StockLevel { Product = drill, Warehouse = "North", Quantity = 2 },
+            new StockLevel { Product = lantern, Warehouse = "South", Quantity = 8 },
+            new StockLevel { Product = rake, Warehouse = "South", Quantity = 4 });
 
         for (var i = 1; i <= bulkProducts; i++)
         {

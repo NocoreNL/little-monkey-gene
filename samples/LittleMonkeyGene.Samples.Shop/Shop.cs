@@ -93,6 +93,22 @@ public class Product : ITenantOwned
     /// Gets or sets the category.
     /// </summary>
     public Category Category { get; set; } = null!;
+
+    /// <summary>
+    /// Gets or sets the key of the product that replaces this one, if any.
+    /// </summary>
+    public int? ReplacedById { get; set; }
+
+    /// <summary>
+    /// Gets or sets the product that replaces this one: missing when there is none, and hidden when the caller cannot
+    /// see it (another tenant's product, or a retired one).
+    /// </summary>
+    public Product? ReplacedBy { get; set; }
+
+    /// <summary>
+    /// Gets or sets the stock of the product, per warehouse.
+    /// </summary>
+    public List<StockLevel> StockLevels { get; set; } = [];
 }
 
 /// <summary>
@@ -130,6 +146,12 @@ public class StockLevel
     /// Gets or sets the number of items in stock.
     /// </summary>
     public int Quantity { get; set; }
+
+    /// <summary>
+    /// Gets or sets the product. Stock levels belong to no tenant, so a reader sees the stock of every product, and the
+    /// product only when its own filters let the reader see it.
+    /// </summary>
+    public Product Product { get; set; } = null!;
 }
 
 /// <summary>

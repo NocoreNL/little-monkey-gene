@@ -9,4 +9,7 @@ internal static partial class GraphQLLog
 {
     [LoggerMessage(EventId = 200, Level = LogLevel.Warning, Message = "GraphQL schema: {Warning}")]
     internal static partial void SchemaWarning(ILogger logger, string warning);
+
+    [LoggerMessage(EventId = 201, Level = LogLevel.Error, Message = "GraphQL request {Method} {Path}: the caller values callback failed")]
+    internal static partial void CallerValuesFailed(ILogger logger, Exception exception, string method, string path);
 }

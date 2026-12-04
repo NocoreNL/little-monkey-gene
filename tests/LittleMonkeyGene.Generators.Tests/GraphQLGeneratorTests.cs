@@ -42,8 +42,13 @@ public class GraphQLGeneratorTests
                 {
                     /// <summary>
                     /// Registers the GraphQL adapter for <see cref="global::Shop.ShopContext"/> with the generated descriptor table, as a
-                    /// Hot Chocolate schema named after the context.
+                    /// Hot Chocolate schema named after the context; serve it with <c>MapGraphQLApi</c>.
                     /// </summary>
+                    /// <remarks>
+                    /// A field the host adds to a generated type sees only what the root query loaded: a navigation the client did not
+                    /// select reads as its default (an empty list or <see langword="null"/>). Host fields do not run through the hook
+                    /// pipeline unless they call the in-process API.
+                    /// </remarks>
                     /// <param name="services">The service collection to add to.</param>
                     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
                     /// <returns>The builder of the context's schema, for adding the host's own types and options.</returns>

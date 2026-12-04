@@ -17,4 +17,7 @@ public static class StockLevelUnsafeAccessors
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Quantity>k__BackingField")]
     public static extern ref int Quantity(StockLevel @this);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Product>k__BackingField")]
+    public static extern ref Product Product(StockLevel @this);
 }

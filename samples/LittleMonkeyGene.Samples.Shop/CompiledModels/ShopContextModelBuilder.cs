@@ -16,7 +16,7 @@ namespace LittleMonkeyGene.Samples.Shop.CompiledModels;
 public partial class ShopContextModel
 {
     private ShopContextModel()
-        : base(skipDetectChanges: false, modelId: new Guid("492926ed-650f-4414-aea1-71c35560a372"), entityTypeCount: 4)
+        : base(skipDetectChanges: false, modelId: new Guid("c229c962-5a5c-4864-8545-ef5828cb15d4"), entityTypeCount: 4)
     {
     }
 
@@ -28,6 +28,8 @@ public partial class ShopContextModel
         var supplier = SupplierEntityType.Create(this);
 
         ProductEntityType.CreateForeignKey1(product, category);
+        ProductEntityType.CreateForeignKey2(product, product);
+        StockLevelEntityType.CreateForeignKey1(stockLevel, product);
 
         CategoryEntityType.CreateAnnotations(category);
         ProductEntityType.CreateAnnotations(product);
@@ -89,6 +91,11 @@ public partial class ShopContextModel
         littleMonkeyGeneSamplesShopProductTableBase.Columns.Add("Name", nameColumnBase0);
         var priceColumnBase = new ColumnBase<ColumnMappingBase>("Price", "REAL", littleMonkeyGeneSamplesShopProductTableBase);
         littleMonkeyGeneSamplesShopProductTableBase.Columns.Add("Price", priceColumnBase);
+        var replacedByIdColumnBase = new ColumnBase<ColumnMappingBase>("ReplacedById", "INTEGER", littleMonkeyGeneSamplesShopProductTableBase)
+        {
+            IsNullable = true
+        };
+        littleMonkeyGeneSamplesShopProductTableBase.Columns.Add("ReplacedById", replacedByIdColumnBase);
         var statusColumnBase = new ColumnBase<ColumnMappingBase>("Status", "INTEGER", littleMonkeyGeneSamplesShopProductTableBase);
         littleMonkeyGeneSamplesShopProductTableBase.Columns.Add("Status", statusColumnBase);
         var tenantIdColumnBase = new ColumnBase<ColumnMappingBase>("TenantId", "INTEGER", littleMonkeyGeneSamplesShopProductTableBase);
@@ -102,6 +109,7 @@ public partial class ShopContextModel
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)discontinuedColumnBase, product.FindProperty("Discontinued")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)nameColumnBase0, product.FindProperty("Name")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)priceColumnBase, product.FindProperty("Price")!, littleMonkeyGeneSamplesShopProductMappingBase);
+        RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)replacedByIdColumnBase, product.FindProperty("ReplacedById")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)statusColumnBase, product.FindProperty("Status")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)tenantIdColumnBase, product.FindProperty("TenantId")!, littleMonkeyGeneSamplesShopProductMappingBase);
 
@@ -123,6 +131,12 @@ public partial class ShopContextModel
         var priceColumn = new Column("Price", "REAL", productsTable);
         productsTable.Columns.Add("Price", priceColumn);
         priceColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<double>(priceColumn);
+        var replacedByIdColumn = new Column("ReplacedById", "INTEGER", productsTable)
+        {
+            IsNullable = true
+        };
+        productsTable.Columns.Add("ReplacedById", replacedByIdColumn);
+        replacedByIdColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<int>(replacedByIdColumn);
         var statusColumn = new Column("Status", "INTEGER", productsTable);
         productsTable.Columns.Add("Status", statusColumn);
         statusColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<int>(statusColumn);
@@ -138,6 +152,7 @@ public partial class ShopContextModel
         RelationalModel.CreateColumnMapping(discontinuedColumn, product.FindProperty("Discontinued")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(nameColumn0, product.FindProperty("Name")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(priceColumn, product.FindProperty("Price")!, productsTableMapping);
+        RelationalModel.CreateColumnMapping(replacedByIdColumn, product.FindProperty("ReplacedById")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(statusColumn, product.FindProperty("Status")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(tenantIdColumn, product.FindProperty("TenantId")!, productsTableMapping);
 
@@ -238,6 +253,15 @@ public partial class ShopContextModel
         iX_Products_CategoryId.MappedIndexes.Add(iX_Products_CategoryIdIx);
         RelationalModel.GetOrCreateTableIndexes(iX_Products_CategoryIdIx).Add(iX_Products_CategoryId);
         productsTable.Indexes.Add("IX_Products_CategoryId", iX_Products_CategoryId);
+        var iX_Products_ReplacedById = new TableIndex(
+        "IX_Products_ReplacedById", productsTable, new[] { replacedByIdColumn }, false);
+        iX_Products_ReplacedById.SetRowIndexValueFactory(new SimpleRowIndexValueFactory<int>(iX_Products_ReplacedById));
+        var iX_Products_ReplacedByIdIx = RelationalModel.GetIndex(this,
+            "LittleMonkeyGene.Samples.Shop.Product",
+            new[] { "ReplacedById" });
+        iX_Products_ReplacedById.MappedIndexes.Add(iX_Products_ReplacedByIdIx);
+        RelationalModel.GetOrCreateTableIndexes(iX_Products_ReplacedByIdIx).Add(iX_Products_ReplacedById);
+        productsTable.Indexes.Add("IX_Products_ReplacedById", iX_Products_ReplacedById);
         var pK_StockLevels = new UniqueConstraint("PK_StockLevels", stockLevelsTable, new[] { productIdColumn, warehouseColumn });
         stockLevelsTable.PrimaryKey = pK_StockLevels;
         pK_StockLevels.SetRowKeyValueFactory(new CompositeRowKeyValueFactory(pK_StockLevels));
@@ -270,6 +294,34 @@ public partial class ShopContextModel
         RelationalModel.GetOrCreateForeignKeyConstraints(fK_Products_Categories_CategoryIdFk).Add(fK_Products_Categories_CategoryId);
         productsTable.ForeignKeyConstraints.Add(fK_Products_Categories_CategoryId);
         categoriesTable.ReferencingForeignKeyConstraints.Add(fK_Products_Categories_CategoryId);
+        var fK_Products_Products_ReplacedById = new ForeignKeyConstraint(
+            "FK_Products_Products_ReplacedById", productsTable, productsTable,
+            new[] { replacedByIdColumn },
+            productsTable.FindUniqueConstraint("PK_Products")!, ReferentialAction.NoAction);
+        fK_Products_Products_ReplacedById.SetRowForeignKeyValueFactory(RowForeignKeyValueFactoryFactory.CreateSimpleNonNullableFactory<int, int>(fK_Products_Products_ReplacedById));
+        var fK_Products_Products_ReplacedByIdFk = RelationalModel.GetForeignKey(this,
+            "LittleMonkeyGene.Samples.Shop.Product",
+            new[] { "ReplacedById" },
+            "LittleMonkeyGene.Samples.Shop.Product",
+            new[] { "Id" });
+        fK_Products_Products_ReplacedById.MappedForeignKeys.Add(fK_Products_Products_ReplacedByIdFk);
+        RelationalModel.GetOrCreateForeignKeyConstraints(fK_Products_Products_ReplacedByIdFk).Add(fK_Products_Products_ReplacedById);
+        productsTable.ForeignKeyConstraints.Add(fK_Products_Products_ReplacedById);
+        productsTable.ReferencingForeignKeyConstraints.Add(fK_Products_Products_ReplacedById);
+        var fK_StockLevels_Products_ProductId = new ForeignKeyConstraint(
+            "FK_StockLevels_Products_ProductId", stockLevelsTable, productsTable,
+            new[] { productIdColumn },
+            productsTable.FindUniqueConstraint("PK_Products")!, ReferentialAction.Cascade);
+        fK_StockLevels_Products_ProductId.SetRowForeignKeyValueFactory(RowForeignKeyValueFactoryFactory.CreateSimpleNonNullableFactory<int, int>(fK_StockLevels_Products_ProductId));
+        var fK_StockLevels_Products_ProductIdFk = RelationalModel.GetForeignKey(this,
+            "LittleMonkeyGene.Samples.Shop.StockLevel",
+            new[] { "ProductId" },
+            "LittleMonkeyGene.Samples.Shop.Product",
+            new[] { "Id" });
+        fK_StockLevels_Products_ProductId.MappedForeignKeys.Add(fK_StockLevels_Products_ProductIdFk);
+        RelationalModel.GetOrCreateForeignKeyConstraints(fK_StockLevels_Products_ProductIdFk).Add(fK_StockLevels_Products_ProductId);
+        stockLevelsTable.ForeignKeyConstraints.Add(fK_StockLevels_Products_ProductId);
+        productsTable.ReferencingForeignKeyConstraints.Add(fK_StockLevels_Products_ProductId);
         return relationalModel.MakeReadOnly();
     }
 }

@@ -108,6 +108,14 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
+    internal override Func<object, object?> Reader(string name)
+    {
+        var property = FindProperty(name)
+            ?? throw new ArgumentException($"Entity set of {typeof(T).Name} has no property descriptor named '{name}'.", nameof(name));
+        return item => property.Get((T)item);
+    }
+
+    /// <inheritdoc/>
     internal override bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection, out bool canProject)
     {
         var navigation = FindNavigation(name);
