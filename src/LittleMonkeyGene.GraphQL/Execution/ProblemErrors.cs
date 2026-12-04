@@ -63,7 +63,7 @@ internal static class ProblemErrors
 
     /// <summary>
     /// Gives the error of an exception: <c>INVALID_ARGUMENT</c> with the message of a
-    /// <see cref="GraphQLArgumentException"/>; <c>CONFLICT</c> with <see cref="ConflictMessage"/> for a
+    /// <see cref="GraphQLBadRequestException"/>; <c>CONFLICT</c> with <see cref="ConflictMessage"/> for a
     /// <see cref="DbUpdateException"/> other than a concurrency failure; otherwise <c>INTERNAL</c>, logged, without
     /// detail (a missing caller value, a guard refusal of a lambda the adapter built, an EF translation failure).
     /// </summary>
@@ -78,7 +78,7 @@ internal static class ProblemErrors
         ArgumentNullException.ThrowIfNull(logger);
         switch (exception)
         {
-            case GraphQLArgumentException argument:
+            case GraphQLBadRequestException argument:
                 return ErrorBuilder.New().SetMessage(argument.Message).SetCode(GraphQLErrorCodes.InvalidArgument).SetPath(path).Build();
             case DbUpdateException when exception is not DbUpdateConcurrencyException:
                 // The database's text names tables and constraints; the client gets a fixed message.

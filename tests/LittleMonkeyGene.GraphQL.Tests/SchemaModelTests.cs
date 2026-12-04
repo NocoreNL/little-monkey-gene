@@ -338,7 +338,7 @@ public sealed class SchemaModelTests
     public void Invalid_options_fail()
     {
         var act = () => GraphQLSchemaModel.Build(
-            ModelOf.Build<ShopContext>(), ShopGraphQL.Sets, new GraphQLApiOptions { PageSize = 0 }, NullLogger.Instance);
+            ModelOf.Build<ShopContext>(), ShopGraphQL.Sets, new GraphQLOptions { PageSize = 0 }, NullLogger.Instance);
 
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
@@ -348,7 +348,7 @@ public sealed class SchemaModelTests
     {
         var logger = new ListLogger();
 
-        GraphQLSchemaModel.Build(ModelOf.Build<KeylessContext>(), KeylessGraphQL.Sets, new GraphQLApiOptions(), logger);
+        GraphQLSchemaModel.Build(ModelOf.Build<KeylessContext>(), KeylessGraphQL.Sets, new GraphQLOptions(), logger);
 
         logger.Messages.Should().Equal("GraphQL schema: Entity type Report has no key; entity set 'Reports' is left out.");
     }
@@ -356,7 +356,7 @@ public sealed class SchemaModelTests
     [Fact]
     public void Options_have_the_documented_defaults()
     {
-        var options = new GraphQLApiOptions();
+        var options = new GraphQLOptions();
 
         options.MaxSelectionDepth.Should().Be(3);
         options.PageSize.Should().Be(100);
@@ -371,26 +371,26 @@ public sealed class SchemaModelTests
     }
 
     [Theory]
-    [InlineData(nameof(GraphQLApiOptions.MaxSelectionDepth))]
-    [InlineData(nameof(GraphQLApiOptions.PageSize))]
-    [InlineData(nameof(GraphQLApiOptions.MaxEntitiesPerField))]
-    [InlineData(nameof(GraphQLApiOptions.MaxEntitiesPerRequest))]
-    [InlineData(nameof(GraphQLApiOptions.AssumedNestedListSize))]
-    [InlineData(nameof(GraphQLApiOptions.MaxFilterDepth))]
-    [InlineData(nameof(GraphQLApiOptions.MaxFilterNodes))]
-    [InlineData(nameof(GraphQLApiOptions.MaxFilterNavigations))]
+    [InlineData(nameof(GraphQLOptions.MaxSelectionDepth))]
+    [InlineData(nameof(GraphQLOptions.PageSize))]
+    [InlineData(nameof(GraphQLOptions.MaxEntitiesPerField))]
+    [InlineData(nameof(GraphQLOptions.MaxEntitiesPerRequest))]
+    [InlineData(nameof(GraphQLOptions.AssumedNestedListSize))]
+    [InlineData(nameof(GraphQLOptions.MaxFilterDepth))]
+    [InlineData(nameof(GraphQLOptions.MaxFilterNodes))]
+    [InlineData(nameof(GraphQLOptions.MaxFilterNavigations))]
     public void Options_must_be_positive(string option)
     {
-        var options = new GraphQLApiOptions();
+        var options = new GraphQLOptions();
         switch (option)
         {
-            case nameof(GraphQLApiOptions.MaxSelectionDepth): options.MaxSelectionDepth = 0; break;
-            case nameof(GraphQLApiOptions.PageSize): options.PageSize = 0; break;
-            case nameof(GraphQLApiOptions.MaxEntitiesPerField): options.MaxEntitiesPerField = -1; break;
-            case nameof(GraphQLApiOptions.MaxEntitiesPerRequest): options.MaxEntitiesPerRequest = 0; break;
-            case nameof(GraphQLApiOptions.AssumedNestedListSize): options.AssumedNestedListSize = 0; break;
-            case nameof(GraphQLApiOptions.MaxFilterDepth): options.MaxFilterDepth = 0; break;
-            case nameof(GraphQLApiOptions.MaxFilterNodes): options.MaxFilterNodes = 0; break;
+            case nameof(GraphQLOptions.MaxSelectionDepth): options.MaxSelectionDepth = 0; break;
+            case nameof(GraphQLOptions.PageSize): options.PageSize = 0; break;
+            case nameof(GraphQLOptions.MaxEntitiesPerField): options.MaxEntitiesPerField = -1; break;
+            case nameof(GraphQLOptions.MaxEntitiesPerRequest): options.MaxEntitiesPerRequest = 0; break;
+            case nameof(GraphQLOptions.AssumedNestedListSize): options.AssumedNestedListSize = 0; break;
+            case nameof(GraphQLOptions.MaxFilterDepth): options.MaxFilterDepth = 0; break;
+            case nameof(GraphQLOptions.MaxFilterNodes): options.MaxFilterNodes = 0; break;
             default: options.MaxFilterNavigations = 0; break;
         }
 
@@ -402,17 +402,17 @@ public sealed class SchemaModelTests
     [Fact]
     public void Page_size_must_not_exceed_the_entities_per_field()
     {
-        var act = new GraphQLApiOptions { PageSize = 101, MaxEntitiesPerField = 100 }.Validate;
+        var act = new GraphQLOptions { PageSize = 101, MaxEntitiesPerField = 100 }.Validate;
 
-        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLApiOptions.PageSize));
+        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLOptions.PageSize));
     }
 
     [Fact]
     public void Entities_per_request_must_not_be_less_than_the_entities_per_field()
     {
-        var act = new GraphQLApiOptions { MaxEntitiesPerField = 100, MaxEntitiesPerRequest = 99 }.Validate;
+        var act = new GraphQLOptions { MaxEntitiesPerField = 100, MaxEntitiesPerRequest = 99 }.Validate;
 
-        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLApiOptions.MaxEntitiesPerRequest));
+        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLOptions.MaxEntitiesPerRequest));
     }
 
     [Fact]
@@ -438,7 +438,7 @@ public sealed class SchemaModelTests
     }
 
     private static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets)
-        => GraphQLSchemaModel.Build(model, sets, new GraphQLApiOptions(), NullLogger.Instance);
+        => GraphQLSchemaModel.Build(model, sets, new GraphQLOptions(), NullLogger.Instance);
 
     private sealed class ListLogger : ILogger
     {

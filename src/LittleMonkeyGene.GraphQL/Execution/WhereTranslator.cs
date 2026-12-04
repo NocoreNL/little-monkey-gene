@@ -14,10 +14,10 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The argument is walked twice. The first walk only counts, against <see cref="GraphQLApiOptions.MaxFilterDepth"/>,
-/// <see cref="GraphQLApiOptions.MaxFilterNodes"/> and <see cref="GraphQLApiOptions.MaxFilterNavigations"/>, so that an
+/// The argument is walked twice. The first walk only counts, against <see cref="GraphQLOptions.MaxFilterDepth"/>,
+/// <see cref="GraphQLOptions.MaxFilterNodes"/> and <see cref="GraphQLOptions.MaxFilterNavigations"/>, so that an
 /// argument over a limit is refused before any expression is built or any hook runs. The second walk builds the
-/// predicate and refuses, with a <see cref="GraphQLArgumentException"/> that names it, every value that has no
+/// predicate and refuses, with a <see cref="GraphQLBadRequestException"/> that names it, every value that has no
 /// meaning: <c>eq: null</c> on a property that cannot be null, an ordering or string operation with <c>null</c>, and a
 /// literal that does not fit its property.
 /// </para>
@@ -117,10 +117,10 @@ internal static class WhereTranslator
     /// <param name="options">The adapter's options, whose limits apply.</param>
     /// <returns>The predicate.</returns>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is not of <typeparamref name="T"/>.</exception>
-    /// <exception cref="GraphQLArgumentException">
+    /// <exception cref="GraphQLBadRequestException">
     /// The argument is over a limit, uses a value that has no meaning for its property, or is not an object.
     /// </exception>
-    internal static Expression<Func<T, bool>> Translate<T>(GraphQLSchemaModel.Entity entity, IValueNode where, GraphQLApiOptions options)
+    internal static Expression<Func<T, bool>> Translate<T>(GraphQLSchemaModel.Entity entity, IValueNode where, GraphQLOptions options)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(entity);
@@ -133,7 +133,7 @@ internal static class WhereTranslator
 
         if (where is not ObjectValueNode root)
         {
-            throw new GraphQLArgumentException($"The argument '{Argument}' must be an object of {entity.FilterTypeName}.");
+            throw new GraphQLBadRequestException($"The argument '{Argument}' must be an object of {entity.FilterTypeName}.");
         }
 
         new Limits(options).Filter(entity, root, level: 1, reference: false);
@@ -150,7 +150,7 @@ internal static class WhereTranslator
             _ => [],
         };
 
-    private static GraphQLArgumentException UnknownField(string typeName, string field)
+    private static GraphQLBadRequestException UnknownField(string typeName, string field)
         => new($"The argument '{Argument}' has a field '{field}' that {typeName} does not have.");
 
     /// <summary>
@@ -198,7 +198,7 @@ internal static class WhereTranslator
     }
 
     private static ObjectValueNode Object(string typeName, IValueNode value)
-        => value as ObjectValueNode ?? throw new GraphQLArgumentException($"The argument '{Argument}' has a value for {typeName} that is not an object.");
+        => value as ObjectValueNode ?? throw new GraphQLBadRequestException($"The argument '{Argument}' has a value for {typeName} that is not an object.");
 
     private static Expression Logical(GraphQLSchemaModel.Entity entity, bool and, IValueNode value, Expression instance)
     {
@@ -279,7 +279,7 @@ internal static class WhereTranslator
                 case Eq or Neq:
                     if (literal is NullValueNode && !scalar.IsNullable)
                     {
-                        throw new GraphQLArgumentException(
+                        throw new GraphQLBadRequestException(
                             $"The property '{scalar.FieldName}' of {entity.TypeName} cannot be null, so '{name}: null' has no meaning.");
                     }
 
@@ -310,7 +310,7 @@ internal static class WhereTranslator
 
     private static Expression NotNull(GraphQLSchemaModel.Entity entity, GraphQLSchemaModel.Scalar scalar, string operation, IValueNode literal)
         => literal is NullValueNode
-            ? throw new GraphQLArgumentException(
+            ? throw new GraphQLBadRequestException(
                 $"The operation '{operation}' on property '{scalar.FieldName}' of {entity.TypeName} cannot take null.")
             : Literal(entity, scalar, literal);
 
@@ -329,7 +329,7 @@ internal static class WhereTranslator
         }
         catch (InvalidOperationException)
         {
-            throw new GraphQLArgumentException(
+            throw new GraphQLBadRequestException(
                 $"The operation '{operation}' is not supported on property '{scalar.FieldName}' of {entity.TypeName}, of type {scalar.TypeName}.");
         }
     }
@@ -359,7 +359,7 @@ internal static class WhereTranslator
     /// <summary>
     /// The first walk: counts levels, nodes and navigations, and refuses the argument at the first limit it passes.
     /// </summary>
-    private sealed class Limits(GraphQLApiOptions options)
+    private sealed class Limits(GraphQLOptions options)
     {
         private int _nodes;
         private int _navigations;
@@ -450,7 +450,7 @@ internal static class WhereTranslator
             // provider's join limit.
             if (++_navigations > options.MaxFilterNavigations)
             {
-                throw new GraphQLArgumentException(
+                throw new GraphQLBadRequestException(
                     $"The argument '{Argument}' follows more than {options.MaxFilterNavigations} navigations, the most allowed.");
             }
         }
@@ -459,13 +459,13 @@ internal static class WhereTranslator
         {
             if (level > options.MaxFilterDepth)
             {
-                throw new GraphQLArgumentException(
+                throw new GraphQLBadRequestException(
                     $"The argument '{Argument}' is nested more than {options.MaxFilterDepth} levels deep, the most allowed.");
             }
 
             if (++_nodes > options.MaxFilterNodes)
             {
-                throw new GraphQLArgumentException(
+                throw new GraphQLBadRequestException(
                     $"The argument '{Argument}' has more than {options.MaxFilterNodes} nodes, the most allowed.");
             }
         }

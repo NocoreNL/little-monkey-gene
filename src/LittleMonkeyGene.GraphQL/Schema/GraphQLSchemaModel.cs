@@ -14,7 +14,7 @@ internal sealed class GraphQLSchemaModel
     private readonly Dictionary<Type, Entity> _byClrType;
     private readonly Dictionary<string, Entity> _byTypeName;
 
-    private GraphQLSchemaModel(GraphQLApiOptions options, IReadOnlyList<Entity> entities, IReadOnlyList<EnumModel> enums, IReadOnlyList<string> warnings)
+    private GraphQLSchemaModel(GraphQLOptions options, IReadOnlyList<Entity> entities, IReadOnlyList<EnumModel> enums, IReadOnlyList<string> warnings)
     {
         Options = options;
         Entities = entities;
@@ -27,7 +27,7 @@ internal sealed class GraphQLSchemaModel
     /// <summary>
     /// Gets the options the schema was built with.
     /// </summary>
-    internal GraphQLApiOptions Options { get; }
+    internal GraphQLOptions Options { get; }
 
     /// <summary>
     /// Gets the entity types in the schema, in the order of their sets.
@@ -57,7 +57,7 @@ internal sealed class GraphQLSchemaModel
     /// A descriptor does not match the EF model; a key property has no descriptor, no GraphQL scalar or no setter; or
     /// two types or two root fields would have the same name.
     /// </exception>
-    internal static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets, GraphQLApiOptions options, ILogger logger)
+    internal static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets, GraphQLOptions options, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);

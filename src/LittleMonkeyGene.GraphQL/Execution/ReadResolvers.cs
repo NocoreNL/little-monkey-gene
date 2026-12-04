@@ -31,7 +31,7 @@ internal static class ReadResolvers
 
     /// <summary>
     /// Gives the resolver of a root list field: a page of at most <c>first</c> entities (default and cap
-    /// <see cref="GraphQLApiOptions.PageSize"/>) that meet <c>where</c> and follow the <c>after</c> cursor, in the
+    /// <see cref="GraphQLOptions.PageSize"/>) that meet <c>where</c> and follow the <c>after</c> cursor, in the
     /// ordering of <c>order</c> and then by key; whether more follow; and, when selected, <c>totalCount</c>, counted
     /// with the same <c>where</c> as a second operation.
     /// </summary>
@@ -46,7 +46,7 @@ internal static class ReadResolvers
             var first = context.ArgumentValue<int?>(First);
             if (first < 0)
             {
-                throw new GraphQLArgumentException($"The argument '{First}' must not be negative.");
+                throw new GraphQLBadRequestException($"The argument '{First}' must not be negative.");
             }
 
             var size = Math.Min(first ?? options.PageSize, options.PageSize);
@@ -141,8 +141,8 @@ internal static class ReadResolvers
 
     /// <summary>
     /// Finds one entity by key as one operation of the request, for a lookup field or a mutation payload's re-read,
-    /// counting what it loaded against <see cref="GraphQLApiOptions.MaxEntitiesPerField"/> and the request's
-    /// <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.
+    /// counting what it loaded against <see cref="GraphQLOptions.MaxEntitiesPerField"/> and the request's
+    /// <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.
     /// </summary>
     /// <param name="state">The request's state.</param>
     /// <param name="entity">The entity type.</param>
@@ -153,14 +153,14 @@ internal static class ReadResolvers
     /// <param name="context">The field's resolver context.</param>
     /// <returns>The entity, or <see langword="null"/> when it is missing or hidden.</returns>
     /// <exception cref="GraphQLException">The operation was stopped by a problem.</exception>
-    /// <exception cref="GraphQLArgumentException">A cap was reached.</exception>
+    /// <exception cref="GraphQLBadRequestException">A cap was reached.</exception>
     internal static async Task<object?> FindAsync(
         GraphQLRequestState state,
         GraphQLSchemaModel.Entity entity,
         IApiCaller caller,
         IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
         EntitySelection selection,
-        GraphQLApiOptions options,
+        GraphQLOptions options,
         IResolverContext context)
     {
         var result = await OperationGate.RunAsync(
@@ -247,9 +247,9 @@ internal static class ReadResolvers
     /// <param name="entity">The field's entity type.</param>
     /// <param name="selection">What the field loaded of each entity.</param>
     /// <param name="items">The entities the field loaded.</param>
-    /// <param name="max">The cap, <see cref="GraphQLApiOptions.MaxEntitiesPerField"/>.</param>
+    /// <param name="max">The cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
     /// <returns>The number of entities.</returns>
-    /// <exception cref="GraphQLArgumentException">The field loaded more than <paramref name="max"/> entities.</exception>
+    /// <exception cref="GraphQLBadRequestException">The field loaded more than <paramref name="max"/> entities.</exception>
     internal static int CheckEntityCount(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items, int max)
     {
         var count = 0;
@@ -266,7 +266,7 @@ internal static class ReadResolvers
         GraphQLSchemaModel.Entity entity,
         EntitySelection selection,
         IEnumerable<object> items,
-        GraphQLApiOptions options)
+        GraphQLOptions options)
         => state.CountEntities(CheckEntityCount(entity, selection, items, options.MaxEntitiesPerField), options.MaxEntitiesPerRequest);
 
     private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
@@ -275,7 +275,7 @@ internal static class ReadResolvers
         {
             if (++count > max)
             {
-                throw new GraphQLArgumentException(
+                throw new GraphQLBadRequestException(
                     $"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");
             }
 

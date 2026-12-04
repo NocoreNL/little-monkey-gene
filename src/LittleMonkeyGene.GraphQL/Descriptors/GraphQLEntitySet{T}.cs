@@ -104,7 +104,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     internal override IGraphQLNavigation? NavigationDescriptor(string name) => FindNavigation(name);
 
     /// <inheritdoc/>
-    internal override LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLApiOptions options)
+    internal override LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLOptions options)
         => WhereTranslator.Translate<T>(entity, where, options);
 
     /// <inheritdoc/>

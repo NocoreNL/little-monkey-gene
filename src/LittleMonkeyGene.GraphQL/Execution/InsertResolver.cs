@@ -102,7 +102,7 @@ internal static class InsertResolver
     {
         if (input is not ObjectValueNode fields)
         {
-            throw new GraphQLArgumentException($"The argument '{Input}' must be an object of {entity.InsertInputTypeName}.");
+            throw new GraphQLBadRequestException($"The argument '{Input}' must be an object of {entity.InsertInputTypeName}.");
         }
 
         var values = new List<(IGraphQLProperty, object?)>();
@@ -110,10 +110,10 @@ internal static class InsertResolver
         {
             var name = field.Name.Value;
             var scalar = entity.InsertInputs.FirstOrDefault(s => s.FieldName == name)
-                ?? throw new GraphQLArgumentException($"The field '{name}' is not a field of {entity.InsertInputTypeName}.");
+                ?? throw new GraphQLBadRequestException($"The field '{name}' is not a field of {entity.InsertInputTypeName}.");
             if (field.Value is NullValueNode && !scalar.IsNullable)
             {
-                throw new GraphQLArgumentException($"The property '{scalar.FieldName}' of {entity.TypeName} cannot be null.");
+                throw new GraphQLBadRequestException($"The property '{scalar.FieldName}' of {entity.TypeName} cannot be null.");
             }
 
             values.Add((scalar.Descriptor, InputLiterals.Read(entity, scalar, field.Value)));

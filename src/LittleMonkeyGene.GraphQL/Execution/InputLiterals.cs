@@ -19,7 +19,7 @@ internal static class InputLiterals
     /// The value as the scalar gives it, the CLR member name for an enum, or <see langword="null"/> for a null
     /// literal; the property's descriptor converts it to the property's type.
     /// </returns>
-    /// <exception cref="GraphQLArgumentException">The literal is not a value of the property's scalar or enum.</exception>
+    /// <exception cref="GraphQLBadRequestException">The literal is not a value of the property's scalar or enum.</exception>
     internal static object? Read(GraphQLSchemaModel.Entity entity, GraphQLSchemaModel.Scalar scalar, IValueNode literal)
     {
         ArgumentNullException.ThrowIfNull(entity);
@@ -40,7 +40,7 @@ internal static class InputLiterals
                 _ => null,
             };
             return enumType.Values.FirstOrDefault(v => v.Name == name).ClrName
-                ?? throw new GraphQLArgumentException(
+                ?? throw new GraphQLBadRequestException(
                     $"The value '{Excerpt.Of(literal.ToString())}' is not a value of {enumType.Name} for property '{scalar.FieldName}' of {entity.TypeName}.");
         }
 
@@ -52,11 +52,11 @@ internal static class InputLiterals
             }
             catch (LeafCoercionException)
             {
-                throw new GraphQLArgumentException(
+                throw new GraphQLBadRequestException(
                     $"The value '{Excerpt.Of(literal.ToString())}' is not valid for property '{scalar.FieldName}' of {entity.TypeName}, of type {scalar.TypeName}.");
             }
         }
 
-        throw new GraphQLArgumentException($"The property '{scalar.FieldName}' of {entity.TypeName} has no scalar to read its value with.");
+        throw new GraphQLBadRequestException($"The property '{scalar.FieldName}' of {entity.TypeName} has no scalar to read its value with.");
     }
 }

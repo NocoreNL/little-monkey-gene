@@ -27,7 +27,7 @@ public static class GraphQLApiServiceCollectionExtensions
     /// <remarks>
     /// <para>
     /// The schema keeps Hot Chocolate's default security (introspection off outside Development, a field cycle depth of
-    /// 3, the cost analyser, whose limits are enforced only when <see cref="GraphQLApiOptions.EnforceCostLimits"/> is
+    /// 3, the cost analyser, whose limits are enforced only when <see cref="GraphQLOptions.EnforceCostLimits"/> is
     /// set). Query resolvers take their services from the request's scope, HTTP request batching is off, and the
     /// endpoint is served with <see cref="GraphQLApiEndpointRouteBuilderExtensions.MapGraphQLApi{TContext}"/>.
     /// </para>
@@ -53,7 +53,7 @@ public static class GraphQLApiServiceCollectionExtensions
     /// request arrives, so a host field that injects scoped state (a tenant) sees the request's, even when no adapter
     /// field runs. When the mapping's caller values callback fails, or a required caller context value is missing,
     /// nothing is applied: host fields then see unfilled caller context state, and every adapter field fails with the
-    /// stored error (<c>INVALID_ARGUMENT</c> for a <see cref="GraphQLArgumentException"/>, else <c>INTERNAL</c>).
+    /// stored error (<c>INVALID_ARGUMENT</c> for a <see cref="GraphQLBadRequestException"/>, else <c>INTERNAL</c>).
     /// </para>
     /// <para>
     /// The registration installs the schema's HTTP request interceptor, which gives every request its caller; a host
@@ -69,7 +69,7 @@ public static class GraphQLApiServiceCollectionExtensions
     public static IRequestExecutorBuilder AddGraphQLApi<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IServiceCollection services,
         Func<IReadOnlyList<GraphQLEntitySet>> sets,
-        Action<GraphQLApiOptions>? configure = null)
+        Action<GraphQLOptions>? configure = null)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -81,7 +81,7 @@ public static class GraphQLApiServiceCollectionExtensions
             return services.AddGraphQL(name);
         }
 
-        var options = new GraphQLApiOptions();
+        var options = new GraphQLOptions();
         configure?.Invoke(options);
         options.Validate();
         services.AddSingleton(sp => new GraphQLService<TContext>(

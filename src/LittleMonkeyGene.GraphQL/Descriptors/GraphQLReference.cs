@@ -64,6 +64,6 @@ public sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimmi
     /// <inheritdoc/>
     internal override Expression All(Expression source, Func<ParameterExpression, Expression> body) => throw NotACollection();
 
-    private GraphQLArgumentException NotACollection()
+    private GraphQLBadRequestException NotACollection()
         => new($"The navigation '{Name}' leads to a single entity, not a collection.");
 }

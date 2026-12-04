@@ -69,7 +69,7 @@ public abstract class GraphQLProperty<T> : IGraphQLProperty
     /// </summary>
     /// <param name="value">The value, as Hot Chocolate gives it.</param>
     /// <returns>An expression of type <see cref="ValueType"/>.</returns>
-    /// <exception cref="GraphQLArgumentException">The value does not fit the property.</exception>
+    /// <exception cref="GraphQLBadRequestException">The value does not fit the property.</exception>
     internal abstract Expression Literal(object? value);
 
     /// <summary>
@@ -97,6 +97,6 @@ public abstract class GraphQLProperty<T> : IGraphQLProperty
     /// <param name="item">The item.</param>
     /// <param name="value">The value, as Hot Chocolate gives it.</param>
     /// <exception cref="InvalidOperationException">The descriptor has no setter.</exception>
-    /// <exception cref="GraphQLArgumentException">The value does not fit the property.</exception>
+    /// <exception cref="GraphQLBadRequestException">The value does not fit the property.</exception>
     internal abstract void Set(T item, object? value);
 }

@@ -66,7 +66,7 @@ app.MapGraphQLApi<ShopContext>("graphql", static values =>
         values.Add(new Tenant(
             int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
                 ? id
-                : throw new GraphQLArgumentException("X-Tenant must be a positive number.")));
+                : throw new GraphQLBadRequestException("X-Tenant must be a positive number.")));
     }
 });
 

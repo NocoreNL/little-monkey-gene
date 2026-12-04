@@ -15,7 +15,7 @@ public sealed class WhereTranslatorTests
     private const string Value = "value(*).value";
 
     private static readonly GraphQLSchemaModel Schema = GraphQLSchemaModel.Build(
-        ModelOf.Build<ShopContext>(), ShopGraphQL.Sets, new GraphQLApiOptions(), NullLogger.Instance);
+        ModelOf.Build<ShopContext>(), ShopGraphQL.Sets, new GraphQLOptions(), NullLogger.Instance);
 
     private static GraphQLSchemaModel.Entity Products => Schema.Find(typeof(Product))!;
 
@@ -59,7 +59,7 @@ public sealed class WhereTranslatorTests
     [Fact]
     public void Literal_of_every_scalar_is_read_as_its_property_type()
     {
-        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, new GraphQLApiOptions(), NullLogger.Instance);
+        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, new GraphQLOptions(), NullLogger.Instance);
         var where = """
             { id: { eq: 1 }, long: { eq: 5000000000 }, short: { eq: 2 }, byte: { eq: 3 }, decimal: { eq: 1.25 },
               double: { eq: 2.5 }, single: { eq: 0.5 }, bool: { eq: true }, text: { eq: "t" },
@@ -68,7 +68,7 @@ public sealed class WhereTranslatorTests
               status: { eq: OUT_OF_STOCK }, maybeInt: { eq: null } }
             """;
 
-        var predicate = WhereTranslator.Translate<Sample>(schema.Find(typeof(Sample))!, Parse(where), new GraphQLApiOptions());
+        var predicate = WhereTranslator.Translate<Sample>(schema.Find(typeof(Sample))!, Parse(where), new GraphQLOptions());
 
         // Arrays compare by reference; the bytes are compared as base64.
         Members(predicate).Where(m => m.Expression is ConstantExpression).Select(Evaluate)
@@ -99,11 +99,11 @@ public sealed class WhereTranslatorTests
     [InlineData("{ id: { contains: 1 } }", "contains", "id")]
     public void Operation_the_type_does_not_offer_is_refused(string where, string operation, string property)
     {
-        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, new GraphQLApiOptions(), NullLogger.Instance);
+        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, new GraphQLOptions(), NullLogger.Instance);
 
-        var act = () => WhereTranslator.Translate<Sample>(schema.Find(typeof(Sample))!, Parse(where), new GraphQLApiOptions());
+        var act = () => WhereTranslator.Translate<Sample>(schema.Find(typeof(Sample))!, Parse(where), new GraphQLOptions());
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage($"*'{operation}'*OperationFilterInput*", property);
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage($"*'{operation}'*OperationFilterInput*", property);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class WhereTranslatorTests
     {
         var where = new ObjectValueNode(new ObjectFieldNode("status", new ObjectValueNode(new ObjectFieldNode("eq", "OUT_OF_STOCK"))));
 
-        var predicate = WhereTranslator.Translate<Product>(Products, where, new GraphQLApiOptions());
+        var predicate = WhereTranslator.Translate<Product>(Products, where, new GraphQLOptions());
 
         Evaluate((MemberExpression)((BinaryExpression)predicate.Body).Right).Should().Be(ProductStatus.OutOfStock);
     }
@@ -125,7 +125,7 @@ public sealed class WhereTranslatorTests
     {
         var act = () => Translate<Product>(Products, where);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("*not*");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("*not*");
     }
 
     [Theory]
@@ -138,7 +138,7 @@ public sealed class WhereTranslatorTests
     {
         var act = () => Translate<Product>(Products, where);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage(message);
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage(message);
     }
 
     [Theory]
@@ -231,7 +231,7 @@ public sealed class WhereTranslatorTests
     [Fact]
     public void Depth_at_the_limit_is_accepted_and_one_deeper_is_refused()
     {
-        var options = new GraphQLApiOptions { MaxFilterDepth = 3 };
+        var options = new GraphQLOptions { MaxFilterDepth = 3 };
 
         // The operation is on level 3: inside two elements of and.
         var within = () => WhereTranslator.Translate<Product>(Products, Parse("{ and: [{ and: [{ id: { eq: 1 } }] }] }"), options);
@@ -240,20 +240,20 @@ public sealed class WhereTranslatorTests
             Products, Parse("{ category: { products: { some: { category: { name: { eq: \"x\" } } } } } }"), options);
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage("*nested more than 3 levels*");
-        navigating.Should().Throw<GraphQLArgumentException>().WithMessage("*nested more than 3 levels*");
+        over.Should().Throw<GraphQLBadRequestException>().WithMessage("*nested more than 3 levels*");
+        navigating.Should().Throw<GraphQLBadRequestException>().WithMessage("*nested more than 3 levels*");
     }
 
     [Fact]
     public void Default_depth_limit_is_the_option_default()
     {
-        var limit = new GraphQLApiOptions().MaxFilterDepth;
+        var limit = new GraphQLOptions().MaxFilterDepth;
 
         var within = () => Translate<Product>(Products, Nested(limit - 1));
         var over = () => Translate<Product>(Products, Nested(limit));
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage($"*nested more than {limit} levels*");
+        over.Should().Throw<GraphQLBadRequestException>().WithMessage($"*nested more than {limit} levels*");
 
         static string Nested(int ands) => string.Concat(Enumerable.Repeat("{ and: [", ands)) + "{ id: { eq: 1 } }" + string.Concat(Enumerable.Repeat("] }", ands));
     }
@@ -261,7 +261,7 @@ public sealed class WhereTranslatorTests
     [Fact]
     public void Node_count_at_the_limit_is_accepted_and_one_more_is_refused()
     {
-        var options = new GraphQLApiOptions { MaxFilterNodes = 9 };
+        var options = new GraphQLOptions { MaxFilterNodes = 9 };
 
         // or, its three elements, four operations and a navigation: nine nodes.
         var within = () => WhereTranslator.Translate<Product>(
@@ -270,20 +270,20 @@ public sealed class WhereTranslatorTests
             Products, Parse("{ or: [{ id: { eq: 1 } }, { id: { eq: 2, neq: 3 } }, { category: { name: { eq: \"x\" }, id: { eq: 1 } } }] }"), options);
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage("*more than 9 nodes*");
+        over.Should().Throw<GraphQLBadRequestException>().WithMessage("*more than 9 nodes*");
     }
 
     [Fact]
     public void Default_node_limit_is_the_option_default()
     {
-        var limit = new GraphQLApiOptions().MaxFilterNodes;
+        var limit = new GraphQLOptions().MaxFilterNodes;
 
         // or, then an element and an operation each: 1 + 2n nodes.
         var within = () => Translate<Product>(Products, Or((limit - 1) / 2));
         var over = () => Translate<Product>(Products, Or(((limit - 1) / 2) + 1));
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage($"*more than {limit} nodes*");
+        over.Should().Throw<GraphQLBadRequestException>().WithMessage($"*more than {limit} nodes*");
 
         static string Or(int operations) => "{ or: [" + string.Join(", ", Enumerable.Range(1, operations).Select(i => $"{{ id: {{ eq: {i} }} }}")) + "] }";
     }
@@ -294,31 +294,31 @@ public sealed class WhereTranslatorTests
     [InlineData("and", "{ name: {} }")]
     public void Empty_elements_and_operation_objects_count_as_nodes(string logical, string element)
     {
-        var limit = new GraphQLApiOptions().MaxFilterNodes;
+        var limit = new GraphQLOptions().MaxFilterNodes;
 
         // The logical node and one node per element (and per empty operation object): more than the limit.
         var where = $"{{ {logical}: [" + string.Join(", ", Enumerable.Repeat(element, limit)) + "] }";
         var act = () => Translate<Product>(Products, where);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage($"*more than {limit} nodes*");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage($"*more than {limit} nodes*");
     }
 
     [Fact]
     public void Empty_operation_objects_count_as_nodes()
     {
-        var options = new GraphQLApiOptions { MaxFilterNodes = 2 };
+        var options = new GraphQLOptions { MaxFilterNodes = 2 };
 
         var within = () => WhereTranslator.Translate<Product>(Products, Parse("{ name: {}, id: {} }"), options);
         var over = () => WhereTranslator.Translate<Product>(Products, Parse("{ name: {}, id: {}, price: {} }"), options);
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage("*more than 2 nodes*");
+        over.Should().Throw<GraphQLBadRequestException>().WithMessage("*more than 2 nodes*");
     }
 
     [Fact]
     public void Navigation_count_at_the_limit_is_accepted_and_one_more_is_refused()
     {
-        var options = new GraphQLApiOptions { MaxFilterNavigations = 3 };
+        var options = new GraphQLOptions { MaxFilterNavigations = 3 };
 
         // category, some and the second category: three navigations.
         var within = () => WhereTranslator.Translate<Product>(
@@ -327,19 +327,19 @@ public sealed class WhereTranslatorTests
             Products, Parse("{ category: { products: { some: { category: { id: { eq: 1 } } } } }, stockLevels: { none: {} } }"), options);
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage("*more than 3 navigations*");
+        over.Should().Throw<GraphQLBadRequestException>().WithMessage("*more than 3 navigations*");
     }
 
     [Fact]
     public void Default_navigation_limit_is_the_option_default()
     {
-        var limit = new GraphQLApiOptions().MaxFilterNavigations;
+        var limit = new GraphQLOptions().MaxFilterNavigations;
 
         var within = () => Translate<Product>(Products, Chain(limit));
         var over = () => Translate<Product>(Products, Chain(limit + 1));
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage($"*more than {limit} navigations*");
+        over.Should().Throw<GraphQLBadRequestException>().WithMessage($"*more than {limit} navigations*");
 
         // One navigation per element of and, so that depth stays low.
         static string Chain(int count) => "{ and: [" + string.Join(", ", Enumerable.Range(1, count).Select(_ => "{ category: { id: { eq: 1 } } }")) + "] }";
@@ -349,28 +349,28 @@ public sealed class WhereTranslatorTests
     public void Limits_are_checked_before_anything_is_built()
     {
         // The null on a non-nullable property comes first, but the argument is refused for its depth.
-        var options = new GraphQLApiOptions { MaxFilterDepth = 1 };
+        var options = new GraphQLOptions { MaxFilterDepth = 1 };
 
         var act = () => WhereTranslator.Translate<Product>(Products, Parse("{ id: { eq: null }, and: [{ id: { eq: 1 } }] }"), options);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("*nested more than 1 levels*");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("*nested more than 1 levels*");
     }
 
     [Fact]
     public void Argument_must_be_an_object_of_the_entity_type()
     {
-        var notObject = () => WhereTranslator.Translate<Product>(Products, new IntValueNode(1), new GraphQLApiOptions());
-        var otherType = () => WhereTranslator.Translate<Category>(Products, Parse("{}"), new GraphQLApiOptions());
+        var notObject = () => WhereTranslator.Translate<Product>(Products, new IntValueNode(1), new GraphQLOptions());
+        var otherType = () => WhereTranslator.Translate<Category>(Products, Parse("{}"), new GraphQLOptions());
         var unknown = () => Translate<Product>(Products, "{ nope: { eq: 1 } }");
 
-        notObject.Should().Throw<GraphQLArgumentException>().WithMessage("*'where' must be an object of ProductFilterInput*");
+        notObject.Should().Throw<GraphQLBadRequestException>().WithMessage("*'where' must be an object of ProductFilterInput*");
         otherType.Should().Throw<ArgumentException>().WithParameterName("entity");
-        unknown.Should().Throw<GraphQLArgumentException>().WithMessage("*'nope'*ProductFilterInput*");
+        unknown.Should().Throw<GraphQLBadRequestException>().WithMessage("*'nope'*ProductFilterInput*");
     }
 
     private static Expression<Func<T, bool>> Translate<T>(GraphQLSchemaModel.Entity entity, string where)
         where T : class
-        => WhereTranslator.Translate<T>(entity, Parse(where), new GraphQLApiOptions());
+        => WhereTranslator.Translate<T>(entity, Parse(where), new GraphQLOptions());
 
     private static IValueNode Parse(string value) => Utf8GraphQLParser.Syntax.ParseField($"f(where: {value})").Arguments[0].Value;
 

@@ -31,7 +31,7 @@ internal static class KeysetPredicate
     /// <param name="values">The cursor's values, one per column.</param>
     /// <returns>The predicate.</returns>
     /// <exception cref="ArgumentException">There are no columns, or not one value per column.</exception>
-    /// <exception cref="GraphQLArgumentException">A value does not fit its column.</exception>
+    /// <exception cref="GraphQLBadRequestException">A value does not fit its column.</exception>
     internal static Expression<Func<T, bool>> Build<T>(
         IReadOnlyList<(GraphQLProperty<T> Column, bool Descending)> columns,
         IReadOnlyList<object?> values)
@@ -57,7 +57,7 @@ internal static class KeysetPredicate
             {
                 if (!nullable)
                 {
-                    throw new GraphQLArgumentException(CursorCodec.Refusal);
+                    throw new GraphQLBadRequestException(CursorCodec.Refusal);
                 }
 
                 var nothing = Expression.Constant(null, access.Type);

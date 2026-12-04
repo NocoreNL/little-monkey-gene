@@ -58,7 +58,7 @@ public sealed class DescriptorTests
     {
         var act = () => Stock.Literal(value);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("*Stock*");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("*Stock*");
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class DescriptorTests
     {
         var act = () => Status.Literal("RETIRED");
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("*RETIRED*Status*");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("*RETIRED*Status*");
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class DescriptorTests
         products.All(source, p => Expression.Constant(true)).ToString().Should().Be("c.Products.All(element => True)");
         var reference = ShopGraphQL.Products.Navigations.Single(n => n.Name == "Category");
         var act = () => reference.Any(source, null);
-        act.Should().Throw<GraphQLArgumentException>();
+        act.Should().Throw<GraphQLBadRequestException>();
     }
 
     private static Note Make() => new();

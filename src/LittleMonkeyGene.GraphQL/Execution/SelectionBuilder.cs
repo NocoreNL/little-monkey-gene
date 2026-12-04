@@ -39,7 +39,7 @@ internal static class SelectionBuilder
     /// Properties of the root entity to load whether selected or not, such as the columns a cursor is made of.
     /// </param>
     /// <returns>The selection.</returns>
-    /// <exception cref="GraphQLArgumentException">
+    /// <exception cref="GraphQLBadRequestException">
     /// The selection makes more than <paramref name="maxDepth"/> hops; the message names the path in field names.
     /// </exception>
     internal static EntitySelection Build(
@@ -84,7 +84,7 @@ internal static class SelectionBuilder
         var result = Collect(entity, roots, context, maxDepth + 1, members ?? []);
         if (EntitySelection.PathDeeperThan(result, maxDepth) is { } path)
         {
-            throw new GraphQLArgumentException(
+            throw new GraphQLBadRequestException(
                 $"Selection too deep at {selection.Field.Name}/{FieldPath(entity, path)} (maximum {maxDepth}).");
         }
 

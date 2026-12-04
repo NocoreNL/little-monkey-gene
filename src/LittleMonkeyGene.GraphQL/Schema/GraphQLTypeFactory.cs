@@ -111,7 +111,7 @@ internal static class GraphQLTypeFactory
         return field;
     }
 
-    private static ObjectTypeConfiguration Entity(GraphQLSchemaModel.Entity entity, GraphQLApiOptions options)
+    private static ObjectTypeConfiguration Entity(GraphQLSchemaModel.Entity entity, GraphQLOptions options)
     {
         var type = new ObjectTypeConfiguration(entity.TypeName, runtimeType: entity.ClrType);
         foreach (var scalar in entity.Scalars)

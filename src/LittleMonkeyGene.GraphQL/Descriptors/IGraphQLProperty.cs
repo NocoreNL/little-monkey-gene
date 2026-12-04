@@ -44,7 +44,7 @@ internal interface IGraphQLProperty
     /// </summary>
     /// <param name="value">The value, as Hot Chocolate gives it.</param>
     /// <returns>An expression of <see cref="ValueType"/>.</returns>
-    /// <exception cref="GraphQLArgumentException">The value does not fit the property.</exception>
+    /// <exception cref="GraphQLBadRequestException">The value does not fit the property.</exception>
     Expression Literal(object? value);
 
     /// <summary>

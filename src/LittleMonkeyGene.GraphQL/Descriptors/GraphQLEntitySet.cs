@@ -59,8 +59,8 @@ public abstract class GraphQLEntitySet
     /// <param name="where">The argument's value.</param>
     /// <param name="options">The adapter's options, whose limits apply.</param>
     /// <returns>The predicate, an <c>Expression&lt;Func&lt;T, bool&gt;&gt;</c> over <see cref="ClrType"/>.</returns>
-    /// <exception cref="GraphQLArgumentException">The argument is refused.</exception>
-    internal abstract LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLApiOptions options);
+    /// <exception cref="GraphQLBadRequestException">The argument is refused.</exception>
+    internal abstract LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLOptions options);
 
     /// <summary>
     /// Reads a page of the set as one operation of the caller: at most <paramref name="take"/> entities that match
@@ -79,7 +79,7 @@ public abstract class GraphQLEntitySet
     /// <param name="take">The largest number of entities to read.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entities, or the problem that stopped the operation.</returns>
-    /// <exception cref="GraphQLArgumentException">A cursor value does not fit its column.</exception>
+    /// <exception cref="GraphQLBadRequestException">A cursor value does not fit its column.</exception>
     internal abstract Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
@@ -108,7 +108,7 @@ public abstract class GraphQLEntitySet
     /// <param name="selection">What to load of the entity, of <see cref="ClrType"/>, keys included.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entity, <see langword="null"/> when it is missing or hidden, or the problem that stopped the operation.</returns>
-    /// <exception cref="GraphQLArgumentException">A value does not fit its key property.</exception>
+    /// <exception cref="GraphQLBadRequestException">A value does not fit its key property.</exception>
     internal abstract Task<ApiResult<object?>> FindAsync(
         IApiCaller caller,
         IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
@@ -122,7 +122,7 @@ public abstract class GraphQLEntitySet
     /// <param name="values">Insert input properties of <see cref="ClrType"/>, from the schema model, with their values.</param>
     /// <returns>The new entity.</returns>
     /// <exception cref="InvalidOperationException">The set has no factory of new entities.</exception>
-    /// <exception cref="GraphQLArgumentException">A value does not fit its property.</exception>
+    /// <exception cref="GraphQLBadRequestException">A value does not fit its property.</exception>
     internal abstract object CreateItem(IReadOnlyList<(IGraphQLProperty Property, object? Value)> values);
 
     /// <summary>

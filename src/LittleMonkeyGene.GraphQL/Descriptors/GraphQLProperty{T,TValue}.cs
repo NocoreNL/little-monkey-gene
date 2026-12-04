@@ -119,6 +119,6 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     private TValue Convert(object? value)
         => GraphQLValueConverter.TryConvert(value, out TValue result)
             ? result
-            : throw new GraphQLArgumentException(
+            : throw new GraphQLBadRequestException(
                 $"The value '{Excerpt.Of(value)}' is not valid for property '{Name}' of type {TypeNames.Of(typeof(TValue))}.");
 }

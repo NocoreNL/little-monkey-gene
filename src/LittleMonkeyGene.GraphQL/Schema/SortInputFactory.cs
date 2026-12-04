@@ -70,7 +70,7 @@ internal static class SortInputFactory
     /// <param name="entity">The entity type of the field.</param>
     /// <param name="order">The argument's value, with variables substituted; <see cref="NullValueNode"/> when absent.</param>
     /// <returns>The columns, and how many of them the argument named (the rest are the appended key).</returns>
-    /// <exception cref="GraphQLArgumentException">
+    /// <exception cref="GraphQLBadRequestException">
     /// The argument names a navigation, a field that is not a sortable property, or not a direction.
     /// </exception>
     internal static (IReadOnlyList<(GraphQLSchemaModel.Scalar Column, bool Descending)> Columns, int Given) Read(
@@ -90,7 +90,7 @@ internal static class SortInputFactory
         {
             if (item is not ObjectValueNode sort)
             {
-                throw new GraphQLArgumentException($"The argument '{Argument}' takes {entity.SortTypeName} values.");
+                throw new GraphQLBadRequestException($"The argument '{Argument}' takes {entity.SortTypeName} values.");
             }
 
             foreach (var field in sort.Fields)
@@ -102,14 +102,14 @@ internal static class SortInputFactory
                 }
 
                 var column = entity.Scalars.FirstOrDefault(s => s.FieldName == name && IsSortable(s))
-                    ?? throw new GraphQLArgumentException(entity.Navigations.Any(n => n.FieldName == name)
+                    ?? throw new GraphQLBadRequestException(entity.Navigations.Any(n => n.FieldName == name)
                         ? $"The argument '{Argument}' cannot order {entity.ListField} through the navigation '{name}'."
                         : $"{entity.SortTypeName} has no field '{name}'.");
                 var descending = field.Value switch
                 {
                     EnumValueNode { Value: Ascending } or StringValueNode { Value: Ascending } => false,
                     EnumValueNode { Value: Descending } or StringValueNode { Value: Descending } => true,
-                    _ => throw new GraphQLArgumentException(
+                    _ => throw new GraphQLBadRequestException(
                         $"The value '{Excerpt.Of(field.Value.ToString())}' of '{name}' is not a {Direction}."),
                 };
 

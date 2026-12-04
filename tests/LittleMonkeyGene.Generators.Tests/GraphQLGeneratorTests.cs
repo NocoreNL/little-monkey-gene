@@ -52,7 +52,7 @@ public class GraphQLGeneratorTests
                     /// <param name="services">The service collection to add to.</param>
                     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
                     /// <returns>The builder of the context's schema, for adding the host's own types and options.</returns>
-                    public static global::HotChocolate.Execution.Configuration.IRequestExecutorBuilder AddShopContextGraphQL(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, global::System.Action<global::LittleMonkeyGene.GraphQLApiOptions>? configure = null)
+                    public static global::HotChocolate.Execution.Configuration.IRequestExecutorBuilder AddShopContextGraphQL(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, global::System.Action<global::LittleMonkeyGene.GraphQLOptions>? configure = null)
                         => global::LittleMonkeyGene.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<global::Shop.ShopContext>(
                             services,
                             static () =>

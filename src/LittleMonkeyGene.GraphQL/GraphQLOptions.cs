@@ -4,7 +4,7 @@ namespace LittleMonkeyGene;
 /// Limits and defaults of the GraphQL schema of one database context, set with the <c>configure</c> callback of the
 /// generated <c>Add{Context}GraphQL</c> registration.
 /// </summary>
-public sealed class GraphQLApiOptions
+public sealed class GraphQLOptions
 {
     /// <summary>
     /// Gets or sets the most navigation hops a selection may make below a root field; a deeper selection is refused

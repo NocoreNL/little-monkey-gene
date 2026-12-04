@@ -50,7 +50,7 @@ internal static class GraphQLEmitter
                     /// <param name="services">The service collection to add to.</param>
                     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
                     /// <returns>The builder of the context's schema, for adding the host's own types and options.</returns>
-                    public static {{Builder}} Add{{context.ContextName}}GraphQL(this {{Services}} services, global::System.Action<{{Lmg}}.GraphQLApiOptions>? configure = null)
+                    public static {{Builder}} Add{{context.ContextName}}GraphQL(this {{Services}} services, global::System.Action<{{Lmg}}.GraphQLOptions>? configure = null)
                         => {{Lmg}}.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<{{context.ContextFullName}}>(
                             services,
                             static () =>

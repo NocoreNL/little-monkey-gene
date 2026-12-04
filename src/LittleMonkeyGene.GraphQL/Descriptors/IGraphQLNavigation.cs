@@ -49,7 +49,7 @@ internal interface IGraphQLNavigation
     /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
     /// <param name="body">Builds the predicate's body from a new parameter, an element; <see langword="null"/> for none.</param>
     /// <returns>A <see cref="bool"/> expression.</returns>
-    /// <exception cref="GraphQLArgumentException">The navigation leads to a single entity.</exception>
+    /// <exception cref="GraphQLBadRequestException">The navigation leads to a single entity.</exception>
     Expression Any(Expression source, Func<ParameterExpression, Expression>? body);
 
     /// <summary>
@@ -58,6 +58,6 @@ internal interface IGraphQLNavigation
     /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
     /// <param name="body">Builds the predicate's body from a new parameter, an element.</param>
     /// <returns>A <see cref="bool"/> expression.</returns>
-    /// <exception cref="GraphQLArgumentException">The navigation leads to a single entity.</exception>
+    /// <exception cref="GraphQLBadRequestException">The navigation leads to a single entity.</exception>
     Expression All(Expression source, Func<ParameterExpression, Expression> body);
 }

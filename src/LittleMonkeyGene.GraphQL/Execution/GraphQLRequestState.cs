@@ -13,7 +13,7 @@ namespace LittleMonkeyGene;
 /// What the adapter's resolvers share within one HTTP request: the caller, built once from the request's user and the
 /// host's caller values so that every operation of the request runs for the same caller in the request's scope, and
 /// the lock that runs those operations one after another when they share the request's database context, and the count
-/// of entities the request's root fields have answered, against <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.
+/// of entities the request's root fields have answered, against <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.
 /// Built by
 /// <see cref="GraphQLRequestInterceptor{TContext}"/> and kept in the request's global state.
 /// </summary>
@@ -117,7 +117,7 @@ internal sealed class GraphQLRequestState
     /// <returns>The caller.</returns>
     /// <exception cref="GraphQLException">
     /// The host's caller values callback failed: with <c>INVALID_ARGUMENT</c> and the exception's message when it threw
-    /// a <see cref="GraphQLArgumentException"/>, else with <c>INTERNAL</c> and no detail (the failure was logged). Also
+    /// a <see cref="GraphQLBadRequestException"/>, else with <c>INTERNAL</c> and no detail (the failure was logged). Also
     /// <c>INTERNAL</c> when applying the caller context classes failed, for example for a missing required value. The
     /// error carries <paramref name="path"/>.
     /// </exception>
@@ -144,13 +144,13 @@ internal sealed class GraphQLRequestState
     /// Refuses a root field before it loads when the request's root fields have already answered
     /// <paramref name="max"/> entities.
     /// </summary>
-    /// <param name="max">The request's cap, <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.</param>
-    /// <exception cref="GraphQLArgumentException">Nothing is left of the request's cap.</exception>
+    /// <param name="max">The request's cap, <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.</param>
+    /// <exception cref="GraphQLBadRequestException">Nothing is left of the request's cap.</exception>
     internal void EnsureEntitiesLeft(int max)
     {
         if (Volatile.Read(ref _entities) >= max)
         {
-            throw new GraphQLArgumentException(RequestCapMessage(max));
+            throw new GraphQLBadRequestException(RequestCapMessage(max));
         }
     }
 
@@ -159,8 +159,8 @@ internal sealed class GraphQLRequestState
     /// they do not fit what is left of it. Safe for root fields that run in parallel.
     /// </summary>
     /// <param name="count">The entities the field loaded, at every level.</param>
-    /// <param name="max">The request's cap, <see cref="GraphQLApiOptions.MaxEntitiesPerRequest"/>.</param>
-    /// <exception cref="GraphQLArgumentException">The entities do not fit what is left of the cap.</exception>
+    /// <param name="max">The request's cap, <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.</param>
+    /// <exception cref="GraphQLBadRequestException">The entities do not fit what is left of the cap.</exception>
     internal void CountEntities(int count, int max)
     {
         var current = Volatile.Read(ref _entities);
@@ -168,7 +168,7 @@ internal sealed class GraphQLRequestState
         {
             if (count > max - current)
             {
-                throw new GraphQLArgumentException(RequestCapMessage(max));
+                throw new GraphQLBadRequestException(RequestCapMessage(max));
             }
 
             var seen = Interlocked.CompareExchange(ref _entities, current + count, current);
@@ -194,7 +194,7 @@ internal sealed class GraphQLRequestState
         {
             service.Values?.Invoke(values);
         }
-        catch (GraphQLArgumentException e)
+        catch (GraphQLBadRequestException e)
         {
             return Failed(user, ErrorBuilder.New().SetMessage(e.Message).SetCode(GraphQLErrorCodes.InvalidArgument).Build());
         }

@@ -37,7 +37,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
         IServiceScopeFactory scopes,
         ApiModel model,
         ILoggerFactory loggers,
-        GraphQLApiOptions options,
+        GraphQLOptions options,
         Func<IReadOnlyList<GraphQLEntitySet>> sets)
     {
         _scopes = scopes;
@@ -61,7 +61,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// <summary>
     /// Gets the adapter's options.
     /// </summary>
-    internal GraphQLApiOptions Options { get; }
+    internal GraphQLOptions Options { get; }
 
     /// <summary>
     /// Gets the adapter's logger.

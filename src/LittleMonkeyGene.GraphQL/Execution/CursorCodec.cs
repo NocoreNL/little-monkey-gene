@@ -68,7 +68,7 @@ internal static class CursorCodec
     /// <param name="expectedSignature">The signature of the ordering the cursor is used with.</param>
     /// <param name="valueTypes">The CLR types of the ordering's columns, possibly <see cref="Nullable{T}"/>.</param>
     /// <returns>The values, one of each type (or <see langword="null"/> where the type allows it).</returns>
-    /// <exception cref="GraphQLArgumentException">
+    /// <exception cref="GraphQLBadRequestException">
     /// The cursor is malformed, has another signature, or has a value that is not of its column's type.
     /// </exception>
     internal static IReadOnlyList<object?> Decode(string cursor, string expectedSignature, IReadOnlyList<Type> valueTypes)
@@ -96,7 +96,7 @@ internal static class CursorCodec
 
             return values;
         }
-        catch (GraphQLArgumentException)
+        catch (GraphQLBadRequestException)
         {
             throw;
         }
@@ -181,5 +181,5 @@ internal static class CursorCodec
         return GraphQLValueConverter.TryConvert(value, type, out var result) ? result : throw Refused();
     }
 
-    private static GraphQLArgumentException Refused() => new(Refusal);
+    private static GraphQLBadRequestException Refused() => new(Refusal);
 }

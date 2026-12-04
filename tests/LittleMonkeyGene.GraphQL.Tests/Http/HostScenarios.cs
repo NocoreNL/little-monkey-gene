@@ -62,7 +62,7 @@ public abstract class HostScenarios
         Action<EntityBuilder<Product>>? products = null,
         Action<EntityBuilder<StockLevel>>? stockLevels = null,
         Action<IServiceCollection>? services = null,
-        Action<GraphQLApiOptions>? options = null,
+        Action<GraphQLOptions>? options = null,
         Action<IRequestExecutorBuilder>? schema = null,
         bool tenantCallback = true)
         => GraphQLTestHost.StartAsync(

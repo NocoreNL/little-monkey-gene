@@ -76,7 +76,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         Action<EntityBuilder<Product>>? products = null,
         Action<EntityBuilder<StockLevel>>? stockLevels = null,
         Action<IServiceCollection>? services = null,
-        Action<GraphQLApiOptions>? options = null,
+        Action<GraphQLOptions>? options = null,
         Action<IRequestExecutorBuilder>? schema = null,
         bool factory = false,
         bool tenantCallback = true,
@@ -169,7 +169,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                     values.Add(new Tenant(
                         int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
                             ? id
-                            : throw new GraphQLArgumentException("X-Tenant must be a positive number.")));
+                            : throw new GraphQLBadRequestException("X-Tenant must be a positive number.")));
                 }
             });
         }

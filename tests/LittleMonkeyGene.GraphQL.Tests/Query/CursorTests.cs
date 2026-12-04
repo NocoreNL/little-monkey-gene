@@ -93,7 +93,7 @@ public sealed class CursorTests
     {
         var act = () => CursorCodec.Decode(cursor, Signature, [typeof(decimal), typeof(int)]);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("The cursor does not belong to this ordering.");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("The cursor does not belong to this ordering.");
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class CursorTests
 
         var act = () => CursorCodec.Decode(tampered, Signature, [typeof(decimal), typeof(int)]);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("The cursor does not belong to this ordering.");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("The cursor does not belong to this ordering.");
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class CursorTests
 
         var act = () => CursorCodec.Decode(cursor, "name:ASC|id:ASC", [typeof(string), typeof(int)]);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("The cursor does not belong to this ordering.");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("The cursor does not belong to this ordering.");
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class CursorTests
 
         var act = () => CursorCodec.Decode(cursor, Signature, [typeof(decimal), typeof(int)]);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("The cursor does not belong to this ordering.");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("The cursor does not belong to this ordering.");
     }
 
     [Theory]
@@ -152,7 +152,7 @@ public sealed class CursorTests
 
         var act = () => CursorCodec.Decode(cursor, Signature, [type, typeof(int)]);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("The cursor does not belong to this ordering.");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("The cursor does not belong to this ordering.");
     }
 
     [Theory]
@@ -165,7 +165,7 @@ public sealed class CursorTests
     {
         var act = () => CursorCodec.Decode(Raw(json), Signature, [typeof(decimal), typeof(int)]);
 
-        act.Should().Throw<GraphQLArgumentException>().WithMessage("The cursor does not belong to this ordering.");
+        act.Should().Throw<GraphQLBadRequestException>().WithMessage("The cursor does not belong to this ordering.");
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public sealed class CursorTests
     {
         var act = () => KeysetPredicate.Build<Product>([(Id, false)], ["x"]);
 
-        act.Should().Throw<GraphQLArgumentException>();
+        act.Should().Throw<GraphQLBadRequestException>();
     }
 
     private static Expression<Func<Product, bool>> Keyset(params object?[] pairs)
