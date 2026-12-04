@@ -221,6 +221,27 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG011:Db"]);
     }
 
+    [Theory]
+    [InlineData("public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }")]
+    [InlineData("public class Outer { [ApiContext] protected class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }")]
+    [InlineData("internal class Outer { [ApiContext] private protected class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }")]
+    [InlineData("[ApiContext] file class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); }")]
+    [InlineData("public class Outer { private class Middle { [ApiContext] public class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } } }")]
+    public async Task LMG019_marked_context_generated_code_cannot_name(string context)
+    {
+        var diagnostics = await Analyze("namespace Shop { public class Thing { public int Id { get; set; } } " + context + " }");
+
+        diagnostics.Should().Equal(["LMG019:Db"]);
+    }
+
+    [Fact]
+    public async Task LMG019_not_reported_for_an_internal_nested_context()
+    {
+        var diagnostics = await Analyze("namespace Shop { public class Thing { public int Id { get; set; } } internal class Outer { [ApiContext] internal class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task LMG012_hook_takes_a_service_provider()
     {

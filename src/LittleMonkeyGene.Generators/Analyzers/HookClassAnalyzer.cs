@@ -22,6 +22,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.StepOnBaseType,
         DiagnosticDescriptors.HookNotAccessible,
         DiagnosticDescriptors.GenericContext,
+        DiagnosticDescriptors.ContextNotAccessible,
         DiagnosticDescriptors.HookTakesServiceProvider,
         DiagnosticDescriptors.TakesHttpContextAccessor,
     ];
@@ -90,6 +91,10 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             if (type.IsOpenGeneric())
             {
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.GenericContext, type.Locations[0], type.Name));
+            }
+            else if (!type.IsAccessibleFromAssembly())
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ContextNotAccessible, type.Locations[0], type.Name));
             }
         }
 

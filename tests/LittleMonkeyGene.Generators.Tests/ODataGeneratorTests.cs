@@ -311,6 +311,35 @@ public class ODataGeneratorTests
     }
 
     [Fact]
+    public void Entity_property_added_in_another_tree_updates_the_descriptors()
+    {
+        const string Entity = "namespace Shop { public class Widget { public int Id { get; set; } } }";
+        const string Context = "namespace Shop { [ApiContext] public class WidgetContext : DbContext { public WidgetContext(DbContextOptions<WidgetContext> options) : base(options) { } public DbSet<Widget> Widgets => Set<Widget>(); } }";
+        var first = RunOData(withPackage: true, Entity, Context);
+        first.Single.Should().NotContain("\"Colour\"");
+
+        var (generated, _) = Rerun(first, 0, text => text.Replace("public int Id { get; set; }", "public int Id { get; set; } public string Colour { get; set; } = \"\";"));
+
+        generated.Should().ContainSingle().Which.Should().Contain("\"Colour\"");
+    }
+
+    [Fact]
+    public void Same_named_contexts_nested_in_different_types_get_distinct_names()
+    {
+        var run = RunOData(withPackage: true, TwoNestedContexts);
+        run.Problems.Should().BeEmpty();
+        run.Driver.GetRunResult().GeneratedTrees.Select(t => Path.GetFileName(t.FilePath))
+            .Should().BeEquivalentTo("Shop.A_DbOData.g.cs", "Shop.B_DbOData.g.cs");
+        run.Generated.Should().ContainSingle(g => g.Contains("public static partial class A_DbOData", StringComparison.Ordinal) && g.Contains("AddA_DbOData(", StringComparison.Ordinal));
+        run.Generated.Should().ContainSingle(g => g.Contains("public static partial class B_DbOData", StringComparison.Ordinal) && g.Contains("AddB_DbOData(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Context_generated_code_cannot_name_produces_no_output()
+        => RunOData(withPackage: true, "namespace Shop { public class Thing { public int Id { get; set; } } public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } } }")
+            .Generated.Should().BeEmpty();
+
+    [Fact]
     public void Snapshot_of_one_entity()
     {
         var block = ODataEntityBlock(RunOData(withPackage: true, Model).Single, "Category");

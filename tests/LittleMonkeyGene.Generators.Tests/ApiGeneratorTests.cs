@@ -287,6 +287,29 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Entity_base_class_changed_in_another_tree_updates_derived_filter_wiring()
+    {
+        var first = Run(Zoo, "namespace Zoo { public class DogFilter : IFilter<Dog> { public Expression<Func<Dog, bool>> Filter(ReadContext context) => d => !d.Dangerous; } }");
+        EntityBlock(first.Single, "Animals").Should().Contain(".DerivedFilter<global::Zoo.Dog, global::Zoo.DogFilter>()");
+
+        // Dog stops deriving from Animal in the model's tree; the hook's tree is untouched.
+        var (generated, _) = Rerun(first, 0, text => text.Replace("public class Dog : Animal { ", "public class Dog { public int Id { get; set; } "));
+
+        EntityBlock(generated.Should().ContainSingle().Subject, "Animals").Should().NotContain("DerivedFilter");
+    }
+
+    [Fact]
+    public void Caller_value_visibility_changed_in_another_tree_updates_the_overload()
+    {
+        var first = Run(Model, "namespace Shop { " + Tenant + " }", "namespace Shop { " + Caller("TenantContext", "Tenant") + " }");
+        first.Single.Should().Contain("public static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
+
+        var (generated, _) = Rerun(first, 1, text => text.Replace("public sealed record Tenant", "internal sealed record Tenant"));
+
+        generated.Should().ContainSingle().Which.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(");
+    }
+
+    [Fact]
     public void Output_is_deterministic()
     {
         var hooks = "namespace Shop { public class Zed : IFilter<Product> { " + Filter + " } public class Abe : IFilter<Product> { " + Filter + " } }";
@@ -462,6 +485,35 @@ public partial class ApiGeneratorTests
         var run = Run(NestedInInternalClass(Model), "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
         run.Problems.Should().BeEmpty();
         run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.Outer.ShopContext> For(");
+    }
+
+    [Fact]
+    public void Same_named_contexts_nested_in_different_types_get_distinct_names()
+    {
+        var run = Run(TwoNestedContexts);
+        run.Problems.Should().BeEmpty();
+        run.Driver.GetRunResult().GeneratedTrees.Select(t => Path.GetFileName(t.FilePath))
+            .Should().BeEquivalentTo("Shop.A_DbApi.g.cs", "Shop.B_DbApi.g.cs");
+        run.Generated.Should().ContainSingle(g => g.Contains("public static partial class A_DbApi", StringComparison.Ordinal) && g.Contains("AddA_DbApi(", StringComparison.Ordinal));
+        run.Generated.Should().ContainSingle(g => g.Contains("public static partial class B_DbApi", StringComparison.Ordinal) && g.Contains("ValidateB_DbApi(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Top_level_context_keeps_its_generated_names()
+    {
+        var run = Run(Model);
+        run.Driver.GetRunResult().GeneratedTrees.Should().ContainSingle().Which.FilePath.Should().EndWith("Shop.ShopContextApi.g.cs");
+        run.Single.Should().Contain("static partial class ShopContextApi").And.Contain("AddShopContextApi(");
+    }
+
+    [Theory]
+    [InlineData("public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }")]
+    [InlineData("[ApiContext] file class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); }")]
+    public void Context_generated_code_cannot_name_produces_no_output(string context)
+    {
+        var run = Run("namespace Shop { public class Thing { public int Id { get; set; } } " + context + " }");
+        run.Problems.Should().BeEmpty();
+        run.Generated.Should().BeEmpty();
     }
 
     [Fact]
