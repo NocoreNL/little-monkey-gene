@@ -31,7 +31,7 @@ public sealed class RequestScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task Operations_share_the_request_context_and_start_with_an_empty_tracker()
+    public async Task Operations_share_the_request_context_and_leave_its_tracker_alone()
     {
         var provider = Build(useFactory: false);
         using var scope = provider.CreateScope();
@@ -39,14 +39,69 @@ public sealed class RequestScopeTests : IDisposable
 
         (await caller.Query<Customer>().ToListAsync(Ct)).Value.Should().NotBeEmpty();
 
-        // Request code that touched the shared context in between leaves entities behind.
+        // Request code that works on the shared context in between keeps its pending change.
         var context = scope.ServiceProvider.GetRequiredService<SalesContext>();
-        context.Attach(new Customer { Id = 1, Name = "Ann", TenantId = 1 });
-        context.ChangeTracker.Entries().Should().NotBeEmpty();
+        var ann = await context.Customers.SingleAsync(c => c.Id == 1, Ct);
+        ann.Name = "Anne";
 
-        await caller.Query<Customer>().ToListAsync(Ct);
+        // The operation reads without tracking, so it sees the database, not the pending change.
+        (await caller.Query<Customer>().ToListAsync(Ct)).Value.Select(c => c.Name).Should().Contain("Ann");
 
-        Recorder.Events.Should().Equal("tracked 0", "tracked 0");
+        Recorder.Events.Should().Equal("tracked 0", "tracked 1");
+        context.Entry(ann).State.Should().Be(EntityState.Modified);
+        await context.SaveChangesAsync(Ct);
+        (await StoredCustomer(1)).Name.Should().Be("Anne");
+    }
+
+    [Fact]
+    public async Task Insert_refuses_a_context_with_pending_changes()
+    {
+        var provider = Build(useFactory: false);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SalesContext>();
+        var ann = await context.Customers.SingleAsync(c => c.Id == 1, Ct);
+        ann.Name = "Anne";
+
+        var insert = () => Caller(scope, new Tenant(1)).InsertAsync(new Address { Id = 50, City = "Utrecht", TenantId = 1 }, Ct);
+
+        // Its SaveChanges would write the pending change too, past every hook.
+        await insert.Should().ThrowAsync<InvalidOperationException>().WithMessage("*pending changes*");
+        context.Entry(ann).State.Should().Be(EntityState.Modified);
+        (await StoredCustomer(1)).Name.Should().Be("Ann");
+    }
+
+    [Fact]
+    public async Task Rejected_insert_detaches_only_what_it_added()
+    {
+        var provider = Build(useFactory: false);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SalesContext>();
+        var ann = await context.Customers.SingleAsync(c => c.Id == 1, Ct);
+        var line = new OrderLine { Id = 50, OrderId = 1, ProductName = "Nail", Quantity = 0, TenantId = 1 };
+
+        var result = await Caller(scope, new Tenant(1)).InsertAsync(line, Ct);
+
+        result.IsSuccess.Should().BeFalse();
+        context.Entry(ann).State.Should().Be(EntityState.Unchanged);
+        context.Entry(line).State.Should().Be(EntityState.Detached);
+    }
+
+    [Fact]
+    public async Task Failed_insert_restores_entities_its_hooks_changed()
+    {
+        var provider = Build(useFactory: false);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SalesContext>();
+        var ann = await context.Customers.SingleAsync(c => c.Id == 1, Ct);
+        var line = new OrderLine { Id = 51, OrderId = 1, ProductName = "Nail", Quantity = 3, TenantId = 1 };
+
+        // RenameAnnThenReject renames the tracked Ann, saves, then rejects: the transaction rolls back.
+        var result = await Caller(scope, new Tenant(1)).InsertAsync(line, Ct);
+
+        result.IsSuccess.Should().BeFalse();
+        context.Entry(ann).State.Should().Be(EntityState.Unchanged);
+        ann.Name.Should().Be("Ann");
+        (await StoredCustomer(1)).Name.Should().Be("Ann");
     }
 
     [Fact]
@@ -105,6 +160,12 @@ public sealed class RequestScopeTests : IDisposable
             User,
             [(typeof(Tenant), tenant)]);
 
+    private async Task<Customer> StoredCustomer(int id)
+    {
+        await using var context = Db.NewContext();
+        return await context.Customers.AsNoTracking().SingleAsync(c => c.Id == id, Ct);
+    }
+
     private ServiceProvider Build(bool useFactory)
     {
         var services = new ServiceCollection();
@@ -121,20 +182,39 @@ public sealed class RequestScopeTests : IDisposable
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();
         services.AddScoped<TrackerFilter>();
+        services.AddScoped<PositiveQuantity>();
+        services.AddScoped<RenameAnnThenReject>();
         services.AddSingleton(Recorder);
         services.AddSingleton(SalesModel.Build(
             customer: c => c.Filter<TrackerFilter>(),
-            extra: b => b.CallerContext<Tenant, TenantContext>()));
+            extra: b => b.CallerContext<Tenant, TenantContext>(),
+            orderLine: l => l.Validate<PositiveQuantity>().AfterInsert<RenameAnnThenReject>()));
         services.AddInProcessApi<SalesContext>();
         _provider = services.BuildServiceProvider();
         return _provider;
+    }
+
+    private sealed class RenameAnnThenReject : IAfterInsert<OrderLine>
+    {
+        public async ValueTask<HookResult> AfterInsert(OrderLine item, WriteContext<OrderLine> context)
+        {
+            if (item.Id != 51)
+            {
+                return HookResult.Continue;
+            }
+
+            var ann = await context.DbContext.Set<Customer>().FindAsync([1], context.CancellationToken);
+            ann!.Name = "Renamed";
+            await context.DbContext.SaveChangesAsync(context.CancellationToken);
+            return HookResult.Reject(ProblemKind.Invalid, "Rejected after saving.");
+        }
     }
 
     private sealed class TrackerFilter(IServiceProvider services, HookRecorder recorder) : IFilter<Customer>
     {
         public Expression<Func<Customer, bool>> Filter(ReadContext context)
         {
-            // Filters run after the operation cleared the tracker and before its query, on the scope's own context.
+            // Filters run before the operation's query, on the scope's own context.
             // With a factory the scope has no context of its own to look at.
             if (services.GetService<IDbContextFactory<SalesContext>>() is null)
             {

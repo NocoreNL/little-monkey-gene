@@ -67,8 +67,7 @@ internal abstract class QuerySource<T>
             var binding = model.FindEntity(typeof(T))
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
             var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
-            var query = QueryOperators.AsNoTracking((IQueryable<T>)binding.Query(scope.DbContext));
-            return (IQueryable<T>)binding.ApplyFilters(query, filters);
+            return (IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters);
         }
     }
 

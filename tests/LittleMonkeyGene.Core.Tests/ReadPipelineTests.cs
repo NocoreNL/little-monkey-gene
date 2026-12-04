@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.Core.Tests;
@@ -128,6 +129,32 @@ public class ReadPipelineTests
         result.Problem.Should().BeNull();
         result.Items.Should().NotContainNulls();
         result.Items.Cast<Sales.Customer>().Select(c => c.Name).Order().Should().Equal("Ann", "Bob", "Cid");
+    }
+
+    [Fact]
+    public async Task Read_does_not_track_or_fix_up_to_entities_the_context_already_tracks()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new Sales.CurrentTenant { Id = 1 });
+        services.AddScoped<Sales.TenantFilter>();
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        using var db = Sales.SalesDb.CreateSeeded();
+        await using var context = db.NewContext();
+
+        // Bob belongs to tenant 2. The context tracks him from earlier work, so a tracking read of order 2 would
+        // fix its Customer up to him although this operation's filters hide him.
+        var bob = await context.Customers.SingleAsync(c => c.Id == 2, TestContext.Current.CancellationToken);
+        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
+
+        var result = await new ApiPipeline(Sales.SalesModel.Build()).ReadAsync(
+            new ReadRequest("Orders"),
+            operation,
+            TestContext.Current.CancellationToken);
+
+        result.Problem.Should().BeNull();
+        result.Items.Cast<Sales.Order>().Should().OnlyContain(o => o.Customer == null);
+        context.ChangeTracker.Entries().Should().ContainSingle().Which.Entity.Should().BeSameAs(bob);
     }
 
     private static async Task<ReadResult> ReadSales(ReadRequest request)

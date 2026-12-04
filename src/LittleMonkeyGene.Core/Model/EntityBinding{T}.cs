@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -116,6 +117,15 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         }
 
         var db = scope.DbContext;
+        if (db.ChangeTracker.HasChanges())
+        {
+            // The insert's SaveChanges would write them too, without their hooks; discarding them would lose the
+            // host's work. Neither is the insert's to decide.
+            throw new InvalidOperationException(
+                $"The database context has pending changes, which an insert into '{SetName}' would save without their hooks. "
+                + "Save or discard them before the insert.");
+        }
+
         if (FindRelatedEntity(db, entity) is { } navigation)
         {
             return new WriteResult(
@@ -153,6 +163,9 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             }
         }
 
+        // What the context tracked before the insert, all unchanged: a failed attempt restores exactly this.
+        var tracked = db.ChangeTracker.Entries().Select(e => (Entry: e, Values: e.CurrentValues.Clone())).ToList();
+
         // The execution strategy may run this more than once, so everything before the commit must be repeatable.
         var problem = await db.Database.CreateExecutionStrategy().ExecuteAsync(
             async ct =>
@@ -175,12 +188,12 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                         }
 
                         await transaction.RollbackAsync(ct).ConfigureAwait(false);
-                        db.ChangeTracker.Clear();
+                        Restore(db, tracked);
                         return rejected;
                     }
                     catch
                     {
-                        db.ChangeTracker.Clear();
+                        Restore(db, tracked);
                         throw;
                     }
                 }
@@ -195,7 +208,11 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return new WriteResult(null, entity);
     }
 
-    internal override IQueryable Query(DbContext dbContext) => dbContext.Set<T>();
+    /// <summary>
+    /// Starts a query at the entity set without tracking: the context may already track entities this operation's
+    /// filters hide, and a tracking query would fix navigations up to them; nor should a read leave entities behind.
+    /// </summary>
+    internal override IQueryable Query(DbContext dbContext) => QueryOperators.AsNoTracking(dbContext.Set<T>());
 
     internal override IQueryable ApplyFilters(IQueryable source, object predicates)
     {
@@ -278,6 +295,32 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Undoes what a failed insert attempt did to the change tracker: entities it began tracking are detached, and
+    /// those tracked before it get back their values and the unchanged state, even if a hook saved changes to them
+    /// in the rolled-back transaction.
+    /// </summary>
+    /// <param name="db">The database context of the operation.</param>
+    /// <param name="tracked">The entries tracked before the insert, with their values then.</param>
+    private static void Restore(DbContext db, List<(EntityEntry Entry, PropertyValues Values)> tracked)
+    {
+        var before = tracked.Select(t => t.Entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var entry in db.ChangeTracker.Entries().ToList())
+        {
+            if (!before.Contains(entry.Entity))
+            {
+                entry.State = EntityState.Detached;
+            }
+        }
+
+        foreach (var (entry, values) in tracked)
+        {
+            entry.CurrentValues.SetValues(values);
+            entry.OriginalValues.SetValues(values);
+            entry.State = EntityState.Unchanged;
+        }
     }
 
     private async Task<Problem?> RunUntilCommitAsync(
