@@ -64,7 +64,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
             context.ContainingNamespace.IsGlobalNamespace ? null : context.ContainingNamespace.ToDisplayString(),
             context.Name,
             context.FullName(),
-            context.DeclaredAccessibility == Accessibility.Public,
+            context.IsPublicEverywhere(),
             new EquatableArray<EntityModel>(entities));
     }
 

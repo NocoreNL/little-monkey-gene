@@ -457,6 +457,14 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Public_context_nested_in_an_internal_class_gives_internal_overload()
+    {
+        var run = Run(NestedInInternalClass(Model), "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ApiCaller<global::Shop.Outer.ShopContext> For(");
+    }
+
+    [Fact]
     public void Value_type_with_non_public_type_argument_gives_internal_overload()
     {
         var run = Run(Model, "namespace Shop { internal sealed record Secret(int Id); " + Caller("SecretsContext", "List<Secret>", "internal") + " }");
@@ -496,6 +504,16 @@ public partial class ApiGeneratorTests
             "namespace Shop { " + Tenant + " " + Caller("TenantContext", "Tenant") + " " + Caller("ListContext", "IReadOnlyList<int>") + " }");
         run.Single.Should().Contain("<c>global::System.Collections.Generic.IReadOnlyList&lt;int&gt;</c>");
         run.Problems.Where(p => p.Contains("CS1570") || p.Contains("CS1574") || p.Contains("CS1584")).Should().BeEmpty();
+    }
+
+    private static string NestedInInternalClass(string model)
+    {
+        const string Start = "    [ApiContext]\n    public class ShopContext";
+        const string End = "public DbSet<Product> Products => Set<Product>();\n    }\n";
+        model.Should().Contain(Start).And.Contain(End);
+        return model
+            .Replace(Start, "    internal static class Outer {\n    [ApiContext]\n    public class ShopContext", StringComparison.Ordinal)
+            .Replace(End, End + "    }\n", StringComparison.Ordinal);
     }
 
     private static string Caller(string name, string value, string access = "public")
