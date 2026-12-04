@@ -74,6 +74,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     {
         if (_requestServices is not null)
         {
+            RequestCallers.Enter(_requestServices, this, user, values);
             return await RunInScopeAsync(_requestServices, user, values, analyse, execute, cancellationToken).ConfigureAwait(false);
         }
 
@@ -99,12 +100,9 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
             : await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (factory is null && _requestServices is not null)
-            {
-                // The request's context outlives one operation; none may see what an earlier one tracked.
-                db.ChangeTracker.Clear();
-            }
-
+            // The request's context outlives one operation, and may carry the host's own unsaved work, so the tracker
+            // is left alone: reads do not track, and an insert refuses a context with pending changes and on failure
+            // undoes only what it did.
             var operation = new OperationScope(services, db, user);
             var session = new GuardSession(_model, operation);
             if (analyse(_model, session) is { } missing)

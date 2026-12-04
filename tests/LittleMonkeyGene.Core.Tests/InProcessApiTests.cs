@@ -165,6 +165,16 @@ public sealed class InProcessApiTests : IDisposable
     }
 
     [Fact]
+    public void Skips_adding_up_past_int_max_are_out_of_range()
+    {
+        var query = Api().For(User).With(new Tenant(1)).Query<Order>().Skip(int.MaxValue);
+
+        var skip = () => query.Skip(1);
+
+        skip.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("count");
+    }
+
+    [Fact]
     public async Task Paging_follows_the_callers_order_then_the_key()
     {
         var caller = Api().For(User).With(new Tenant(1));
