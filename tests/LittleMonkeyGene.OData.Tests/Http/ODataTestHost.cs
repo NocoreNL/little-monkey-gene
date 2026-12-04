@@ -1,0 +1,154 @@
+using System.Collections.Concurrent;
+using System.Text.Encodings.Web;
+using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace LittleMonkeyGene.OData.Tests.Http;
+
+public sealed record Tenant(int Id);
+
+public sealed class CurrentTenant
+{
+    public int? Id { get; set; }
+}
+
+public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant>
+{
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        current.Id = value.Id;
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A minimal web application on <see cref="TestServer"/> that serves <see cref="ShopContext"/> over OData, with the
+/// hand-written descriptor table and SQLite in memory.
+/// </summary>
+public sealed class ODataTestHost : IAsyncDisposable
+{
+    private readonly WebApplication _app;
+    private readonly SqliteConnection _connection;
+
+    private ODataTestHost(WebApplication app, SqliteConnection connection, LogCollector logs)
+    {
+        _app = app;
+        _connection = connection;
+        Logs = logs;
+    }
+
+    public HttpClient Client { get; private set; } = null!;
+
+    public LogCollector Logs { get; }
+
+    /// <summary>
+    /// Gets the tenant held by the request scope of the last request, read after the endpoint ran.
+    /// </summary>
+    public int? LastTenant { get; private set; }
+
+    public static async Task<ODataTestHost> StartAsync(
+        Action<ApiModelBuilder>? model = null,
+        Action<ODataCallerValues>? values = null,
+        Action<ODataOptions>? configure = null,
+        bool requireAuthorization = false)
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        var logs = new LogCollector();
+        builder.Logging.AddProvider(logs);
+
+        var apiModel = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { });
+        model?.Invoke(apiModel);
+        builder.Services.AddSingleton(apiModel.Build());
+        builder.Services.AddDbContext<ShopContext>(o => o.UseSqlite(connection));
+        builder.Services.AddScoped<CurrentTenant>();
+        builder.Services.AddScoped<TenantContext>();
+        builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
+        if (requireAuthorization)
+        {
+            builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, NoUserHandler>("Test", null);
+            builder.Services.AddAuthorization();
+        }
+
+        var app = builder.Build();
+        var host = new ODataTestHost(app, connection, logs);
+        app.Use(async (http, next) =>
+        {
+            await next(http);
+            host.LastTenant = http.RequestServices.GetRequiredService<CurrentTenant>().Id;
+        });
+        if (requireAuthorization)
+        {
+            app.UseAuthentication();
+            app.UseAuthorization();
+        }
+
+        var group = app.MapOData<ShopContext>("odata", values, configure);
+        if (requireAuthorization)
+        {
+            group.RequireAuthorization();
+        }
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ShopContext>().Database.EnsureCreatedAsync();
+        }
+
+        await app.StartAsync();
+        host.Client = app.GetTestClient();
+        return host;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Client.Dispose();
+        await _app.DisposeAsync();
+        await _connection.DisposeAsync();
+    }
+
+    private sealed class NoUserHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(AuthenticateResult.NoResult());
+    }
+}
+
+public sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception);
+
+public sealed class LogCollector : ILoggerProvider
+{
+    private readonly ConcurrentQueue<LogEntry> _entries = new();
+
+    public IReadOnlyList<LogEntry> Entries => [.. _entries];
+
+    public ILogger CreateLogger(string categoryName) => new Logger(categoryName, _entries);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Logger(string category, ConcurrentQueue<LogEntry> entries) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+            => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => entries.Enqueue(new LogEntry(category, logLevel, formatter(state, exception), exception));
+    }
+}
