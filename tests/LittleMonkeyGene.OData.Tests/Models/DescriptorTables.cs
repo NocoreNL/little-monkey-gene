@@ -164,3 +164,27 @@ public static class ZooOData
             []),
     ];
 }
+
+public static class ContainerOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Container>(
+            "Containers",
+            () => new Container(),
+            [new ODataProperty<Container, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            []),
+    ];
+}
+
+public static class BoxOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Box<int>>(
+            "Boxes",
+            () => new Box<int>(),
+            [new ODataProperty<Box<int>, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            []),
+    ];
+}

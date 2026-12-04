@@ -213,6 +213,22 @@ public sealed class EdmModelFactoryTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*Note*");
     }
 
+    [Fact]
+    public void Entity_type_named_like_the_container_fails()
+    {
+        var act = () => Build(ModelOf.Build<ContainerContext>(), ContainerOData.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Container*entity container*");
+    }
+
+    [Fact]
+    public void Generic_entity_type_fails()
+    {
+        var act = () => Build(ModelOf.Build<BoxContext>(), BoxOData.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Box*generic*");
+    }
+
     private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)
         => EdmModelFactory.Build(model, sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
 }

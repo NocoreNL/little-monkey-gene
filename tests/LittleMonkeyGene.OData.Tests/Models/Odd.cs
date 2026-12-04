@@ -98,3 +98,29 @@ public class WidgetContext(DbContextOptions<WidgetContext> options) : DbContext(
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.Entity<Widget>().HasKey(w => w.Code);
 }
+
+/// <summary>
+/// An entity type named like the EDM entity container.
+/// </summary>
+public class Container
+{
+    public int Id { get; set; }
+}
+
+public class ContainerContext(DbContextOptions<ContainerContext> options) : DbContext(options)
+{
+    public DbSet<Container> Containers => Set<Container>();
+}
+
+/// <summary>
+/// A generic entity type, whose CLR name (<c>Box`1</c>) is not an EDM identifier.
+/// </summary>
+public class Box<T>
+{
+    public int Id { get; set; }
+}
+
+public class BoxContext(DbContextOptions<BoxContext> options) : DbContext(options)
+{
+    public DbSet<Box<int>> Boxes => Set<Box<int>>();
+}
