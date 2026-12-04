@@ -74,8 +74,13 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
         }
     }
 
+    // The hook table is checked against the context's model first, so that a navigation or entity the model lacks
+    // stops the host with every fault at once.
     private ODataSchema Build(TContext context)
-        => EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, CanNavigate);
+    {
+        ApiModelValidator.Validate(Model, context.Model);
+        return EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, CanNavigate);
+    }
 
     private bool CanNavigate(Type parentType, string name, Type targetType, bool isCollection)
     {

@@ -114,8 +114,12 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
         }
     }
 
-    // The context the schema is built from comes from the same registration as the operations' contexts, so its
-    // provider is theirs.
+    // The hook table is checked against the context's model first, so that a navigation or entity the model lacks
+    // stops the host with every fault at once. The context the schema is built from comes from the same registration
+    // as the operations' contexts, so its provider is theirs.
     private GraphQLSchemaModel Build(TContext context)
-        => GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName);
+    {
+        ApiModelValidator.Validate(Model, context.Model);
+        return GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName);
+    }
 }

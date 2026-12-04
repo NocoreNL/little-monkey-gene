@@ -125,7 +125,8 @@ internal static class Emitter
 
                     /// <summary>
                     /// Checks the generated hook table against the real model of the context and fails with every fault at once.
-                    /// Call it at startup.
+                    /// The OData and GraphQL adapters run this check when the host starts. A host that uses only the in-process
+                    /// API calls it at startup itself.
                     /// </summary>
                     /// <param name="services">The application's service provider.</param>
                     public static void Validate{{context.Name}}Api(this global::System.IServiceProvider services)
