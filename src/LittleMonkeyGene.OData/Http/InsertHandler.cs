@@ -105,6 +105,7 @@ internal static class InsertHandler
         var location = uri.BuildUri(ODataUrlKeyDelimiter.Parentheses).AbsoluteUri;
         http.Response.Headers.Location = location;
         http.Response.Headers[EntityIdHeader] = location;
+        ODataHeaders.SetVersion(http.Response);
         if (new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent == false)
         {
             http.Response.Headers[PreferenceAppliedHeader] = ReturnMinimal;
@@ -153,6 +154,7 @@ internal static class InsertHandler
             http.Response.Clear();
             http.Response.Headers.Location = location;
             http.Response.Headers[EntityIdHeader] = location;
+            ODataHeaders.SetVersion(http.Response);
             http.Response.StatusCode = StatusCodes.Status201Created;
         }
     }

@@ -262,7 +262,8 @@ internal static class ReadHandler
         if (countOnly)
         {
             request.Http.Response.StatusCode = StatusCodes.Status200OK;
-            request.Http.Response.ContentType = "text/plain";
+            request.Http.Response.ContentType = "text/plain; charset=utf-8";
+            ODataHeaders.SetVersion(request.Http.Response);
             await request.Http.Response.WriteAsync(count!.Value.ToString(CultureInfo.InvariantCulture), request.Http.RequestAborted).ConfigureAwait(false);
             return;
         }
@@ -464,6 +465,7 @@ internal static class ReadHandler
             {
                 // A null reference and a hidden target look the same.
                 request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
+                ODataHeaders.SetVersion(request.Http.Response);
             }
         }
 

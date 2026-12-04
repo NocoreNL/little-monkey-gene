@@ -130,6 +130,7 @@ public sealed class InsertTests
         response.Headers.Location!.ToString().Should().EndWith($"/odata/Products({row!.Id})");
         response.Headers.GetValues("OData-EntityId").Should().Equal(response.Headers.Location.ToString());
         response.Headers.GetValues("Preference-Applied").Should().Equal("return=minimal");
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
     }
 
     [Fact]
