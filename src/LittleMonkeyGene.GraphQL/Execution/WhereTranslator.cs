@@ -25,7 +25,8 @@ namespace LittleMonkeyGene;
 /// Depth is counted in levels: an operation or a navigation in the root object is on level 1, and every element of
 /// <c>and</c> or <c>or</c>, the filter of a reference, and the filter of <c>some</c>, <c>all</c> or <c>none</c> put
 /// what they contain one level deeper. Nodes are every operation (<c>eq</c>, <c>contains</c>, a reference's
-/// <c>eq</c>, ...), every <c>and</c> and <c>or</c>, and every navigation. Navigations are every reference followed and
+/// <c>eq</c>, ...; an empty operation object counts as one), every <c>and</c> and <c>or</c> and every element of
+/// them, and every navigation. Navigations are every reference followed and
 /// every <c>some</c>, <c>all</c> or <c>none</c>. An input field whose value is <c>null</c> is no condition and is not
 /// counted, except <c>eq</c> and <c>neq</c>, for which <c>null</c> is the value compared with.
 /// </para>
@@ -477,6 +478,8 @@ internal static class WhereTranslator
                     Node(level);
                     foreach (var element in Elements(value))
                     {
+                        // Every element is a node, so that empty elements cannot grow the predicate uncounted.
+                        Node(level + 1);
                         Filter(entity, element, level + 1, reference: false);
                     }
                 }
@@ -484,7 +487,8 @@ internal static class WhereTranslator
                 {
                     if (value is ObjectValueNode operations)
                     {
-                        foreach (var _ in operations.Fields)
+                        // An empty operation object is a condition too (true), and counts as one node.
+                        for (var i = 0; i < Math.Max(operations.Fields.Count, 1); i++)
                         {
                             Node(level);
                         }

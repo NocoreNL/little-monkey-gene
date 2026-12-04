@@ -261,16 +261,16 @@ public sealed class WhereTranslatorTests
     [Fact]
     public void Node_count_at_the_limit_is_accepted_and_one_more_is_refused()
     {
-        var options = new GraphQLApiOptions { MaxFilterNodes = 6 };
+        var options = new GraphQLApiOptions { MaxFilterNodes = 9 };
 
-        // or, four operations and a navigation: six nodes.
+        // or, its three elements, four operations and a navigation: nine nodes.
         var within = () => WhereTranslator.Translate<Product>(
             Products, Parse("{ or: [{ id: { eq: 1 } }, { id: { eq: 2, neq: 3 } }, { category: { name: { eq: \"x\" } } }] }"), options);
         var over = () => WhereTranslator.Translate<Product>(
             Products, Parse("{ or: [{ id: { eq: 1 } }, { id: { eq: 2, neq: 3 } }, { category: { name: { eq: \"x\" }, id: { eq: 1 } } }] }"), options);
 
         within.Should().NotThrow();
-        over.Should().Throw<GraphQLArgumentException>().WithMessage("*more than 6 nodes*");
+        over.Should().Throw<GraphQLArgumentException>().WithMessage("*more than 9 nodes*");
     }
 
     [Fact]
@@ -278,14 +278,41 @@ public sealed class WhereTranslatorTests
     {
         var limit = new GraphQLApiOptions().MaxFilterNodes;
 
-        // or and the operations.
-        var within = () => Translate<Product>(Products, Or(limit - 1));
-        var over = () => Translate<Product>(Products, Or(limit));
+        // or, then an element and an operation each: 1 + 2n nodes.
+        var within = () => Translate<Product>(Products, Or((limit - 1) / 2));
+        var over = () => Translate<Product>(Products, Or(((limit - 1) / 2) + 1));
 
         within.Should().NotThrow();
         over.Should().Throw<GraphQLArgumentException>().WithMessage($"*more than {limit} nodes*");
 
         static string Or(int operations) => "{ or: [" + string.Join(", ", Enumerable.Range(1, operations).Select(i => $"{{ id: {{ eq: {i} }} }}")) + "] }";
+    }
+
+    [Theory]
+    [InlineData("and", "{}")]
+    [InlineData("or", "{}")]
+    [InlineData("and", "{ name: {} }")]
+    public void Empty_elements_and_operation_objects_count_as_nodes(string logical, string element)
+    {
+        var limit = new GraphQLApiOptions().MaxFilterNodes;
+
+        // The logical node and one node per element (and per empty operation object): more than the limit.
+        var where = $"{{ {logical}: [" + string.Join(", ", Enumerable.Repeat(element, limit)) + "] }";
+        var act = () => Translate<Product>(Products, where);
+
+        act.Should().Throw<GraphQLArgumentException>().WithMessage($"*more than {limit} nodes*");
+    }
+
+    [Fact]
+    public void Empty_operation_objects_count_as_nodes()
+    {
+        var options = new GraphQLApiOptions { MaxFilterNodes = 2 };
+
+        var within = () => WhereTranslator.Translate<Product>(Products, Parse("{ name: {}, id: {} }"), options);
+        var over = () => WhereTranslator.Translate<Product>(Products, Parse("{ name: {}, id: {}, price: {} }"), options);
+
+        within.Should().NotThrow();
+        over.Should().Throw<GraphQLArgumentException>().WithMessage("*more than 2 nodes*");
     }
 
     [Fact]
