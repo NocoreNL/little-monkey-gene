@@ -12,7 +12,8 @@ namespace LittleMonkeyGene;
 /// Serves every request under one OData prefix: checks the URL length, parses the URL against the EDM model,
 /// builds the caller from the request and the host's values, dispatches on the kind of the last path segment, and
 /// turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
-/// refuses is <c>400</c>, an unknown path <c>404</c>, anything else <c>500</c>, which is logged.
+/// refuses is <c>400</c>, a body that is not OData JSON <c>415</c>, an unknown path <c>404</c>, anything else <c>500</c>,
+/// which is logged.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
@@ -69,6 +70,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         catch (ODataBadRequestException e)
         {
             await WriteErrorAsync(http, StatusCodes.Status400BadRequest, "BadRequest", e.Message).ConfigureAwait(false);
+        }
+        catch (UnsupportedBodyException e)
+        {
+            await WriteErrorAsync(http, StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", e.Message).ConfigureAwait(false);
         }
         catch (ODataUnrecognizedPathException e)
         {
@@ -162,20 +167,6 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
-    // Inserting arrives in a later task. Until then it refuses with 400, after running the caller context classes
-    // in an empty operation so that the caller is checked as it will be when the operation is real.
-    private static Task InsertAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Inserting");
-
-    private static async Task NotSupportedYetAsync(ODataRequest<TContext> request, string what)
-    {
-        IApiCaller caller = request.Caller;
-        await caller.RunAsync(
-            static (_, _) => null,
-            static (_, _, _, _) => Task.FromResult(0),
-            request.Http.RequestAborted).ConfigureAwait(false);
-        throw new ODataTranslationException($"{what} is not supported yet.");
-    }
-
     private async Task DispatchAsync(HttpContext http)
     {
         var target = http.Request.GetEncodedPathAndQuery();
@@ -202,12 +193,12 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
                 await ODataDocuments.WriteMetadataAsync(http, schema).ConfigureAwait(false);
                 return;
             case EntitySetSegment when HttpMethods.IsPost(http.Request.Method):
-                await InsertAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options)).ConfigureAwait(false);
+                await InsertHandler.InsertAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger)).ConfigureAwait(false);
                 return;
         }
 
         RequireGet(http, $"The path '{path.LastSegment.Identifier}'");
-        var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options);
+        var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger);
         switch (path.LastSegment)
         {
             case EntitySetSegment or KeySegment or NavigationPropertySegment or CountSegment:

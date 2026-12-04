@@ -10,6 +10,7 @@ internal sealed class ODataSchema
     private readonly Dictionary<string, ODataEntitySet> _byName;
     private readonly Dictionary<Type, ODataEntitySet> _byType;
     private readonly IReadOnlyDictionary<string, HashSet<string>> _exposed;
+    private readonly IReadOnlyDictionary<string, HashSet<string>> _setByServer;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataSchema"/> class.
@@ -17,14 +18,20 @@ internal sealed class ODataSchema
     /// <param name="model">The EDM model.</param>
     /// <param name="sets">The entity sets in the model.</param>
     /// <param name="exposed">Per entity set name, the names of the properties and navigations in the model.</param>
+    /// <param name="setByServer">
+    /// Per entity set name, the names of the exposed properties whose value the database sets on insert: generated on
+    /// add (identity keys, row versions) or computed.
+    /// </param>
     /// <param name="warnings">What was left out of the model, and why.</param>
     internal ODataSchema(
         IEdmModel model,
         IReadOnlyList<ODataEntitySet> sets,
         IReadOnlyDictionary<string, HashSet<string>> exposed,
+        IReadOnlyDictionary<string, HashSet<string>> setByServer,
         IReadOnlyList<string> warnings)
     {
         _exposed = exposed;
+        _setByServer = setByServer;
         Model = model;
         Warnings = warnings;
         _byName = sets.ToDictionary(s => s.Name, StringComparer.Ordinal);
@@ -102,5 +109,19 @@ internal sealed class ODataSchema
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(member);
         return FindSet(set.ClrType) == set && _exposed.TryGetValue(set.Name, out var members) && members.Contains(member);
+    }
+
+    /// <summary>
+    /// Decides whether the database sets a property's value on insert, so that a client may not give one: the EF Core
+    /// model marks it as generated on add, or gives it computed SQL.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <returns>Whether the property is set by the database.</returns>
+    internal bool IsSetByServer(ODataEntitySet set, string property)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(property);
+        return FindSet(set.ClrType) == set && _setByServer.TryGetValue(set.Name, out var members) && members.Contains(property);
     }
 }

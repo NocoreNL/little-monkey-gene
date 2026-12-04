@@ -80,3 +80,39 @@ public sealed class PriceValidator : IValidate<Product>
         return item.Price < 0 ? HookResult.Reject(ProblemKind.Invalid, "The price cannot be negative.") : HookResult.Continue;
     }
 }
+
+/// <summary>
+/// Gives a new product the caller's tenant when the client left the tenant out. Read filters do not apply to writes,
+/// so tenant ownership on insert is a hook's job.
+/// </summary>
+/// <param name="tenant">The scope's tenant.</param>
+public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.TenantId == 0)
+        {
+            item.TenantId = tenant.Id;
+        }
+
+        return HookResult.Continue;
+    }
+}
+
+/// <summary>
+/// Refuses a product that names another tenant than the caller's, so that a client cannot insert into another tenant.
+/// </summary>
+/// <param name="tenant">The scope's tenant.</param>
+public sealed class TenantCheck(CurrentTenant tenant) : IValidate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Validate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.TenantId != 0 && item.TenantId != tenant.Id
+            ? HookResult.Reject(ProblemKind.Invalid, "A product can only be added to your own tenant.")
+            : HookResult.Continue;
+    }
+}

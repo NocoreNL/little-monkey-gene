@@ -145,18 +145,6 @@ public sealed class SkeletonTests
         host.Logs.Entries.Should().NotContain(e => e.Message.Contains("not registered in the API model"));
     }
 
-    [Theory]
-    [InlineData("POST", "/odata/Products")]
-    public async Task Inserting_is_refused_until_its_handler_arrives(string method, string url)
-    {
-        await using var host = await ODataTestHost.StartAsync();
-
-        var response = await host.Client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url), Ct);
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Contain("not supported yet");
-    }
-
     [Fact]
     public async Task Post_outside_an_entity_set_is_400()
     {

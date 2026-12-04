@@ -15,11 +15,15 @@ internal sealed class EdmModelFactory
     private const string DefaultNamespace = "Default";
     private const string ContainerName = "Container";
 
+    // RelationalAnnotationNames.ComputedColumnSql; the relational package is not referenced for one name.
+    private const string ComputedColumnSqlAnnotation = "Relational:ComputedColumnSql";
+
     private readonly EdmModel _edm = new();
     private readonly string _namespace;
     private readonly EdmTypes _types;
     private readonly List<string> _warnings = [];
     private readonly Dictionary<string, HashSet<string>> _exposed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _setByServer = new(StringComparer.Ordinal);
     private readonly HashSet<string> _typeNames = new(StringComparer.Ordinal);
     private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
 
@@ -123,6 +127,20 @@ internal sealed class EdmModelFactory
                 ? EdmMultiplicity.One
                 : EdmMultiplicity.ZeroOrOne;
 
+    private static bool IsSetByServer(IProperty property)
+        => (property.ValueGenerated & ValueGenerated.OnAdd) != 0
+            || property.FindAnnotation(ComputedColumnSqlAnnotation)?.Value is not null;
+
+    private static void Add(Dictionary<string, HashSet<string>> members, ODataEntitySet set, string member)
+    {
+        if (!members.TryGetValue(set.Name, out var names))
+        {
+            members[set.Name] = names = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        names.Add(member);
+    }
+
     private static bool IsOwnership(INavigation navigation) => navigation.ForeignKey.IsOwnership && !navigation.IsOnDependent;
 
     private ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)
@@ -157,7 +175,7 @@ internal sealed class EdmModelFactory
         }
 
         WarnAboutTypesWithoutSet(model, sets);
-        return new ODataSchema(_edm, [.. exposed.Select(e => e.Set)], _exposed, [.. _warnings]);
+        return new ODataSchema(_edm, [.. exposed.Select(e => e.Set)], _exposed, _setByServer, [.. _warnings]);
     }
 
     private void AddProperties(ODataEntitySet set, IEntityType entityType, IKey key, EdmEntityType edmType)
@@ -201,6 +219,10 @@ internal sealed class EdmModelFactory
 
             structural[property.Name] = edmType.AddStructuralProperty(property.Name, type);
             Expose(set, property.Name);
+            if (IsSetByServer(property))
+            {
+                Add(_setByServer, set, property.Name);
+            }
         }
 
         edmType.AddKeys(key.Properties.Select(p => structural[p.Name]));
@@ -287,15 +309,7 @@ internal sealed class EdmModelFactory
             : throw new InvalidOperationException(
                 $"Two types in the OData model are named {clrType.Name}; EDM type names must be unique within the namespace.");
 
-    private void Expose(ODataEntitySet set, string member)
-    {
-        if (!_exposed.TryGetValue(set.Name, out var members))
-        {
-            _exposed[set.Name] = members = new HashSet<string>(StringComparer.Ordinal);
-        }
-
-        members.Add(member);
-    }
+    private void Expose(ODataEntitySet set, string member) => Add(_exposed, set, member);
 
     private void Warn(string warning) => _warnings.Add(warning);
 }

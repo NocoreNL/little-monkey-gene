@@ -1,0 +1,298 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using LittleMonkeyGene.Samples.Shop;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace LittleMonkeyGene.OData.Tests.Http;
+
+public sealed class InsertTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Creates_and_returns_201_with_location()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body("""{"Name":"Chisel","Price":5,"CategoryId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var row = await SingleProductAsync(shop, "Chisel");
+        row.Should().NotBeNull();
+        row!.TenantId.Should().Be(1);
+        row.Price.Should().Be(5);
+        response.Headers.Location!.ToString().Should().EndWith($"/odata/Products({row.Id})");
+        response.Headers.Location.IsAbsoluteUri.Should().BeTrue();
+        response.Headers.GetValues("OData-EntityId").Should().Equal(response.Headers.Location.ToString());
+        using var json = await Json(response);
+        json.RootElement.GetProperty("TenantId").GetInt32().Should().Be(1);
+        json.RootElement.GetProperty("Id").GetInt32().Should().Be(row.Id);
+        json.RootElement.GetProperty("Name").GetString().Should().Be("Chisel");
+        json.RootElement.GetProperty("@odata.context").GetString().Should().EndWith("/odata/$metadata#Products/$entity");
+    }
+
+    [Fact]
+    public async Task Validation_hook_rejects_with_400()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body("""{"Name":"Chisel","Price":-1,"CategoryId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The price cannot be negative.");
+        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Generated_key_is_refused()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body("""{"Id":42,"Name":"Chisel","Price":5,"CategoryId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain("'Id'");
+        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Other_tenant_is_refused()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body("""{"Name":"Chisel","Price":5,"CategoryId":1,"TenantId":2}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("A product can only be added to your own tenant.");
+        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Own_tenant_given_explicitly_is_accepted()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body("""{"Name":"Chisel","Price":5,"CategoryId":1,"TenantId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await SingleProductAsync(shop, "Chisel"))!.TenantId.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Duplicate_key_is_409()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Suppliers", Body("""{"Code":"A/B","Name":"x"}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        body.Should().NotContainEquivalentOf("UNIQUE").And.NotContainEquivalentOf("constraint");
+        (await ErrorOf(response)).Code.Should().Be("Conflict");
+        await using var scope = shop.Services.CreateAsyncScope();
+        var suppliers = await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.Where(s => s.Code == "A/B").ToListAsync(Ct);
+        suppliers.Should().ContainSingle().Which.Name.Should().Be("Slash Supplies");
+    }
+
+    [Fact]
+    public async Task Response_is_re_read_through_filters()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body("""{"Name":"Chisel","Price":5,"CategoryId":1,"Status":"Retired"}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var row = await SingleProductAsync(shop, "Chisel");
+        row.Should().NotBeNull();
+        row!.Status.Should().Be(ProductStatus.Retired);
+        response.Headers.Location!.ToString().Should().EndWith($"/odata/Products({row.Id})");
+        (await response.Content.ReadAsByteArrayAsync(Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Return_minimal_is_204()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/odata/Products")
+        {
+            Content = Body("""{"Name":"Chisel","Price":5,"CategoryId":1}"""),
+        };
+        request.Headers.Add("Prefer", "return=minimal");
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var row = await SingleProductAsync(shop, "Chisel");
+        row.Should().NotBeNull();
+        response.Headers.Location!.ToString().Should().EndWith($"/odata/Products({row!.Id})");
+        response.Headers.GetValues("OData-EntityId").Should().Equal(response.Headers.Location.ToString());
+        response.Headers.GetValues("Preference-Applied").Should().Equal("return=minimal");
+    }
+
+    [Fact]
+    public async Task Non_json_body_is_415()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync(
+            "/odata/Products",
+            new StringContent("""{"Name":"Chisel","Price":5,"CategoryId":1}""", Encoding.UTF8, "text/plain"),
+            Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnsupportedMediaType);
+        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"Name":"Chisel","Price":5,"CategoryId":1,"Category":{"Name":"x"}}""")]
+    [InlineData("""{"Name":"Chisel","Price":5,"CategoryId":1,"Category@odata.bind":"Categories(1)"}""")]
+    public async Task Navigation_in_body_is_400(string body)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body(body), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain("'Category'");
+        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"Name":"Chisel","Price":5,"CategoryId":1,"Colour":"red"}""", "Colour")]
+    [InlineData("""{"Name":"Chisel","Price":"abc","CategoryId":1}""", "Price")]
+    [InlineData("""{"Name":null,"Price":5,"CategoryId":1}""", "Name")]
+    public async Task Bad_bodies_are_400_naming_the_property(string body, string property)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body(body), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain($"'{property}'");
+        (await ProductCountAsync(shop)).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Anonymous_insert_is_challenged()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(user: null).PostAsync("/odata/Products", Body("""{"Name":"Chisel","Price":5,"CategoryId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task String_key_location_is_quoted_and_escaped()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Suppliers", Body("""{"Code":"O'Hara/2","Name":"x"}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // ODataLib's URI builder doubles the quote and percent-encodes it; the location reads back the new entity.
+        response.Headers.Location!.OriginalString.Should().EndWith("/odata/Suppliers('O%27%27Hara%2F2')");
+        var reread = await shop.Client().GetAsync(response.Headers.Location, Ct);
+        reread.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(reread);
+        json.RootElement.GetProperty("Code").GetString().Should().Be("O'Hara/2");
+    }
+
+    [Fact]
+    public async Task Composite_key_location()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/StockLevels", Body("""{"ProductId":2,"Warehouse":"East","Quantity":7}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        response.Headers.Location!.OriginalString.Should().EndWith("/odata/StockLevels(ProductId=2,Warehouse='East')");
+        using var json = await Json(response);
+        json.RootElement.GetProperty("Quantity").GetInt32().Should().Be(7);
+    }
+
+    [Fact]
+    public async Task Duplicate_key_is_logged()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var logs = new List<(LogLevel Level, Exception? Exception)>();
+        await using var logged = shop.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<ILoggerProvider>(new ListLoggerProvider(logs))));
+        var client = logged.CreateClient();
+        client.DefaultRequestHeaders.Add("X-User", "alice");
+        client.DefaultRequestHeaders.Add("X-Tenant", "1");
+
+        var response = await client.PostAsync("/odata/Suppliers", Body("""{"Code":"A/B","Name":"x"}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        logs.Should().Contain(e => e.Level == LogLevel.Warning && e.Exception is DbUpdateException);
+    }
+
+    [Fact]
+    public async Task Query_options_are_refused_on_post()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().PostAsync("/odata/Products?$select=Name", Body("""{"Name":"Chisel","Price":5,"CategoryId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain("$select");
+        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+    }
+
+    private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
+
+    private static async Task<Product?> SingleProductAsync(ShopFactory shop, string name)
+    {
+        await using var scope = shop.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        return await context.Products.AsNoTracking().SingleOrDefaultAsync(p => p.Name == name, Ct);
+    }
+
+    private static async Task<int> ProductCountAsync(ShopFactory shop)
+    {
+        await using var scope = shop.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.CountAsync(Ct);
+    }
+
+    private static async Task<JsonDocument> Json(HttpResponseMessage response)
+        => await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+
+    private static async Task<(string? Code, string? Message)> ErrorOf(HttpResponseMessage response)
+    {
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        using var json = await Json(response);
+        var error = json.RootElement.GetProperty("error");
+        return (error.GetProperty("code").GetString(), error.GetProperty("message").GetString());
+    }
+
+    private sealed class ListLoggerProvider(List<(LogLevel Level, Exception? Exception)> entries) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new ListLogger(entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class ListLogger(List<(LogLevel Level, Exception? Exception)> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull
+                => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (entries)
+                {
+                    entries.Add((logLevel, exception));
+                }
+            }
+        }
+    }
+}

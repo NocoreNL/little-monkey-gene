@@ -53,6 +53,19 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
+    public void Generated_keys_are_set_by_the_server()
+    {
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var stock = Build(ModelOf.Build<StockContext>(), StockOData.Sets);
+
+        var products = shop.FindSet(typeof(Product))!;
+        shop.IsSetByServer(products, "Id").Should().BeTrue();
+        shop.IsSetByServer(products, "Name").Should().BeFalse();
+        var levels = stock.FindSet(typeof(StockLevel))!;
+        stock.IsSetByServer(levels, "ProductId").Should().BeFalse("a composite key is not generated");
+    }
+
+    [Fact]
     public void Enum_becomes_an_edm_enum_type()
     {
         var schema = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);

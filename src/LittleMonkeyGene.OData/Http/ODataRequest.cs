@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
@@ -15,11 +16,13 @@ namespace LittleMonkeyGene;
 /// <param name="Path">The parsed path.</param>
 /// <param name="Caller">The caller, whose operations run in the request's scope.</param>
 /// <param name="Options">The limits and defaults of the endpoint.</param>
+/// <param name="Logger">The adapter's logger.</param>
 internal sealed record ODataRequest<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
     HttpContext Http,
     ODataSchema Schema,
     ODataUriParser Parser,
     ODataPath Path,
     ApiCaller<TContext> Caller,
-    ODataOptions Options)
+    ODataOptions Options,
+    ILogger Logger)
     where TContext : DbContext;

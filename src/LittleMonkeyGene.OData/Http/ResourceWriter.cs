@@ -52,7 +52,7 @@ internal static class ResourceWriter
     }
 
     /// <summary>
-    /// Writes a single entity with status <c>200</c>.
+    /// Writes a single entity, with status <c>200</c> unless another is given.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="http">The request; its response must not have started.</param>
@@ -61,6 +61,7 @@ internal static class ResourceWriter
     /// <param name="set">The entity set the entity belongs to.</param>
     /// <param name="properties">The properties to write: the selected ones and the key.</param>
     /// <param name="item">The entity.</param>
+    /// <param name="status">The status code.</param>
     /// <returns>A task that completes when the entity is written.</returns>
     internal static async Task WriteEntityAsync<T>(
         HttpContext http,
@@ -68,10 +69,11 @@ internal static class ResourceWriter
         ODataUri uri,
         IEdmEntitySetBase set,
         IReadOnlyList<ODataProperty<T>> properties,
-        T item)
+        T item,
+        int status = StatusCodes.Status200OK)
         where T : class
     {
-        http.Response.StatusCode = StatusCodes.Status200OK;
+        http.Response.StatusCode = status;
         var messageWriter = CreateWriter(http, schema, uri);
         await using (messageWriter.ConfigureAwait(false))
         {
@@ -81,6 +83,19 @@ internal static class ResourceWriter
             await writer.FlushAsync().ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Gives a property value as the OData library writes it: an enum as an <see cref="ODataEnumValue"/>, anything
+    /// else as it is.
+    /// </summary>
+    /// <param name="value">The value, as the property's getter gives it.</param>
+    /// <returns>The value for the OData library.</returns>
+    internal static object? Value(object? value) => value switch
+    {
+        // An enum is written by member name; a flags combination as the names separated by commas.
+        Enum member => new ODataEnumValue(member.ToString().Replace(", ", ",", StringComparison.Ordinal)),
+        _ => value,
+    };
 
     private static ODataMessageWriter CreateWriter(HttpContext http, ODataSchema schema, ODataUri uri)
     {
@@ -101,11 +116,4 @@ internal static class ResourceWriter
         {
             Properties = [.. properties.Select(p => new ODataProperty { Name = p.Name, Value = Value(p.Get(item)) })],
         };
-
-    private static object? Value(object? value) => value switch
-    {
-        // An enum is written by member name; a flags combination as the names separated by commas.
-        Enum member => new ODataEnumValue(member.ToString().Replace(", ", ",", StringComparison.Ordinal)),
-        _ => value,
-    };
 }

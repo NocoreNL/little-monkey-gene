@@ -143,6 +143,30 @@ internal static class ReadHandler
         return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, parents, edmSet, countOnly));
     }
 
+    /// <summary>
+    /// Makes the predicate that picks the entity with a key: one equality per key part, each value a parameter.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="set">The set's descriptor.</param>
+    /// <param name="key">The key.</param>
+    /// <returns>The predicate.</returns>
+    internal static Expression<Func<T, bool>> KeyPredicate<T>(ODataEntitySet<T> set, KeySegment key)
+        where T : class
+    {
+        // One equality per key part, each literal a parameter, as in $filter.
+        var parameter = Expression.Parameter(typeof(T), "e");
+        Expression? body = null;
+        foreach (var (name, value) in key.Keys)
+        {
+            var access = set.Access(parameter, name)
+                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
+            var equal = Expression.Equal(access, set.Literal(name, value));
+            body = body is null ? equal : Expression.AndAlso(body, equal);
+        }
+
+        return Expression.Lambda<Func<T, bool>>(body ?? throw new InvalidOperationException("The key has no parts."), parameter);
+    }
+
     private static void CheckOptions(HttpRequest request, bool single, bool countOnly)
     {
         // Option names are matched exactly, as the URI parser matches them, so that none is silently ignored.
@@ -182,23 +206,6 @@ internal static class ReadHandler
 
     private static Task NotFoundAsync(HttpContext http, ODataEntitySet set)
         => ODataErrors.WriteAsync(http, StatusCodes.Status404NotFound, "NotFound", $"No visible entity of '{set.Name}' has that key.");
-
-    private static Expression<Func<T, bool>> KeyPredicate<T>(ODataEntitySet<T> set, KeySegment key)
-        where T : class
-    {
-        // One equality per key part, each literal a parameter, as in $filter.
-        var parameter = Expression.Parameter(typeof(T), "e");
-        Expression? body = null;
-        foreach (var (name, value) in key.Keys)
-        {
-            var access = set.Access(parameter, name)
-                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
-            var equal = Expression.Equal(access, set.Literal(name, value));
-            body = body is null ? equal : Expression.AndAlso(body, equal);
-        }
-
-        return Expression.Lambda<Func<T, bool>>(body ?? throw new InvalidOperationException("The key has no parts."), parameter);
-    }
 
     private static ApiQuery<T> Filter<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
         where TContext : DbContext
