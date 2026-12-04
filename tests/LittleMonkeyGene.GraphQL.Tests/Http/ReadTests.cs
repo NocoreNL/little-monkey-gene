@@ -5,14 +5,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
-public sealed class ReadTests
+public abstract class ReadTests : HostScenarios
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task Tenant_1_sees_only_its_own_visible_products()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync("{ products { nodes { id name } } }", cancellationToken: Ct);
 
@@ -26,7 +26,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Scalars_of_every_kind_are_read()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             "{ product(id: 2) { id name price discontinued status tenantId categoryId replacedById } }",
@@ -46,7 +46,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Lookup_finds_a_visible_product()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync("{ product(id: 1) { name } }", cancellationToken: Ct);
 
@@ -60,7 +60,7 @@ public sealed class ReadTests
     [InlineData(999)] // missing
     public async Task Lookup_of_a_hidden_or_missing_product_is_null_without_an_error(int id)
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             "query ($id: Int!) { product(id: $id) { name } }",
@@ -74,7 +74,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Composite_key_lookup_finds_a_stock_level()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             """{ stockLevel(productId: 1, warehouse: "North") { productId warehouse quantity } }""",
@@ -92,7 +92,7 @@ public sealed class ReadTests
     {
         // Review Focus 5. The sample's stock levels belong to no tenant; this host hides the stock of products the
         // caller cannot see, so the drill's stock (tenant 2) exists but is hidden from tenant 1.
-        await using var host = await GraphQLTestHost.StartAsync(
+        await using var host = await StartHostAsync(
             stockLevels: s => s.Filter<StockOfVisibleProducts>(),
             services: s => s.AddScoped<StockOfVisibleProducts>());
         var client = host.Client(tenant: "1");
@@ -111,7 +111,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Anonymous_request_fails_products_with_AUTH_NOT_AUTHENTICATED_and_answers_categories()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(user: null, tenant: "1").QueryAsync(
             "{ products { nodes { name } } categories { nodes { name } } }",
@@ -128,7 +128,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Authenticated_user_denied_by_an_authorizer_gets_AUTH_NOT_AUTHORIZED()
     {
-        await using var host = await GraphQLTestHost.StartAsync(
+        await using var host = await StartHostAsync(
             categories: c => c.Authorize<DenyAll>(),
             services: s => s.AddScoped<DenyAll>());
 
@@ -144,7 +144,7 @@ public sealed class ReadTests
     {
         // Review Focus 4, as ruled: the sample's TenantContext is required, so a request without X-Tenant is a server
         // fault (OData answers 500), never rows of every tenant nor of none.
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: null).QueryAsync(
             "{ products { nodes { name } } stockLevels { nodes { warehouse } } product(id: 1) { name } }",
@@ -163,7 +163,7 @@ public sealed class ReadTests
     [InlineData("""{ stockLevel(productId: 1, warehouse: "North") { quantity } }""", "stockLevel")]
     public async Task Malformed_tenant_header_fails_lookups_with_INVALID_ARGUMENT(string query, string field)
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "abc").QueryAsync(query, cancellationToken: Ct);
 
@@ -176,7 +176,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Missing_required_caller_value_on_a_host_without_callback_is_INTERNAL_without_detail()
     {
-        await using var host = await GraphQLTestHost.StartAsync(tenantCallback: false);
+        await using var host = await StartHostAsync(tenantCallback: false);
 
         var response = await host.Client(tenant: "1").QueryAsync("{ products { nodes { name } } }", cancellationToken: Ct);
 
@@ -191,7 +191,7 @@ public sealed class ReadTests
     public async Task Request_without_request_state_is_a_logged_INTERNAL_error()
     {
         // A host interceptor replaces the adapter's, as a WebSocket request would bypass it: the request has no state.
-        await using var host = await GraphQLTestHost.StartAsync(
+        await using var host = await StartHostAsync(
             schema: s => s.AddHttpRequestInterceptor<HotChocolate.AspNetCore.DefaultHttpRequestInterceptor>());
 
         var response = await host.Client().QueryAsync("{ products { nodes { name } } }", cancellationToken: Ct);
@@ -206,7 +206,7 @@ public sealed class ReadTests
     [Fact]
     public async Task First_caps_the_page_and_reports_a_next_page()
     {
-        await using var shop = await ShopFactory.StartAsync(bulkProducts: 10);
+        await using var shop = await StartShopAsync(bulkProducts: 10);
         var client = shop.Client(tenant: "1");
 
         var page = await client.QueryAsync("{ products(first: 3) { nodes { id } pageInfo { hasNextPage hasPreviousPage } } }", cancellationToken: Ct);
@@ -226,7 +226,7 @@ public sealed class ReadTests
     [Fact]
     public async Task First_above_the_page_size_gets_the_page_size()
     {
-        await using var host = await GraphQLTestHost.StartAsync(options: o => o.PageSize = 2);
+        await using var host = await StartHostAsync(options: o => o.PageSize = 2);
 
         var response = await host.Client().QueryAsync("{ stockLevels(first: 100) { nodes { warehouse } } }", cancellationToken: Ct);
 
@@ -237,7 +237,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Negative_first_is_INVALID_ARGUMENT()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client().QueryAsync("{ products(first: -1) { nodes { id } } }", cancellationToken: Ct);
 
@@ -248,7 +248,7 @@ public sealed class ReadTests
     [Fact]
     public async Task Edges_give_the_same_nodes_as_nodes()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client().QueryAsync(
             "{ products { edges { node { name } } nodes { id } } }",
@@ -283,4 +283,12 @@ public sealed class ReadTests
         public ValueTask<HookResult> Authorize(AuthorizeContext context)
             => HookResult.Reject(ProblemKind.Forbidden, "Denied by the test.");
     }
+}
+
+/// <summary>
+/// <see cref="ReadTests"/> on the Microsoft container, with the plain context registration.
+/// </summary>
+public sealed class MicrosoftReadTests : ReadTests
+{
+    protected override TestContainer Container => TestContainer.Microsoft;
 }

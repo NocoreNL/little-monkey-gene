@@ -1,4 +1,5 @@
 using System.Globalization;
+using Autofac.Extensions.DependencyInjection;
 using HotChocolate.Execution.Configuration;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.AspNetCore.Authentication;
@@ -68,6 +69,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     /// <param name="schema">Changes the schema through the builder the registration returns.</param>
     /// <param name="factory">Whether to register an <see cref="IDbContextFactory{TContext}"/>.</param>
     /// <param name="tenantCallback">Whether to map the endpoint with the sample's <c>X-Tenant</c> callback.</param>
+    /// <param name="container">The container to build the host on.</param>
     /// <returns>The started host.</returns>
     public static async Task<GraphQLTestHost> StartAsync(
         Action<EntityBuilder<Category>>? categories = null,
@@ -77,7 +79,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         Action<GraphQLApiOptions>? options = null,
         Action<IRequestExecutorBuilder>? schema = null,
         bool factory = false,
-        bool tenantCallback = true)
+        bool tenantCallback = true,
+        TestContainer container = TestContainer.Microsoft)
     {
         // A named in-memory database shared by connection string, kept alive by one open connection: every context
         // opens its own connection, so contexts from a factory can run side by side.
@@ -87,6 +90,11 @@ public sealed class GraphQLTestHost : IAsyncDisposable
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
+        if (container == TestContainer.Autofac)
+        {
+            builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
+        }
+
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         var logs = new LogCollector();
         builder.Logging.AddProvider(logs);

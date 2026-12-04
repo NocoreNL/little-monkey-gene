@@ -5,14 +5,14 @@ using static LittleMonkeyGene.GraphQL.Tests.Http.ReadTests;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
-public sealed class NestingTests
+public abstract class NestingTests : HostScenarios
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task Second_level_list_keeps_the_filters_of_its_entity()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             "{ products { nodes { name category { name products { name } } } } }",
@@ -33,7 +33,7 @@ public sealed class NestingTests
     [Fact]
     public async Task Hidden_references_read_as_null_at_every_level()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "2").QueryAsync(
             "{ stockLevels { nodes { productId warehouse product { name category { name } } } } }",
@@ -63,7 +63,7 @@ public sealed class NestingTests
     [Fact]
     public async Task Optional_reference_is_null_when_missing_or_hidden_and_set_when_visible()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var tenant1 = await shop.Client(tenant: "1").QueryAsync(
             "{ products { nodes { name replacedBy { name } } } }",
@@ -87,7 +87,7 @@ public sealed class NestingTests
     public async Task Two_aliases_of_one_navigation_load_once_and_answer_both()
     {
         // Review Focus 1.
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             "{ products { nodes { name a: category { name } b: category { id } } } }",
@@ -104,7 +104,7 @@ public sealed class NestingTests
     public async Task Fragments_and_edges_merge_with_nodes()
     {
         // Review Focus 1: an entity reached through a fragment, an inline fragment and edges.
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             """
@@ -133,7 +133,7 @@ public sealed class NestingTests
     [Fact]
     public async Task Skip_and_include_are_applied()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             "query ($no: Boolean!) { product(id: 1) { name category @include(if: $no) { name } stockLevels @skip(if: $no) { quantity } } }",
@@ -150,7 +150,7 @@ public sealed class NestingTests
     public async Task Too_deep_a_selection_is_INVALID_ARGUMENT_naming_the_path_before_any_hook_runs()
     {
         var recorder = new Recorder();
-        await using var host = await GraphQLTestHost.StartAsync(
+        await using var host = await StartHostAsync(
             products: p => p.Authorize<RecordingAuthorizer>(),
             services: s => s.AddSingleton(recorder).AddScoped<RecordingAuthorizer>());
         var client = host.Client(tenant: "1");
@@ -178,7 +178,7 @@ public sealed class NestingTests
     [Fact]
     public async Task Materialisation_cap_counts_every_level_and_refuses_with_INVALID_ARGUMENT()
     {
-        await using var host = await GraphQLTestHost.StartAsync(options: o =>
+        await using var host = await StartHostAsync(options: o =>
         {
             o.PageSize = 5;
             o.MaxEntitiesPerField = 5;
@@ -204,7 +204,7 @@ public sealed class NestingTests
     [Fact]
     public async Task Nested_lists_and_connections_carry_list_sizes_for_cost_analysis()
     {
-        await using var host = await GraphQLTestHost.StartAsync(options: o => o.AssumedNestedListSize = 7);
+        await using var host = await StartHostAsync(options: o => o.AssumedNestedListSize = 7);
 
         var sdl = await host.Client().GetStringAsync(GraphQLClient.Path + "?sdl", Ct);
 
@@ -238,4 +238,12 @@ public sealed class NestingTests
             return HookResult.Continue;
         }
     }
+}
+
+/// <summary>
+/// <see cref="NestingTests"/> on the Microsoft container, with the plain context registration.
+/// </summary>
+public sealed class MicrosoftNestingTests : NestingTests
+{
+    protected override TestContainer Container => TestContainer.Microsoft;
 }

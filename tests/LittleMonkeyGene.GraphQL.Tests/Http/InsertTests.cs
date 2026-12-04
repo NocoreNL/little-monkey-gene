@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
-public sealed class InsertTests
+public abstract class InsertTests : HostScenarios
 {
     private const string CreateHammer2 = """
         mutation {
@@ -21,7 +21,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Insert_answers_the_new_key_and_the_re_read_entity()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(CreateHammer2, cancellationToken: Ct);
 
@@ -39,7 +39,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Insert_takes_its_input_from_a_variable()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             "mutation($input: CreateProductInput!) { createProduct(input: $input) { id product { name status discontinued } } }",
@@ -56,7 +56,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Validator_rejection_is_INVALID_and_inserts_nothing()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             """mutation { createProduct(input: { name: "Cheap", price: -1, categoryId: 1 }) { id } }""",
@@ -72,7 +72,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Problem_details_reach_the_error_extensions()
     {
-        await using var host = await GraphQLTestHost.StartAsync(
+        await using var host = await StartHostAsync(
             products: p => p.Validate<NameValidator>(),
             services: s => s.AddScoped<NameValidator>());
 
@@ -89,7 +89,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Generated_key_is_not_in_the_input_type()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             """mutation { createProduct(input: { id: 99, name: "Keyed", price: 1, categoryId: 1 }) { id } }""",
@@ -104,7 +104,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Explicit_null_for_a_required_property_is_INVALID_ARGUMENT_and_inserts_nothing()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             """mutation { createProduct(input: { name: null, price: 1, categoryId: 1 }) { id } }""",
@@ -119,7 +119,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Tenant_stamp_gives_the_new_product_the_callers_tenant()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client(tenant: "2").QueryAsync(CreateHammer2, cancellationToken: Ct);
 
@@ -131,7 +131,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Product_for_another_tenant_is_INVALID()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client(tenant: "1").QueryAsync(
             """mutation { createProduct(input: { name: "Smuggled", price: 1, categoryId: 1, tenantId: 2 }) { id } }""",
@@ -145,7 +145,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Anonymous_insert_is_AUTH_NOT_AUTHENTICATED()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client(user: null).QueryAsync(CreateHammer2, cancellationToken: Ct);
 
@@ -157,7 +157,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Duplicate_composite_key_is_CONFLICT_without_database_text()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             """mutation { createStockLevel(input: { productId: 1, warehouse: "North", quantity: 7 }) { productId warehouse } }""",
@@ -172,7 +172,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Stock_for_another_tenants_product_is_INVALID()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         // The drill is tenant 2's.
         var response = await host.Client(tenant: "1").QueryAsync(
@@ -187,7 +187,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Stock_for_a_retired_product_is_INVALID()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         // The rake is tenant 1's, but retired.
         var response = await host.Client(tenant: "1").QueryAsync(
@@ -201,7 +201,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Stock_for_an_own_visible_product_is_accepted_with_its_composite_key()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client(tenant: "1").QueryAsync(
             """
@@ -225,7 +225,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Denied_re_read_nulls_only_the_entity_and_keeps_the_key_and_the_row()
     {
-        await using var host = await GraphQLTestHost.StartAsync(
+        await using var host = await StartHostAsync(
             categories: c => c.Authorize<ReadTests.DenyAll>(),
             services: s => s.AddScoped<ReadTests.DenyAll>());
 
@@ -243,7 +243,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Failing_re_read_is_INTERNAL_on_the_entity_only()
     {
-        await using var host = await GraphQLTestHost.StartAsync(
+        await using var host = await StartHostAsync(
             categories: c => c.Authorize<Throwing>(),
             services: s => s.AddScoped<Throwing>());
 
@@ -260,7 +260,7 @@ public sealed class InsertTests
     [Fact]
     public async Task New_entity_the_caller_cannot_see_reads_as_null_without_an_error()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             """mutation { createProduct(input: { name: "Old", price: 1, categoryId: 1, status: RETIRED }) { id product { name } } }""",
@@ -275,7 +275,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Payload_selection_too_deep_is_refused_before_inserting()
     {
-        await using var host = await GraphQLTestHost.StartAsync(options: o => o.MaxSelectionDepth = 1);
+        await using var host = await StartHostAsync(options: o => o.MaxSelectionDepth = 1);
 
         var response = await host.Client().QueryAsync(
             """
@@ -297,7 +297,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Mutations_of_one_request_run_in_order_each_with_its_re_read()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             """
@@ -321,7 +321,7 @@ public sealed class InsertTests
     [Fact]
     public async Task Entity_types_get_an_insert_mutation_with_input_and_payload_types()
     {
-        await using var host = await GraphQLTestHost.StartAsync();
+        await using var host = await StartHostAsync();
 
         var response = await host.Client().QueryAsync(
             """
@@ -389,4 +389,12 @@ public sealed class InsertTests
         public ValueTask<HookResult> Authorize(AuthorizeContext context)
             => throw new InvalidOperationException("thrown by the test");
     }
+}
+
+/// <summary>
+/// <see cref="InsertTests"/> on the Microsoft container, with the plain context registration.
+/// </summary>
+public sealed class MicrosoftInsertTests : InsertTests
+{
+    protected override TestContainer Container => TestContainer.Microsoft;
 }

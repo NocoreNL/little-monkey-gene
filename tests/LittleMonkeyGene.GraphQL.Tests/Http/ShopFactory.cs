@@ -1,9 +1,12 @@
+using Autofac.Extensions.DependencyInjection;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
@@ -16,11 +19,15 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
     private readonly string _connectionString = $"Data Source=shop-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
     private readonly SqliteConnection _keepAlive;
     private readonly Action<IServiceCollection>? _services;
+    private readonly TestContainer _container;
+    private readonly bool _contextFactory;
 
-    private ShopFactory(Action<IServiceCollection>? services)
+    private ShopFactory(Action<IServiceCollection>? services, TestContainer container, bool contextFactory)
     {
         _keepAlive = new SqliteConnection(_connectionString);
         _services = services;
+        _container = container;
+        _contextFactory = contextFactory;
     }
 
     /// <summary>
@@ -31,10 +38,19 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
     /// through the builder a second <c>AddShopContextGraphQL</c> returns.
     /// </param>
     /// <param name="bulkProducts">How many more products to give tenant 1, as <see cref="ShopSeed.Add"/> describes.</param>
+    /// <param name="container">The container to build the sample's host on.</param>
+    /// <param name="contextFactory">
+    /// Whether to register an <see cref="IDbContextFactory{TContext}"/> beside the sample's context, on the same
+    /// database.
+    /// </param>
     /// <returns>The factory.</returns>
-    public static async Task<ShopFactory> StartAsync(Action<IServiceCollection>? services = null, int bulkProducts = 0)
+    public static async Task<ShopFactory> StartAsync(
+        Action<IServiceCollection>? services = null,
+        int bulkProducts = 0,
+        TestContainer container = TestContainer.Microsoft,
+        bool contextFactory = false)
     {
-        var factory = new ShopFactory(services);
+        var factory = new ShopFactory(services, container, contextFactory);
         await factory._keepAlive.OpenAsync();
         await using var scope = factory.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
@@ -72,11 +88,28 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
         await _keepAlive.DisposeAsync();
     }
 
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        if (_container == TestContainer.Autofac)
+        {
+            builder.UseServiceProviderFactory(new AutofacServiceProviderFactory());
+        }
+
+        return base.CreateHost(builder);
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder
             .UseSetting("ConnectionStrings:Shop", _connectionString)
             .UseSetting("Logging:LogLevel:Default", "Warning");
+        if (_contextFactory)
+        {
+            builder.ConfigureTestServices(services => services.AddDbContextFactory<ShopContext>(
+                options => options.UseSqlite(_connectionString),
+                ServiceLifetime.Scoped));
+        }
+
         if (_services is not null)
         {
             builder.ConfigureTestServices(_services);
