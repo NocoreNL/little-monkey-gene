@@ -47,13 +47,7 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
 
     /// <inheritdoc/>
     internal override Expression Literal(object? value)
-    {
-        var parameter = Convert(value);
-
-        // The compiler captures the local in a closure, so the body reads a field of a constant: EF parameterises it.
-        Expression<Func<TValue>> holder = () => parameter;
-        return holder.Body;
-    }
+        => Literals.Of(Convert(value)); // A closure of Literals, not of this class: its type must not name the entity type.
 
     /// <inheritdoc/>
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, bool descending, bool then)

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 
 namespace LittleMonkeyGene;
 
@@ -85,6 +86,31 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
         isCollection = navigation?.IsCollection ?? false;
         return targetType is not null;
     }
+
+    /// <inheritdoc/>
+    internal override Expression? Access(Expression instance, string member)
+        => FindProperty(member)?.Access(instance) ?? FindNavigation(member)?.Access(instance);
+
+    /// <inheritdoc/>
+    internal override Expression Literal(string property, object? value)
+        => (FindProperty(property) ?? throw NoDescriptor(property)).Literal(value);
+
+    /// <inheritdoc/>
+    internal override Expression Any(Expression instance, string navigation, Func<ParameterExpression, Expression>? body)
+    {
+        var descriptor = FindNavigation(navigation) ?? throw NoDescriptor(navigation);
+        return descriptor.Any(descriptor.Access(instance), body);
+    }
+
+    /// <inheritdoc/>
+    internal override Expression All(Expression instance, string navigation, Func<ParameterExpression, Expression> body)
+    {
+        var descriptor = FindNavigation(navigation) ?? throw NoDescriptor(navigation);
+        return descriptor.All(descriptor.Access(instance), body);
+    }
+
+    private static ODataTranslationException NoDescriptor(string member)
+        => new($"$filter: '{member}' is not a member of {typeof(T).Name}.");
 
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)
     {

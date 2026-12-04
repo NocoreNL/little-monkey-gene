@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 
 namespace LittleMonkeyGene;
 
@@ -40,4 +41,41 @@ public abstract class ODataEntitySet
     /// <param name="isCollection">Whether it leads to a collection.</param>
     /// <returns>Whether the navigation has a descriptor.</returns>
     internal abstract bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection);
+
+    /// <summary>
+    /// Reads a property, or follows a navigation, that has a descriptor, from an instance expression.
+    /// </summary>
+    /// <param name="instance">An expression of type <see cref="ClrType"/>.</param>
+    /// <param name="member">The name of the property or navigation.</param>
+    /// <returns>The access, or <see langword="null"/> if the member has no descriptor.</returns>
+    internal abstract Expression? Access(Expression instance, string member);
+
+    /// <summary>
+    /// Gives a value for a property as a parameter, converted to the property's type.
+    /// </summary>
+    /// <param name="property">The name of the property.</param>
+    /// <param name="value">The value, as the OData parser gives it.</param>
+    /// <returns>A member read on a captured closure, of the property's type.</returns>
+    /// <exception cref="ODataTranslationException">The property has no descriptor, or the value does not fit it.</exception>
+    internal abstract Expression Literal(string property, object? value);
+
+    /// <summary>
+    /// Tests whether a collection navigation of an instance has any element, or any element that matches a predicate.
+    /// </summary>
+    /// <param name="instance">An expression of type <see cref="ClrType"/>.</param>
+    /// <param name="navigation">The name of the collection navigation.</param>
+    /// <param name="body">Builds the predicate's body from its parameter, an element; <see langword="null"/> for none.</param>
+    /// <returns>A <see cref="bool"/> expression.</returns>
+    /// <exception cref="ODataTranslationException">The navigation has no descriptor or leads to a single entity.</exception>
+    internal abstract Expression Any(Expression instance, string navigation, Func<ParameterExpression, Expression>? body);
+
+    /// <summary>
+    /// Tests whether every element of a collection navigation of an instance matches a predicate.
+    /// </summary>
+    /// <param name="instance">An expression of type <see cref="ClrType"/>.</param>
+    /// <param name="navigation">The name of the collection navigation.</param>
+    /// <param name="body">Builds the predicate's body from its parameter, an element.</param>
+    /// <returns>A <see cref="bool"/> expression.</returns>
+    /// <exception cref="ODataTranslationException">The navigation has no descriptor or leads to a single entity.</exception>
+    internal abstract Expression All(Expression instance, string navigation, Func<ParameterExpression, Expression> body);
 }

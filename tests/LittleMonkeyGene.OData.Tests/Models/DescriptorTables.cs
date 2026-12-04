@@ -26,6 +26,8 @@ public static class ShopOData
                 new ODataProperty<Product, double>("Price", e => e.Price, e => e.Price, (e, v) => e.Price = v),
                 new ODataProperty<Product, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
                 new ODataProperty<Product, int?>("Stock", e => e.Stock, e => e.Stock, (e, v) => e.Stock = v),
+                new ODataProperty<Product, bool>("Discontinued", e => e.Discontinued, e => e.Discontinued, (e, v) => e.Discontinued = v),
+                new ODataProperty<Product, DateTimeOffset>("Created", e => e.Created, e => e.Created, (e, v) => e.Created = v),
                 new ODataProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
             ],
             [

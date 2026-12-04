@@ -48,6 +48,9 @@ public sealed class DescriptorTests
         member.Expression.Should().BeOfType<ConstantExpression>();
         member.Type.Should().Be<int>();
         Expression.Lambda<Func<int>>(literal).Compile()().Should().Be(5);
+
+        // The guard refuses a captured value whose type is built from an entity type, such as a closure of ODataProperty<Product, int>.
+        member.Expression!.Type.GenericTypeArguments.Should().NotContain(typeof(Product));
     }
 
     [Theory]
