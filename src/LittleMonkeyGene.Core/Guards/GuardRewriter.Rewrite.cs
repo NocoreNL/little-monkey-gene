@@ -167,6 +167,25 @@ internal static partial class GuardRewriter
         private static UnaryExpression? Not(Expression? operand) => operand is null ? null : Expression.Not(operand);
 
         /// <summary>
+        /// Identifies a reference by the node its member chain starts from and the members on the way, so that a
+        /// repeated <c>o.Customer</c> is guarded once while <c>a.Order.Customer</c> and <c>b.Order.Customer</c>,
+        /// which share a place but can be different rows, are guarded each.
+        /// </summary>
+        private static (Expression Root, string Path) ReferenceKey(MemberExpression reference)
+        {
+            var members = new List<string>();
+            Expression? node = reference;
+            while (node is MemberExpression member)
+            {
+                members.Add(member.Member.Name);
+                node = member.Expression;
+            }
+
+            // A static member has no instance; the reference itself is then its own root.
+            return (node ?? reference, string.Join('.', members));
+        }
+
+        /// <summary>
         /// Rewrites an atom and puts the guards of the references it reads in front of it.
         /// </summary>
         private Expression Atom(Expression node)
@@ -235,16 +254,15 @@ internal static partial class GuardRewriter
         }
 
         /// <summary>
-        /// ANDs the guards of references, once per place, in the order given. <see langword="null"/> when none has filters.
+        /// ANDs the guards of references, once per reference, in the order given. <see langword="null"/> when none has filters.
         /// </summary>
         private Expression? Guards(IEnumerable<MemberExpression> references)
         {
             Expression? guards = null;
-            var seen = new HashSet<Occurrence>();
+            var seen = new HashSet<(Expression Root, string Path)>();
             foreach (var reference in references)
             {
-                var occurrence = new Occurrence(analysis.NavigationOf(reference)!.ChildType, analysis.PlaceOf(reference));
-                if (seen.Add(occurrence) && Filters(reference) is { } filters)
+                if (seen.Add(ReferenceKey(reference)) && Filters(reference) is { } filters)
                 {
                     // guard(r) is r == null || filters(r): a missing reference keeps EF's own null semantics in the
                     // atom; only a hidden one makes the atom false.
