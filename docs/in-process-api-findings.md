@@ -61,6 +61,7 @@ From the reviews of each task; none leaks data, each fails closed or is a test g
 
 - `ApiModel` is registered unkeyed, while `IApi<TContext>` is keyed on the context. With two contexts in one application both resolve the same model. Not part 2's scope: more than one marked context in one application remains unsupported.
 - Owned collections and navigations from an owned type to a regular entity in caller lambdas (refused today).
+- LMG017 matches passed values by their exact type, as the runtime looks caller context classes up: `With(derived)` or `With<Derived>` for an `ICallerContext<Base>`, and a `Nullable<T>` for `ICallerContext<T>`, would throw at run time, so the warning is right. Pass a derived value through the typed `For(Base)` overload or as `With<Base>(value)`.
 - LMG017 is silent for callers in other projects than the marked context, because it only knows the caller context classes of its own compilation. An idea: emit the required classes (and their value types) as metadata on the public `{Context}Api` class, so a consuming project's analyzer can read them.
 - Tuple value types that differ only in element names (`(int a, int b)` and `(int x, int y)`) produce two `For` overloads with the same signature (CS0111), and LMG017 compares tuple element names when matching passed values.
 - LMG013 and LMG005 report an error for a legitimate abstract or generic base class that implements `ICallerContext<T>` or a hook interface, although only its concrete subclasses are registered.
