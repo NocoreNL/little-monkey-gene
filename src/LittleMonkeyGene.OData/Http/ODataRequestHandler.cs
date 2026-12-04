@@ -12,8 +12,8 @@ namespace LittleMonkeyGene;
 /// Serves every request under one OData prefix: checks the URL length, parses the URL against the EDM model,
 /// builds the caller from the request and the host's values, dispatches on the kind of the last path segment, and
 /// turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
-/// refuses is <c>400</c>, a body that is not OData JSON <c>415</c>, an unknown path <c>404</c>, anything else <c>500</c>,
-/// which is logged.
+/// refuses is <c>400</c>, a method the path does not support <c>405</c>, a body that is not OData JSON <c>415</c>, an
+/// unknown path <c>404</c>, anything else <c>500</c>, which is logged.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
@@ -71,6 +71,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         {
             await WriteErrorAsync(http, StatusCodes.Status400BadRequest, "BadRequest", e.Message).ConfigureAwait(false);
         }
+        catch (MethodNotAllowedException e)
+        {
+            await WriteErrorAsync(http, StatusCodes.Status405MethodNotAllowed, "MethodNotAllowed", e.Message, e.Allow).ConfigureAwait(false);
+        }
         catch (UnsupportedBodyException e)
         {
             await WriteErrorAsync(http, StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", e.Message).ConfigureAwait(false);
@@ -95,7 +99,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
-    private static async Task WriteErrorAsync(HttpContext http, int status, string code, string message)
+    private static async Task WriteErrorAsync(HttpContext http, int status, string code, string message, string? allow = null)
     {
         if (http.Response.HasStarted)
         {
@@ -105,6 +109,11 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         http.Response.Clear();
+        if (allow is not null)
+        {
+            http.Response.Headers.Allow = allow;
+        }
+
         await ODataErrors.WriteAsync(http, status, code, message).ConfigureAwait(false);
     }
 
@@ -129,7 +138,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     {
         if (!HttpMethods.IsGet(http.Request.Method))
         {
-            throw new ODataTranslationException($"{what} supports GET only.");
+            throw new MethodNotAllowedException(HttpMethods.Get, $"{what} supports GET only.");
         }
     }
 

@@ -7,7 +7,8 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// What every OData request of one context shares: the hook table, the logger and the schema, which is built once,
-/// on first use, from a context resolved in a fresh scope with no caller context applied.
+/// when the host starts (<see cref="ODataSchemaStartup{TContext}"/>), from a context resolved in a fresh scope with no
+/// caller context applied.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
@@ -49,7 +50,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     internal ILogger Logger { get; }
 
     /// <summary>
-    /// Gives the schema, building it on the first call.
+    /// Gives the schema, building it on the first call, which is the host's start; requests get the built schema.
     /// </summary>
     /// <returns>The schema.</returns>
     internal Task<ODataSchema> GetSchemaAsync() => _schema.Value;

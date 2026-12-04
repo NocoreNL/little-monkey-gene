@@ -85,6 +85,24 @@ public sealed class PagingTests
     }
 
     [Fact]
+    public async Task Next_link_keeps_options_named_in_another_case()
+    {
+        // ODataLib matches option names case-insensitively, so $FILTER filters and the next link keeps it.
+        await using var shop = await ShopFactory.StartAsync(248);
+        var client = shop.Client();
+
+        using var first = await GetAsync(client, "/odata/Products?$FILTER=" + Uri.EscapeDataString("Price lt 1.5") + "&$OrderBy=Name");
+        Query(NextLink(first)!).Should().Contain("$filter=Price%20lt%201.5").And.Contain("$orderby=Name");
+        using var second = await GetAsync(client, NextLink(first)!);
+
+        Items(first).Should().HaveCount(100);
+        Items(first)[0].GetProperty("Name").GetString().Should().Be("Bulk001");
+        Items(second).Should().HaveCount(100);
+        Items(second).Should().AllSatisfy(e => e.GetProperty("Price").GetDouble().Should().Be(1.0));
+        NextLink(second).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Client_top_larger_than_page()
     {
         await using var shop = await ShopFactory.StartAsync(248);

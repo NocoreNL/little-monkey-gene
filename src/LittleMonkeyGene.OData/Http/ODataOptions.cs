@@ -7,7 +7,13 @@ namespace LittleMonkeyGene;
 public sealed class ODataOptions
 {
     /// <summary>
-    /// Gets or sets the most entities one response holds; a larger result gets a next link. The default is 100.
+    /// The largest <see cref="PageSize"/> that is accepted.
+    /// </summary>
+    public const int MaxPageSize = 10_000;
+
+    /// <summary>
+    /// Gets or sets the most entities one response holds; a larger result gets a next link. The default is 100, the
+    /// largest accepted value <see cref="MaxPageSize"/>.
     /// </summary>
     public int PageSize { get; set; } = 100;
 
@@ -36,12 +42,13 @@ public sealed class ODataOptions
     public int MaxFilterNodeCount { get; set; } = 200;
 
     /// <summary>
-    /// Checks that every limit is positive.
+    /// Checks that every limit is positive and the page size at most <see cref="MaxPageSize"/>.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A limit is zero or negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A limit is zero or negative, or the page size too large.</exception>
     internal void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(PageSize, MaxPageSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxUrlLength);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodeCount);

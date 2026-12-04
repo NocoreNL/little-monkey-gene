@@ -169,10 +169,11 @@ internal static class ReadHandler
 
     private static void CheckOptions(HttpRequest request, bool single, bool countOnly)
     {
-        // Option names are matched exactly, as the URI parser matches them, so that none is silently ignored.
+        // ODataLib matches system option names case-insensitively ($FILTER filters), so they are matched the same way
+        // here, so that none is silently ignored and none the parser applies is refused.
         foreach (var name in request.Query.Keys)
         {
-            switch (name)
+            switch (name.ToLowerInvariant())
             {
                 case "$filter" when !single:
                     break;
@@ -380,6 +381,8 @@ internal static class ReadHandler
         /// </summary>
         internal Uri NextLink(HttpRequest request, int size)
         {
+            // The request's query collection matches names case-insensitively, as ODataLib does, so $FILTER is kept
+            // too; it is written back under its canonical name.
             var query = new List<KeyValuePair<string, string?>>();
             foreach (var name in new[] { "$filter", "$orderby", "$select", "$count" })
             {

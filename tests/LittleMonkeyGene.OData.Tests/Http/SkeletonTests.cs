@@ -145,15 +145,51 @@ public sealed class SkeletonTests
         host.Logs.Entries.Should().NotContain(e => e.Message.Contains("not registered in the API model"));
     }
 
+    [Theory]
+    [InlineData("/odata")]
+    [InlineData("/odata/$metadata")]
+    [InlineData("/odata/Products(1)")]
+    [InlineData("/odata/Products/$count")]
+    [InlineData("/odata/Categories(1)/Products")]
+    [InlineData("/odata/Products(1)/Category")]
+    public async Task Post_outside_an_entity_set_is_405_allowing_get(string url)
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category));
+
+        var response = await host.Client.PostAsync(url, new StringContent("{}"), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+        response.Content.Headers.Allow.Should().Equal("GET");
+        (await ErrorOf(response)).Code.Should().Be("MethodNotAllowed");
+    }
+
     [Fact]
-    public async Task Post_outside_an_entity_set_is_400()
+    public async Task Other_methods_are_405()
     {
         await using var host = await ODataTestHost.StartAsync();
 
-        var response = await host.Client.PostAsync("/odata/Products(1)", new StringContent("{}"), Ct);
+        var response = await host.Client.DeleteAsync("/odata/Products(1)", Ct);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Contain("GET only");
+        response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Fact]
+    public async Task Host_start_fails_when_a_key_has_no_descriptor()
+    {
+        IReadOnlyList<ODataEntitySet> sets =
+        [
+            ShopOData.Sets[0],
+            new ODataEntitySet<Product>(
+                "Products",
+                () => new Product(),
+                [new ODataProperty<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v)],
+                []),
+        ];
+
+        var act = async () => await ODataTestHost.StartAsync(sets: sets);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Product*'Id'*no descriptor*");
     }
 
     [Fact]
@@ -183,12 +219,25 @@ public sealed class SkeletonTests
         (await ErrorOf(response)).Message.Should().NotContain("nested deeper");
     }
 
-    [Fact]
-    public async Task Invalid_options_are_refused_when_mapping()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(ODataOptions.MaxPageSize + 1)]
+    [InlineData(int.MaxValue)]
+    public async Task Invalid_page_size_is_refused_when_mapping(int pageSize)
     {
-        var act = async () => await ODataTestHost.StartAsync(configure: o => o.PageSize = 0);
+        var act = async () => await ODataTestHost.StartAsync(configure: o => o.PageSize = pageSize);
 
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task Largest_page_size_is_accepted()
+    {
+        await using var host = await ODataTestHost.StartAsync(configure: o => o.PageSize = ODataOptions.MaxPageSize);
+
+        var response = await host.Client.GetAsync("/odata/Products", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -259,17 +308,6 @@ public sealed class SkeletonTests
         var response = await host.Client.GetAsync("/odata/$metadata", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-    }
-
-    [Fact]
-    public async Task Metadata_rejects_post()
-    {
-        await using var host = await ODataTestHost.StartAsync();
-
-        var response = await host.Client.PostAsync("/odata/$metadata", new StringContent("{}"), Ct);
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Contain("$metadata");
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)

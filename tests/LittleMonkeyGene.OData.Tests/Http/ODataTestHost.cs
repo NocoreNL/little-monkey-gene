@@ -35,6 +35,16 @@ public sealed class HiddenCategoryFilter : IFilter<Category>
     public System.Linq.Expressions.Expression<Func<Category, bool>> Filter(ReadContext context) => c => c.Name != "Hidden";
 }
 
+/// <summary>
+/// Fails every read of products. Read filters do not run on inserts, so an insert commits and only the read back
+/// after it fails, standing in for a database or hook fault that happens after the commit.
+/// </summary>
+public sealed class FailingProductFilter : IFilter<Product>
+{
+    public System.Linq.Expressions.Expression<Func<Product, bool>> Filter(ReadContext context)
+        => throw new InvalidOperationException("The read failed.");
+}
+
 public sealed class SeenUser
 {
     public ClaimsPrincipal? User { get; set; }
@@ -90,7 +100,8 @@ public sealed class ODataTestHost : IAsyncDisposable
         Action<ODataOptions>? configure = null,
         bool requireAuthorization = false,
         Action<EntityBuilder<Category>>? categories = null,
-        IReadOnlyList<ODataEntitySet>? sets = null)
+        IReadOnlyList<ODataEntitySet>? sets = null,
+        Action<EntityBuilder<Product>>? products = null)
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -102,7 +113,7 @@ public sealed class ODataTestHost : IAsyncDisposable
 
         var apiModel = new ApiModelBuilder()
             .Entity<Category>("Categories", c => categories?.Invoke(c))
-            .Entity<Product>("Products", _ => { });
+            .Entity<Product>("Products", p => products?.Invoke(p));
         model?.Invoke(apiModel);
         builder.Services.AddSingleton(apiModel.Build());
         builder.Services.AddDbContext<ShopContext>(o => o.UseSqlite(connection));
@@ -111,6 +122,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         builder.Services.AddScoped<SeenUser>();
         builder.Services.AddScoped<UserContext>();
         builder.Services.AddScoped<HiddenCategoryFilter>();
+        builder.Services.AddScoped<FailingProductFilter>();
         builder.Services.AddOData<ShopContext>(() => sets ?? ShopOData.Sets);
         if (requireAuthorization)
         {
@@ -138,12 +150,22 @@ public sealed class ODataTestHost : IAsyncDisposable
             group.RequireAuthorization();
         }
 
-        await using (var scope = app.Services.CreateAsyncScope())
+        try
         {
-            await scope.ServiceProvider.GetRequiredService<ShopContext>().Database.EnsureCreatedAsync();
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<ShopContext>().Database.EnsureCreatedAsync();
+            }
+
+            await app.StartAsync();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            await connection.DisposeAsync();
+            throw;
         }
 
-        await app.StartAsync();
         host.Client = app.GetTestClient();
         return host;
     }

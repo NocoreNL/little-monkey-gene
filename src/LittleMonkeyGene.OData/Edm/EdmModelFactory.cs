@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Builds the EDM model from EF Core's <see cref="IModel"/> and the generated entity set descriptors. The EF model
 /// decides the shape (keys, ignored properties); the descriptors supply the typed access, and whatever has no
-/// descriptor or no EDM equivalent, owned types included, is left out with a warning.
+/// descriptor or no EDM equivalent, owned types and complex properties included, is left out with a warning.
 /// </summary>
 internal sealed class EdmModelFactory
 {
@@ -231,6 +231,14 @@ internal sealed class EdmModelFactory
         foreach (var navigation in entityType.GetNavigations().Where(IsOwnership))
         {
             WarnOwned(entity, navigation);
+        }
+
+        // So are EF complex properties, which GetProperties does not list.
+        foreach (var complex in entityType.GetComplexProperties())
+        {
+            Warn(complex.IsCollection
+                ? $"Complex collection '{complex.Name}' of entity type {entity} is not supported; it is left out."
+                : $"Complex property '{complex.Name}' of entity type {entity} is not supported; it is left out.");
         }
     }
 

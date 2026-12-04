@@ -20,8 +20,9 @@ internal static class InsertHandler
 
     /// <summary>
     /// Inserts into the entity set the request's path addresses and writes the response: <c>201</c> with the new
-    /// entity, <c>201</c> without a body when the caller cannot see it, <c>204</c> for <c>Prefer: return=minimal</c>,
-    /// or the problem that stopped the insert. A conflict with the database is <c>409</c>, logged.
+    /// entity, <c>201</c> without a body when the caller cannot see it or reading it back fails (logged),
+    /// <c>204</c> for <c>Prefer: return=minimal</c>, or the problem that stopped the insert. A conflict with the
+    /// database is <c>409</c>, logged.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path is an entity set.</param>
@@ -112,9 +113,21 @@ internal static class InsertHandler
         }
 
         // The insert has committed, so a read that fails or finds nothing is answered as an entity the caller
-        // cannot see: 201 with its location and no body.
-        var reread = await request.Caller.Query<T>().Where(ReadHandler.KeyPredicate(set, key))
-            .FirstOrDefaultAsync(http.RequestAborted).ConfigureAwait(false);
+        // cannot see: 201 with its location and no body. A read that throws is logged rather than answered with 500,
+        // which would make a client retry an insert that took place.
+        ApiResult<T?> reread;
+        try
+        {
+            reread = await request.Caller.Query<T>().Where(ReadHandler.KeyPredicate(set, key))
+                .FirstOrDefaultAsync(http.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            ODataLog.ReadBackFailed(request.Logger, e, set.Name, location);
+            http.Response.StatusCode = StatusCodes.Status201Created;
+            return;
+        }
+
         if (reread.Value is { } visible)
         {
             await ResourceWriter.WriteEntityAsync(

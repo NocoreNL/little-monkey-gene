@@ -90,6 +90,20 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
+    public void Complex_properties_are_left_out_with_a_warning_each()
+    {
+        var schema = Build(ModelOf.Build<ComplexSupplierContext>(), SupplierOData.Sets);
+
+        var supplier = schema.Model.FindDeclaredEntitySet("Suppliers").EntityType;
+        supplier.FindProperty("Address").Should().BeNull();
+        supplier.FindProperty("Phones").Should().BeNull();
+        schema.Warnings.Should().BeEquivalentTo(
+            "Complex property 'Address' of entity type Supplier is not supported; it is left out.",
+            "Complex collection 'Phones' of entity type Supplier is not supported; it is left out.");
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
     public void Exposed_descriptors_are_those_in_the_model()
     {
         var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];

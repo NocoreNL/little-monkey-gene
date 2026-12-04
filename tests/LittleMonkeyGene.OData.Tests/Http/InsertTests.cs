@@ -245,6 +245,34 @@ public sealed class InsertTests
         (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Failed_read_back_after_commit_is_201_without_body_and_logged()
+    {
+        await using var host = await ODataTestHost.StartAsync(products: p => p.Filter<FailingProductFilter>());
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<Models.ShopContext>();
+            context.Categories.Add(new Models.Category { Id = 1, Name = "Tools" });
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var response = await host.Client.PostAsync("/odata/Products", Body("""{"Name":"Chisel","Price":5,"CategoryId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        int id;
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<Models.ShopContext>();
+            id = (await context.Products.AsNoTracking().SingleAsync(p => p.Name == "Chisel", Ct)).Id;
+        }
+
+        response.Headers.Location!.ToString().Should().EndWith($"/odata/Products({id})");
+        response.Headers.GetValues("OData-EntityId").Should().Equal(response.Headers.Location.ToString());
+        (await response.Content.ReadAsByteArrayAsync(Ct)).Should().BeEmpty();
+        host.Logs.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Exception is InvalidOperationException);
+        host.Logs.Entries.Should().NotContain(e => e.Level >= LogLevel.Error);
+    }
+
     private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
 
     private static async Task<Product?> SingleProductAsync(ShopFactory shop, string name)

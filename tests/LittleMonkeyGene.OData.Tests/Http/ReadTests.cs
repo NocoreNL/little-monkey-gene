@@ -176,6 +176,64 @@ public sealed class ReadTests
         }
     }
 
+    [Fact]
+    public async Task Filter_through_navigation_cannot_match_a_hidden_category()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client(tenant: "2");
+
+        var archive = await client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString("Category/Name eq 'Archive'"), Ct);
+        var tools = await client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString("Category/Name eq 'Tools'"), Ct);
+
+        archive.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(archive))
+        {
+            Names(json).Should().BeEmpty();
+        }
+
+        using (var json = await Json(tools))
+        {
+            Names(json).Should().Equal("Drill");
+        }
+    }
+
+    [Theory]
+    [InlineData("Category/Name", new[] { "Torch", "Drill", "Lantern" })]
+    [InlineData("Category/Name desc", new[] { "Drill", "Torch", "Lantern" })]
+    public async Task Orderby_through_navigation_does_not_sort_on_a_hidden_category(string orderby, string[] expected)
+    {
+        // Tenant 2's Lantern is in the hidden Archive category, Drill in Tools and Torch in Accessories. Sorting on the
+        // hidden name would put Lantern between the two (Accessories < Archive < Tools) in either direction; the core
+        // puts rows whose reference is hidden after the others instead, so the hidden name never decides a position.
+        await using var shop = await ShopFactory.StartAsync();
+        await using (var scope = shop.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<Samples.Shop.ShopContext>();
+            var accessories = new Samples.Shop.Category { Id = 4, Name = "Accessories" };
+            context.Categories.Add(accessories);
+            context.Products.Add(new Samples.Shop.Product { Id = 5, Name = "Torch", Price = 12.0, TenantId = 2, Category = accessories });
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var response = await shop.Client(tenant: "2").GetAsync("/odata/Products?$orderby=" + Uri.EscapeDataString(orderby), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Names(json).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task Option_names_are_case_insensitive()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products?$FILTER=Price gt 15", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Names(json).Should().Equal("Saw");
+    }
+
     [Theory]
     [InlineData("Price desc", new[] { "Saw", "Hammer" })]
     [InlineData("Name", new[] { "Hammer", "Saw" })]

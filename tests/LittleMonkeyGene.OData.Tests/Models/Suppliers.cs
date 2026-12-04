@@ -52,3 +52,18 @@ public class PhoneBookContext(DbContextOptions<PhoneBookContext> options) : DbCo
             supplier.OwnsMany(s => s.Phones);
         });
 }
+
+/// <summary>
+/// A supplier whose address is an EF complex property, and whose phones are a complex collection.
+/// </summary>
+public class ComplexSupplierContext(DbContextOptions<ComplexSupplierContext> options) : DbContext(options)
+{
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Supplier>(supplier =>
+        {
+            supplier.ComplexProperty(s => s.Address);
+            supplier.ComplexCollection(s => s.Phones, phones => phones.ToJson());
+        });
+}
