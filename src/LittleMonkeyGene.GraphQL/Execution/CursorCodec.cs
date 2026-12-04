@@ -96,8 +96,14 @@ internal static class CursorCodec
 
             return values;
         }
-        catch (Exception e) when (e is FormatException or JsonException or LeafCoercionException or SyntaxException)
+        catch (GraphQLArgumentException)
         {
+            throw;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The cursor is wholly the client's: whatever it makes the readers throw (a lone surrogate, a number out
+            // of range) is a refused cursor, never a server fault.
             throw Refused();
         }
     }

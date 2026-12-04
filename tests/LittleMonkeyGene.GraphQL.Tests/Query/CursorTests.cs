@@ -140,6 +140,10 @@ public sealed class CursorTests
     [InlineData("\"2026-13-01\"", typeof(DateOnly))]
     [InlineData("[1]", typeof(int))]
     [InlineData("{}", typeof(int))]
+    [InlineData("\"\\uD800\"", typeof(string))]
+    [InlineData("1e400", typeof(decimal))]
+    [InlineData("1e400", typeof(double))]
+    [InlineData("99999999999999999999", typeof(long))]
     public void Value_of_the_wrong_type_is_refused(string json, Type type)
     {
         var cursor = Raw($"[\"{Signature}\",{json},3]");
@@ -154,6 +158,7 @@ public sealed class CursorTests
     [InlineData("[\"price:DESC|id:ASC\",1.5,3,4]")]
     [InlineData("[1.5,3]")]
     [InlineData("[null,1.5,3]")]
+    [InlineData("[\"\\uD800\",1.5,3]")]
     public void Wrong_number_of_values_or_no_signature_is_refused(string json)
     {
         var act = () => CursorCodec.Decode(Raw(json), Signature, [typeof(decimal), typeof(int)]);
