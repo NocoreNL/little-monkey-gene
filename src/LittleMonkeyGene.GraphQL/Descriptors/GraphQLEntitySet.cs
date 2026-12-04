@@ -37,30 +37,49 @@ public abstract class GraphQLEntitySet
     internal abstract bool CanCreateInstance { get; }
 
     /// <summary>
-    /// Describes a property that has a descriptor.
+    /// Finds the descriptor of a property; the schema builder takes it into the schema model, through which everything
+    /// else reaches it.
     /// </summary>
     /// <param name="name">The property name.</param>
-    /// <param name="valueType">The value type, if the property has a descriptor.</param>
-    /// <param name="canWrite">Whether the descriptor can write the property, which inserts need.</param>
-    /// <param name="canProject">Whether a projection can set the property, which reads need.</param>
-    /// <returns>Whether the property has a descriptor.</returns>
-    internal abstract bool TryGetProperty(string name, [NotNullWhen(true)] out Type? valueType, out bool canWrite, out bool canProject);
+    /// <returns>The descriptor, or <see langword="null"/> if the property has none.</returns>
+    internal abstract IGraphQLProperty? PropertyDescriptor(string name);
 
     /// <summary>
-    /// Gives the shape of a navigation that has a descriptor.
+    /// Finds the descriptor of a navigation; the schema builder takes it into the schema model, through which
+    /// everything else reaches it.
     /// </summary>
     /// <param name="name">The navigation name.</param>
-    /// <param name="targetType">The entity type it leads to, if the navigation has a descriptor.</param>
-    /// <param name="isCollection">Whether it leads to a collection.</param>
-    /// <param name="canProject">Whether a projection can set the navigation, which reads need.</param>
-    /// <returns>Whether the navigation has a descriptor.</returns>
-    internal abstract bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection, out bool canProject);
+    /// <returns>The descriptor, or <see langword="null"/> if the navigation has none.</returns>
+    internal abstract IGraphQLNavigation? NavigationDescriptor(string name);
 
     /// <summary>
-    /// Gives a reader of a property that has a descriptor, which reads it from an entity of <see cref="ClrType"/>.
+    /// Reads a page of the set as one operation of the caller: at most <paramref name="take"/> entities, ordered by
+    /// key, shaped by <paramref name="selection"/>.
     /// </summary>
-    /// <param name="name">The property name.</param>
-    /// <returns>The reader, which takes the entity and returns the property's value, boxed.</returns>
-    /// <exception cref="ArgumentException">The property has no descriptor.</exception>
-    internal abstract Func<object, object?> Reader(string name);
+    /// <param name="caller">The request's caller.</param>
+    /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys included.</param>
+    /// <param name="take">The largest number of entities to read.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The entities, or the problem that stopped the operation.</returns>
+    internal abstract Task<ApiResult<IReadOnlyList<object>>> ListAsync(
+        IApiCaller caller,
+        EntitySelection selection,
+        int take,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the entity with a key as one operation of the caller: a <c>Where</c> with one equality per key property,
+    /// each value a parameter, shaped by <paramref name="selection"/>.
+    /// </summary>
+    /// <param name="caller">The request's caller.</param>
+    /// <param name="key">The key properties, from the schema model, with their values as Hot Chocolate gives them.</param>
+    /// <param name="selection">What to load of the entity, of <see cref="ClrType"/>, keys included.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The entity, <see langword="null"/> when it is missing or hidden, or the problem that stopped the operation.</returns>
+    /// <exception cref="GraphQLArgumentException">A value does not fit its key property.</exception>
+    internal abstract Task<ApiResult<object?>> FindAsync(
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        EntitySelection selection,
+        CancellationToken cancellationToken);
 }

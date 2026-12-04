@@ -87,7 +87,10 @@ internal static class GraphQLEmitter
                 + (p.CanWrite ? $"static (e, v) => {member} = v" : "null") + ")";
         });
         var navigations = entity.Navigations.Select(n =>
-            $"new {Lmg}.{(n.IsCollection ? "GraphQLCollection" : "GraphQLReference")}<{entity.TypeFullName}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => e.{SourceText.Identifier(n.Name)})");
+        {
+            var member = "e." + SourceText.Identifier(n.Name);
+            return $"new {Lmg}.{(n.IsCollection ? "GraphQLCollection" : "GraphQLReference")}<{entity.TypeFullName}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => {member}, static e => {member})";
+        });
 
         source.Append(EntityIndent).Append("new ").Append(Lmg).Append(".GraphQLEntitySet<").Append(entity.TypeFullName).Append(">(\n")
             .Append(EntityIndent).Append("    ").Append(SymbolDisplay.FormatLiteral(entity.SetName, quote: true)).Append(",\n")

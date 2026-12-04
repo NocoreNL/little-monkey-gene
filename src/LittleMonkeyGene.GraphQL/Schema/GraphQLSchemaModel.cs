@@ -108,6 +108,8 @@ internal sealed class GraphQLSchemaModel
             TypeName = set.ClrType.Name;
             ListField = GraphQLNames.ToCamelCase(set.Name);
             LookupField = GraphQLNames.ToCamelCase(set.ClrType.Name);
+            ConnectionTypeName = set.Name + "Connection";
+            EdgeTypeName = set.Name + "Edge";
             Keys = keys;
             Scalars = scalars;
             InsertInputs = insertInputs;
@@ -140,6 +142,17 @@ internal sealed class GraphQLSchemaModel
         /// Gets the name of the root key lookup field, the type's name in camelCase (<c>product</c>).
         /// </summary>
         internal string LookupField { get; }
+
+        /// <summary>
+        /// Gets the name of the connection type of the root list field, the set's name followed by <c>Connection</c>
+        /// (<c>ProductsConnection</c>).
+        /// </summary>
+        internal string ConnectionTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the edge type of the connection, the set's name followed by <c>Edge</c> (<c>ProductsEdge</c>).
+        /// </summary>
+        internal string EdgeTypeName { get; }
 
         /// <summary>
         /// Gets the key properties, in the order of the EF Core key; each is an argument of the lookup field.
@@ -184,7 +197,11 @@ internal sealed class GraphQLSchemaModel
     /// <param name="IsNullable">Whether the EF Core model allows null.</param>
     /// <param name="TypeName">The name of the Hot Chocolate scalar or of the GraphQL enum.</param>
     /// <param name="Enum">The enum type, if the property is an enum.</param>
-    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum);
+    /// <param name="Descriptor">
+    /// The property's descriptor, through which every read, comparison and write of the property goes, so that a
+    /// property the schema left out can never be reached.
+    /// </param>
+    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum, IGraphQLProperty Descriptor);
 
     /// <summary>
     /// A navigation in the schema.
@@ -193,7 +210,11 @@ internal sealed class GraphQLSchemaModel
     /// <param name="FieldName">The GraphQL field name, in camelCase.</param>
     /// <param name="IsCollection">Whether it leads to a list.</param>
     /// <param name="Target">The entity type it leads to.</param>
-    internal sealed record Navigation(string Name, string FieldName, bool IsCollection, Entity Target)
+    /// <param name="Descriptor">
+    /// The navigation's descriptor, through which every read of the navigation goes, so that a navigation the schema
+    /// left out can never be reached.
+    /// </param>
+    internal sealed record Navigation(string Name, string FieldName, bool IsCollection, Entity Target, IGraphQLNavigation Descriptor)
     {
         /// <summary>
         /// Gets a value indicating whether the field is nullable: a reference always is, whatever EF Core says,

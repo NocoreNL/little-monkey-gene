@@ -6,7 +6,7 @@ namespace LittleMonkeyGene;
 /// A scalar property of an entity type the GraphQL adapter exposes.
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
-public abstract class GraphQLProperty<T>
+public abstract class GraphQLProperty<T> : IGraphQLProperty
     where T : class
 {
     private protected GraphQLProperty(string name)
@@ -30,6 +30,12 @@ public abstract class GraphQLProperty<T>
     /// </summary>
     public abstract bool CanWrite { get; }
 
+    /// <inheritdoc/>
+    LambdaExpression IGraphQLProperty.Template => Template;
+
+    /// <inheritdoc/>
+    bool IGraphQLProperty.CanProject => CanProject;
+
     /// <summary>
     /// Gets the property read as an expression, <c>e =&gt; e.Property</c>, which projections bind.
     /// </summary>
@@ -40,6 +46,15 @@ public abstract class GraphQLProperty<T>
     /// that a projection can set it.
     /// </summary>
     internal abstract bool CanProject { get; }
+
+    /// <inheritdoc/>
+    Expression IGraphQLProperty.Access(Expression instance) => Access(instance);
+
+    /// <inheritdoc/>
+    Expression IGraphQLProperty.Literal(object? value) => Literal(value);
+
+    /// <inheritdoc/>
+    object? IGraphQLProperty.GetValue(object item) => Get((T)item);
 
     /// <summary>
     /// Reads the property from an instance expression, by the template's body with its parameter replaced.

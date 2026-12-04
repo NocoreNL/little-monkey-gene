@@ -15,4 +15,10 @@ internal static partial class GraphQLLog
 
     [LoggerMessage(EventId = 202, Level = LogLevel.Error, Message = "GraphQL request {Method} {Path}: the caller context classes could not be applied")]
     internal static partial void CallerEntryFailed(ILogger logger, Exception exception, string method, string path);
+
+    [LoggerMessage(EventId = 203, Level = LogLevel.Error, Message = "GraphQL field {Path} failed")]
+    internal static partial void FieldFailed(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(EventId = 204, Level = LogLevel.Information, Message = "GraphQL field {Path}: the database refused the write as a conflict")]
+    internal static partial void WriteConflict(ILogger logger, Exception exception, string path);
 }

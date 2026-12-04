@@ -66,7 +66,7 @@ public class GraphQLGeneratorTests
                                         new global::LittleMonkeyGene.GraphQLProperty<global::Shop.Category, string>("Name", static e => e.Name, static e => e.Name, static (e, v) => e.Name = v),
                                     ],
                                     [
-                                        new global::LittleMonkeyGene.GraphQLCollection<global::Shop.Category, global::Shop.Product>("Products", static e => e.Products),
+                                        new global::LittleMonkeyGene.GraphQLCollection<global::Shop.Category, global::Shop.Product>("Products", static e => e.Products, static e => e.Products),
                                     ]),
                                 new global::LittleMonkeyGene.GraphQLEntitySet<global::Shop.Product>(
                                     "Products",
@@ -81,7 +81,7 @@ public class GraphQLGeneratorTests
                                         new global::LittleMonkeyGene.GraphQLProperty<global::Shop.Product, int>("CategoryId", static e => e.CategoryId, static e => e.CategoryId, static (e, v) => e.CategoryId = v),
                                     ],
                                     [
-                                        new global::LittleMonkeyGene.GraphQLReference<global::Shop.Product, global::Shop.Category>("Category", static e => e.Category),
+                                        new global::LittleMonkeyGene.GraphQLReference<global::Shop.Product, global::Shop.Category>("Category", static e => e.Category, static e => e.Category),
                                     ]),
                             ],
                             configure);

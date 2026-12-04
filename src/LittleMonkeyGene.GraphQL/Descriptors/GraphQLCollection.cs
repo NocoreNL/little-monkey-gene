@@ -18,16 +18,21 @@ public sealed class GraphQLCollection<TParent, [DynamicallyAccessedMembers(Trimm
     private static readonly MethodInfo AnyPredicateMethod = ((MethodCallExpression)AnyPredicateTemplate.Body).Method;
     private static readonly MethodInfo AllMethod = ((MethodCallExpression)AllTemplate.Body).Method;
 
+    private readonly Func<TParent, IEnumerable<TChild>?> _get;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphQLCollection{TParent, TChild}"/> class.
     /// </summary>
     /// <param name="name">The name of the navigation.</param>
     /// <param name="template">The navigation as an expression, such as <c>c =&gt; c.Products</c>.</param>
-    public GraphQLCollection(string name, Expression<Func<TParent, IEnumerable<TChild>>> template)
+    /// <param name="get">Reads the navigation, such as <c>c =&gt; c.Products</c>.</param>
+    public GraphQLCollection(string name, Expression<Func<TParent, IEnumerable<TChild>>> template, Func<TParent, IEnumerable<TChild>?> get)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(get);
         Template = template;
+        _get = get;
         CanProject = IsSettableRead(template);
     }
 
@@ -56,6 +61,13 @@ public sealed class GraphQLCollection<TParent, [DynamicallyAccessedMembers(Trimm
     {
         ArgumentNullException.ThrowIfNull(instance);
         return ParameterReplacer.Inline(Template, instance);
+    }
+
+    /// <inheritdoc/>
+    internal override object? Get(TParent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return _get(item);
     }
 
     /// <inheritdoc/>

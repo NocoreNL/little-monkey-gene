@@ -98,31 +98,59 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     internal GraphQLNavigation<T>? FindNavigation(string name) => _navigations.GetValueOrDefault(name);
 
     /// <inheritdoc/>
-    internal override bool TryGetProperty(string name, [NotNullWhen(true)] out Type? valueType, out bool canWrite, out bool canProject)
+    internal override IGraphQLProperty? PropertyDescriptor(string name) => FindProperty(name);
+
+    /// <inheritdoc/>
+    internal override IGraphQLNavigation? NavigationDescriptor(string name) => FindNavigation(name);
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<IReadOnlyList<object>>> ListAsync(
+        IApiCaller caller,
+        EntitySelection selection,
+        int take,
+        CancellationToken cancellationToken)
     {
-        var property = FindProperty(name);
-        valueType = property?.ValueType;
-        canWrite = property?.CanWrite ?? false;
-        canProject = property?.CanProject ?? false;
-        return valueType is not null;
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(selection);
+        var result = await new ApiQuery<T>(caller, new QuerySource<T>.Root())
+            .Take(take)
+            .Project(selection)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return result.IsSuccess
+            ? ApiResult<IReadOnlyList<object>>.Success(result.Value)
+            : ApiResult<IReadOnlyList<object>>.Failure(result.Problem!);
     }
 
     /// <inheritdoc/>
-    internal override Func<object, object?> Reader(string name)
+    internal override async Task<ApiResult<object?>> FindAsync(
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        EntitySelection selection,
+        CancellationToken cancellationToken)
     {
-        var property = FindProperty(name)
-            ?? throw new ArgumentException($"Entity set of {typeof(T).Name} has no property descriptor named '{name}'.", nameof(name));
-        return item => property.Get((T)item);
-    }
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(selection);
 
-    /// <inheritdoc/>
-    internal override bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection, out bool canProject)
-    {
-        var navigation = FindNavigation(name);
-        targetType = navigation?.TargetType;
-        isCollection = navigation?.IsCollection ?? false;
-        canProject = navigation?.CanProject ?? false;
-        return targetType is not null;
+        // One equality per key property, each value a parameter.
+        var entity = Expression.Parameter(typeof(T), "e");
+        Expression? body = null;
+        foreach (var (property, value) in key)
+        {
+            var equal = Expression.Equal(property.Access(entity), property.Literal(value));
+            body = body is null ? equal : Expression.AndAlso(body, equal);
+        }
+
+        var predicate = Expression.Lambda<Func<T, bool>>(
+            body ?? throw new ArgumentException("The key has no properties.", nameof(key)),
+            entity);
+        var result = await new ApiQuery<T>(caller, new QuerySource<T>.Root())
+            .Where(predicate)
+            .Project(selection)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return result.IsSuccess ? ApiResult<object?>.Success(result.Value) : ApiResult<object?>.Failure(result.Problem!);
     }
 
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)

@@ -176,3 +176,36 @@ public class StoreContext(DbContextOptions<StoreContext> options) : DbContext(op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.Entity<Crate>().HasOne(c => c.Rack).WithMany(r => r.Crates).HasForeignKey(c => c.RackId);
 }
+
+/// <summary>
+/// An entity type named like the page information type every connection shares.
+/// </summary>
+public class PageInfo
+{
+    public int Id { get; set; }
+}
+
+public class PageInfoContext(DbContextOptions<PageInfoContext> options) : DbContext(options)
+{
+    public DbSet<PageInfo> Pages => Set<PageInfo>();
+}
+
+public class Gadget
+{
+    public int Id { get; set; }
+}
+
+/// <summary>
+/// An entity type named like the connection type of the set of <see cref="Gadget"/>.
+/// </summary>
+public class GadgetsConnection
+{
+    public int Id { get; set; }
+}
+
+public class GadgetContext(DbContextOptions<GadgetContext> options) : DbContext(options)
+{
+    public DbSet<Gadget> Gadgets => Set<Gadget>();
+
+    public DbSet<GadgetsConnection> Links => Set<GadgetsConnection>();
+}

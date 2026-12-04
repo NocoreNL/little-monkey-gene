@@ -1,0 +1,241 @@
+using System.Text.Json;
+using LittleMonkeyGene.Samples.Shop;
+using Microsoft.Extensions.DependencyInjection;
+using static LittleMonkeyGene.GraphQL.Tests.Http.ReadTests;
+
+namespace LittleMonkeyGene.GraphQL.Tests.Http;
+
+public sealed class NestingTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Second_level_list_keeps_the_filters_of_its_entity()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "1").QueryAsync(
+            "{ products { nodes { name category { name products { name } } } } }",
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+
+        // The tools hold the hammer, the saw and tenant 2's drill; tenant 1 sees only its own two at level 2.
+        foreach (var product in Nodes(response.Data, "products"))
+        {
+            var category = product.GetProperty("category");
+            category.GetProperty("name").GetString().Should().Be("Tools");
+            category.GetProperty("products").EnumerateArray().Select(p => p.GetProperty("name").GetString())
+                .Should().Equal("Hammer", "Saw");
+        }
+    }
+
+    [Fact]
+    public async Task Hidden_references_read_as_null_at_every_level()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "2").QueryAsync(
+            "{ stockLevels { nodes { productId warehouse product { name category { name } } } } }",
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        var levels = Nodes(response.Data, "stockLevels")
+            .ToDictionary(l => (l.GetProperty("productId").GetInt32(), l.GetProperty("warehouse").GetString()));
+        levels.Should().HaveCount(6, "stock levels belong to no tenant");
+
+        // The rake is retired: hidden from everyone.
+        levels[(50, "South")].GetProperty("product").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // The hammer is tenant 1's: hidden from tenant 2.
+        levels[(1, "North")].GetProperty("product").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // The lantern is visible, its archive category is not.
+        var lantern = levels[(4, "South")].GetProperty("product");
+        lantern.GetProperty("name").GetString().Should().Be("Lantern");
+        lantern.GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var drill = levels[(3, "North")].GetProperty("product");
+        drill.GetProperty("name").GetString().Should().Be("Drill");
+        drill.GetProperty("category").GetProperty("name").GetString().Should().Be("Tools");
+    }
+
+    [Fact]
+    public async Task Optional_reference_is_null_when_missing_or_hidden_and_set_when_visible()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var tenant1 = await shop.Client(tenant: "1").QueryAsync(
+            "{ products { nodes { name replacedBy { name } } } }",
+            cancellationToken: Ct);
+        var tenant2 = await shop.Client(tenant: "2").QueryAsync(
+            "{ products { nodes { name replacedBy { name } } } }",
+            cancellationToken: Ct);
+
+        tenant1.ErrorList.Should().BeEmpty();
+        var replaced1 = Nodes(tenant1.Data, "products").ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("replacedBy"));
+        replaced1["Hammer"].ValueKind.Should().Be(JsonValueKind.Null, "the hammer has no replacement");
+        replaced1["Saw"].ValueKind.Should().Be(JsonValueKind.Null, "the saw's replacement is tenant 2's drill");
+
+        tenant2.ErrorList.Should().BeEmpty();
+        var replaced2 = Nodes(tenant2.Data, "products").ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("replacedBy"));
+        replaced2["Lantern"].GetProperty("name").GetString().Should().Be("Drill");
+        replaced2["Drill"].ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Two_aliases_of_one_navigation_load_once_and_answer_both()
+    {
+        // Review Focus 1.
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "1").QueryAsync(
+            "{ products { nodes { name a: category { name } b: category { id } } } }",
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        var hammer = Nodes(response.Data, "products")[0];
+        hammer.GetProperty("a").GetProperty("name").GetString().Should().Be("Tools");
+        hammer.GetProperty("b").GetProperty("id").GetInt32().Should().Be(1);
+        hammer.GetProperty("b").TryGetProperty("name", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Fragments_and_edges_merge_with_nodes()
+    {
+        // Review Focus 1: an entity reached through a fragment, an inline fragment and edges.
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "1").QueryAsync(
+            """
+            query {
+              products {
+                nodes { ...Names }
+                edges { node { ... on Product { category { name } } stockLevels { warehouse } } }
+              }
+            }
+
+            fragment Names on Product { name category { id } }
+            """,
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        var products = response.Data.GetProperty("products");
+        var node = products.GetProperty("nodes")[0];
+        node.GetProperty("name").GetString().Should().Be("Hammer");
+        node.GetProperty("category").GetProperty("id").GetInt32().Should().Be(1);
+        var edge = products.GetProperty("edges")[0].GetProperty("node");
+        edge.GetProperty("category").GetProperty("name").GetString().Should().Be("Tools");
+        edge.GetProperty("stockLevels").EnumerateArray().Select(s => s.GetProperty("warehouse").GetString())
+            .Should().BeEquivalentTo("North", "South");
+    }
+
+    [Fact]
+    public async Task Skip_and_include_are_applied()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "1").QueryAsync(
+            "query ($no: Boolean!) { product(id: 1) { name category @include(if: $no) { name } stockLevels @skip(if: $no) { quantity } } }",
+            new { no = false },
+            Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        var hammer = response.Data.GetProperty("product");
+        hammer.TryGetProperty("category", out _).Should().BeFalse();
+        hammer.GetProperty("stockLevels").GetArrayLength().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Too_deep_a_selection_is_INVALID_ARGUMENT_naming_the_path_before_any_hook_runs()
+    {
+        var recorder = new Recorder();
+        await using var host = await GraphQLTestHost.StartAsync(
+            products: p => p.Authorize<RecordingAuthorizer>(),
+            services: s => s.AddSingleton(recorder).AddScoped<RecordingAuthorizer>());
+        var client = host.Client(tenant: "1");
+
+        // Four hops below the root, no field coordinate repeated (Hot Chocolate's own cycle rule stays quiet).
+        var deep = await client.QueryAsync(
+            "{ products { nodes { stockLevels { product { category { products { name } } } } } } }",
+            cancellationToken: Ct);
+
+        deep.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
+        deep.ErrorList[0].GetProperty("message").GetString()
+            .Should().Be("Selection too deep at products/stockLevels/product/category/products (maximum 3).");
+        deep.Data.GetProperty("products").ValueKind.Should().Be(JsonValueKind.Null);
+        recorder.Calls.Should().Be(0, "the depth is checked before any hook runs");
+
+        // Three hops are allowed, and the recorder sees the hooks run.
+        var allowed = await client.QueryAsync(
+            "{ products { nodes { stockLevels { product { category { name } } } } } }",
+            cancellationToken: Ct);
+
+        allowed.ErrorList.Should().BeEmpty();
+        recorder.Calls.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Materialisation_cap_counts_every_level_and_refuses_with_INVALID_ARGUMENT()
+    {
+        await using var host = await GraphQLTestHost.StartAsync(options: o =>
+        {
+            o.PageSize = 5;
+            o.MaxEntitiesPerField = 5;
+        });
+        var client = host.Client(tenant: "1");
+
+        // Tools and Garden, then the hammer and the saw under Tools: four entities.
+        var within = await client.QueryAsync("{ categories { nodes { name products { name } } } }", cancellationToken: Ct);
+
+        // The same with the hammer's two and the saw's one stock levels: seven.
+        var over = await client.QueryAsync(
+            "{ categories { nodes { name products { name stockLevels { quantity } } } } sibling: categories { nodes { name } } }",
+            cancellationToken: Ct);
+
+        within.ErrorList.Should().BeEmpty();
+        over.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
+        over.ErrorList[0].GetProperty("message").GetString().Should().Contain("5");
+        over.ErrorList[0].GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal("categories");
+        over.Data.GetProperty("categories").ValueKind.Should().Be(JsonValueKind.Null);
+        Nodes(over.Data, "sibling").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Nested_lists_and_connections_carry_list_sizes_for_cost_analysis()
+    {
+        await using var host = await GraphQLTestHost.StartAsync(options: o => o.AssumedNestedListSize = 7);
+
+        var sdl = await host.Client().GetStringAsync(GraphQLClient.Path + "?sdl", Ct);
+
+        var flat = System.Text.RegularExpressions.Regex.Replace(sdl, @"\s+", " ");
+        flat.Should().Contain("stockLevels: [StockLevel!]! @listSize(assumedSize: 7)");
+        flat.Should().Contain(
+            """first: Int ): ProductsConnection @listSize( slicingArguments: ["first"] slicingArgumentDefaultValue: 100 sizedFields: ["edges", "nodes"] requireOneSlicingArgument: false )""");
+    }
+
+    /// <summary>
+    /// Counts the calls of <see cref="RecordingAuthorizer"/>.
+    /// </summary>
+    public sealed class Recorder
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public void Record() => Interlocked.Increment(ref _calls);
+    }
+
+    /// <summary>
+    /// Allows every read of products and records that it ran.
+    /// </summary>
+    /// <param name="recorder">The recorder.</param>
+    public sealed class RecordingAuthorizer(Recorder recorder) : IAuthorize<Product>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context)
+        {
+            recorder.Record();
+            return HookResult.Continue;
+        }
+    }
+}

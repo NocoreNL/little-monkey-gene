@@ -10,7 +10,7 @@ public static class ShopGraphQL
         () => new Category(),
         () => new Category(),
         CategoryProperties,
-        [new GraphQLCollection<Category, Product>("Products", e => e.Products)]);
+        [new GraphQLCollection<Category, Product>("Products", e => e.Products, e => e.Products)]);
 
     public static GraphQLEntitySet<Product> Products { get; } = new(
         "Products",
@@ -27,8 +27,8 @@ public static class ShopGraphQL
             new GraphQLProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
         ],
         [
-            new GraphQLReference<Product, Category>("Category", e => e.Category),
-            new GraphQLCollection<Product, StockLevel>("StockLevels", e => e.StockLevels),
+            new GraphQLReference<Product, Category>("Category", e => e.Category, e => e.Category),
+            new GraphQLCollection<Product, StockLevel>("StockLevels", e => e.StockLevels, e => e.StockLevels),
         ]);
 
     public static GraphQLEntitySet<StockLevel> StockLevels { get; } = new(
@@ -40,7 +40,7 @@ public static class ShopGraphQL
             new GraphQLProperty<StockLevel, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
             new GraphQLProperty<StockLevel, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
         ],
-        [new GraphQLReference<StockLevel, Product>("Product", e => e.Product)]);
+        [new GraphQLReference<StockLevel, Product>("Product", e => e.Product, e => e.Product)]);
 
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = [Categories, Products, StockLevels];
 
@@ -55,7 +55,7 @@ public static class ShopGraphQL
             null,
             null,
             CategoryProperties,
-            [new GraphQLCollection<Category, Product>("Products", e => e.Products)]),
+            [new GraphQLCollection<Category, Product>("Products", e => e.Products, e => e.Products)]),
         Products,
         StockLevels,
     ];
@@ -219,7 +219,7 @@ public static class LibraryGraphQL
             () => new Shelf(),
             () => new Shelf(),
             [new GraphQLProperty<Shelf, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
-            [new GraphQLCollection<Shelf, Book>("Books", e => e.Books)]),
+            [new GraphQLCollection<Shelf, Book>("Books", e => e.Books, e => e.Books)]),
         new GraphQLEntitySet<Book>(
             "Books",
             () => new Book(),
@@ -290,7 +290,7 @@ public static class StoreGraphQL
             () => new Rack(),
             () => new Rack(),
             [new GraphQLProperty<Rack, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
-            [new GraphQLCollection<Rack, Crate>("Crates", e => e.Crates)]),
+            [new GraphQLCollection<Rack, Crate>("Crates", e => e.Crates, e => e.Crates)]),
         new GraphQLEntitySet<Crate>(
             "Crates",
             () => new Crate(),
@@ -299,6 +299,38 @@ public static class StoreGraphQL
                 new GraphQLProperty<Crate, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
                 new GraphQLProperty<Crate, int>("RackId", e => e.RackId, e => e.RackId, (e, v) => e.RackId = v),
             ],
-            [new GraphQLReference<Crate, Rack>("Rack", e => e.Rack)]),
+            [new GraphQLReference<Crate, Rack>("Rack", e => e.Rack, e => e.Rack)]),
+    ];
+}
+
+public static class PageInfoGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    [
+        new GraphQLEntitySet<PageInfo>(
+            "Pages",
+            () => new PageInfo(),
+            () => new PageInfo(),
+            [new GraphQLProperty<PageInfo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            []),
+    ];
+}
+
+public static class GadgetGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    [
+        new GraphQLEntitySet<Gadget>(
+            "Gadgets",
+            () => new Gadget(),
+            () => new Gadget(),
+            [new GraphQLProperty<Gadget, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            []),
+        new GraphQLEntitySet<GadgetsConnection>(
+            "Links",
+            () => new GadgetsConnection(),
+            () => new GadgetsConnection(),
+            [new GraphQLProperty<GadgetsConnection, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            []),
     ];
 }

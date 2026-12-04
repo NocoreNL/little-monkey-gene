@@ -77,6 +77,14 @@ internal sealed class GraphQLSchemaBuilder
             entities.Add((BuildEntity(set, entityType, key), entityType));
         }
 
+        // The connection and edge types of every set are named after it, so they must not take an entity's or an
+        // enum's name either.
+        foreach (var (entity, _) in entities)
+        {
+            ReserveTypeName(entity.ConnectionTypeName, $"the connection type of entity set '{entity.Set.Name}'");
+            ReserveTypeName(entity.EdgeTypeName, $"the edge type of entity set '{entity.Set.Name}'");
+        }
+
         CheckRootFields(entities.Select(e => e.Entity));
         var byClrType = entities.ToDictionary(e => e.Entity.ClrType, e => e.Entity);
         foreach (var (entity, entityType) in entities)
@@ -218,7 +226,8 @@ internal sealed class GraphQLSchemaBuilder
     private Scalar? BuildScalar(GraphQLEntitySet set, IProperty property, out bool canWrite)
     {
         var entity = property.DeclaringType.ClrType.Name;
-        if (!set.TryGetProperty(property.Name, out var descriptorType, out canWrite, out var canProject))
+        canWrite = false;
+        if (set.PropertyDescriptor(property.Name) is not { } descriptor)
         {
             return LeaveOut(
                 property,
@@ -226,7 +235,8 @@ internal sealed class GraphQLSchemaBuilder
                 $"Property '{property.Name}' of entity type {entity} has no descriptor (a shadow property?); it is left out.");
         }
 
-        CheckType(entity, property.Name, descriptorType, property.ClrType);
+        canWrite = descriptor.CanWrite;
+        CheckType(entity, property.Name, descriptor.ValueType, property.ClrType);
         var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         EnumModel? enumType = null;
         string? typeName;
@@ -258,7 +268,7 @@ internal sealed class GraphQLSchemaBuilder
                 $"Property '{property.Name}' of entity type {entity} has type {TypeNames.Of(property.ClrType)}, which has no GraphQL scalar; it is left out.");
         }
 
-        if (!canProject)
+        if (!descriptor.CanProject)
         {
             return LeaveOut(
                 property,
@@ -274,7 +284,7 @@ internal sealed class GraphQLSchemaBuilder
                 $"Property '{property.Name}' of entity type {entity} is not a GraphQL name; it is left out.");
         }
 
-        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType);
+        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, descriptor);
     }
 
     private Scalar? LeaveOut(IProperty property, string keyProblem, string warning)
@@ -343,6 +353,15 @@ internal sealed class GraphQLSchemaBuilder
         }
     }
 
+    private void ReserveTypeName(string name, string what)
+    {
+        if (GraphQLNames.Reserved.Contains(name) || !_typeNames.Add(name))
+        {
+            throw new InvalidOperationException(
+                $"The GraphQL schema names {what} {name}, which another type of the schema already has; rename the entity set or the type.");
+        }
+    }
+
     private void CheckRootFields(IEnumerable<Entity> entities)
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -367,11 +386,13 @@ internal sealed class GraphQLSchemaBuilder
         IEnumerable<INavigationBase> navigations = entityType.GetNavigations().Where(n => !IsOwnership(n));
         foreach (var navigation in navigations.Concat(entityType.GetSkipNavigations()))
         {
-            if (!entity.Set.TryGetNavigation(navigation.Name, out var targetType, out var isCollection, out var canProject))
+            if (entity.Set.NavigationDescriptor(navigation.Name) is not { } descriptor)
             {
                 Warn($"Navigation '{navigation.Name}' of entity type {name} has no descriptor; it is left out.");
                 continue;
             }
+
+            var (targetType, isCollection) = (descriptor.TargetType, descriptor.IsCollection);
 
             CheckType(name, navigation.Name, targetType, navigation.TargetEntityType.ClrType);
             if (isCollection != navigation.IsCollection)
@@ -386,7 +407,7 @@ internal sealed class GraphQLSchemaBuilder
                 continue;
             }
 
-            if (!canProject)
+            if (!descriptor.CanProject)
             {
                 Warn($"Navigation '{navigation.Name}' of entity type {name} has no setter, so it cannot be projected; it is left out.");
                 continue;
@@ -406,7 +427,7 @@ internal sealed class GraphQLSchemaBuilder
 
             var field = GraphQLNames.ToCamelCase(navigation.Name);
             AddField(fields, name, navigation.Name, field);
-            result.Add(new Navigation(navigation.Name, field, isCollection, target));
+            result.Add(new Navigation(navigation.Name, field, isCollection, target, descriptor));
         }
 
         return result;

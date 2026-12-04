@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Claims;
 using HotChocolate;
 using HotChocolate.Resolvers;
 using Microsoft.AspNetCore.Http;
@@ -28,12 +29,18 @@ internal sealed class GraphQLRequestState
     private readonly IApiCaller? _caller;
     private readonly IError? _failure;
 
-    private GraphQLRequestState(IApiCaller? caller, IError? failure, SemaphoreSlim? operationLock)
+    private GraphQLRequestState(ClaimsPrincipal user, IApiCaller? caller, IError? failure, SemaphoreSlim? operationLock)
     {
+        User = user;
         _caller = caller;
         _failure = failure;
         OperationLock = operationLock;
     }
+
+    /// <summary>
+    /// Gets the user of the request, the caller's user, taken when the request arrived.
+    /// </summary>
+    internal ClaimsPrincipal User { get; }
 
     /// <summary>
     /// Gets the caller of the request.
@@ -59,7 +66,7 @@ internal sealed class GraphQLRequestState
     /// <returns>The state.</returns>
     /// <exception cref="InvalidOperationException">
     /// The request has no state: it did not come through the adapter's HTTP request interceptor, which a host
-    /// interceptor registered with <c>AddHttpRequestInterceptor</c> replaces.
+    /// interceptor registered with <c>AddHttpRequestInterceptor</c> replaces and the WebSocket transport bypasses.
     /// </exception>
     internal static GraphQLRequestState Get(IResolverContext context)
     {
@@ -102,6 +109,12 @@ internal sealed class GraphQLRequestState
     }
 
     /// <summary>
+    /// Gives an <c>INTERNAL</c> error, which carries no detail.
+    /// </summary>
+    /// <returns>The error, without a path.</returns>
+    internal static IError Internal() => ErrorBuilder.New().SetMessage(InternalMessage).SetCode(GraphQLErrorCodes.Internal).Build();
+
+    /// <summary>
     /// Gives the caller of the request as the caller of <typeparamref name="TContext"/>.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
@@ -128,13 +141,13 @@ internal sealed class GraphQLRequestState
         }
         catch (GraphQLArgumentException e)
         {
-            return Failed(ErrorBuilder.New().SetMessage(e.Message).SetCode(GraphQLErrorCodes.InvalidArgument).Build());
+            return Failed(user, ErrorBuilder.New().SetMessage(e.Message).SetCode(GraphQLErrorCodes.InvalidArgument).Build());
         }
         catch (Exception e)
         {
             // A fault of the host's callback: logged, and answered without its detail by every field that needs the caller.
             GraphQLLog.CallerValuesFailed(service.Logger, e, http.Request.Method, http.Request.Path);
-            return Failed(Internal());
+            return Failed(user, Internal());
         }
 
         var caller = RequestCallers.Create<TContext>(http.RequestServices, service.Model, user, values.Values);
@@ -148,7 +161,7 @@ internal sealed class GraphQLRequestState
         {
             // A required caller value missing, a value without a class, or a fault of a class: a server fault.
             GraphQLLog.CallerEntryFailed(service.Logger, e, http.Request.Method, http.Request.Path);
-            return Failed(Internal());
+            return Failed(user, Internal());
         }
 
         SemaphoreSlim? operationLock = null;
@@ -158,10 +171,8 @@ internal sealed class GraphQLRequestState
             http.Response.RegisterForDispose(operationLock);
         }
 
-        return new GraphQLRequestState(caller, null, operationLock);
+        return new GraphQLRequestState(user, caller, null, operationLock);
     }
 
-    private static GraphQLRequestState Failed(IError error) => new(null, error, null);
-
-    private static IError Internal() => ErrorBuilder.New().SetMessage(InternalMessage).SetCode(GraphQLErrorCodes.Internal).Build();
+    private static GraphQLRequestState Failed(ClaimsPrincipal user, IError error) => new(user, null, error, null);
 }

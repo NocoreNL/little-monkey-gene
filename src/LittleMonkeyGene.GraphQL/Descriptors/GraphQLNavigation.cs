@@ -7,7 +7,7 @@ namespace LittleMonkeyGene;
 /// A navigation of an entity type the GraphQL adapter exposes.
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-public abstract class GraphQLNavigation<TParent>
+public abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
     where TParent : class
 {
     private protected GraphQLNavigation(string name)
@@ -31,11 +31,17 @@ public abstract class GraphQLNavigation<TParent>
     /// </summary>
     public abstract bool IsCollection { get; }
 
+    /// <inheritdoc/>
+    bool IGraphQLNavigation.CanProject => CanProject;
+
     /// <summary>
     /// Gets a value indicating whether a projection can set the navigation: its template reads a property with a
     /// setter on the template's own parameter, as Core's projection requires.
     /// </summary>
     internal abstract bool CanProject { get; }
+
+    /// <inheritdoc/>
+    object? IGraphQLNavigation.GetValue(object item) => Get((TParent)item);
 
     /// <summary>
     /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.
@@ -43,6 +49,13 @@ public abstract class GraphQLNavigation<TParent>
     /// <param name="instance">An expression of type <typeparamref name="TParent"/>.</param>
     /// <returns>An expression of the target entity type, or of a sequence of it.</returns>
     internal abstract Expression Access(Expression instance);
+
+    /// <summary>
+    /// Reads the navigation's value from an entity, through the getter the generated code gives.
+    /// </summary>
+    /// <param name="item">The entity.</param>
+    /// <returns>The related entity or entities; <see langword="null"/> when there are none.</returns>
+    internal abstract object? Get(TParent item);
 
     /// <summary>
     /// Tests whether the collection the navigation leads to has any element, or any element that matches a predicate:

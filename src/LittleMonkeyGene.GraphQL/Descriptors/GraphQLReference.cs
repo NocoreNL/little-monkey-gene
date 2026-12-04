@@ -12,16 +12,21 @@ public sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimmi
     where TParent : class
     where TChild : class
 {
+    private readonly Func<TParent, TChild?> _get;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphQLReference{TParent, TChild}"/> class.
     /// </summary>
     /// <param name="name">The name of the navigation.</param>
     /// <param name="template">The navigation as an expression, such as <c>p =&gt; p.Category</c>.</param>
-    public GraphQLReference(string name, Expression<Func<TParent, TChild?>> template)
+    /// <param name="get">Reads the navigation, such as <c>p =&gt; p.Category</c>.</param>
+    public GraphQLReference(string name, Expression<Func<TParent, TChild?>> template, Func<TParent, TChild?> get)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(get);
         Template = template;
+        _get = get;
         CanProject = IsSettableRead(template);
     }
 
@@ -44,6 +49,13 @@ public sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimmi
     {
         ArgumentNullException.ThrowIfNull(instance);
         return ParameterReplacer.Inline(Template, instance);
+    }
+
+    /// <inheritdoc/>
+    internal override object? Get(TParent item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return _get(item);
     }
 
     /// <inheritdoc/>

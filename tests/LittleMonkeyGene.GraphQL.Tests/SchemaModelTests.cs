@@ -269,6 +269,45 @@ public sealed class SchemaModelTests
     }
 
     [Fact]
+    public void Type_named_PageInfo_fails()
+    {
+        var act = () => Build(ModelOf.Build<PageInfoContext>(), PageInfoGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*PageInfo*built-in*");
+    }
+
+    [Fact]
+    public void Type_named_like_a_connection_type_fails_naming_the_set()
+    {
+        var act = () => Build(ModelOf.Build<GadgetContext>(), GadgetGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*connection type of entity set 'Gadgets'*GadgetsConnection*");
+    }
+
+    [Fact]
+    public void Connection_and_edge_types_are_named_after_the_set()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+
+        schema.Entities.Select(e => (e.ConnectionTypeName, e.EdgeTypeName)).Should().Equal(
+            ("CategoriesConnection", "CategoriesEdge"),
+            ("ProductsConnection", "ProductsEdge"),
+            ("StockLevelsConnection", "StockLevelsEdge"));
+    }
+
+    [Fact]
+    public void Scalars_and_navigations_carry_their_descriptors()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+        var product = schema.Find(typeof(Product))!;
+
+        product.Scalars.Should().OnlyContain(s => s.Descriptor.Name == s.Name);
+        product.Navigations.Should().OnlyContain(n => n.Descriptor.Name == n.Name);
+        product.Scalars.Single(s => s.Name == "Name").Descriptor
+            .Should().BeSameAs(ShopGraphQL.Products.FindProperty("Name"));
+    }
+
+    [Fact]
     public void Set_for_an_unmapped_type_fails()
     {
         var act = () => Build(ModelOf.Build<ZooContext>(), NoteGraphQL.Sets);

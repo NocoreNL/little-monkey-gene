@@ -8,6 +8,11 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class GraphQLNames
 {
+    /// <summary>
+    /// The name of the page information type every connection shares.
+    /// </summary>
+    internal const string PageInfo = "PageInfo";
+
     private static readonly Dictionary<Type, string> Scalars = new()
     {
         [typeof(int)] = "Int",
@@ -29,10 +34,10 @@ internal static class GraphQLNames
 
     /// <summary>
     /// Gets the type names an entity or enum type cannot take: the scalars the schema uses, the specification's
-    /// scalars and the root operation types.
+    /// scalars, the root operation types and the types the adapter adds whatever the model (<see cref="PageInfo"/>).
     /// </summary>
     internal static IReadOnlySet<string> Reserved { get; } = new HashSet<string>(
-        [.. Scalars.Values, "ID", "Query", "Mutation", "Subscription"],
+        [.. Scalars.Values, "ID", "Query", "Mutation", "Subscription", PageInfo],
         StringComparer.Ordinal);
 
     /// <summary>
