@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Serves an OData API over an Entity Framework Core model described by Little Monkey Gene, through its hook pipeline.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.OData.Core" />
+    <PackageReference Include="Microsoft.OData.Edm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LittleMonkeyGene.OData.Tests" />
+  </ItemGroup>
+  <!--
+    The package uses Core internals (InternalsVisibleTo), so it depends on exactly the Core version it was built with:
+    the project reference's version becomes [x.y.z] in the nuspec.
+  -->
+  <Target Name="PinCoreVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'LittleMonkeyGene.Core'">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+</Project>

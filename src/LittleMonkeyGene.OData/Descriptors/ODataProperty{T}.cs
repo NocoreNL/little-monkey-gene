@@ -1,0 +1,77 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// A scalar or owned-reference property of an entity type the OData adapter exposes.
+/// </summary>
+/// <typeparam name="T">The type that declares the property.</typeparam>
+public abstract class ODataProperty<T>
+    where T : class
+{
+    private protected ODataProperty(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        Name = name;
+    }
+
+    /// <summary>
+    /// Gets the name of the property.
+    /// </summary>
+    public string Name { get; }
+
+    /// <summary>
+    /// Gets the CLR type of the property's value.
+    /// </summary>
+    public abstract Type ValueType { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the property has a setter.
+    /// </summary>
+    public abstract bool CanWrite { get; }
+
+    /// <summary>
+    /// Reads the property from an instance expression, by the template's body with its parameter replaced.
+    /// </summary>
+    /// <param name="instance">An expression of type <typeparamref name="T"/>.</param>
+    /// <returns>An expression of type <see cref="ValueType"/>.</returns>
+    internal abstract Expression Access(Expression instance);
+
+    /// <summary>
+    /// Gives a value, converted to <see cref="ValueType"/>, as an expression that Entity Framework Core turns into a
+    /// SQL parameter: a member read on a captured closure, never a constant.
+    /// </summary>
+    /// <param name="value">The value, as the OData parser gives it.</param>
+    /// <returns>An expression of type <see cref="ValueType"/>.</returns>
+    /// <exception cref="ODataTranslationException">The value does not fit the property.</exception>
+    internal abstract Expression Literal(object? value);
+
+    /// <summary>
+    /// Orders a query by this property, read from the entity a path leads to.
+    /// </summary>
+    /// <typeparam name="TRoot">The entity type of the query.</typeparam>
+    /// <param name="query">The query.</param>
+    /// <param name="path">A lambda from <typeparamref name="TRoot"/> to <typeparamref name="T"/>, or the identity.</param>
+    /// <param name="descending">Whether to order descending.</param>
+    /// <param name="then">Whether to add to an earlier ordering rather than replace it.</param>
+    /// <returns>The ordered query.</returns>
+    /// <exception cref="ArgumentException"><paramref name="path"/> does not lead from <typeparamref name="TRoot"/> to <typeparamref name="T"/>.</exception>
+    internal abstract ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, bool descending, bool then)
+        where TRoot : class;
+
+    /// <summary>
+    /// Reads the property's value from an item.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <returns>The value, boxed.</returns>
+    internal abstract object? Get(T item);
+
+    /// <summary>
+    /// Writes a value, converted to <see cref="ValueType"/>, to an item.
+    /// </summary>
+    /// <param name="item">The item.</param>
+    /// <param name="value">The value, as the OData reader gives it.</param>
+    /// <exception cref="InvalidOperationException">The property has no setter.</exception>
+    /// <exception cref="ODataTranslationException">The value does not fit the property.</exception>
+    internal abstract void Set(T item, object? value);
+}
