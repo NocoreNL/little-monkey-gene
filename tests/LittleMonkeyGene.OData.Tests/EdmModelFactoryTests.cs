@@ -33,6 +33,10 @@ public sealed class EdmModelFactoryTests
         category.Type.IsCollection().Should().BeFalse();
         products.FindNavigationTarget(category).Should().BeSameAs(categories);
 
+        // The foreign key is required, but a filter can hide the category, so a read can find none.
+        category.TargetMultiplicity().Should().Be(EdmMultiplicity.ZeroOrOne);
+        category.Type.IsNullable.Should().BeTrue();
+
         var productList = (IEdmNavigationProperty)categories.EntityType.FindProperty("Products");
         productList.Type.IsCollection().Should().BeTrue();
         categories.FindNavigationTarget(productList).Should().BeSameAs(products);

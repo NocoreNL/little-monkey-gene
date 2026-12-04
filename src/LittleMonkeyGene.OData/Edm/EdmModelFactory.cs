@@ -120,12 +120,12 @@ internal sealed class EdmModelFactory
         }
     }
 
+    /// <summary>
+    /// A reference is always optional in the EDM, even over a required foreign key: the target's filters can hide it,
+    /// and the service then answers it as missing (<c>null</c>, or <c>204</c> for the navigation itself).
+    /// </summary>
     private static EdmMultiplicity Multiplicity(INavigationBase navigation)
-        => navigation.IsCollection
-            ? EdmMultiplicity.Many
-            : navigation is INavigation { IsOnDependent: true, ForeignKey.IsRequired: true }
-                ? EdmMultiplicity.One
-                : EdmMultiplicity.ZeroOrOne;
+        => navigation.IsCollection ? EdmMultiplicity.Many : EdmMultiplicity.ZeroOrOne;
 
     private static bool IsSetByServer(IProperty property)
         => (property.ValueGenerated & ValueGenerated.OnAdd) != 0
