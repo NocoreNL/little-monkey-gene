@@ -104,6 +104,12 @@ internal sealed class GraphQLSchemaModel
             GraphQLLog.SchemaWarning(logger, warning);
         }
 
+        GraphQLLog.NestedListLimit(
+            logger,
+            limit,
+            providerName ?? "unknown",
+            options.LimitNestedCollectionsInDatabase is { } forced ? forced.ToString() : "automatic");
+
         return schema;
     }
 

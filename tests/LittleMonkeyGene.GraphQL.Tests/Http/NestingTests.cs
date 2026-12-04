@@ -245,6 +245,22 @@ public abstract class NestingTests : HostScenarios
     }
 
     [Fact]
+    public async Task Forced_on_SQLite_a_navigation_below_a_nested_list_answers_INTERNAL()
+    {
+        await using var host = await StartHostAsync(options: o => o.LimitNestedCollectionsInDatabase = true);
+
+        // A limit above a navigation needs APPLY, which SQLite lacks: a server fault, as the option documents.
+        var response = await host.Client(tenant: "1").QueryAsync(
+            "{ products { nodes { stockLevels { product { name } } } } sibling: categories { nodes { name } } }",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INTERNAL");
+        response.ErrorList[0].GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal("products");
+        Nodes(response.Data, "sibling").Should().HaveCount(2);
+        host.Logs.Entries.Should().Contain(e => e.Exception != null && e.Exception.Message.Contains("APPLY", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Automatic_on_SQLite_nested_lists_are_loaded_in_full_and_navigations_below_them_work()
     {
         await using var host = await StartHostAsync();

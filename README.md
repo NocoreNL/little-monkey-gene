@@ -57,7 +57,7 @@ The licence decision is revisited before the GraphQL package's first nuget.org r
 
 ### Nested lists on SQLite are loaded in full
 
-The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField`, which needs `APPLY` or `LATERAL`. SQLite has neither, so on SQLite nested lists are loaded in full and only then counted against the row caps: the response is bounded, the database work is not. In production, use a database with `APPLY` / `LATERAL` support (SQL Server, PostgreSQL). See `GraphQLOptions.LimitNestedCollectionsInDatabase` and `docs/spike-2-findings.md`.
+The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField`. A limited list of scalars only needs `ROW_NUMBER`, which SQLite has, but a limited list with a navigation below it (`stockLevels { product { ... } }`) needs `APPLY` or `LATERAL`, which SQLite lacks. So on SQLite nested lists are not limited: they are loaded in full and only then counted against the row caps, and the response is bounded but the database work is not. In production, use a database with `APPLY` / `LATERAL` support (SQL Server, PostgreSQL). The automatic choice only recognises SQLite: on any other provider without `APPLY` / `LATERAL` (for example MariaDB, or MySQL before 8.0.14), set `LimitNestedCollectionsInDatabase = false`, or such selections answer `INTERNAL`. Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times `MaxEntitiesPerField + 1` rows (100 × 10 001 at the defaults) before the field is refused. See `GraphQLOptions.LimitNestedCollectionsInDatabase` and `docs/spike-2-findings.md`.
 
 ## Releases
 

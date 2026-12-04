@@ -350,7 +350,9 @@ public sealed class SchemaModelTests
 
         GraphQLSchemaModel.Build(ModelOf.Build<KeylessContext>(), KeylessGraphQL.Sets, new GraphQLOptions(), logger);
 
-        logger.Messages.Should().Equal("GraphQL schema: Entity type Report has no key; entity set 'Reports' is left out.");
+        logger.Messages.Should().Equal(
+            "GraphQL schema: Entity type Report has no key; entity set 'Reports' is left out.",
+            "GraphQL schema: nested lists limited in the database: True (provider unknown, LimitNestedCollectionsInDatabase automatic)");
     }
 
     [Fact]
@@ -382,14 +384,17 @@ public sealed class SchemaModelTests
     [InlineData(false, "Microsoft.EntityFrameworkCore.SqlServer", false)]
     public void Nested_lists_are_limited_in_the_database_except_on_SQLite_unless_forced(bool? option, string? provider, bool limited)
     {
+        var logs = new Http.LogCollector();
         var schema = GraphQLSchemaModel.Build(
             ModelOf.Build<SampleContext>(),
             SampleGraphQL.Sets,
             new GraphQLOptions { LimitNestedCollectionsInDatabase = option },
-            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            logs.CreateLogger("test"),
             provider);
 
         schema.LimitsNestedCollectionsInDatabase.Should().Be(limited);
+        logs.Entries.Should().ContainSingle(e => e.Message.Contains("nested lists limited in the database", StringComparison.Ordinal))
+            .Which.Message.Should().Contain(limited.ToString()).And.Contain(provider ?? "unknown");
     }
 
     [Theory]

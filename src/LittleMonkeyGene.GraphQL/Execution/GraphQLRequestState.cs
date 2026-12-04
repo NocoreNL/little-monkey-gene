@@ -254,7 +254,7 @@ internal sealed class GraphQLRequestState
     }
 
     /// <summary>
-    /// Gives back a reservation that was not charged: the field failed or was refused.
+    /// Gives back a reservation that was not charged: the field failed before it was charged.
     /// </summary>
     /// <param name="reserved">The entities <see cref="Reserve"/> gave the field.</param>
     internal void Release(int reserved) => Interlocked.Add(ref _entities, -reserved);

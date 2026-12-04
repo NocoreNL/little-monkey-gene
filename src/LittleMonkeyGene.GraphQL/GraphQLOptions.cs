@@ -92,7 +92,17 @@ public sealed class GraphQLOptions
     /// <see langword="false"/> to never limit in SQL.
     /// </para>
     /// <para>
-    /// The provider is read once, from the context the schema is built from at startup.
+    /// Automatic mode only recognises SQLite. On any other provider without <c>APPLY</c> or <c>LATERAL</c> (for
+    /// example MariaDB, or MySQL before 8.0.14), set this to <see langword="false"/>; otherwise selections with a
+    /// navigation below a nested list answer <c>INTERNAL</c>.
+    /// </para>
+    /// <para>
+    /// The limit is per parent, so it multiplies across levels: one nested level can read the page times one more
+    /// than <see cref="MaxEntitiesPerField"/> rows (100 × 10 001 at the defaults) before the field is refused.
+    /// </para>
+    /// <para>
+    /// The provider is read once, from the context the schema is built from at startup, and the decision is logged
+    /// then (information level).
     /// </para>
     /// </remarks>
     public bool? LimitNestedCollectionsInDatabase { get; set; }
