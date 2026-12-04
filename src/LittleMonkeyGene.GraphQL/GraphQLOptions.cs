@@ -24,7 +24,9 @@ public sealed class GraphQLOptions
     /// response after the load: the field's entities are loaded first, then counted, and a field that loaded more is
     /// answered with <c>INVALID_ARGUMENT</c> instead of a truncated graph. What a refused field loaded still counts
     /// against <see cref="MaxEntitiesPerRequest"/>. Nested lists are not paged, so this is what bounds them in the
-    /// response; it does not bound what the database reads. The default is 10 000.
+    /// response; the database reads at most one more than this per nested list and parent when
+    /// <see cref="LimitNestedCollectionsInDatabase"/> is in effect (not on SQLite by default), and all of them
+    /// otherwise. The default is 10 000.
     /// </summary>
     public int MaxEntitiesPerField { get; set; } = 10_000;
 
@@ -72,6 +74,28 @@ public sealed class GraphQLOptions
     /// factory the operations of a request share its context and always run one at a time. The default is 4.
     /// </summary>
     public int MaxConcurrentOperations { get; set; } = 4;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the database limits every nested list of a selection, per parent, to
+    /// one more than <see cref="MaxEntitiesPerField"/>, ordered by the element's key, so that it stops reading there; a
+    /// field with a nested list that reaches the limit is over the cap and refused with <c>INVALID_ARGUMENT</c>. The
+    /// default, <see langword="null"/>, decides by the context's provider: limited, except on SQLite.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A limit inside a nested list that itself selects a navigation (a reference or another list) needs
+    /// <c>CROSS APPLY</c> / <c>OUTER APPLY</c> or <c>LATERAL</c> in SQL. SQL Server and PostgreSQL have them; SQLite does
+    /// not, and EF Core refuses such a query on SQLite. So on SQLite, by default, nested lists are loaded in full and
+    /// counted afterwards against <see cref="MaxEntitiesPerField"/> and <see cref="MaxEntitiesPerRequest"/>: the
+    /// response is bounded, the database work is not. Set <see langword="true"/> to limit in SQL on SQLite too (only
+    /// selections whose nested lists hold nothing but scalars then translate; others fail with <c>INTERNAL</c>), or
+    /// <see langword="false"/> to never limit in SQL.
+    /// </para>
+    /// <para>
+    /// The provider is read once, from the context the schema is built from at startup.
+    /// </para>
+    /// </remarks>
+    public bool? LimitNestedCollectionsInDatabase { get; set; }
 
     /// <summary>
     /// Gets or sets the size Hot Chocolate's cost analysis assumes for a nested list, whose length it cannot know. The

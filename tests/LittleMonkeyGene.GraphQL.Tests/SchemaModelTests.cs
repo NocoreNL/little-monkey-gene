@@ -369,7 +369,27 @@ public sealed class SchemaModelTests
         options.MaxFilterNodes.Should().Be(200);
         options.MaxFilterNavigations.Should().Be(16);
         options.EnforceCostLimits.Should().BeFalse();
+        options.LimitNestedCollectionsInDatabase.Should().BeNull();
         options.Validate();
+    }
+
+    [Theory]
+    [InlineData(null, "Microsoft.EntityFrameworkCore.Sqlite", false)]
+    [InlineData(null, "Microsoft.EntityFrameworkCore.SqlServer", true)]
+    [InlineData(null, "Npgsql.EntityFrameworkCore.PostgreSQL", true)]
+    [InlineData(null, null, true)]
+    [InlineData(true, "Microsoft.EntityFrameworkCore.Sqlite", true)]
+    [InlineData(false, "Microsoft.EntityFrameworkCore.SqlServer", false)]
+    public void Nested_lists_are_limited_in_the_database_except_on_SQLite_unless_forced(bool? option, string? provider, bool limited)
+    {
+        var schema = GraphQLSchemaModel.Build(
+            ModelOf.Build<SampleContext>(),
+            SampleGraphQL.Sets,
+            new GraphQLOptions { LimitNestedCollectionsInDatabase = option },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            provider);
+
+        schema.LimitsNestedCollectionsInDatabase.Should().Be(limited);
     }
 
     [Theory]

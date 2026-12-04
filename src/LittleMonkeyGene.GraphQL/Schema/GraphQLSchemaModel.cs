@@ -11,12 +11,25 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal sealed class GraphQLSchemaModel
 {
+    /// <summary>
+    /// The name of EF Core's SQLite provider, which can limit a nested collection in SQL only when the collection holds
+    /// nothing but scalars: anything below a limited collection needs <c>APPLY</c> (or <c>LATERAL</c>), which SQLite
+    /// does not have.
+    /// </summary>
+    internal const string SqliteProvider = "Microsoft.EntityFrameworkCore.Sqlite";
+
     private readonly Dictionary<Type, Entity> _byClrType;
     private readonly Dictionary<string, Entity> _byTypeName;
 
-    private GraphQLSchemaModel(GraphQLOptions options, IReadOnlyList<Entity> entities, IReadOnlyList<EnumModel> enums, IReadOnlyList<string> warnings)
+    private GraphQLSchemaModel(
+        GraphQLOptions options,
+        IReadOnlyList<Entity> entities,
+        IReadOnlyList<EnumModel> enums,
+        IReadOnlyList<string> warnings,
+        bool limitsNestedCollectionsInDatabase)
     {
         Options = options;
+        LimitsNestedCollectionsInDatabase = limitsNestedCollectionsInDatabase;
         Entities = entities;
         Enums = enums;
         Warnings = warnings;
@@ -28,6 +41,13 @@ internal sealed class GraphQLSchemaModel
     /// Gets the options the schema was built with.
     /// </summary>
     internal GraphQLOptions Options { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the database limits every nested list of a selection to one more than
+    /// <see cref="GraphQLOptions.MaxEntitiesPerField"/>: <see cref="GraphQLOptions.LimitNestedCollectionsInDatabase"/>
+    /// when it is set, and otherwise whether the context's provider is not SQLite.
+    /// </summary>
+    internal bool LimitsNestedCollectionsInDatabase { get; }
 
     /// <summary>
     /// Gets the entity types in the schema, in the order of their sets.
@@ -51,13 +71,23 @@ internal sealed class GraphQLSchemaModel
     /// <param name="sets">The entity set descriptors, one per <c>DbSet</c>.</param>
     /// <param name="options">The adapter's options.</param>
     /// <param name="logger">Receives one warning per thing left out of the schema.</param>
+    /// <param name="providerName">
+    /// The EF Core provider of the context (<c>DbContext.Database.ProviderName</c>), which decides whether nested lists
+    /// are limited in the database when <see cref="GraphQLOptions.LimitNestedCollectionsInDatabase"/> is not set;
+    /// <see langword="null"/> when unknown, which limits them.
+    /// </param>
     /// <returns>The schema model.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="InvalidOperationException">
     /// A descriptor does not match the EF model; a key property has no descriptor, no GraphQL scalar or no setter; or
     /// two types or two root fields would have the same name.
     /// </exception>
-    internal static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets, GraphQLOptions options, ILogger logger)
+    internal static GraphQLSchemaModel Build(
+        IModel model,
+        IReadOnlyList<GraphQLEntitySet> sets,
+        GraphQLOptions options,
+        ILogger logger,
+        string? providerName = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
@@ -67,7 +97,8 @@ internal sealed class GraphQLSchemaModel
 
         var builder = new GraphQLSchemaBuilder(model, sets);
         var entities = builder.Build();
-        var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings);
+        var limit = options.LimitNestedCollectionsInDatabase ?? !string.Equals(providerName, SqliteProvider, StringComparison.Ordinal);
+        var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings, limit);
         foreach (var warning in schema.Warnings)
         {
             GraphQLLog.SchemaWarning(logger, warning);

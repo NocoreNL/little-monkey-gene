@@ -19,6 +19,7 @@ public sealed class ApiQuery<T>
     private readonly int _skip;
     private readonly int? _take;
     private readonly EntitySelection? _projection;
+    private readonly int? _collectionLimit;
 
     internal ApiQuery(IApiCaller caller, QuerySource<T> source)
         : this(caller, source, [], [], 0, null, null)
@@ -32,7 +33,8 @@ public sealed class ApiQuery<T>
         QueryStep<T>[] ordering,
         int skip,
         int? take,
-        EntitySelection? projection)
+        EntitySelection? projection,
+        int? collectionLimit = null)
     {
         _caller = caller;
         _source = source;
@@ -41,6 +43,7 @@ public sealed class ApiQuery<T>
         _skip = skip;
         _take = take;
         _projection = projection;
+        _collectionLimit = collectionLimit;
     }
 
     private bool IsPaged => _skip > 0 || _take is not null;
@@ -224,19 +227,31 @@ public sealed class ApiQuery<T>
     /// comes after any filters, ordering and paging, and only once.
     /// </summary>
     /// <param name="selection">The selection, of <typeparamref name="T"/>.</param>
+    /// <param name="collectionLimit">
+    /// The most elements to read of every collection the selection reaches, per parent: each is ordered by its
+    /// element's key and taken in the database, so that it stops reading there; <see langword="null"/> reads them all.
+    /// A caller that must not answer a truncated collection asks for one more than it accepts and refuses a collection
+    /// that reaches the limit.
+    /// </param>
     /// <returns>A new description.</returns>
     /// <exception cref="ArgumentException">The selection is not of <typeparamref name="T"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is negative.</exception>
     /// <exception cref="InvalidOperationException">The query is already projected.</exception>
-    internal ApiQuery<T> Project(EntitySelection selection)
+    internal ApiQuery<T> Project(EntitySelection selection, int? collectionLimit = null)
     {
         ArgumentNullException.ThrowIfNull(selection);
+        if (collectionLimit is { } limit)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(limit, nameof(collectionLimit));
+        }
+
         if (selection.EntityType != typeof(T))
         {
             throw new ArgumentException($"The selection is of {selection.EntityType.Name}, not of {typeof(T).Name}.", nameof(selection));
         }
 
         ThrowIfProjected(nameof(Project));
-        return new(_caller, _source, _filters, _ordering, _skip, _take, selection);
+        return new(_caller, _source, _filters, _ordering, _skip, _take, selection, collectionLimit);
     }
 
     private static NotSupportedException NotANavigation(LambdaExpression navigation, bool collection)
@@ -391,7 +406,7 @@ public sealed class ApiQuery<T>
 
         if (_projection is not null)
         {
-            query = QueryOperators.Select(query, ProjectionBuilder.Build<T>(_projection, session, _source.Path, model));
+            query = QueryOperators.Select(query, ProjectionBuilder.Build<T>(_projection, session, _source.Path, model, _collectionLimit));
         }
 
         return query;

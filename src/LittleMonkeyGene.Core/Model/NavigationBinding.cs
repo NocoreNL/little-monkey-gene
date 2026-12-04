@@ -40,13 +40,27 @@ internal abstract class NavigationBinding
 
     /// <summary>
     /// Projects a collection reached through this navigation into a list: the elements a filter accepts, each
-    /// shaped by a projection.
+    /// shaped by a projection, and, with a limit, only the first <paramref name="limit"/> of them in the order of the
+    /// child's key, so that the database stops reading there.
     /// </summary>
     /// <param name="collection">An expression of the collection, typed as a sequence of the child type.</param>
     /// <param name="filter">A predicate over the child type, or <see langword="null"/> when no filter applies.</param>
     /// <param name="childProjection">A projection from the child type to the child type.</param>
-    /// <returns><c>Enumerable.ToList(Enumerable.Select(Enumerable.Where(collection, filter), childProjection))</c>, a list of the child type.</returns>
-    internal abstract Expression ProjectCollection(Expression collection, LambdaExpression? filter, LambdaExpression childProjection);
+    /// <param name="keyNames">The names of the child type's key properties, which order a limited collection.</param>
+    /// <param name="limit">The most elements to read, or <see langword="null"/> for all of them.</param>
+    /// <returns>
+    /// <c>Enumerable.ToList(Enumerable.Select(Enumerable.Where(collection, filter), childProjection))</c>, a list of the
+    /// child type; with a limit, ordered by key and taken (<c>Take(OrderBy(...).ThenBy(...), limit)</c>) before the
+    /// <c>Select</c>, the limit a parameter.
+    /// </returns>
+    /// <exception cref="ArgumentException">A limit is given without key names.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is negative.</exception>
+    internal abstract Expression ProjectCollection(
+        Expression collection,
+        LambdaExpression? filter,
+        LambdaExpression childProjection,
+        IReadOnlyList<string> keyNames,
+        int? limit);
 
     /// <summary>
     /// Makes the typed projection lambda of the child type, which <see cref="ProjectCollection"/> takes.

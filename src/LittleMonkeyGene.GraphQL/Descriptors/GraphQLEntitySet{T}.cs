@@ -116,6 +116,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
         IReadOnlyList<object?>? after,
         EntitySelection selection,
         int take,
+        int? collectionLimit,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
@@ -136,7 +137,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
 
         var result = await query
             .Take(take)
-            .Project(selection)
+            .Project(selection, collectionLimit)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         return result.IsSuccess
@@ -156,6 +157,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
         IApiCaller caller,
         IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
         EntitySelection selection,
+        int? collectionLimit,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
@@ -176,7 +178,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
             entity);
         var result = await new ApiQuery<T>(caller, new QuerySource<T>.Root())
             .Where(predicate)
-            .Project(selection)
+            .Project(selection, collectionLimit)
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
         return result.IsSuccess ? ApiResult<object?>.Success(result.Value) : ApiResult<object?>.Failure(result.Problem!);

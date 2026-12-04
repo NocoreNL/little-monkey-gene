@@ -77,6 +77,10 @@ public abstract class GraphQLEntitySet
     /// <param name="after">The values of a cursor, one per column, or <see langword="null"/> for the first page.</param>
     /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys and every column included.</param>
     /// <param name="take">The largest number of entities to read.</param>
+    /// <param name="collectionLimit">
+    /// The most elements the database reads of every nested collection, per parent, in the order of the element's
+    /// key; <see langword="null"/> reads them all.
+    /// </param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entities, or the problem that stopped the operation.</returns>
     /// <exception cref="GraphQLBadRequestException">A cursor value does not fit its column.</exception>
@@ -88,6 +92,7 @@ public abstract class GraphQLEntitySet
         IReadOnlyList<object?>? after,
         EntitySelection selection,
         int take,
+        int? collectionLimit,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -106,6 +111,10 @@ public abstract class GraphQLEntitySet
     /// <param name="caller">The request's caller.</param>
     /// <param name="key">The key properties, from the schema model, with their values as Hot Chocolate gives them.</param>
     /// <param name="selection">What to load of the entity, of <see cref="ClrType"/>, keys included.</param>
+    /// <param name="collectionLimit">
+    /// The most elements the database reads of every nested collection, per parent, in the order of the element's
+    /// key; <see langword="null"/> reads them all.
+    /// </param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entity, <see langword="null"/> when it is missing or hidden, or the problem that stopped the operation.</returns>
     /// <exception cref="GraphQLBadRequestException">A value does not fit its key property.</exception>
@@ -113,6 +122,7 @@ public abstract class GraphQLEntitySet
         IApiCaller caller,
         IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
         EntitySelection selection,
+        int? collectionLimit,
         CancellationToken cancellationToken);
 
     /// <summary>

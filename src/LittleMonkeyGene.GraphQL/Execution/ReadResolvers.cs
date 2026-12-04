@@ -85,6 +85,7 @@ internal static class ReadResolvers
                         after,
                         selection,
                         take,
+                        CollectionLimit(schema),
                         context.RequestAborted).ConfigureAwait(false);
                     IReadOnlyList<object> extra = [];
                     if (loaded.IsSuccess)
@@ -140,7 +141,7 @@ internal static class ReadResolvers
             IReadOnlyList<(IGraphQLProperty, object?)> key =
                 [.. entity.Keys.Select(k => (k.Descriptor, context.ArgumentValue<object?>(k.FieldName)))];
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
-            return await FindAsync(state, entity, caller, key, selection, options, context).ConfigureAwait(false);
+            return await FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);
         });
 
     /// <summary>
@@ -153,7 +154,7 @@ internal static class ReadResolvers
     /// <param name="caller">The request's caller.</param>
     /// <param name="key">The key's values, one per key property.</param>
     /// <param name="selection">What to load of the entity.</param>
-    /// <param name="options">The schema's options.</param>
+    /// <param name="schema">The schema model, whose options and nested list limit apply.</param>
     /// <param name="context">The field's resolver context.</param>
     /// <returns>The entity, or <see langword="null"/> when it is missing or hidden.</returns>
     /// <exception cref="GraphQLException">The operation was stopped by a problem.</exception>
@@ -164,14 +165,15 @@ internal static class ReadResolvers
         IApiCaller caller,
         IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
         EntitySelection selection,
-        GraphQLOptions options,
+        GraphQLSchemaModel schema,
         IResolverContext context)
     {
+        var options = schema.Options;
         var result = await OperationGate.RunAsync(
             state,
             () => LoadWithinCapAsync(state, entity, selection, options, 1, async () =>
             {
-                var found = await entity.Set.FindAsync(caller, key, selection, context.RequestAborted).ConfigureAwait(false);
+                var found = await entity.Set.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
                 IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
                 return (found, items, (IReadOnlyList<object>)[]);
             }),
@@ -317,6 +319,18 @@ internal static class ReadResolvers
             }
         }
     }
+
+    /// <summary>
+    /// Gives the most elements the database reads of each nested list, per parent, when the schema limits nested lists
+    /// in the database: one more than <see cref="GraphQLOptions.MaxEntitiesPerField"/>, so that a list cut there is
+    /// always over the field's cap (it and its parent are more than the cap) and the field is refused instead of
+    /// answered truncated. <see langword="null"/> when the provider cannot limit them in one statement, and nested
+    /// lists are loaded in full and counted afterwards.
+    /// </summary>
+    private static int? CollectionLimit(GraphQLSchemaModel schema)
+        => schema.LimitsNestedCollectionsInDatabase
+            ? (schema.Options.MaxEntitiesPerField == int.MaxValue ? int.MaxValue : schema.Options.MaxEntitiesPerField + 1)
+            : null;
 
     private static GraphQLBadRequestException FieldCapExceeded(int max)
         => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");

@@ -61,6 +61,10 @@ internal static class ProjectionBuilder
     /// <param name="session">The operation's prepared guard session.</param>
     /// <param name="basePath">The place of the selection's entity in the request, as it was analysed.</param>
     /// <param name="model">The hook table.</param>
+    /// <param name="collectionLimit">
+    /// The most elements to read of every collection the selection reaches, in the order of the element's key, or
+    /// <see langword="null"/> for all of them.
+    /// </param>
     /// <returns>A projection from <typeparamref name="T"/> to a new <typeparamref name="T"/> carrying only what was selected.</returns>
     /// <exception cref="ArgumentException">The selection is not of <typeparamref name="T"/>.</exception>
     /// <exception cref="NotSupportedException">
@@ -72,7 +76,8 @@ internal static class ProjectionBuilder
         EntitySelection selection,
         GuardSession session,
         IReadOnlyList<NavigationHop> basePath,
-        ApiModel model)
+        ApiModel model,
+        int? collectionLimit = null)
     {
         if (selection.EntityType != typeof(T))
         {
@@ -80,7 +85,7 @@ internal static class ProjectionBuilder
         }
 
         var entity = Expression.Parameter(typeof(T), "e");
-        return Expression.Lambda<Func<T, T>>(Shape(selection, entity, session, basePath, model), entity);
+        return Expression.Lambda<Func<T, T>>(Shape(selection, entity, session, basePath, model, collectionLimit), entity);
     }
 
     private static MemberInitExpression Shape(
@@ -88,7 +93,8 @@ internal static class ProjectionBuilder
         Expression source,
         GuardSession session,
         IReadOnlyList<NavigationHop> basePath,
-        ApiModel model)
+        ApiModel model,
+        int? collectionLimit)
     {
         var bindings = new List<MemberBinding>();
         var bound = new HashSet<string>(StringComparer.Ordinal);
@@ -118,8 +124,8 @@ internal static class ProjectionBuilder
             if (binding.IsCollection)
             {
                 var child = Expression.Parameter(binding.ChildType, "x" + path.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                var projection = binding.ChildProjection(child, Shape(navigation.Child, child, session, path, model));
-                value = binding.ProjectCollection(access, filter, projection);
+                var projection = binding.ChildProjection(child, Shape(navigation.Child, child, session, path, model, collectionLimit));
+                value = binding.ProjectCollection(access, filter, projection, session.KeyNames(binding.ChildType), collectionLimit);
                 if (!property.PropertyType.IsAssignableFrom(value.Type))
                 {
                     throw new NotSupportedException(
@@ -138,7 +144,7 @@ internal static class ProjectionBuilder
 
                 value = Expression.Condition(
                     visible,
-                    Shape(navigation.Child, access, session, path, model),
+                    Shape(navigation.Child, access, session, path, model, collectionLimit),
                     Expression.Constant(null, navigation.Child.EntityType));
             }
 

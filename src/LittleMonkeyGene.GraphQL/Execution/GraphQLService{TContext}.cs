@@ -114,5 +114,8 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
         }
     }
 
-    private GraphQLSchemaModel Build(TContext context) => GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger);
+    // The context the schema is built from comes from the same registration as the operations' contexts, so its
+    // provider is theirs.
+    private GraphQLSchemaModel Build(TContext context)
+        => GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName);
 }

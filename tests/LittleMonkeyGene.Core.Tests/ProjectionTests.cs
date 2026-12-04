@@ -130,6 +130,58 @@ public sealed partial class ProjectionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_collection_limit_is_applied_in_sql_after_the_filters()
+    {
+        // Order 3 gets three more tenant 1 lines, added in descending key order; line 4 (Secret) stays hidden.
+        foreach (var id in new[] { 7, 6, 5 })
+        {
+            await AddAsync(new OrderLine { Id = id, OrderId = 3, ProductName = "Extra " + id, Quantity = 1, TenantId = 1 });
+        }
+
+        var limited = await Caller().Query<Order>().Project(OrdersWithLines(), collectionLimit: 2).ToListAsync(Ct);
+
+        // The filter applies before the limit, and the limit keeps the lowest keys.
+        limited.Value.Single(o => o.Id == 3).Lines.Select(l => l.Id).Should().Equal(3, 5);
+        limited.Value.Single(o => o.Id == 1).Lines.Select(l => l.Id).Should().Equal(1);
+        var sql = _sql.Should().ContainSingle("the limited projection is one statement").Subject;
+        RowLimit().Matches(sql).Should().HaveCount(1, "the lines are limited in the database: " + sql);
+        LinesFilteredBeforeTheLimit().IsMatch(sql).Should().BeTrue("the lines' filter applies before the ranking: " + sql);
+        sql.Should().NotMatchRegex(@"<=\s*2\b", "the limit is a parameter");
+    }
+
+    [Fact]
+    public async Task A_collection_limit_above_the_rows_changes_nothing()
+    {
+        var all = await Caller().Query<Order>().Project(OrdersWithLines()).ToListAsync(Ct);
+        var limited = await Caller().Query<Order>().Project(OrdersWithLines(), collectionLimit: 10).ToListAsync(Ct);
+
+        static IEnumerable<string> Flatten(IEnumerable<Order> orders)
+            => orders.SelectMany(o => o.Lines.Select(l => $"{o.Id}/{l.Id}/{l.ProductName}"));
+
+        Flatten(limited.Value).Order().Should().Equal(Flatten(all.Value).Order());
+        Flatten(limited.Value).Should().NotBeEmpty();
+        ((Action)(() => Caller().Query<Order>().Project(OrdersWithLines(), collectionLimit: -1))).Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task On_sqlite_a_limited_collection_that_selects_a_navigation_does_not_translate()
+    {
+        // A limit above a navigation needs APPLY (or LATERAL), which SQLite lacks; the GraphQL adapter therefore does
+        // not limit nested collections on SQLite by default. Recorded here so a provider change shows up.
+        var selection = Customers(
+            [M((Customer c) => c.Id)],
+            new NavigationSelection("Orders", Orders(
+                [M((Order o) => o.Id)],
+                new NavigationSelection("Lines", Lines([M((OrderLine l) => l.Id)])))));
+
+        var limited = () => Caller().Query<Customer>().Project(selection, collectionLimit: 2).ToListAsync(Ct);
+        var unlimited = await Caller().Query<Customer>().Project(selection).ToListAsync(Ct);
+
+        await limited.Should().ThrowAsync<InvalidOperationException>().WithMessage("*APPLY*");
+        unlimited.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Projection_follows_paging_and_counts_one_row_per_entity()
     {
         var result = await Caller().Query<Customer>().OrderBy(c => c.Name).Skip(1).Take(1)
@@ -206,6 +258,10 @@ public sealed partial class ProjectionTests : IDisposable
     private static EntitySelection Addresses(LambdaExpression[] members, params NavigationSelection[] navigations)
         => new(Create(() => new Address()), members, navigations);
 
+    // orders { id lines { id productName } }
+    private static EntitySelection OrdersWithLines()
+        => Orders([M((Order o) => o.Id)], new NavigationSelection("Lines", Lines([M((OrderLine l) => l.Id), M((OrderLine l) => l.ProductName)])));
+
     // orders { id customer { id name address { id city } } }
     private static EntitySelection OrdersToAddresses()
         => Orders(
@@ -213,6 +269,12 @@ public sealed partial class ProjectionTests : IDisposable
             new NavigationSelection("Customer", Customers(
                 [M((Customer c) => c.Id), M((Customer c) => c.Name)],
                 new NavigationSelection("Address", Addresses([M((Address a) => a.Id), M((Address a) => a.City)])))));
+
+    [GeneratedRegex("ROW_NUMBER\\(\\) OVER\\(PARTITION BY")]
+    private static partial Regex RowLimit();
+
+    [GeneratedRegex("""FROM "OrderLines" AS "(\w+)"\s+WHERE "\1"\."TenantId" = @\w+\s+\) AS "\w+"\s+WHERE "\w+"\."row" <= @\w+""")]
+    private static partial Regex LinesFilteredBeforeTheLimit();
 
     [GeneratedRegex("""TenantId"\s*=\s*\d""")]
     private static partial Regex TenantLiteral();

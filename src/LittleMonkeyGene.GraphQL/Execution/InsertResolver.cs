@@ -82,7 +82,7 @@ internal static class InsertResolver
             IReadOnlyList<(IGraphQLProperty, object?)> key = [.. entity.Keys.Select(k => (k.Descriptor, k.Descriptor.GetValue(inserted)))];
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
             var caller = state.Caller(context.Path);
-            return await ReadResolvers.FindAsync(state, entity, caller, key, selection, options, context).ConfigureAwait(false);
+            return await ReadResolvers.FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);
         });
 
     /// <summary>

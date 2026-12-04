@@ -55,6 +55,10 @@ Hot Chocolate plans to make Nitro optional in version 17 ([ChilliCream/graphql-p
 
 The licence decision is revisited before the GraphQL package's first nuget.org release; until then a release publishes it to GitHub Packages only (see [the release process](docs/release-process.md#the-graphql-package-and-nugetorg)).
 
+### Nested lists on SQLite are loaded in full
+
+The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField`, which needs `APPLY` or `LATERAL`. SQLite has neither, so on SQLite nested lists are loaded in full and only then counted against the row caps: the response is bounded, the database work is not. In production, use a database with `APPLY` / `LATERAL` support (SQL Server, PostgreSQL). See `GraphQLOptions.LimitNestedCollectionsInDatabase` and `docs/spike-2-findings.md`.
+
 ## Releases
 
 Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`.

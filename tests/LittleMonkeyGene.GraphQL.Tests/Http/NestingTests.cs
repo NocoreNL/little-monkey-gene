@@ -202,6 +202,69 @@ public abstract class NestingTests : HostScenarios
     }
 
     [Fact]
+    public async Task Forced_on_SQLite_nested_lists_of_scalars_are_limited_in_sql()
+    {
+        await using var host = await StartHostAsync(options: o =>
+        {
+            o.LimitNestedCollectionsInDatabase = true;
+            o.PageSize = 5;
+            o.MaxEntitiesPerField = 5;
+        });
+        const string Products = "products(order: { id: ASC }) { nodes { id stockLevels { warehouse quantity } } }";
+
+        // Below the limit: the hammer's two stock levels and the saw's one, read with the limit in SQL.
+        var before = host.Commands.Count;
+        var within = await host.Client(tenant: "1").QueryAsync("{ " + Products + " }", cancellationToken: Ct);
+
+        within.ErrorList.Should().BeEmpty();
+        Nodes(within.Data, "products").Select(p => p.GetProperty("stockLevels").GetArrayLength()).Should().Equal(2, 1);
+        var sql = host.Commands.Skip(before).Should().ContainSingle().Subject;
+        sql.Should().MatchRegex(@"ROW_NUMBER\(\) OVER\(PARTITION BY .*\s+FROM ""StockLevels""", "the stock levels are ranked per product");
+        sql.Should().MatchRegex(@"""row"" <= @\w+", "and cut at the limit, a parameter");
+
+        // Over the limit: twenty stock levels for the hammer. The database reads six (the cap and one more), and the
+        // field, whose list reached the limit, is refused.
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            context.StockLevels.AddRange(Enumerable.Range(0, 20).Select(i => new StockLevel { ProductId = 1, Warehouse = $"Extra {i:D2}", Quantity = i }));
+            await context.SaveChangesAsync(Ct);
+        }
+
+        before = host.Commands.Count;
+        var over = await host.Client(tenant: "1").QueryAsync(
+            "{ " + Products + " sibling: categories { nodes { name } } }", cancellationToken: Ct);
+        host.Commands.Skip(before).Should().Contain(c => c.Contains("FROM \"StockLevels\"", StringComparison.Ordinal))
+            .Which.Should().MatchRegex(@"""row"" <= @\w+", "the twenty-two stock levels are cut in the database");
+        over.ErrorList[0].GetProperty("message").GetString().Should().Contain("5 entities");
+
+        over.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
+        over.ErrorList[0].GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal("products");
+        over.Data.GetProperty("products").ValueKind.Should().Be(JsonValueKind.Null);
+        Nodes(over.Data, "sibling").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Automatic_on_SQLite_nested_lists_are_loaded_in_full_and_navigations_below_them_work()
+    {
+        await using var host = await StartHostAsync();
+        var schema = await host.Services.GetRequiredService<GraphQLService<ShopContext>>().GetSchemaAsync();
+        schema.LimitsNestedCollectionsInDatabase.Should().BeFalse("SQLite has no APPLY");
+
+        var before = host.Commands.Count;
+        var response = await host.Client(tenant: "1").QueryAsync(
+            "{ products(order: { id: ASC }) { nodes { name stockLevels { product { category { name } } } } } }",
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        var hammer = Nodes(response.Data, "products")[0];
+        hammer.GetProperty("stockLevels").EnumerateArray()
+            .Select(s => s.GetProperty("product").GetProperty("category").GetProperty("name").GetString())
+            .Should().Equal("Tools", "Tools");
+        host.Commands.Skip(before).Should().ContainSingle().Which.Should().NotContain("ROW_NUMBER", "nothing is limited in SQL");
+    }
+
+    [Fact]
     public async Task Request_cap_refuses_the_root_fields_that_do_not_fit_and_starts_fresh_per_request()
     {
         await using var host = await StartHostAsync(options: o =>
