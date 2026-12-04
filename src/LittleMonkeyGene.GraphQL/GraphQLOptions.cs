@@ -29,12 +29,31 @@ public sealed class GraphQLOptions
 
     /// <summary>
     /// Gets or sets the most entities one request may answer across all of the adapter's root fields, aliases and
-    /// mutation payloads included. Like <see cref="MaxEntitiesPerField"/> it caps the response after the load: a root
-    /// field is refused with <c>INVALID_ARGUMENT</c> before it loads when the request has already answered this many,
-    /// and after its load when its entities do not fit what is left (a mutation payload's entity is then null, the
-    /// mutation field is not). The default is 50 000; it may not be less than <see cref="MaxEntitiesPerField"/>.
+    /// mutation payloads included. The budget is reserved before a field loads: a root list field reserves one more
+    /// than its page (or what is left, when less is left), a lookup and a mutation payload's re-read reserve one, and
+    /// a field is refused with <c>INVALID_ARGUMENT</c> before it loads when nothing is left. After the load the field
+    /// is charged what it answered, its nested lists included, and gives back the rest of its reservation; when that
+    /// does not fit what is left, the field is refused after its load (a mutation payload's entity is then null, the
+    /// mutation field is not). Root fields that run side by side therefore cannot all load past the budget; how many
+    /// run at once is bounded by <see cref="MaxConcurrentOperations"/>, and how many there may be by
+    /// <see cref="MaxRootFieldsPerRequest"/>. The default is 50 000; it may not be less than
+    /// <see cref="MaxEntitiesPerField"/>.
     /// </summary>
     public int MaxEntitiesPerRequest { get; set; } = 50_000;
+
+    /// <summary>
+    /// Gets or sets the most root fields of the adapter one request may have, aliases and mutations included; the
+    /// fields beyond it are refused with <c>INVALID_ARGUMENT</c> before they do any work. The host's own fields do not
+    /// count. The default is 32.
+    /// </summary>
+    public int MaxRootFieldsPerRequest { get; set; } = 32;
+
+    /// <summary>
+    /// Gets or sets the most operations of the adapter that run at once in one request when an
+    /// <c>IDbContextFactory</c> gives each operation its own context (and connection); the others wait. Without a
+    /// factory the operations of a request share its context and always run one at a time. The default is 4.
+    /// </summary>
+    public int MaxConcurrentOperations { get; set; } = 4;
 
     /// <summary>
     /// Gets or sets the size Hot Chocolate's cost analysis assumes for a nested list, whose length it cannot know. The
@@ -72,7 +91,8 @@ public sealed class GraphQLOptions
     /// Hot Chocolate's cost analysis assumes the worst case for every list, and at the adapter's default sizes it
     /// refuses queries with nested lists that the adapter serves. Unless this is set, the enforced limits are the
     /// adapter's own: <see cref="MaxSelectionDepth"/>, <see cref="MaxEntitiesPerField"/>,
-    /// <see cref="MaxEntitiesPerRequest"/> and the <c>where</c> limits
+    /// <see cref="MaxEntitiesPerRequest"/>, <see cref="MaxRootFieldsPerRequest"/>, <see cref="MaxConcurrentOperations"/> and
+    /// the <c>where</c> limits
     /// (<see cref="MaxFilterDepth"/>, <see cref="MaxFilterNodes"/>, <see cref="MaxFilterNavigations"/>). The costs are
     /// still computed, so a client can ask for them.
     /// </remarks>
@@ -93,6 +113,8 @@ public sealed class GraphQLOptions
         ArgumentOutOfRangeException.ThrowIfGreaterThan(PageSize, MaxEntitiesPerField);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxEntitiesPerRequest);
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxEntitiesPerRequest, MaxEntitiesPerField);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxRootFieldsPerRequest);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxConcurrentOperations);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(AssumedNestedListSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodes);

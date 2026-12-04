@@ -43,6 +43,7 @@ internal static class ReadResolvers
         => context => ResolveAsync(context, logger, async state =>
         {
             var options = schema.Options;
+            state.EnterRootField(options.MaxRootFieldsPerRequest);
             var first = context.ArgumentValue<int?>(First);
             if (first < 0)
             {
@@ -67,14 +68,15 @@ internal static class ReadResolvers
             // selected or not, so a cursor holds nothing the caller could not have selected.
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth, columns.Select(c => c.Column));
 
-            // One more than the page, to know whether another page follows. The request's cap is checked and charged
-            // while the operation holds the request's lock, so that root fields sharing the context meet it in order.
+            // One more than the page, to know whether another page follows. The request's cap is reserved before the
+            // load and charged after it while the operation holds the request's lock, so that root fields running side
+            // by side cannot all load past it.
+            var take = size == int.MaxValue ? size : size + 1;
             IReadOnlyList<object> nodes = [];
             var result = await OperationGate.RunAsync(
                 state,
-                async () =>
+                () => LoadWithinCapAsync(state, entity, selection, options, take, async () =>
                 {
-                    state.EnsureEntitiesLeft(options.MaxEntitiesPerRequest);
                     var loaded = await entity.Set.ListAsync(
                         caller,
                         predicate,
@@ -82,16 +84,15 @@ internal static class ReadResolvers
                         ordered,
                         after,
                         selection,
-                        size == int.MaxValue ? size : size + 1,
+                        take,
                         context.RequestAborted).ConfigureAwait(false);
                     if (loaded.IsSuccess)
                     {
                         nodes = loaded.Value.Count > size ? [.. loaded.Value.Take(size)] : loaded.Value;
-                        CountEntities(state, entity, selection, nodes, options);
                     }
 
-                    return loaded;
-                },
+                    return (loaded, nodes);
+                }),
                 context.RequestAborted).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
@@ -132,6 +133,7 @@ internal static class ReadResolvers
         => context => ResolveAsync(context, logger, async state =>
         {
             var options = schema.Options;
+            state.EnterRootField(options.MaxRootFieldsPerRequest);
             var caller = state.Caller(context.Path);
             IReadOnlyList<(IGraphQLProperty, object?)> key =
                 [.. entity.Keys.Select(k => (k.Descriptor, context.ArgumentValue<object?>(k.FieldName)))];
@@ -141,8 +143,8 @@ internal static class ReadResolvers
 
     /// <summary>
     /// Finds one entity by key as one operation of the request, for a lookup field or a mutation payload's re-read,
-    /// counting what it loaded against <see cref="GraphQLOptions.MaxEntitiesPerField"/> and the request's
-    /// <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.
+    /// reserving one entity of the request's <see cref="GraphQLOptions.MaxEntitiesPerRequest"/> before the load and
+    /// counting what it loaded against <see cref="GraphQLOptions.MaxEntitiesPerField"/> and that cap after it.
     /// </summary>
     /// <param name="state">The request's state.</param>
     /// <param name="entity">The entity type.</param>
@@ -165,17 +167,12 @@ internal static class ReadResolvers
     {
         var result = await OperationGate.RunAsync(
             state,
-            async () =>
+            () => LoadWithinCapAsync(state, entity, selection, options, 1, async () =>
             {
-                state.EnsureEntitiesLeft(options.MaxEntitiesPerRequest);
                 var found = await entity.Set.FindAsync(caller, key, selection, context.RequestAborted).ConfigureAwait(false);
-                if (found is { IsSuccess: true, Value: { } item })
-                {
-                    CountEntities(state, entity, selection, [item], options);
-                }
-
-                return found;
-            },
+                IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
+                return (found, items);
+            }),
             context.RequestAborted).ConfigureAwait(false);
         return result.IsSuccess
             ? result.Value
@@ -258,16 +255,50 @@ internal static class ReadResolvers
     }
 
     /// <summary>
-    /// Counts the entities a root field loaded against the field's cap and then the request's, refusing the field when
-    /// either is exceeded.
+    /// Runs a field's load within the request's cap: reserves <paramref name="wanted"/> entities of it (or what is
+    /// left) before the load, refusing the field when nothing is left, and after a successful load charges what the
+    /// field answers, at every level, against the field's cap and the reservation, giving back what it did not use.
+    /// A failed or refused load gives the whole reservation back.
     /// </summary>
-    private static void CountEntities(
+    /// <typeparam name="TResult">The type of the load's result.</typeparam>
+    /// <param name="state">The request's state.</param>
+    /// <param name="entity">The field's entity type.</param>
+    /// <param name="selection">What the field loads of each entity.</param>
+    /// <param name="options">The schema's options.</param>
+    /// <param name="wanted">The entities to reserve: one more than a page, or one.</param>
+    /// <param name="load">Loads, giving the result and the entities the field answers (none when it failed).</param>
+    /// <returns>The load's result.</returns>
+    /// <exception cref="GraphQLBadRequestException">A cap was reached.</exception>
+    private static async Task<TResult> LoadWithinCapAsync<TResult>(
         GraphQLRequestState state,
         GraphQLSchemaModel.Entity entity,
         EntitySelection selection,
-        IEnumerable<object> items,
-        GraphQLOptions options)
-        => state.CountEntities(CheckEntityCount(entity, selection, items, options.MaxEntitiesPerField), options.MaxEntitiesPerRequest);
+        GraphQLOptions options,
+        int wanted,
+        Func<Task<(TResult Result, IReadOnlyList<object> Answered)>> load)
+    {
+        var reserved = state.Reserve(wanted, options.MaxEntitiesPerRequest);
+        var charged = false;
+        try
+        {
+            var (result, answered) = await load().ConfigureAwait(false);
+            if (answered.Count > 0)
+            {
+                var count = CheckEntityCount(entity, selection, answered, options.MaxEntitiesPerField);
+                state.Charge(reserved, count, options.MaxEntitiesPerRequest);
+                charged = true;
+            }
+
+            return result;
+        }
+        finally
+        {
+            if (!charged)
+            {
+                state.Release(reserved);
+            }
+        }
+    }
 
     private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
     {

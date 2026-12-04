@@ -1,9 +1,11 @@
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Runs every operation the adapter starts in a request: one after another when the request's operations share its
-/// database context (the request has an operation lock), side by side when a context factory gives each its own.
-/// Hot Chocolate runs root fields in parallel, so without this two root fields would use one context at once.
+/// Runs every operation the adapter starts in a request through the request's operation lock: one after another when
+/// the request's operations share its database context, at most <see cref="GraphQLOptions.MaxConcurrentOperations"/>
+/// side by side when a context factory gives each its own. Hot Chocolate runs root fields in parallel, so without this
+/// two root fields would use one context at once, and with a factory a request could open as many connections as it
+/// has fields.
 /// </summary>
 internal static class OperationGate
 {

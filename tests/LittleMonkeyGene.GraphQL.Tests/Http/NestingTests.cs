@@ -240,8 +240,10 @@ public abstract class NestingTests : HostScenarios
 
             if (ContextFactory)
             {
-                // The fields run side by side; whichever come first are answered, and the rest refused.
-                answered.Sum(f => sizes[f]).Should().BeInRange(3, 5);
+                // The fields run side by side and reserve before they load (a list one more than its page, or what is
+                // left): whichever reserve first are answered, the rest refused, and never more than the cap.
+                answered.Should().NotBeEmpty();
+                answered.Sum(f => sizes[f]).Should().BeInRange(1, 5);
                 refused.Should().HaveCountGreaterThanOrEqualTo(2);
             }
             else

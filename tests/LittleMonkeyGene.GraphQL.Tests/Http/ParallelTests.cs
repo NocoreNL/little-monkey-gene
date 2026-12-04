@@ -10,7 +10,7 @@ public sealed class ParallelTests
 {
     // A list and a lookup of products and a list of categories: three operations, each passing the overlap probe once.
     private const string ThreeRootFields =
-        "{ a: products { nodes { id name } } b: product(id: 1) { name } c: categories { nodes { id name } } operationLock }";
+        "{ a: products { nodes { id name } } b: product(id: 1) { name } c: categories { nodes { id name } } sharesContext }";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -29,7 +29,7 @@ public sealed class ParallelTests
             Nodes(response.Data, "a").Should().HaveCount(2);
             response.Data.GetProperty("b").GetProperty("name").GetString().Should().Be("Hammer");
             Nodes(response.Data, "c").Should().HaveCount(2);
-            response.Data.GetProperty("operationLock").GetBoolean().Should().BeTrue();
+            response.Data.GetProperty("sharesContext").GetBoolean().Should().BeTrue();
         }
 
         probe.Calls.Should().Be(60, "every root field ran one operation through the probe");
@@ -37,7 +37,7 @@ public sealed class ParallelTests
     }
 
     [Fact]
-    public async Task With_a_context_factory_operations_take_no_lock_and_share_the_hook_instance()
+    public async Task With_a_context_factory_operations_get_their_own_context_and_share_the_hook_instance()
     {
         var probe = new OverlapProbe();
         await using var host = await StartAsync(probe, factory: true);
@@ -51,17 +51,105 @@ public sealed class ParallelTests
             Nodes(response.Data, "a").Should().HaveCount(2);
             response.Data.GetProperty("b").GetProperty("name").GetString().Should().Be("Hammer");
             Nodes(response.Data, "c").Should().HaveCount(2);
-            response.Data.GetProperty("operationLock").GetBoolean().Should().BeFalse("each operation gets its own context");
+            response.Data.GetProperty("sharesContext").GetBoolean().Should().BeFalse("each operation gets its own context");
         }
 
         probe.Calls.Should().Be(30, "every root field ran through the same singleton hook");
     }
 
-    private static Task<GraphQLTestHost> StartAsync(OverlapProbe probe, bool factory)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Aliased_root_fields_load_only_what_fits_the_request_cap(bool factory)
+    {
+        var probe = new OverlapProbe();
+
+        // Each alias reserves two (one more than its page of one) and answers one; four fit the request.
+        await using var host = await StartAsync(probe, factory, o =>
+        {
+            o.PageSize = 1;
+            o.MaxEntitiesPerField = 4;
+            o.MaxEntitiesPerRequest = 4;
+        });
+        var aliases = Enumerable.Range(0, 10).Select(i => "p" + i).ToList();
+        var query = "{ " + string.Join(" ", aliases.Select(a => a + ": products(first: 1) { nodes { id } }")) + " }";
+
+        for (var request = 0; request < 2; request++)
+        {
+            var calls = probe.Calls;
+            var response = await host.Client(tenant: "1").QueryAsync(query, cancellationToken: Ct);
+
+            var answered = aliases.Where(a => response.Data.GetProperty(a).ValueKind == System.Text.Json.JsonValueKind.Object).ToList();
+            response.ErrorCodes.Should().AllBe("INVALID_ARGUMENT");
+            response.ErrorList.Should().HaveCount(aliases.Count - answered.Count);
+            answered.Should().NotBeEmpty().And.HaveCountLessThanOrEqualTo(4);
+            answered.Should().AllSatisfy(a => Nodes(response.Data, a).Should().ContainSingle());
+
+            // The authorizer runs once per operation that loads: every load is an answered field, so nothing was
+            // loaded and then thrown away, and the refused fields never reached the database.
+            (probe.Calls - calls).Should().Be(answered.Count, $"request {request} loads only the fields that fit");
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task With_a_context_factory_at_most_MaxConcurrentOperations_run_at_once(int max)
+    {
+        var probe = new OverlapProbe();
+        await using var host = await StartAsync(probe, factory: true, o => o.MaxConcurrentOperations = max);
+        var query = "{ " + string.Join(" ", Enumerable.Range(0, 10).Select(i => $"p{i}: products {{ nodes {{ id }} }}")) + " }";
+
+        var response = await host.Client(tenant: "1").QueryAsync(query, cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        probe.Calls.Should().Be(10);
+        probe.MaxInside.Should().BeInRange(1, max, "the request's operations wait for one of its slots");
+    }
+
+    [Fact]
+    public async Task The_default_bounds_operations_with_a_context_factory_to_four()
+    {
+        new GraphQLOptions().MaxConcurrentOperations.Should().Be(4);
+        var probe = new OverlapProbe();
+        await using var host = await StartAsync(probe, factory: true);
+        var query = "{ " + string.Join(" ", Enumerable.Range(0, 12).Select(i => $"p{i}: products {{ nodes {{ id }} }}")) + " }";
+
+        var response = await host.Client(tenant: "1").QueryAsync(query, cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        probe.Calls.Should().Be(12);
+        probe.MaxInside.Should().BeInRange(2, 4, "the fields run side by side, four at most");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Root_fields_over_the_limit_are_refused_before_any_work(bool factory)
+    {
+        var probe = new OverlapProbe();
+        await using var host = await StartAsync(probe, factory, o => o.MaxRootFieldsPerRequest = 3);
+        var aliases = new[] { "a", "b", "c", "d", "e" };
+        var query = "{ a: products { nodes { id } } b: product(id: 1) { name } c: categories { nodes { id } } "
+            + "d: products { nodes { id } } e: product(id: 1) { name } sharesContext }";
+
+        var response = await host.Client(tenant: "1").QueryAsync(query, cancellationToken: Ct);
+
+        var refused = aliases.Where(a => response.Data.GetProperty(a).ValueKind == System.Text.Json.JsonValueKind.Null).ToList();
+        refused.Should().HaveCount(2);
+        response.ErrorCodes.Should().Equal("INVALID_ARGUMENT", "INVALID_ARGUMENT");
+        response.ErrorList.Should().AllSatisfy(e => e.GetProperty("message").GetString().Should().Contain("more than 3 root fields"));
+        probe.Calls.Should().Be(3, "the refused fields ran no operation");
+        response.Data.GetProperty("sharesContext").GetBoolean().Should().Be(!factory, "the host's own fields do not count");
+    }
+
+    private static Task<GraphQLTestHost> StartAsync(OverlapProbe probe, bool factory, Action<GraphQLOptions>? options = null)
         => GraphQLTestHost.StartAsync(
             categories: c => c.Authorize<OverlapAuthorizer>(),
             products: p => p.Authorize<OverlapAuthorizer>(),
             services: s => s.AddSingleton(probe).AddSingleton<OverlapAuthorizer>(),
+            options: options,
             schema: s => s.AddTypeExtension<LockField>(),
             factory: factory);
 
@@ -119,16 +207,16 @@ public sealed class ParallelTests
     }
 
     /// <summary>
-    /// A host field that tells whether the request's operations take the lock.
+    /// A host field that tells whether the request's operations share its context.
     /// </summary>
     [ExtendObjectType("Query")]
     public sealed class LockField
     {
         /// <summary>
-        /// Tells whether the request has an operation lock.
+        /// Tells whether the operations of the request share its context.
         /// </summary>
         /// <param name="context">The resolver context.</param>
         /// <returns>Whether the operations of the request run one after another.</returns>
-        public bool OperationLock(IResolverContext context) => GraphQLRequestState.Get(context).OperationLock is not null;
+        public bool SharesContext(IResolverContext context) => GraphQLRequestState.Get(context).SharesContext;
     }
 }

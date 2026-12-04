@@ -71,7 +71,7 @@ public sealed class AutofacTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task GraphQL_operations_take_the_lock_only_without_a_context_factory_under_Autofac(bool contextFactory)
+    public async Task GraphQL_operations_share_the_context_only_without_a_context_factory_under_Autofac(bool contextFactory)
     {
         await using var host = await GraphQLTestHost.StartAsync(
             schema: s => s.AddTypeExtension<ParallelTests.LockField>(),
@@ -79,19 +79,19 @@ public sealed class AutofacTests
             container: TestContainer.Autofac);
 
         var response = await host.Client().QueryAsync(
-            "{ a: products { nodes { id } } b: categories { nodes { id } } operationLock }",
+            "{ a: products { nodes { id } } b: categories { nodes { id } } sharesContext }",
             cancellationToken: Ct);
 
         response.ErrorList.Should().BeEmpty();
         response.Data.GetProperty("a").GetProperty("nodes").GetArrayLength().Should().Be(2);
         response.Data.GetProperty("b").GetProperty("nodes").GetArrayLength().Should().Be(2);
-        response.Data.GetProperty("operationLock").GetBoolean().Should().Be(!contextFactory);
+        response.Data.GetProperty("sharesContext").GetBoolean().Should().Be(!contextFactory);
     }
 }
 
 /// <summary>
 /// <see cref="ReadTests"/> under Autofac, with the plain context registration: a request's operations share its
-/// context and take the lock.
+/// context and run one at a time.
 /// </summary>
 public sealed class AutofacReadTests : ReadTests
 {

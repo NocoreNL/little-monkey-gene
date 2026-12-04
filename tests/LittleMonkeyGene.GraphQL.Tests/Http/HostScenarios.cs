@@ -33,7 +33,7 @@ public abstract class HostScenarios
 
     /// <summary>
     /// Gets a value indicating whether the hosts register an <c>IDbContextFactory</c> beside the context, so that
-    /// every operation gets its own context and takes no lock.
+    /// every operation gets its own context and up to <c>MaxConcurrentOperations</c> of them run at once.
     /// </summary>
     protected virtual bool ContextFactory => false;
 

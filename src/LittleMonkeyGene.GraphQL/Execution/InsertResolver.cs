@@ -42,6 +42,8 @@ internal static class InsertResolver
         where TContext : DbContext
         => context => ReadResolvers.ResolveAsync(context, logger, async state =>
         {
+            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
+
             // The payload's selection is checked now, so that a selection too deep is refused before anything is
             // written; its re-read builds the same selection again.
             var payload = (ObjectType)context.Selection.Type.NamedType();

@@ -362,6 +362,8 @@ public sealed class SchemaModelTests
         options.PageSize.Should().Be(100);
         options.MaxEntitiesPerField.Should().Be(10_000);
         options.MaxEntitiesPerRequest.Should().Be(50_000);
+        options.MaxRootFieldsPerRequest.Should().Be(32);
+        options.MaxConcurrentOperations.Should().Be(4);
         options.AssumedNestedListSize.Should().Be(50);
         options.MaxFilterDepth.Should().Be(32);
         options.MaxFilterNodes.Should().Be(200);
@@ -375,6 +377,8 @@ public sealed class SchemaModelTests
     [InlineData(nameof(GraphQLOptions.PageSize))]
     [InlineData(nameof(GraphQLOptions.MaxEntitiesPerField))]
     [InlineData(nameof(GraphQLOptions.MaxEntitiesPerRequest))]
+    [InlineData(nameof(GraphQLOptions.MaxRootFieldsPerRequest))]
+    [InlineData(nameof(GraphQLOptions.MaxConcurrentOperations))]
     [InlineData(nameof(GraphQLOptions.AssumedNestedListSize))]
     [InlineData(nameof(GraphQLOptions.MaxFilterDepth))]
     [InlineData(nameof(GraphQLOptions.MaxFilterNodes))]
@@ -388,6 +392,8 @@ public sealed class SchemaModelTests
             case nameof(GraphQLOptions.PageSize): options.PageSize = 0; break;
             case nameof(GraphQLOptions.MaxEntitiesPerField): options.MaxEntitiesPerField = -1; break;
             case nameof(GraphQLOptions.MaxEntitiesPerRequest): options.MaxEntitiesPerRequest = 0; break;
+            case nameof(GraphQLOptions.MaxRootFieldsPerRequest): options.MaxRootFieldsPerRequest = 0; break;
+            case nameof(GraphQLOptions.MaxConcurrentOperations): options.MaxConcurrentOperations = 0; break;
             case nameof(GraphQLOptions.AssumedNestedListSize): options.AssumedNestedListSize = 0; break;
             case nameof(GraphQLOptions.MaxFilterDepth): options.MaxFilterDepth = 0; break;
             case nameof(GraphQLOptions.MaxFilterNodes): options.MaxFilterNodes = 0; break;
