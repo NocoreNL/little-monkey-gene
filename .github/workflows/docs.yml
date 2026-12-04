@@ -44,7 +44,9 @@ jobs:
 
       # The documentation project reads the built assemblies and their XML documentation.
       - name: Build the library
-        run: dotnet build src/LittleMonkeyGene.Core -c Release
+        run: |
+          dotnet build src/LittleMonkeyGene.Core -c Release
+          dotnet build src/LittleMonkeyGene.OData -c Release
 
       - name: Generate the API reference
         run: dotnet build docs/api/LittleMonkeyGene.Docs.docsproj -c Release

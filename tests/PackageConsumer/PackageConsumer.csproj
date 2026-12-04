@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Installs the packed LittleMonkeyGene.Core from artifacts/unsigned, the way an application does.
+    Installs the packed LittleMonkeyGene.OData (and the Core generator it brings) from artifacts/unsigned, the way an application does.
     It compiles only when the generator inside the package runs. Not part of the solution.
     Run with: dotnet run, project tests/PackageConsumer, property LittleMonkeyGeneVersion=<version> (see ci.yml).
   -->
@@ -12,8 +12,7 @@
     <RestorePackagesPath>$(MSBuildProjectDirectory)/obj/packages</RestorePackagesPath>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="LittleMonkeyGene.Core" VersionOverride="$(LittleMonkeyGeneVersion)" />
+    <PackageReference Include="LittleMonkeyGene.OData" VersionOverride="$(LittleMonkeyGeneVersion)" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 </Project>

@@ -125,7 +125,9 @@ jobs:
         run: build/check-release-tag.test.sh
 
       - name: Check package layout
-        run: build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${{ steps.version.outputs.version }}.nupkg"
+        run: |
+          build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${{ steps.version.outputs.version }}.nupkg" core
+          build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.OData.${{ steps.version.outputs.version }}.nupkg" odata
 
       - name: Install the package in a consumer project
         run: dotnet run --project tests/PackageConsumer -c Release -p:LittleMonkeyGeneVersion="${{ steps.version.outputs.version }}"

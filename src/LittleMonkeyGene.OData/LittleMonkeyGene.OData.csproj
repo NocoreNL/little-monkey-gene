@@ -14,7 +14,8 @@
     <PackageReference Include="Microsoft.OData.Edm" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+    <!-- PrivateAssets="none": a consumer of this package gets the Core generator (AddXApi) too. -->
+    <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" PrivateAssets="none" />
     <!-- Builds the generator first; it is not referenced, it is packed as an analyzer (see AddGeneratorToPackage). -->
     <ProjectReference Include="..\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
