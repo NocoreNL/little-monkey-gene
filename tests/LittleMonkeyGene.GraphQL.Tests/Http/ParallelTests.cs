@@ -121,6 +121,75 @@ public sealed class ParallelTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fields_refused_by_their_own_cap_still_drain_the_request_cap(bool factory)
+    {
+        var probe = new OverlapProbe();
+
+        // One operation at a time with a factory too, so that the fields reserve in order.
+        await using var host = await StartAsync(probe, factory, o =>
+        {
+            o.PageSize = 2;
+            o.MaxEntitiesPerField = 2;
+            o.MaxEntitiesPerRequest = 10;
+            o.MaxConcurrentOperations = 1;
+        });
+
+        // Each alias loads the hammer and the saw with their three stock levels: five entities, over the field's cap
+        // of two. The first two are charged five each and refused by the field's cap; that drains the request's ten,
+        // so the other four are refused before they load.
+        var aliases = Enumerable.Range(0, 6).Select(i => "p" + i).ToList();
+        var query = "{ " + string.Join(" ", aliases.Select(a => a + ": products { nodes { name stockLevels { quantity } } }")) + " }";
+
+        var response = await host.Client(tenant: "1").QueryAsync(query, cancellationToken: Ct);
+
+        response.ErrorCodes.Should().HaveCount(6).And.AllBe("INVALID_ARGUMENT");
+        var messages = response.ErrorList.Select(e => e.GetProperty("message").GetString()!).ToList();
+        messages.Count(m => m.Contains("most one root field", StringComparison.Ordinal)).Should().Be(2);
+        messages.Count(m => m.Contains("most one request", StringComparison.Ordinal)).Should().Be(4);
+        probe.Calls.Should().Be(2, "the fields refused by their own cap were charged what they loaded");
+    }
+
+    [Fact]
+    public async Task With_real_parallelism_loads_stay_within_the_documented_bound()
+    {
+        const int Concurrent = 4;
+        const int RequestCap = 10;
+        var probe = new OverlapProbe();
+        await using var host = await StartAsync(probe, factory: true, o =>
+        {
+            o.PageSize = 5;
+            o.MaxEntitiesPerField = 5;
+            o.MaxEntitiesPerRequest = RequestCap;
+            o.MaxConcurrentOperations = Concurrent;
+        });
+
+        // Each alias reserves two (a page of one and its look-ahead row) and loads five: the hammer with its two stock
+        // levels and the saw with its one. At most two such loads fit the request's cap.
+        const int PerField = 5;
+        var aliases = Enumerable.Range(0, 12).Select(i => "p" + i).ToList();
+        var query = "{ " + string.Join(" ", aliases.Select(a => a + ": products(first: 1) { nodes { stockLevels { quantity } } }")) + " }";
+
+        for (var request = 0; request < 8; request++)
+        {
+            var calls = probe.Calls;
+            var response = await host.Client(tenant: "1").QueryAsync(query, cancellationToken: Ct);
+
+            var loads = probe.Calls - calls;
+            var answered = aliases.Count(a => response.Data.GetProperty(a).ValueKind == System.Text.Json.JsonValueKind.Object);
+            response.ErrorCodes.Should().AllBe("INVALID_ARGUMENT");
+            response.ErrorList.Should().HaveCount(aliases.Count - answered);
+            (answered * PerField).Should().BeLessThanOrEqualTo(RequestCap, $"request {request} answers within the cap");
+            loads.Should().BeLessThanOrEqualTo((RequestCap / PerField) + Concurrent, $"request {request}: the fields that fit, plus the ones loading side by side when the cap ran out");
+            loads.Should().BeGreaterThanOrEqualTo(answered);
+            probe.MaxInside.Should().BeLessThanOrEqualTo(Concurrent);
+        }
+
+        probe.MaxInside.Should().BeGreaterThan(1, "the fields really ran side by side");
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(4)]

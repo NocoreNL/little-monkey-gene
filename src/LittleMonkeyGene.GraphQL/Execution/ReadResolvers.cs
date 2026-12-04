@@ -258,12 +258,12 @@ internal static class ReadResolvers
 
     /// <summary>
     /// Runs a field's load within the request's cap: reserves <paramref name="wanted"/> entities of it (or what is
-    /// left) before the load, refusing the field when nothing is left. After a successful load it checks what the
-    /// field answers, at every level, against the field's cap, and charges what the field loaded (the answered
-    /// entities and the look-ahead row of a page with its nested entities) against the reservation, giving back what
-    /// it did not use. A field whose load does not fit what is left of the request's cap exhausts it, so that every
-    /// later root field of the request is refused before it loads. A failed load, or one refused by the field's cap,
-    /// gives the whole reservation back.
+    /// left) before the load, refusing the field when nothing is left. After a successful load it charges everything
+    /// the field loaded (the answered entities and the look-ahead row of a page, with their nested entities) against
+    /// the reservation, giving back what it did not use, and only then checks what the field answers against the
+    /// field's cap: a field refused by its own cap is charged what it loaded all the same. A field whose load does not
+    /// fit what is left of the request's cap exhausts it, so that every later root field of the request is refused
+    /// before it loads. Only a failed load (a problem, or an exception before the charge) gives the reservation back.
     /// </summary>
     /// <typeparam name="TResult">The type of the load's result.</typeparam>
     /// <param name="state">The request's state.</param>
@@ -292,14 +292,19 @@ internal static class ReadResolvers
             var (result, answered, extra) = await load().ConfigureAwait(false);
             if (answered.Count + extra.Count > 0)
             {
-                // The field's cap applies to what it answers; the request's to everything it loaded.
-                var count = CheckEntityCount(entity, selection, answered, options.MaxEntitiesPerField)
-                    + CheckEntityCount(entity, selection, extra, int.MaxValue);
+                // Everything the field loaded counts against the request's cap, even when the field is then refused by
+                // its own cap, which applies to what it answers.
+                var answeredCount = CheckEntityCount(entity, selection, answered, int.MaxValue);
+                var count = answeredCount + CheckEntityCount(entity, selection, extra, int.MaxValue);
 
                 // Charge settles the reservation, or, when the load does not fit, exhausts the request's cap: either
                 // way the reservation is used up and is not given back.
                 charged = true;
                 state.Charge(reserved, count, options.MaxEntitiesPerRequest);
+                if (answeredCount > options.MaxEntitiesPerField)
+                {
+                    throw FieldCapExceeded(options.MaxEntitiesPerField);
+                }
             }
 
             return result;
@@ -313,14 +318,16 @@ internal static class ReadResolvers
         }
     }
 
+    private static GraphQLBadRequestException FieldCapExceeded(int max)
+        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");
+
     private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
     {
         foreach (var item in items)
         {
             if (++count > max)
             {
-                throw new GraphQLBadRequestException(
-                    $"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");
+                throw FieldCapExceeded(max);
             }
 
             foreach (var selected in selection.Navigations)

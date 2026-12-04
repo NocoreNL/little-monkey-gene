@@ -22,8 +22,9 @@ public sealed class GraphQLOptions
     /// <summary>
     /// Gets or sets the most entities one root field may answer, nested lists included. The cap applies to the
     /// response after the load: the field's entities are loaded first, then counted, and a field that loaded more is
-    /// answered with <c>INVALID_ARGUMENT</c> instead of a truncated graph. Nested lists are not paged, so this is what
-    /// bounds them in the response; it does not bound what the database reads. The default is 10 000.
+    /// answered with <c>INVALID_ARGUMENT</c> instead of a truncated graph. What a refused field loaded still counts
+    /// against <see cref="MaxEntitiesPerRequest"/>. Nested lists are not paged, so this is what bounds them in the
+    /// response; it does not bound what the database reads. The default is 10 000.
     /// </summary>
     public int MaxEntitiesPerField { get; set; } = 10_000;
 
@@ -36,12 +37,13 @@ public sealed class GraphQLOptions
     /// Before a field loads it reserves part of the budget: a root list field one more than its page (or what is left,
     /// when less is left), a lookup and a mutation payload's re-read one. A field is refused with
     /// <c>INVALID_ARGUMENT</c> before it loads when nothing is left. After the load the field is charged everything it
-    /// loaded, its nested lists and the look-ahead row of a page included, and gives back the rest of its reservation.
+    /// loaded, its nested lists and the look-ahead row of a page included, and gives back the rest of its reservation;
+    /// a field refused by <see cref="MaxEntitiesPerField"/> is charged what it loaded all the same.
     /// </para>
     /// <para>
     /// What this bounds: the top level of every field is reserved before it loads, but nested lists are only counted
-    /// after it. One field may therefore load past the budget (up to <see cref="MaxEntitiesPerField"/> and the look-ahead
-    /// row's nested entities); it is then refused (a mutation payload's entity is null, the mutation field is not), the
+    /// after it. One field may therefore load past the budget (its whole load, which nested lists can make larger than
+    /// <see cref="MaxEntitiesPerField"/>); it is then refused (a mutation payload's entity is null, the mutation field is not), the
     /// budget counts as used up, and every later root field of the request is refused before it loads. So a request
     /// loads at most this many entities plus what one field loads; with a context factory, the fields already loading
     /// side by side at that moment may each overrun the same way, so at most this many plus
