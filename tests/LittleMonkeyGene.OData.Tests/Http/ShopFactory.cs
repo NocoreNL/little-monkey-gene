@@ -23,8 +23,12 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
     /// <summary>
     /// Starts the sample on a new seeded database.
     /// </summary>
+    /// <param name="bulkProducts">
+    /// How many more products to give tenant 1: the first 200 are named <c>Bulk001</c> onwards and cost 1, the rest are
+    /// named <c>Spare</c> and cost 2. With 248, tenant 1 sees exactly 250 products.
+    /// </param>
     /// <returns>The factory.</returns>
-    public static async Task<ShopFactory> StartAsync()
+    public static async Task<ShopFactory> StartAsync(int bulkProducts = 0)
     {
         var factory = new ShopFactory();
         await factory._keepAlive.OpenAsync();
@@ -32,6 +36,7 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
         await context.Database.EnsureCreatedAsync();
         Seed(context);
+        SeedBulk(context, bulkProducts);
         await context.SaveChangesAsync();
         return factory;
     }
@@ -84,5 +89,22 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
         context.StockLevels.AddRange(
             new StockLevel { ProductId = 1, Warehouse = "North", Quantity = 5 },
             new StockLevel { ProductId = 1, Warehouse = "South", Quantity = 0 });
+    }
+
+    private static void SeedBulk(ShopContext context, int count)
+    {
+        var tools = context.Categories.Local.Single(c => c.Id == 1);
+        for (var i = 1; i <= count; i++)
+        {
+            var bulk = i <= 200;
+            context.Products.Add(new Product
+            {
+                Id = 100 + i,
+                Name = bulk ? $"Bulk{i:D3}" : $"Spare{i:D3}",
+                Price = bulk ? 1.0 : 2.0,
+                TenantId = 1,
+                Category = tools,
+            });
+        }
     }
 }

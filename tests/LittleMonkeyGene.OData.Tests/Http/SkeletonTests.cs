@@ -146,9 +146,8 @@ public sealed class SkeletonTests
     }
 
     [Theory]
-    [InlineData("GET", "/odata/Products/$count")]
     [InlineData("POST", "/odata/Products")]
-    public async Task Counting_and_inserting_are_refused_until_their_handlers_arrive(string method, string url)
+    public async Task Inserting_is_refused_until_its_handler_arrives(string method, string url)
     {
         await using var host = await ODataTestHost.StartAsync();
 

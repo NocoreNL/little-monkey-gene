@@ -20,6 +20,8 @@ internal static class ResourceWriter
     /// <param name="set">The entity set the entities belong to.</param>
     /// <param name="properties">The properties to write: the selected ones and the key.</param>
     /// <param name="items">The entities.</param>
+    /// <param name="count">The total number of entities for <c>@odata.count</c>, or <see langword="null"/> to leave it out.</param>
+    /// <param name="nextLink">The link to the next page, or <see langword="null"/> when this is the last.</param>
     /// <returns>A task that completes when the feed is written.</returns>
     internal static async Task WriteFeedAsync<T>(
         HttpContext http,
@@ -27,7 +29,9 @@ internal static class ResourceWriter
         ODataUri uri,
         IEdmEntitySetBase set,
         IReadOnlyList<ODataProperty<T>> properties,
-        IReadOnlyList<T> items)
+        IReadOnlyList<T> items,
+        long? count = null,
+        Uri? nextLink = null)
         where T : class
     {
         http.Response.StatusCode = StatusCodes.Status200OK;
@@ -35,7 +39,7 @@ internal static class ResourceWriter
         await using (messageWriter.ConfigureAwait(false))
         {
             var writer = await messageWriter.CreateODataResourceSetWriterAsync(set, set.EntityType).ConfigureAwait(false);
-            await writer.WriteStartAsync(new ODataResourceSet()).ConfigureAwait(false);
+            await writer.WriteStartAsync(new ODataResourceSet { Count = count, NextPageLink = nextLink }).ConfigureAwait(false);
             foreach (var item in items)
             {
                 await writer.WriteStartAsync(Resource(item, properties)).ConfigureAwait(false);

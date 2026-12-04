@@ -162,10 +162,8 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
-    // Counting and inserting arrive in later tasks. Until then each refuses with 400, after running the caller
-    // context classes in an empty operation so that the caller is checked as it will be when the operation is real.
-    private static Task CountAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Counting");
-
+    // Inserting arrives in a later task. Until then it refuses with 400, after running the caller context classes
+    // in an empty operation so that the caller is checked as it will be when the operation is real.
     private static Task InsertAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Inserting");
 
     private static async Task NotSupportedYetAsync(ODataRequest<TContext> request, string what)
@@ -212,11 +210,8 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options);
         switch (path.LastSegment)
         {
-            case EntitySetSegment or KeySegment or NavigationPropertySegment:
+            case EntitySetSegment or KeySegment or NavigationPropertySegment or CountSegment:
                 await ReadHandler.ReadAsync(request).ConfigureAwait(false);
-                break;
-            case CountSegment:
-                await CountAsync(request).ConfigureAwait(false);
                 break;
             default:
                 throw Unsupported(path.LastSegment);
