@@ -259,6 +259,51 @@ public abstract class NestingTests : HostScenarios
         }
     }
 
+    [Theory]
+    [InlineData("products { nodes { name stockLevels { quantity } } }", "products")]
+    [InlineData("products { nodes { name } } p2: product(id: 1) { stockLevels { warehouse } }", "p2")]
+    [InlineData("products(where: { stockLevels: { some: { quantity: { gt: 0 } } } }) { nodes { name } }", "products")]
+    [InlineData("products(where: { stockLevels: { none: { quantity: { gt: 0 } } } }) { nodes { name } }", "products")]
+    public async Task A_denied_type_reached_through_nesting_or_where_nulls_the_root_field_and_spares_its_siblings(string fields, string denied)
+    {
+        await using var host = await StartHostAsync(
+            stockLevels: s => s.Authorize<DenyStockLevels>(),
+            services: s => s.AddScoped<DenyStockLevels>());
+
+        var response = await host.Client(tenant: "1").QueryAsync(
+            "{ " + fields + " sibling: categories { nodes { name } } }",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("AUTH_NOT_AUTHORIZED");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("Stock levels are denied by the test.");
+        response.ErrorList[0].GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal(denied);
+        response.Data.GetProperty(denied).ValueKind.Should().Be(JsonValueKind.Null);
+        Nodes(response.Data, "sibling").Select(n => n.GetProperty("name").GetString()).Should().Equal("Tools", "Garden");
+        if (denied == "p2")
+        {
+            // The list beside the lookup does not reach stock levels and keeps its data.
+            Nodes(response.Data, "products").Should().HaveCount(2);
+        }
+    }
+
+    [Theory]
+    [InlineData("categories { nodes { name products { name } } }")]
+    [InlineData("""categories(where: { products: { some: { name: { eq: "Hammer" } } } }) { nodes { name } }""")]
+    public async Task An_anonymous_caller_reaching_products_through_nesting_or_where_gets_AUTH_NOT_AUTHENTICATED(string field)
+    {
+        await using var shop = await StartShopAsync();
+
+        var response = await shop.Client(user: null, tenant: "1").QueryAsync(
+            "{ " + field + " sibling: categories { nodes { name } } }",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("AUTH_NOT_AUTHENTICATED");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("Sign in to work with products.");
+        response.ErrorList[0].GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal("categories");
+        response.Data.GetProperty("categories").ValueKind.Should().Be(JsonValueKind.Null);
+        Nodes(response.Data, "sibling").Select(n => n.GetProperty("name").GetString()).Should().Equal("Tools", "Garden");
+    }
+
     [Fact]
     public async Task Nested_lists_and_connections_carry_list_sizes_for_cost_analysis()
     {
@@ -270,6 +315,15 @@ public abstract class NestingTests : HostScenarios
         flat.Should().Contain("stockLevels: [StockLevel!]! @listSize(assumedSize: 7)");
         flat.Should().Contain(
             """after: String ): ProductsConnection @listSize( slicingArguments: ["first"] slicingArgumentDefaultValue: 100 sizedFields: ["edges", "nodes"] requireOneSlicingArgument: false )""");
+    }
+
+    /// <summary>
+    /// Denies every read of stock levels.
+    /// </summary>
+    public sealed class DenyStockLevels : IAuthorize<StockLevel>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context)
+            => HookResult.Reject(ProblemKind.Forbidden, "Stock levels are denied by the test.");
     }
 
     /// <summary>
