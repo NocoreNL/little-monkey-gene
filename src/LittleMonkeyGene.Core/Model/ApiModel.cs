@@ -50,4 +50,33 @@ public sealed class ApiModel
 
     internal NavigationBinding? FindNavigation(Type parentType, string name)
         => _navigations.GetValueOrDefault((parentType, name));
+
+    /// <summary>
+    /// Refuses an item to be inserted as <paramref name="declared"/> when its runtime type, or a type between the two,
+    /// has an entity registration of its own: the insert would run only the hooks of <paramref name="declared"/>.
+    /// The hooks of a type are chosen by its static type, and the runtime type cannot be turned into one without
+    /// generic instantiation at run time, so the caller must insert the item as its own type.
+    /// </summary>
+    /// <param name="declared">The entity type the item is inserted as.</param>
+    /// <param name="item">The item.</param>
+    /// <exception cref="ArgumentException">A more derived type of the item has an entity registration.</exception>
+    internal void RequireInsertedAsOwnType(Type declared, object item)
+    {
+        if (!declared.IsInstanceOfType(item))
+        {
+            // Not a declared item at all; the insert reports that as a problem of its own.
+            return;
+        }
+
+        for (var type = item.GetType(); type is not null && type != declared; type = type.BaseType)
+        {
+            if (_byType.ContainsKey(type))
+            {
+                throw new ArgumentException(
+                    $"The item is a {item.GetType().Name}, and {type.Name} has an entity registration and hooks of its own; "
+                    + $"insert it as {type.Name}, not as {declared.Name}.",
+                    nameof(item));
+            }
+        }
+    }
 }

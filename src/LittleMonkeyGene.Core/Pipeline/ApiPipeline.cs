@@ -78,6 +78,13 @@ public sealed class ApiPipeline(ApiModel model, ILogger<ApiPipeline>? logger = n
     /// <param name="scope">The services, database context and caller of this operation.</param>
     /// <param name="cancellationToken">Signals cancellation of the request.</param>
     /// <returns>The inserted entity, or the problem that stopped the insert.</returns>
+    /// <exception cref="ArgumentException">
+    /// The item's runtime type, or a type between it and the set's entity type, has an entity registration of its own,
+    /// whose hooks the insert would skip.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The database context has pending changes, which the insert would save without their hooks.
+    /// </exception>
     public Task<WriteResult> InsertAsync(
         string entitySet,
         object item,
@@ -88,11 +95,15 @@ public sealed class ApiPipeline(ApiModel model, ILogger<ApiPipeline>? logger = n
         ArgumentNullException.ThrowIfNull(scope);
 
         var binding = model.FindEntity(entitySet);
-        return binding is null
-            ? Task.FromResult(new WriteResult(
+        if (binding is null)
+        {
+            return Task.FromResult(new WriteResult(
                 new Problem(ProblemKind.NotFound, $"There is no entity set named '{entitySet}'."),
-                null))
-            : binding.InsertAsync(item, scope, logger, cancellationToken);
+                null));
+        }
+
+        model.RequireInsertedAsOwnType(binding.EntityType, item);
+        return binding.InsertAsync(item, scope, logger, cancellationToken);
     }
 
     private static ReadResult Stopped(ProblemKind kind, string message) => new(new Problem(kind, message), []);
