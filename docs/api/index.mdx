@@ -8,3 +8,9 @@ Little Monkey Gene generates OData and GraphQL APIs from an Entity Framework Cor
 **Status:** pre-release. The API will change.
 
 Install it with `dotnet add package LittleMonkeyGene.Core --prerelease`. The source is on [GitHub](https://github.com/NocoreNL/little-monkey-gene).
+
+## Known issues
+
+<Warning>
+The GraphQL adapter builds on Hot Chocolate's `HotChocolate.AspNetCore`, which depends on `ChilliCream.Nitro.App` (the Nitro GraphQL IDE). That package is not MIT but source-available under the [ChilliCream License 1.0](https://chillicream.com/licensing/chillicream-license), adds about 17 MB to the output and pulls in `Yarp.ReverseProxy`. The IDE can be switched off, but the package is still referenced. Hot Chocolate plans to make Nitro optional in version 17 ([issue #9687](https://github.com/ChilliCream/graphql-platform/issues/9687)); we will move to it when it ships. The core package and the OData adapter are not affected.
+</Warning>

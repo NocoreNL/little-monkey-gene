@@ -41,6 +41,18 @@ reportgenerator "-reports:TestResults/*.xml" -targetdir:TestResults/CoverageRepo
 
 Read only the top-level `TestResults/*.xml`: the folders below it hold copies of the same coverage.
 
+## Known issues
+
+### The GraphQL adapter pulls in a non-MIT package
+
+The GraphQL adapter (`LittleMonkeyGene.GraphQL`) builds on Hot Chocolate's `HotChocolate.AspNetCore`, which is needed for HTTP, WebSockets and subscriptions. That package depends on `ChilliCream.Nitro.App`, the middleware that serves ChilliCream's Nitro GraphQL IDE, so every application that uses the adapter gets it too:
+
+- `ChilliCream.Nitro.App` is not MIT. It is under the source-available [ChilliCream License 1.0](https://chillicream.com/licensing/chillicream-license). Check it against your licence policy.
+- It adds about 17 MB to the output and pulls in `Yarp.ReverseProxy`.
+- The IDE can be switched off, but the package is still referenced.
+
+Hot Chocolate plans to make Nitro optional in version 17 ([ChilliCream/graphql-platform#9687](https://github.com/ChilliCream/graphql-platform/issues/9687)). We will move to it when it ships. The OData adapter and the core package are not affected.
+
 ## Releases
 
 Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`.
