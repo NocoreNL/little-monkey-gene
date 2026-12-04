@@ -14,6 +14,9 @@ public class AnalyzerTests
 
     private const string Terminal = "api.For(user).Query<Product>().ToListAsync()";
 
+    private const string BaseContext = "public record Base(int Id); public sealed record Derived(int Id) : Base(Id); "
+        + "public sealed class TenantContext : ICallerContext<Base> { public ValueTask Apply(Base value, System.Threading.CancellationToken cancellationToken) => default; }";
+
     [Fact]
     public async Task Clean_shop_has_no_diagnostics()
     {
@@ -76,6 +79,28 @@ public class AnalyzerTests
     public async Task LMG003_empty_scope()
     {
         var diagnostics = await Analyze(Model, Scoped(string.Empty));
+
+        diagnostics.Should().Equal(["LMG003:S"]);
+    }
+
+    [Theory]
+    [InlineData("Shared.Configure(scope);")]
+    [InlineData("scope.Standard();")]
+    [InlineData("var copy = scope; copy.AtRoot();")]
+    [InlineData("System.Action run = () => Shared.Configure(scope); run();")]
+    public async Task LMG003_silent_when_the_scope_is_built_elsewhere(string body)
+    {
+        const string Helpers = " namespace Shop { public static class Shared { public static void Configure(FilterScope<Product> s) => s.AtRoot(); public static void Standard(this FilterScope<Product> s) => s.AtRoot(); } }";
+
+        var diagnostics = await Analyze(Model, Scoped(body) + Helpers);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG003_for_a_scope_that_is_only_read_by_unrelated_code()
+    {
+        var diagnostics = await Analyze(Model, Scoped("var name = nameof(Product);"));
 
         diagnostics.Should().Equal(["LMG003:S"]);
     }
@@ -473,6 +498,27 @@ public class AnalyzerTests
         var diagnostics = await Analyze(Model, source);
 
         diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_a_derived_value_through_the_typed_overload()
+    {
+        // For(derived) binds to the generated For(Base), which passes the value as a Base: the runtime finds the class.
+        var diagnostics = await Analyze(Model, Chain("api.For(user).For(new Derived(1)).Query<Product>().ToListAsync()", BaseContext));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("api.For(user).With(new Derived(1)).Query<Product>().ToListAsync()")]
+    [InlineData("api.For(user).With<Derived>(new Derived(1)).Query<Product>().ToListAsync()")]
+    public async Task LMG017_for_a_derived_value_passed_as_itself(string chain)
+    {
+        // The runtime looks caller context classes up by the exact static type of the value, so a value passed as
+        // Derived does not reach the class for Base: the operation fails, and the warning is right.
+        var diagnostics = await Analyze(Model, Chain(chain, BaseContext));
+
+        diagnostics.Should().Equal([$"LMG017:{chain}"]);
     }
 
     [Fact]
