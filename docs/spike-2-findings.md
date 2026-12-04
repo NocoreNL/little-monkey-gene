@@ -121,7 +121,7 @@ page.Directives.Add(new DirectiveConfiguration(new DirectiveNode(
 
 ### Cost analysis
 
-Hot Chocolate puts `@cost(weight: "10")` (`CostOptions.DefaultResolverCost`) on every field with an async resolver (`FieldResolverDelegate`); fields with only a `PureFieldDelegate` get none (field cost 0; a composite field still counts 1). Measured with the `GraphQL-Cost: report` header (`extensions.operationCost`), `page` sliced by `first` (default 100), `children` a pure `[Item!]!` with `@listSize(assumedSize: 50)`:
+Hot Chocolate puts `@cost(weight: "10")` (`CostOptions.DefaultResolverCost`, read by the probe as 10; its setter was not called) on every field with an async resolver (`FieldResolverDelegate`); fields with only a `PureFieldDelegate` get none (field cost 0; a composite field still counts 1). Measured with the `GraphQL-Cost: report` header (`extensions.operationCost`), `page` sliced by `first` (default 100), `children` a pure `[Item!]!` with `@listSize(assumedSize: 50)`:
 
 | Query | fieldCost | typeCost | Result with the defaults (`MaxFieldCost` 1000, `MaxTypeCost` 10000) |
 |---|---|---|---|
@@ -136,15 +136,37 @@ Hot Chocolate puts `@cost(weight: "10")` (`CostOptions.DefaultResolverCost`) on 
 Consequences for the adapter:
 
 - Nested field resolvers that only read loaded values must be `PureFieldDelegate`s: an async leaf costs 10 per assumed row, and 100 rows of one async leaf already exceed `MaxFieldCost`.
-- **With `PageSize` 100 and `AssumedNestedListSize` 50, two nested list levels are refused by Hot Chocolate's default limits** (even with `first: 10`), and three (`MaxSelectionDepth` 3) can never pass. The adapter's defaults and Hot Chocolate's cost limits need to be chosen together: set the limits on the generated schema (`ModifyCostOptions(o => ...)`: `MaxFieldCost`, `MaxTypeCost`, `EnforceCostLimits`), lower the assumed size, or both. The adapter's own `MaxEntitiesPerField` (10 000) is the real cap on materialisation; the cost analyser's type cost is a static worst case of the same thing. Decision needed (Task 4).
+- **With `PageSize` 100 and `AssumedNestedListSize` 50, two nested list levels are refused by Hot Chocolate's default limits** (even with `first: 10`), and three (`MaxSelectionDepth` 3) can never pass. The adapter's own `MaxEntitiesPerField` (10 000) is the real cap on materialisation; the cost analyser's type cost is a static worst case of the same thing. The limits are changed on the generated schema as below (exercised by the probe).
+
+#### Changing the limits (exercised)
+
+Member: `IRequestExecutorBuilder ModifyCostOptions(this IRequestExecutorBuilder builder, Action<CostOptions> configure)` (class `CostAnalyzerRequestExecutorBuilderExtensions`, namespace `Microsoft.Extensions.DependencyInjection`, package HotChocolate.CostAnalysis); `HotChocolate.CostAnalysis.CostOptions` has settable `bool EnforceCostLimits`, `double MaxFieldCost`, `double MaxTypeCost`. The probe calls it on the same builder as the rest of the schema; the options it sees on entry are `EnforceCostLimits=True MaxFieldCost=1000 MaxTypeCost=10000 DefaultResolverCost=10`.
+
+```csharp
+builder.Services
+    .AddGraphQLServer("probe")
+    .AddTypeModule(_ => new ProbeTypeModule())
+    .ModifyCostOptions(o => o.EnforceCostLimits = false);                         // --cost-off
+    // or: .ModifyCostOptions(o => { o.MaxFieldCost = 100_000; o.MaxTypeCost = 1_000_000; }) // --cost-high
+```
+
+Step "cost limits" in `Program.cs`, run with `dotnet run --project samples/Probes/GraphQLProbes -- [--cost-off | --cost-high]` (JIT):
+
+| Options | `{ page(first: 10) { children { children { id } } } }` | same with `GraphQL-Cost: report` | `{ page(first: 100) { children { children { id } } } }` with report |
+|---|---|---|---|
+| defaults | `400` `HC0047` "The maximum allowed type cost was exceeded." (`typeCost` 25511 > 10000) | `400`, `operationCost` `{"fieldCost":520,"typeCost":25511}` | `400` `HC0047` field cost (5110 > 1000), `{"fieldCost":5110,"typeCost":255101}` |
+| `EnforceCostLimits = false` | `200` with data | `200` with data, `operationCost` `{"fieldCost":520,"typeCost":25511}` | `200` with data, `{"fieldCost":5110,"typeCost":255101}` |
+| `MaxFieldCost = 100000`, `MaxTypeCost = 1000000`, limits enforced | `200` with data | `200` with data, `{"fieldCost":520,"typeCost":25511}` | `200` with data, `{"fieldCost":5110,"typeCost":255101}` |
+
+So `EnforceCostLimits = false` (the controller's ruling for the generated schema) stops the refusals while the analyser still runs: the report header still returns the same costs. Raising `MaxFieldCost` / `MaxTypeCost` with enforcement on works too.
 
 ### Default security of `AddGraphQLServer`
 
 Without `disableDefaultSecurity: true`, `AddGraphQLServer` adds:
 
-- the cost analyser (`AddCostAnalyzer`, limits above);
-- `DisableIntrospection(...)` unless `IHostEnvironment.IsDevelopment()`: in the probe (Production) `{ __schema { ... } }` answered `400` `HC0046` "Introspection is not allowed for the current request." `GET /graphql?sdl` still served the schema. `.DisableIntrospection(false)` turns introspection back on (used for the rest of the probe and needed by the AOT smoke test);
-- `AddMaxAllowedFieldCycleDepthRule(3)`: `items { related { related { related { id } } } }` passes, one more `related` is refused with `HC0087` "Maximum allowed coordinate cycle depth was exceeded." A selection such as `categories { products { category { products { ... } } } }` meets this rule before `MaxSelectionDepth`.
+- the cost analyser (`AddCostAnalyzer`; named from Hot Chocolate's source, not exercised by the probe; its effect, the limits above, is);
+- `DisableIntrospection(...)` unless `IHostEnvironment.IsDevelopment()` (the conditional call is from Hot Chocolate's source; the probe exercised its effect and `DisableIntrospection(false)`): in the probe (Production) `{ __schema { ... } }` answered `400` `HC0046` "Introspection is not allowed for the current request." `GET /graphql?sdl` still served the schema. `.DisableIntrospection(false)` turns introspection back on (used for the rest of the probe and needed by the AOT smoke test);
+- `AddMaxAllowedFieldCycleDepthRule(3)` (named from Hot Chocolate's source, not exercised by the probe; its effect is): `items { related { related { related { id } } } }` passes, one more `related` is refused with `HC0087` "Maximum allowed coordinate cycle depth was exceeded." A selection such as `categories { products { category { products { ... } } } }` meets this rule before `MaxSelectionDepth`.
 
 ## Execution defaults
 

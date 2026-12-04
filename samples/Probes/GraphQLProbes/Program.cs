@@ -28,6 +28,8 @@ using Microsoft.EntityFrameworkCore;
 var autofac = args.Contains("--autofac");
 var resolverScope = args.Contains("--resolver-scope");
 var serverDefaults = args.Contains("--server-defaults");
+var costOff = args.Contains("--cost-off");
+var costHigh = args.Contains("--cost-high");
 
 if (args.Contains("--sql"))
 {
@@ -59,6 +61,22 @@ builder.Services
         }
     })
     .DisableIntrospection(false)
+    .ModifyCostOptions(o =>
+    {
+        // HotChocolate.CostAnalysis.CostOptions
+        if (costOff)
+        {
+            o.EnforceCostLimits = false;
+        }
+
+        if (costHigh)
+        {
+            o.MaxFieldCost = 100_000;
+            o.MaxTypeCost = 1_000_000;
+        }
+
+        Console.WriteLine($"CostOptions: EnforceCostLimits={o.EnforceCostLimits} MaxFieldCost={o.MaxFieldCost} MaxTypeCost={o.MaxTypeCost} DefaultResolverCost={o.DefaultResolverCost}");
+    })
     .ModifyServerOptions(o =>
     {
         if (!serverDefaults)
@@ -165,6 +183,15 @@ await Step("cost of nested lists (assumed 50) under a sliced root list", async (
     {
         Console.WriteLine(q + " => " + await Post(Q(q), "report"));
     }
+});
+
+await Step("cost limits (run with --cost-off / --cost-high)", async () =>
+{
+    const string nested = "{ page(first: 10) { children { children { id } } } }";
+    Console.WriteLine(nested + " without header => " + await Post(Q(nested)));
+    Console.WriteLine(nested + " GraphQL-Cost: report => " + await Post(Q(nested), "report"));
+    const string deep = "{ page(first: 100) { children { children { id } } } }";
+    Console.WriteLine(deep + " GraphQL-Cost: report => " + await Post(Q(deep), "report"));
 });
 
 await Step("field cycle depth (default security rule)", async () =>
