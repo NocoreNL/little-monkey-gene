@@ -367,7 +367,7 @@ internal sealed class GraphQLSchemaBuilder
         IEnumerable<INavigationBase> navigations = entityType.GetNavigations().Where(n => !IsOwnership(n));
         foreach (var navigation in navigations.Concat(entityType.GetSkipNavigations()))
         {
-            if (!entity.Set.TryGetNavigation(navigation.Name, out var targetType, out var isCollection))
+            if (!entity.Set.TryGetNavigation(navigation.Name, out var targetType, out var isCollection, out var canProject))
             {
                 Warn($"Navigation '{navigation.Name}' of entity type {name} has no descriptor; it is left out.");
                 continue;
@@ -383,6 +383,12 @@ internal sealed class GraphQLSchemaBuilder
             if (isCollection && !IsSupportedCollection(navigation.ClrType))
             {
                 Warn($"Navigation '{navigation.Name}' of entity type {name} has type {TypeNames.Of(navigation.ClrType)}, which the projection cannot build (use List<T>, IList<T>, ICollection<T>, IEnumerable<T>, IReadOnlyList<T> or IReadOnlyCollection<T>); it is left out.");
+                continue;
+            }
+
+            if (!canProject)
+            {
+                Warn($"Navigation '{navigation.Name}' of entity type {name} has no setter, so it cannot be projected; it is left out.");
                 continue;
             }
 

@@ -22,6 +22,7 @@ public sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimmi
     {
         ArgumentNullException.ThrowIfNull(template);
         Template = template;
+        CanProject = IsSettableRead(template);
     }
 
     /// <inheritdoc/>
@@ -29,6 +30,9 @@ public sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimmi
 
     /// <inheritdoc/>
     public override bool IsCollection => false;
+
+    /// <inheritdoc/>
+    internal override bool CanProject { get; }
 
     /// <summary>
     /// Gets the navigation as an expression.

@@ -280,3 +280,25 @@ public static class SupplierGraphQL
             []),
     ];
 }
+
+public static class StoreGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    [
+        new GraphQLEntitySet<Rack>(
+            "Racks",
+            () => new Rack(),
+            () => new Rack(),
+            [new GraphQLProperty<Rack, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new GraphQLCollection<Rack, Crate>("Crates", e => e.Crates)]),
+        new GraphQLEntitySet<Crate>(
+            "Crates",
+            () => new Crate(),
+            () => new Crate(),
+            [
+                new GraphQLProperty<Crate, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Crate, int>("RackId", e => e.RackId, e => e.RackId, (e, v) => e.RackId = v),
+            ],
+            [new GraphQLReference<Crate, Rack>("Rack", e => e.Rack)]),
+    ];
+}

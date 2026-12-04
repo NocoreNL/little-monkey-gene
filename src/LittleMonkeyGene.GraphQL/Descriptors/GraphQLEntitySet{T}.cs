@@ -108,11 +108,12 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
-    internal override bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection)
+    internal override bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection, out bool canProject)
     {
         var navigation = FindNavigation(name);
         targetType = navigation?.TargetType;
         isCollection = navigation?.IsCollection ?? false;
+        canProject = navigation?.CanProject ?? false;
         return targetType is not null;
     }
 

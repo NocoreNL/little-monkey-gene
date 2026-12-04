@@ -147,3 +147,32 @@ public class CalendarContext(DbContextOptions<CalendarContext> options) : DbCont
 {
     public DbSet<Date> Dates => Set<Date>();
 }
+
+public class Crate
+{
+    public int Id { get; set; }
+
+    public int RackId { get; set; }
+
+    public Rack Rack { get; } = null!;
+}
+
+public class Rack
+{
+    public int Id { get; set; }
+
+    public ICollection<Crate> Crates { get; } = new List<Crate>();
+}
+
+/// <summary>
+/// Both navigations are get-only, mapped through their backing fields: a projection cannot set them.
+/// </summary>
+public class StoreContext(DbContextOptions<StoreContext> options) : DbContext(options)
+{
+    public DbSet<Rack> Racks => Set<Rack>();
+
+    public DbSet<Crate> Crates => Set<Crate>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Crate>().HasOne(c => c.Rack).WithMany(r => r.Crates).HasForeignKey(c => c.RackId);
+}

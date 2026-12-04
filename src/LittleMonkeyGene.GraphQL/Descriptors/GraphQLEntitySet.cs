@@ -52,6 +52,7 @@ public abstract class GraphQLEntitySet
     /// <param name="name">The navigation name.</param>
     /// <param name="targetType">The entity type it leads to, if the navigation has a descriptor.</param>
     /// <param name="isCollection">Whether it leads to a collection.</param>
+    /// <param name="canProject">Whether a projection can set the navigation, which reads need.</param>
     /// <returns>Whether the navigation has a descriptor.</returns>
-    internal abstract bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection);
+    internal abstract bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection, out bool canProject);
 }

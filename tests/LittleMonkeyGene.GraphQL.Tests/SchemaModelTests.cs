@@ -215,6 +215,18 @@ public sealed class SchemaModelTests
     }
 
     [Fact]
+    public void Navigation_without_a_setter_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<StoreContext>(), StoreGraphQL.Sets);
+
+        schema.Find(typeof(Rack))!.Navigations.Should().BeEmpty();
+        schema.Find(typeof(Crate))!.Navigations.Should().BeEmpty();
+        schema.Warnings.Should().BeEquivalentTo(
+            "Navigation 'Crates' of entity type Rack has no setter, so it cannot be projected; it is left out.",
+            "Navigation 'Rack' of entity type Crate has no setter, so it cannot be projected; it is left out.");
+    }
+
+    [Fact]
     public void Navigation_without_a_descriptor_is_left_out_with_a_warning()
     {
         IReadOnlyList<GraphQLEntitySet> sets =

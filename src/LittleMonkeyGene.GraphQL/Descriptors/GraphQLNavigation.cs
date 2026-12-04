@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace LittleMonkeyGene;
 
@@ -31,6 +32,12 @@ public abstract class GraphQLNavigation<TParent>
     public abstract bool IsCollection { get; }
 
     /// <summary>
+    /// Gets a value indicating whether a projection can set the navigation: its template reads a property with a
+    /// setter on the template's own parameter, as Core's projection requires.
+    /// </summary>
+    internal abstract bool CanProject { get; }
+
+    /// <summary>
     /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.
     /// </summary>
     /// <param name="instance">An expression of type <typeparamref name="TParent"/>.</param>
@@ -56,4 +63,22 @@ public abstract class GraphQLNavigation<TParent>
     /// <returns>A <see cref="bool"/> expression.</returns>
     /// <exception cref="GraphQLArgumentException">The navigation leads to a single entity.</exception>
     internal abstract Expression All(Expression source, Func<ParameterExpression, Expression> body);
+
+    /// <summary>
+    /// Tells whether a navigation template reads a settable property on its own parameter, after removing the
+    /// reference conversion the compiler adds when a collection property is read as <see cref="IEnumerable{T}"/>; the
+    /// same unwrapping as Core's projection.
+    /// </summary>
+    /// <param name="template">The navigation template.</param>
+    /// <returns>Whether a projection can set the navigation.</returns>
+    private protected static bool IsSettableRead(LambdaExpression template)
+    {
+        var body = template.Body;
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert } convert && !convert.Operand.Type.IsValueType)
+        {
+            body = convert.Operand;
+        }
+
+        return body is MemberExpression { Member: PropertyInfo { SetMethod: not null } } read && read.Expression == template.Parameters[0];
+    }
 }
