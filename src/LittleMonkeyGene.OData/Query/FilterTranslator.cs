@@ -247,7 +247,9 @@ internal static class FilterTranslator
                 return Compare(node.OperatorKind, Value(node.Left), Value(node.Right));
             }
 
-            var literal = leftIsLiteral ? Literal(node.Left, node.Right, out var value) : Literal(node.Right, node.Left, out value);
+            var literal = leftIsLiteral
+                ? Literal(node.OperatorKind, node.Left, node.Right, out var value)
+                : Literal(node.OperatorKind, node.Right, node.Left, out value);
             if (literal is null)
             {
                 // null compared with a value that cannot be null: never equal, and never ordered.
@@ -261,11 +263,12 @@ internal static class FilterTranslator
         /// Translates the two sides of a comparison with a literal. A literal compared with a property takes the
         /// property's type, so that enums and nullable types match; any other literal takes its EDM type.
         /// </summary>
+        /// <param name="kind">The comparison operator.</param>
         /// <param name="literalNode">The literal side, possibly wrapped in conversions.</param>
         /// <param name="valueNode">The other side.</param>
         /// <param name="value">The translation of the other side.</param>
         /// <returns>The literal, or <see langword="null"/> when it is <c>null</c> and the other side cannot be null.</returns>
-        private Expression? Literal(SingleValueNode literalNode, SingleValueNode valueNode, out Expression value)
+        private Expression? Literal(BinaryOperatorKind kind, SingleValueNode literalNode, SingleValueNode valueNode, out Expression value)
         {
             var constant = (ConstantNode)Strip(literalNode);
             Count();
@@ -275,7 +278,20 @@ internal static class FilterTranslator
                 Count();
                 var property = Property(propertyNode);
                 value = property.Access;
-                return constant.Value is null && CannotBeNull(value.Type) ? null : property.Set.Literal(property.Name, constant.Value);
+                if (constant.Value is not null || !CannotBeNull(value.Type))
+                {
+                    return property.Set.Literal(property.Name, constant.Value);
+                }
+
+                if (propertyNode.Source is SingleNavigationNode && kind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual)
+                {
+                    // A member that cannot be null is null exactly when the reference that holds it is missing (or
+                    // hidden), so Category/Id eq null is Category eq null.
+                    value = property.Instance;
+                    return Expression.Constant(null, value.Type);
+                }
+
+                return null;
             }
 
             value = Value(valueNode);
@@ -327,11 +343,11 @@ internal static class FilterTranslator
             }
         }
 
-        private (Expression Access, ODataEntitySet Set, string Name) Property(SingleValuePropertyAccessNode node)
+        private (Expression Access, Expression Instance, ODataEntitySet Set, string Name) Property(SingleValuePropertyAccessNode node)
         {
             var instance = Value(node.Source);
             var name = node.Property.Name;
-            return (Member(instance, name), SetOf(instance), name);
+            return (Member(instance, name), instance, SetOf(instance), name);
         }
 
         private Expression Member(Expression instance, string name)

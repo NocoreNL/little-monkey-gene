@@ -172,6 +172,17 @@ public sealed class FilterTranslatorTests
         (await db.Names(Translate(Products, "Category eq null"))).Should().Equal("Mower");
     }
 
+    [Fact]
+    public async Task Non_nullable_member_of_a_missing_reference_is_null()
+    {
+        await using var db = await FilterDatabase.CreateAsync();
+
+        // Category/Id is an int, but it is null when the product has no category.
+        (await db.Names(Translate(Products, "Category/Id eq null"))).Should().Equal("Mower");
+        (await db.Names(Translate(Products, "null ne Category/Id"))).Should().NotContain("Mower").And.NotBeEmpty();
+        (await db.Names(Translate(Products, "Category/Id gt null"))).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("Products/any(p: p/Price gt 25)", new[] { "Tools", "Garden", "Hidden" }, new[] { "Tools" })]
     [InlineData("Products/any(p: p/Price gt 300)", new[] { "Garden" }, new string[0])]
