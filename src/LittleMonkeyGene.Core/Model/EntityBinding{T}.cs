@@ -245,9 +245,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
 
-    internal override async Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken)
-        => await QueryOperators.ToListAsync((IQueryable<T>)source, cancellationToken).ConfigureAwait(false);
-
     /// <summary>
     /// Finds the first navigation of an item that carries a related entity which is not owned: a reference with a
     /// value, or a collection with an element. An insert writes one item; a graph would let the related entities

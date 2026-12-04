@@ -168,13 +168,6 @@ public sealed class InsertPipelineTests : IDisposable
     }
 
     [Fact]
-    public async Task Unknown_set_is_not_found()
-    {
-        var result = await Insert(_ => { }, set: "Nope");
-        result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
-    }
-
-    [Fact]
     public async Task Unresolvable_committed_hook_does_not_change_result()
     {
         var result = await Insert(p => p
@@ -188,7 +181,7 @@ public sealed class InsertPipelineTests : IDisposable
     [Fact]
     public async Task Committed_failure_is_logged_through_the_injected_logger()
     {
-        var logger = new RecordingLogger<ApiPipeline>();
+        var logger = new RecordingLogger();
 
         var result = await Insert(p => p.AfterInsertCommitted<ACommittedThrows>(), logger: logger);
 
@@ -226,9 +219,8 @@ public sealed class InsertPipelineTests : IDisposable
     private async Task<WriteResult> Insert(
         Action<EntityBuilder<Product>> configure,
         object? item = null,
-        string set = "Products",
         bool retrying = false,
-        RecordingLogger<ApiPipeline>? logger = null,
+        RecordingLogger? logger = null,
         Action<ShopContext>? inspect = null)
     {
         var model = new ApiModelBuilder()
@@ -250,7 +242,7 @@ public sealed class InsertPipelineTests : IDisposable
         await using var context = _db.NewContext(retrying: retrying);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         item ??= new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 };
-        var result = await new ApiPipeline(model, logger).InsertAsync(set, item, operation, TestContext.Current.CancellationToken);
+        var result = await model.FindEntity(typeof(Product))!.InsertAsync(item, operation, logger, TestContext.Current.CancellationToken);
         inspect?.Invoke(context);
         return result;
     }

@@ -58,7 +58,8 @@ public sealed class RequestScopeTests : IDisposable
             scope.ServiceProvider,
             scope.ServiceProvider.GetRequiredService<ApiModel>(),
             User,
-            []);
+            [],
+            null);
 
         var enter = () => caller.EnterAsync(Ct);
 
@@ -224,7 +225,8 @@ public sealed class RequestScopeTests : IDisposable
             scope.ServiceProvider,
             scope.ServiceProvider.GetRequiredService<ApiModel>(),
             User,
-            [(typeof(Tenant), tenant)]);
+            [(typeof(Tenant), tenant)],
+            null);
 
     private async Task<Customer> StoredCustomer(int id)
     {

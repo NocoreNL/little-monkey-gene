@@ -1,8 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -98,11 +96,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
             static (model, _) => model.FindEntity(typeof(T)) is null
                 ? new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.")
                 : null,
-            (model, scope, _, ct) => model.FindEntity(typeof(T))!.InsertAsync(
-                item,
-                scope,
-                scope.Services.GetService<ILogger<ApiPipeline>>(),
-                ct),
+            (model, scope, _, ct) => model.FindEntity(typeof(T))!.InsertAsync(item, scope, _runner.Logger, ct),
             cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess)
         {

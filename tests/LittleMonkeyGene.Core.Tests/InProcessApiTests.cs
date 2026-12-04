@@ -327,10 +327,6 @@ public sealed class InProcessApiTests : IDisposable
     }
 
     [Fact]
-    public void Registration_does_not_add_the_adapters_pipeline()
-        => Provider.GetService<ApiPipeline>().Should().BeNull();
-
-    [Fact]
     public void Then_by_without_order_throws()
     {
         var call = () => Api().For(User).Query<Order>().ThenBy(o => o.Id);

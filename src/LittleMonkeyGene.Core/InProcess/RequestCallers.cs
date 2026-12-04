@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -49,14 +50,16 @@ internal static class RequestCallers
     /// <param name="model">The hook table.</param>
     /// <param name="user">The caller.</param>
     /// <param name="values">The values for the caller context classes, with their static types.</param>
+    /// <param name="logger">Receives failures that must not change a result, such as a failing after-commit hook; the adapter's own. Optional.</param>
     /// <returns>A caller that runs its operations in the request scope.</returns>
     internal static ApiCaller<TContext> Create<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         IServiceProvider requestServices,
         ApiModel model,
         ClaimsPrincipal user,
-        IReadOnlyList<(Type Type, object Value)> values)
+        IReadOnlyList<(Type Type, object Value)> values,
+        ILogger? logger)
         where TContext : DbContext
-        => new(new OperationRunner<TContext>(requestServices, model), user, [.. values]);
+        => new(new OperationRunner<TContext>(requestServices, model, logger), user, [.. values]);
 
     private sealed record Owner(object Runner, ClaimsPrincipal User, (Type Type, object Value)[] Values);
 }

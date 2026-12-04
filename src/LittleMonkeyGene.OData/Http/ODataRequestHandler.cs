@@ -294,6 +294,6 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         var user = http.User;
         var values = new ODataCallerValues<TContext>(http);
         _values?.Invoke(values);
-        return RequestCallers.Create<TContext>(http.RequestServices, _service.Model, user, values.Values);
+        return RequestCallers.Create<TContext>(http.RequestServices, _service.Model, user, values.Values, _service.Logger);
     }
 }

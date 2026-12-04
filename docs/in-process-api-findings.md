@@ -37,6 +37,7 @@ Everything below was observed on branch `feature/in-process-api`. The suite is 2
 - **`With(value)` was the stand-in for the generated `For` overloads in part 1.** Part 2 generates the overloads and registers caller context classes (see Part 2).
 - **The surface is closed on purpose.** `IApi<TContext>.For` returns `ApiCaller<TContext>`; `ApiCaller<TContext>` and `ApiQuery<T>` are sealed with internal constructors, and a query runs through the internal `IApiCaller` seam, which keeps a library-owned remote implementation possible. Consumers therefore cannot fake `IApi` in their unit tests; they test against a real one over a test database.
 - **`AddInProcessApi` registers `IApi<TContext>` only.** It no longer registers `ApiPipeline`, which the in-process API never uses; the generated `Add{Context}Api` registers the pipeline for the adapters.
+  - `ApiPipeline` was removed on 2026-12-04; the typed route is the only one.
 - **`TContext` carries `[DynamicallyAccessedMembers]`** on `IApi`, `ApiCaller`, `Api`, `OperationRunner` and `AddInProcessApi`, because `IDbContextFactory<TContext>` requires it (IL2091).
 - **The reference hop of the pipeline drops nulls,** so `Select(o => o.Customer)` never yields `null`, for the adapters as well.
 - **Navigations of a hop are checked when `Select` or `SelectMany` is called,** not when the query runs.

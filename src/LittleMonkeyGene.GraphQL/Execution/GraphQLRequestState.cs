@@ -270,7 +270,7 @@ internal sealed class GraphQLRequestState
             return Failed(user, Internal());
         }
 
-        var caller = RequestCallers.Create<TContext>(http.RequestServices, service.Model, user, values.Values);
+        var caller = RequestCallers.Create<TContext>(http.RequestServices, service.Model, user, values.Values, service.Logger);
         try
         {
             // Once per request: host fields read the scope's state without running an operation. Operations apply

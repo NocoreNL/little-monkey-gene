@@ -275,6 +275,25 @@ public sealed class InsertTests
     }
 
     [Fact]
+    public async Task After_commit_hook_that_throws_is_logged_once_and_the_insert_still_answers_201()
+    {
+        await using var host = await ODataTestHost.StartAsync(products: p => p.AfterInsertCommitted<ThrowingAfterCommit>());
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<Models.ShopContext>();
+            context.Categories.Add(new Models.Category { Id = 1, Name = "Tools" });
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var response = await host.Client.PostAsync("/odata/Products", Body("""{"Name":"Nail","Price":1,"CategoryId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        host.Logs.Entries.Where(r => r.Level == LogLevel.Error && r.Message.Contains("After-commit hook ThrowingAfterCommit failed"))
+            .Should().ContainSingle()
+            .Which.Category.Should().Be("LittleMonkeyGene.OData");
+    }
+
+    [Fact]
     public async Task Body_over_the_limit_with_a_content_length_is_413()
     {
         await using var host = await ODataTestHost.StartAsync(configure: o => o.MaxBodySize = 64);

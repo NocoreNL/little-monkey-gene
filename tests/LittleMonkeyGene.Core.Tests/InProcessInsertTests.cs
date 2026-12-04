@@ -131,7 +131,7 @@ public sealed class InProcessInsertTests : IDisposable
         var operation = new OperationScope(scope.ServiceProvider, context, User);
         var item = new Customer { Name = "Dan", TenantId = 1, Contact = new ContactInfo { Phone = "555", Mailing = new Address { City = "Utrecht", TenantId = 1 } } };
 
-        var result = await new ApiPipeline(SalesModel.Build()).InsertAsync("Customers", item, operation, Ct);
+        var result = await SalesModel.Build().FindEntity(typeof(Customer))!.InsertAsync(item, operation, null, Ct);
 
         result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
         result.Problem.Message.Should().EndWith("(navigation 'Contact.Mailing').");
@@ -171,7 +171,7 @@ public sealed class InProcessInsertTests : IDisposable
     {
         // PriorityOrder has an entity registration, and so hooks, of its own; inserting it as an Order would skip them.
         var model = SalesModel.Build(extra: b => b.Entity<PriorityOrder>("PriorityOrders", _ => { }));
-        var runner = new OperationRunner<SalesContext>(_provider.GetRequiredService<IServiceScopeFactory>(), model);
+        var runner = new OperationRunner<SalesContext>(_provider.GetRequiredService<IServiceScopeFactory>(), model, null);
         var caller = new ApiCaller<SalesContext>(runner, User, [(typeof(Tenant), new Tenant(1))]);
 
         var insert = () => caller.InsertAsync<Order>(new PriorityOrder { CustomerId = 1 }, Ct);
@@ -185,9 +185,9 @@ public sealed class InProcessInsertTests : IDisposable
     {
         var model = SalesModel.Build(extra: b => b.Entity<PriorityOrder>("PriorityOrders", _ => { }));
         await using var scope = _provider.CreateAsyncScope();
-        var operation = new OperationScope(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<SalesContext>(), User);
+        var caller = RequestCallers.Create<SalesContext>(scope.ServiceProvider, model, User, [(typeof(Tenant), new Tenant(1))], null);
 
-        var insert = () => new ApiPipeline(model).InsertAsync("Orders", new PriorityOrder { CustomerId = 1 }, operation, Ct);
+        var insert = () => caller.InsertAsync<Order>(new PriorityOrder { CustomerId = 1 }, Ct);
 
         await insert.Should().ThrowAsync<ArgumentException>().WithParameterName("item");
     }

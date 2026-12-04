@@ -36,6 +36,4 @@ internal abstract class EntityBinding
     /// <param name="predicates">The predicates, as returned by <see cref="CollectFiltersAsync"/>.</param>
     /// <returns>A predicate over the entity type, or <see langword="null"/> when there are no predicates.</returns>
     internal abstract LambdaExpression? CombineFilters(object predicates);
-
-    internal abstract Task<IReadOnlyList<object>> ToListAsync(IQueryable source, CancellationToken cancellationToken);
 }
