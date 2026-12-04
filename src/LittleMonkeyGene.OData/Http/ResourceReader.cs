@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
@@ -23,19 +24,34 @@ internal static class ResourceReader
     /// <param name="schema">The EDM model and its entity sets.</param>
     /// <param name="set">The descriptor of the set the entity is for.</param>
     /// <param name="edmSet">The set in the EDM model.</param>
+    /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
     /// <returns>The new entity, made by the set's factory, with the body's values set.</returns>
     /// <exception cref="UnsupportedBodyException">The body is not OData JSON.</exception>
+    /// <exception cref="PayloadTooLargeException">The body is larger than <paramref name="maxBodySize"/>.</exception>
     /// <exception cref="ODataTranslationException">The body is malformed or gives a value that is not allowed; the message names it.</exception>
     internal static async Task<T> ReadAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         HttpContext http,
         ODataSchema schema,
         ODataEntitySet<T> set,
-        IEdmEntitySetBase edmSet)
+        IEdmEntitySetBase edmSet,
+        long maxBodySize)
         where T : class
     {
         if (!IsJson(http.Request.ContentType))
         {
             throw new UnsupportedBodyException("The body must be OData JSON (application/json).");
+        }
+
+        if (http.Request.ContentLength > maxBodySize)
+        {
+            throw new PayloadTooLargeException(maxBodySize);
+        }
+
+        // The server's own limit, where it can still be lowered, stops a body before it reaches the reader.
+        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature
+            && (feature.MaxRequestBodySize is null || feature.MaxRequestBodySize > maxBodySize))
+        {
+            feature.MaxRequestBodySize = maxBodySize;
         }
 
         var settings = new ODataMessageReaderSettings
@@ -47,7 +63,8 @@ internal static class ResourceReader
             // Values are kept as JSON gives them and converted here, so that a bad value is refused naming its property.
             EnablePrimitiveTypeConversion = false,
         };
-        var messageReader = new ODataMessageReader(new ODataHttpRequestMessage(http.Request), settings, schema.Model);
+        var body = new BodyLimitStream(http.Request.Body, maxBodySize);
+        var messageReader = new ODataMessageReader(new ODataHttpRequestMessage(http.Request, body), settings, schema.Model);
         ODataResource resource;
         try
         {
@@ -150,7 +167,7 @@ internal static class ResourceReader
         catch (Exception e) when (e is ODataException or FormatException or InvalidCastException or OverflowException)
         {
             throw new ODataTranslationException(
-                $"The value '{value}' is not valid for property '{name}' of type {type.FullName()}.",
+                $"The value '{Excerpt.Of(value)}' is not valid for property '{name}' of type {type.FullName()}.",
                 e);
         }
     }

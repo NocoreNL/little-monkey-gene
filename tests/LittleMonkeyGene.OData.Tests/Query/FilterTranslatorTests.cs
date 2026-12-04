@@ -172,6 +172,23 @@ public sealed class FilterTranslatorTests
         (await db.Names(Translate(Products, "Category eq null"))).Should().Equal("Mower");
     }
 
+    [Theory]
+    [InlineData("Rating gt 0.1", new[] { "Saw", "Hammer" })]
+    [InlineData("Rating eq 0.1", new string[0])]
+    [InlineData("Rating ne 0.1", new[] { "Saw", "Hammer", "Rake", "Mower" })]
+    [InlineData("Rating ge 0.5", new[] { "Hammer" })]
+    [InlineData("0.1 lt Rating", new[] { "Saw", "Hammer" })]
+    public async Task Single_is_compared_as_double(string filter, string[] expected)
+    {
+        // OData promotes Edm.Single to Edm.Double: 0.1f is 0.100000001490116..., greater than the double 0.1.
+        await using var db = await FilterDatabase.CreateAsync();
+
+        var predicate = Translate(Products, filter);
+
+        InMemory(predicate).Where(n => n != "Secret").Should().BeEquivalentTo(expected);
+        (await db.Names(predicate)).Should().BeEquivalentTo(expected);
+    }
+
     [Fact]
     public async Task Non_nullable_member_of_a_missing_reference_is_null()
     {
@@ -333,6 +350,33 @@ public sealed class FilterTranslatorTests
 
         within.Should().NotThrow();
         over.Should().Throw<ODataTranslationException>();
+    }
+
+    [Fact]
+    public void Navigation_count_limit_counts_references_and_quantifiers()
+    {
+        // Category, Products/any, p/Category, Products/any, q/Category: five navigations.
+        var filter = "Category/Products/any(p: p/Category/Products/any(q: q/Category/Name eq 'x'))";
+
+        var within = () => FilterTranslator.Translate(Parse("Products", filter), Products, Schema, 200, 5);
+        var over = () => FilterTranslator.Translate(Parse("Products", filter), Products, Schema, 200, 4);
+
+        within.Should().NotThrow();
+        over.Should().Throw<ODataTranslationException>().WithMessage("$filter: *more than 4 navigations*");
+    }
+
+    [Fact]
+    public void Default_navigation_limit_is_the_option_default()
+    {
+        // Category and Products/any, then p/Category and Products/any once per level: well over the default.
+        var limit = new ODataOptions().MaxFilterNavigationCount;
+        var filter = "Category/Products/any(p0: "
+            + string.Concat(Enumerable.Range(1, limit).Select(i => $"p{i - 1}/Category/Products/any(p{i}: "))
+            + $"p{limit}/Name eq 'x'" + new string(')', limit + 1);
+
+        var act = () => Translate(Products, filter);
+
+        act.Should().Throw<ODataTranslationException>().WithMessage($"$filter: *more than {limit} navigations*");
     }
 
     [Fact]

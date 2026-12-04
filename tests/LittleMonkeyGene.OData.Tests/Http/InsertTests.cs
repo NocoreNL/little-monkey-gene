@@ -130,6 +130,7 @@ public sealed class InsertTests
         response.Headers.Location!.ToString().Should().EndWith($"/odata/Products({row!.Id})");
         response.Headers.GetValues("OData-EntityId").Should().Equal(response.Headers.Location.ToString());
         response.Headers.GetValues("Preference-Applied").Should().Equal("return=minimal");
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
     }
 
     [Fact]
@@ -273,6 +274,47 @@ public sealed class InsertTests
         host.Logs.Entries.Should().NotContain(e => e.Level >= LogLevel.Error);
     }
 
+    [Fact]
+    public async Task Body_over_the_limit_with_a_content_length_is_413()
+    {
+        await using var host = await ODataTestHost.StartAsync(configure: o => o.MaxBodySize = 64);
+
+        var response = await host.Client.PostAsync("/odata/Products", Body("{\"Name\":\"" + new string('x', 100) + "\",\"Price\":5,\"CategoryId\":1}"), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        var (code, message) = await ErrorOf(response);
+        code.Should().Be("PayloadTooLarge");
+        message.Should().Contain("64 bytes");
+    }
+
+    [Fact]
+    public async Task Body_over_the_limit_without_a_content_length_is_413()
+    {
+        await using var host = await ODataTestHost.StartAsync(configure: o => o.MaxBodySize = 64);
+        var bytes = Encoding.UTF8.GetBytes("{\"Name\":\"" + new string('x', 100) + "\",\"Price\":5,\"CategoryId\":1}");
+        var content = new StreamContent(new NonSeekableStream(bytes));
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+
+        var response = await host.Client.PostAsync("/odata/Products", content, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        (await ErrorOf(response)).Code.Should().Be("PayloadTooLarge");
+    }
+
+    [Fact]
+    public async Task Bad_value_is_echoed_only_in_part()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var value = new string('y', 1000);
+
+        var response = await shop.Client().PostAsync("/odata/Products", Body("{\"Name\":\"Chisel\",\"Price\":\"" + value + "\",\"CategoryId\":1}"), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var message = (await ErrorOf(response)).Message!;
+        message.Should().Contain("Price").And.NotContain(value);
+        message.Length.Should().BeLessThan(200);
+    }
+
     private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
 
     private static async Task<Product?> SingleProductAsync(ShopFactory shop, string name)
@@ -323,5 +365,12 @@ public sealed class InsertTests
                 }
             }
         }
+    }
+
+    private sealed class NonSeekableStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+
+        public override long Length => throw new NotSupportedException();
     }
 }

@@ -33,6 +33,10 @@ public sealed class EdmModelFactoryTests
         category.Type.IsCollection().Should().BeFalse();
         products.FindNavigationTarget(category).Should().BeSameAs(categories);
 
+        // The foreign key is required, but a filter can hide the category, so a read can find none.
+        category.TargetMultiplicity().Should().Be(EdmMultiplicity.ZeroOrOne);
+        category.Type.IsNullable.Should().BeTrue();
+
         var productList = (IEdmNavigationProperty)categories.EntityType.FindProperty("Products");
         productList.Type.IsCollection().Should().BeTrue();
         categories.FindNavigationTarget(productList).Should().BeSameAs(products);
@@ -207,6 +211,22 @@ public sealed class EdmModelFactoryTests
         var act = () => Build(ModelOf.Build<StockContext>(), NoteOData.Sets);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*Note*");
+    }
+
+    [Fact]
+    public void Entity_type_named_like_the_container_fails()
+    {
+        var act = () => Build(ModelOf.Build<ContainerContext>(), ContainerOData.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Container*entity container*");
+    }
+
+    [Fact]
+    public void Generic_entity_type_fails()
+    {
+        var act = () => Build(ModelOf.Build<BoxContext>(), BoxOData.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Box*generic*");
     }
 
     private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)

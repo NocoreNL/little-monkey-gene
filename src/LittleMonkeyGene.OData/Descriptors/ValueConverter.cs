@@ -22,7 +22,11 @@ internal static class ValueConverter
         result = default!;
         if (value is ODataEnumValue enumValue)
         {
-            value = enumValue.Value;
+            // ODataLib gives a parsed enum literal as its number ("0") and a body value as its name; a bare string
+            // is only ever taken as a name.
+            value = long.TryParse(enumValue.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
+                ? number
+                : enumValue.Value;
         }
 
         if (value is null)
@@ -51,10 +55,23 @@ internal static class ValueConverter
 
     private static object? ToEnum(object value, Type enumType)
     {
+        var flags = enumType.IsDefined(typeof(FlagsAttribute), inherit: false);
         object? member;
-        if (value is string name)
+        if (value is string text)
         {
-            if (!Enum.TryParse(enumType, name, ignoreCase: false, out member))
+            // Enum.TryParse also takes numbers, surrounding white space and comma lists; a name must be a defined
+            // member, and only a flags enum takes a list of them (OData writes "A, B").
+            var names = flags ? text.Split(',') : [text];
+            for (var i = 0; i < names.Length; i++)
+            {
+                var name = i == 0 ? names[i] : names[i].TrimStart(' ');
+                if (!Enum.IsDefined(enumType, name))
+                {
+                    return null;
+                }
+            }
+
+            if (!Enum.TryParse(enumType, text, ignoreCase: false, out member))
             {
                 return null;
             }
@@ -77,10 +94,31 @@ internal static class ValueConverter
             return null;
         }
 
-        // A flags combination is not a defined member, but is a valid value.
-        var flags = enumType.IsDefined(typeof(FlagsAttribute), inherit: false);
-        return flags || Enum.IsDefined(enumType, member) ? member : null;
+        // A flags combination is not a defined member, but is a valid value when it sets only defined bits.
+        var valid = flags ? (Bits(member) & ~DefinedBits(enumType)) == 0 : Enum.IsDefined(enumType, member);
+        return valid ? member : null;
     }
+
+    private static ulong DefinedBits(Type enumType)
+    {
+        ulong bits = 0;
+        foreach (var defined in Enum.GetValuesAsUnderlyingType(enumType))
+        {
+            bits |= Bits(defined);
+        }
+
+        return bits;
+    }
+
+    /// <summary>
+    /// The bits of an enum value or of its underlying integer; a negative value sets the high bits.
+    /// </summary>
+    private static ulong Bits(object value) => System.Convert.GetTypeCode(value) switch
+    {
+        TypeCode.SByte or TypeCode.Int16 or TypeCode.Int32 or TypeCode.Int64
+            => unchecked((ulong)System.Convert.ToInt64(value, CultureInfo.InvariantCulture)),
+        _ => System.Convert.ToUInt64(value, CultureInfo.InvariantCulture),
+    };
 
     private static object? ToNumber(object value, Type target)
     {

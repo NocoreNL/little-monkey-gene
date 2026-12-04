@@ -153,6 +153,37 @@ public sealed class ReadTests
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await response.Content.ReadAsStringAsync(Ct)).Should().BeEmpty();
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
+    }
+
+    [Fact]
+    public async Task Count_is_plain_text_with_the_odata_version()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products/$count", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("text/plain");
+        response.Content.Headers.ContentType.CharSet.Should().Be("utf-8");
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
+    }
+
+    [Theory]
+    [InlineData("$orderby=Name&$orderby=Price")]
+    [InlineData("$filter=Price gt 1&$FILTER=Price gt 2")]
+    [InlineData("$top=1&$top=2")]
+    [InlineData("$skip=1&$skip=2")]
+    [InlineData("$count=true&$count=false")]
+    [InlineData("$select=Name&$select=Price")]
+    public async Task Repeated_system_query_option_is_400(string query)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products?" + query, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(Ct)).Should().Contain("more than once");
     }
 
     [Fact]

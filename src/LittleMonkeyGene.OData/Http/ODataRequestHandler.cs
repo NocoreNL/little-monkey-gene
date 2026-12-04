@@ -12,7 +12,8 @@ namespace LittleMonkeyGene;
 /// Serves every request under one OData prefix: checks the URL length, parses the URL against the EDM model,
 /// builds the caller from the request and the host's values, dispatches on the kind of the last path segment, and
 /// turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
-/// refuses is <c>400</c>, a method the path does not support <c>405</c>, a body that is not OData JSON <c>415</c>, an
+/// refuses is <c>400</c>, a method the path does not support <c>405</c>, a body that is too large <c>413</c>, a body that
+/// is not OData JSON <c>415</c>, an
 /// unknown path <c>404</c>, anything else <c>500</c>, which is logged.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
@@ -78,6 +79,15 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         catch (UnsupportedBodyException e)
         {
             await WriteErrorAsync(http, StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", e.Message).ConfigureAwait(false);
+        }
+        catch (PayloadTooLargeException e)
+        {
+            await WriteErrorAsync(http, StatusCodes.Status413PayloadTooLarge, "PayloadTooLarge", e.Message).ConfigureAwait(false);
+        }
+        catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            // The server's own body limit, which the adapter lowers to MaxBodySize where it can.
+            await WriteErrorAsync(http, StatusCodes.Status413PayloadTooLarge, "PayloadTooLarge", "The request body is too large.").ConfigureAwait(false);
         }
         catch (ODataUnrecognizedPathException e)
         {

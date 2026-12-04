@@ -126,6 +126,70 @@ public sealed class DescriptorTests
         act.Should().Throw<ODataTranslationException>().WithMessage("*Size*");
     }
 
+    [Theory]
+    [InlineData(3L, Finish.Matte | Finish.Gloss)]
+    [InlineData(0L, Finish.None)]
+    [InlineData("Matte, Textured", Finish.Matte | Finish.Textured)]
+    [InlineData("Gloss", Finish.Gloss)]
+    public void Flags_combination_of_defined_members_is_accepted(object value, Finish expected)
+    {
+        var finish = new ODataProperty<Gadget, Finish>("Finish", g => g.Finish, g => g.Finish, null);
+
+        Expression.Lambda<Func<Finish>>(finish.Literal(value)).Compile()().Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(4L)]
+    [InlineData(128L)]
+    [InlineData(-1L)]
+    [InlineData("Matte, Unknown")]
+    [InlineData("3")]
+    [InlineData(" Matte")]
+    [InlineData("Matte,,Gloss")]
+    public void Flags_value_with_undefined_bits_or_names_is_refused(object value)
+    {
+        var finish = new ODataProperty<Gadget, Finish>("Finish", g => g.Finish, g => g.Finish, null);
+
+        var act = () => finish.Literal(value);
+
+        act.Should().Throw<ODataTranslationException>().WithMessage("*Finish*");
+    }
+
+    [Theory]
+    [InlineData("Active,Retired")]
+    [InlineData(" Retired")]
+    [InlineData("Retired ")]
+    [InlineData("1")]
+    [InlineData("retired")]
+    public void Enum_name_must_be_a_single_defined_name(string value)
+    {
+        var act = () => Property("Status").Literal(value);
+
+        act.Should().Throw<ODataTranslationException>().WithMessage("*Status*");
+    }
+
+    [Theory]
+    [InlineData(2.9999999999999996)]
+    [InlineData(2.0000000000000004)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void Integer_refuses_a_double_that_is_not_exactly_whole(double value)
+    {
+        var count = new ODataProperty<Gadget, int>("Count", g => g.Count, g => g.Count, null);
+
+        var act = () => count.Literal(value);
+
+        act.Should().Throw<ODataTranslationException>().WithMessage("*Count*");
+    }
+
+    [Fact]
+    public void Integer_accepts_a_whole_double()
+    {
+        var count = new ODataProperty<Gadget, int>("Count", g => g.Count, g => g.Count, null);
+
+        Expression.Lambda<Func<int>>(count.Literal(3.0)).Compile()().Should().Be(3);
+    }
+
     [Fact]
     public void Finite_value_too_large_for_a_float_is_refused()
     {

@@ -42,6 +42,26 @@ public sealed class ODataOptions
     public int MaxFilterNodeCount { get; set; } = 200;
 
     /// <summary>
+    /// Gets or sets the most navigations a <c>$filter</c> expression may have, counting each single-valued navigation
+    /// and each <c>any</c> or <c>all</c> over a collection; a filter with more is refused with <c>400</c>. The default
+    /// is 16.
+    /// </summary>
+    /// <remarks>
+    /// Every navigation becomes a join or a subquery in SQL, and providers limit those (SQLite to 64 tables in a join),
+    /// so a chain that stays under <see cref="MaxFilterNodeCount"/> could still fail in the database.
+    /// </remarks>
+    public int MaxFilterNavigationCount { get; set; } = 16;
+
+    /// <summary>
+    /// Gets or sets the largest request body, in bytes; a larger one is refused with <c>413</c>. The default is 1 MiB.
+    /// </summary>
+    /// <remarks>
+    /// The limit is also set on the server's own request body limit where the server allows that, and enforced while
+    /// the body is read, so a body without a <c>Content-Length</c> is held to it as well.
+    /// </remarks>
+    public long MaxBodySize { get; set; } = 1024 * 1024;
+
+    /// <summary>
     /// Checks that every limit is positive and the page size at most <see cref="MaxPageSize"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A limit is zero or negative, or the page size too large.</exception>
@@ -52,5 +72,7 @@ public sealed class ODataOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxUrlLength);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodeCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNavigationCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxBodySize);
     }
 }
