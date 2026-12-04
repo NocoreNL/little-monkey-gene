@@ -38,12 +38,15 @@ internal static class ODataEmitter
                 {{access}} static partial class {{context.ContextName}}OData
                 {
                     /// <summary>
-                    /// Registers the OData adapter for <see cref="{{context.ContextFullName}}"/> with the generated descriptor table.
+                    /// Registers the OData adapter for <see cref="{{context.ContextFullName}}"/> with the generated descriptor table,
+                    /// and the API it serves (<c>{{SourceText.ApiMethodName(context.ContextName)}}</c>, which this calls).
                     /// </summary>
                     /// <param name="services">The service collection to add to.</param>
                     /// <returns>The same service collection.</returns>
                     public static {{Services}} Add{{context.ContextName}}OData(this {{Services}} services)
-                        => {{OData}}.ODataServiceCollectionExtensions.AddOData<{{context.ContextFullName}}>(
+                    {
+                        {{SourceText.ApiRegistration(context.Namespace, context.ContextName)}}(services);
+                        return {{OData}}.ODataServiceCollectionExtensions.AddOData<{{context.ContextFullName}}>(
                             services,
                             static () =>
                             [
@@ -54,7 +57,7 @@ internal static class ODataEmitter
             AppendEntity(source, entity);
         }
 
-        source.Append("                ]);\n");
+        source.Append("                ]);\n        }\n");
         AppendOverloads(source, context, callerContexts);
         source.Append("    }\n");
         if (context.Namespace is not null)

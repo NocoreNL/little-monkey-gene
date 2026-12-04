@@ -40,7 +40,8 @@ internal static class GraphQLEmitter
                 {
                     /// <summary>
                     /// Registers the GraphQL adapter for <see cref="{{context.ContextFullName}}"/> with the generated descriptor table, as a
-                    /// Hot Chocolate schema named after the context; serve it with <c>MapGraphQLApi</c>.
+                    /// Hot Chocolate schema named after the context; serve it with <c>MapGraphQLApi</c>. Registers the API it serves too
+                    /// (<c>{{SourceText.ApiMethodName(context.ContextName)}}</c>, which this calls).
                     /// </summary>
                     /// <remarks>
                     /// A field the host adds to a generated type sees only what the root query loaded: a navigation the client did not
@@ -51,7 +52,9 @@ internal static class GraphQLEmitter
                     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
                     /// <returns>The builder of the context's schema, for adding the host's own types and options.</returns>
                     public static {{Builder}} Add{{context.ContextName}}GraphQL(this {{Services}} services, global::System.Action<{{Lmg}}.GraphQLOptions>? configure = null)
-                        => {{Lmg}}.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<{{context.ContextFullName}}>(
+                    {
+                        {{SourceText.ApiRegistration(context.Namespace, context.ContextName)}}(services);
+                        return {{Lmg}}.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<{{context.ContextFullName}}>(
                             services,
                             static () =>
                             [
@@ -62,7 +65,7 @@ internal static class GraphQLEmitter
             AppendEntity(source, entity);
         }
 
-        source.Append("                ],\n                configure);\n");
+        source.Append("                ],\n                configure);\n        }\n");
         AppendOverloads(source, context, callerContexts);
         source.Append("    }\n");
         if (context.Namespace is not null)

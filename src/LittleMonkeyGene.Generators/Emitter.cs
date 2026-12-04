@@ -101,14 +101,14 @@ internal static class Emitter
                 /// named directly, so nothing is discovered at run time.
                 /// </summary>
                 [global::System.CodeDom.Compiler.GeneratedCode("LittleMonkeyGene.Generators", "1.0")]
-                {{access}} static partial class {{context.Name}}Api
+                {{access}} static partial class {{SourceText.ApiClassName(context.Name)}}
                 {
                     /// <summary>
                     /// Registers the hook classes of this project, the hook table and the pipeline.
                     /// </summary>
                     /// <param name="services">The service collection to add to.</param>
                     /// <returns>The same service collection.</returns>
-                    public static {{Services}} Add{{context.Name}}Api(this {{Services}} services)
+                    public static {{Services}} {{SourceText.ApiMethodName(context.Name)}}(this {{Services}} services)
                     {
 
             """.Replace("\r\n", "\n"));

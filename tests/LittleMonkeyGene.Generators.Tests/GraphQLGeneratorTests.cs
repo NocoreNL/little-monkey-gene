@@ -15,6 +15,15 @@ public class GraphQLGeneratorTests
         => RunGraphQL(withPackage: true, diagnoseDocumentation: false, Model.Replace("[ApiContext]", string.Empty)).Generated.Should().BeEmpty();
 
     [Fact]
+    public void Add_method_registers_the_api_first()
+        => RunGraphQL(withPackage: true, diagnoseDocumentation: false, Model).Single.Should().Contain("global::Shop.ShopContextApi.AddShopContextApi(services);");
+
+    [Fact]
+    public void Generated_code_compiles_when_the_host_calls_only_the_adapter_method()
+        => RunGraphQL(withPackage: true, diagnoseDocumentation: false, Model, "namespace Shop { static class Host { static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection s) => s.AddShopContextGraphQL(); } }")
+            .Problems.Should().BeEmpty();
+
+    [Fact]
     public void Generated_file_is_named_after_the_context()
         => RunGraphQL(withPackage: true, diagnoseDocumentation: false, Model).Driver.GetRunResult().GeneratedTrees.Should().ContainSingle()
             .Which.FilePath.Should().EndWith("Shop.ShopContextGraphQL.g.cs");
@@ -42,7 +51,8 @@ public class GraphQLGeneratorTests
                 {
                     /// <summary>
                     /// Registers the GraphQL adapter for <see cref="global::Shop.ShopContext"/> with the generated descriptor table, as a
-                    /// Hot Chocolate schema named after the context; serve it with <c>MapGraphQLApi</c>.
+                    /// Hot Chocolate schema named after the context; serve it with <c>MapGraphQLApi</c>. Registers the API it serves too
+                    /// (<c>AddShopContextApi</c>, which this calls).
                     /// </summary>
                     /// <remarks>
                     /// A field the host adds to a generated type sees only what the root query loaded: a navigation the client did not
@@ -53,7 +63,9 @@ public class GraphQLGeneratorTests
                     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
                     /// <returns>The builder of the context's schema, for adding the host's own types and options.</returns>
                     public static global::HotChocolate.Execution.Configuration.IRequestExecutorBuilder AddShopContextGraphQL(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services, global::System.Action<global::LittleMonkeyGene.GraphQLOptions>? configure = null)
-                        => global::LittleMonkeyGene.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<global::Shop.ShopContext>(
+                    {
+                        global::Shop.ShopContextApi.AddShopContextApi(services);
+                        return global::LittleMonkeyGene.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<global::Shop.ShopContext>(
                             services,
                             static () =>
                             [
@@ -85,6 +97,7 @@ public class GraphQLGeneratorTests
                                     ]),
                             ],
                             configure);
+                    }
                 }
             }
 

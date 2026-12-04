@@ -26,7 +26,6 @@ builder.Services.AddDbContext<ShopContext>(options =>
 #endif
 });
 builder.Services.AddScoped<CurrentTenant>();
-builder.Services.AddShopContextApi();
 builder.Services.AddShopContextOData();
 
 // Hot Chocolate turns introspection off outside Development; the sample keeps it on so that clients and the published

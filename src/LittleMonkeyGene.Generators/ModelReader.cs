@@ -10,6 +10,15 @@ namespace LittleMonkeyGene.Generators;
 internal static class ModelReader
 {
     /// <summary>
+    /// Tells whether generated code can name a marked context, so that the generators emit code for it. Generated code
+    /// cannot name an open generic context (LMG011), nor one that is private, protected or file-local, itself or a type
+    /// it is nested in (LMG019); the Core analyzer reports both. Every generator asks this, so that the Core generator
+    /// writes <c>Add{Context}Api</c> for exactly the contexts whose adapter registrations call it.
+    /// </summary>
+    internal static bool GetsGeneratedCode(INamedTypeSymbol context)
+        => !context.IsOpenGeneric() && context.IsAccessibleFromAssembly();
+
+    /// <summary>
     /// Lists the entities a context exposes, one per entity type (the first set that names it), ordered by set name,
     /// together with every entity type of the context.
     /// </summary>
