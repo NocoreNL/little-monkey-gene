@@ -74,6 +74,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     {
         if (_requestServices is not null)
         {
+            RequestCallers.Enter(_requestServices, this, user, values);
             return await RunInScopeAsync(_requestServices, user, values, analyse, execute, cancellationToken).ConfigureAwait(false);
         }
 

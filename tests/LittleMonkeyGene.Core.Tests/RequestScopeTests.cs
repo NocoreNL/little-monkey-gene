@@ -105,6 +105,25 @@ public sealed class RequestScopeTests : IDisposable
     }
 
     [Fact]
+    public async Task One_request_scope_serves_one_caller()
+    {
+        var provider = Build(useFactory: false);
+        using var scope = provider.CreateScope();
+        var caller = Caller(scope, new Tenant(1));
+        await caller.Query<Customer>().ToListAsync(Ct);
+        await caller.Query<Customer>().ToListAsync(Ct);
+
+        // Caller context classes set scoped state; a second caller would inherit what the first one's classes set
+        // and its own optional classes did not overwrite.
+        var other = () => Caller(scope, new Tenant(2)).Query<Customer>().ToListAsync(Ct);
+        var narrowed = () => caller.With(new Region("North")).Query<Customer>().ToListAsync(Ct);
+
+        await other.Should().ThrowAsync<InvalidOperationException>().WithMessage("*one caller*");
+        await narrowed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*one caller*");
+        scope.ServiceProvider.GetRequiredService<CurrentTenant>().Id.Should().Be(1);
+    }
+
+    [Fact]
     public async Task With_a_factory_each_operation_gets_its_own_context()
     {
         var provider = Build(useFactory: true);
