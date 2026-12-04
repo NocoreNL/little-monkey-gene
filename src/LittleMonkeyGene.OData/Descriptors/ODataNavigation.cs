@@ -31,6 +31,12 @@ public abstract class ODataNavigation<TParent>
     public abstract bool IsCollection { get; }
 
     /// <summary>
+    /// Gets the navigation as a lambda from the parent to the single entity it leads to; <see langword="null"/> for a
+    /// collection.
+    /// </summary>
+    internal abstract LambdaExpression? ReferencePath { get; }
+
+    /// <summary>
     /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.
     /// </summary>
     /// <param name="instance">An expression of type <typeparamref name="TParent"/>.</param>
@@ -56,4 +62,11 @@ public abstract class ODataNavigation<TParent>
     /// <returns>A <see cref="bool"/> expression.</returns>
     /// <exception cref="ODataTranslationException">The navigation leads to a single entity.</exception>
     internal abstract Expression All(Expression source, Func<ParameterExpression, Expression> body);
+
+    /// <summary>
+    /// Calls the visitor with this navigation at its target type.
+    /// </summary>
+    /// <param name="visitor">The visitor.</param>
+    /// <returns>The visitor's task.</returns>
+    internal abstract Task AcceptAsync(IODataNavigationVisitor<TParent> visitor);
 }

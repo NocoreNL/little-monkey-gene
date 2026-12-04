@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene.Samples.Shop</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
+    <!-- The Core generator writes AddShopContextApi; the OData descriptor table is hand-written until the OData generator arrives. -->
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -11,8 +11,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Serves every request under one OData prefix: checks the URL length, parses the URL against the EDM model,
 /// builds the caller from the request and the host's values, dispatches on the kind of the last path segment, and
-/// turns failures into OData error payloads: a parse error or an unsupported construct is <c>400</c>, an unknown path
-/// <c>404</c>, anything else <c>500</c>, which is logged.
+/// turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
+/// refuses is <c>400</c>, an unknown path <c>404</c>, anything else <c>500</c>, which is logged.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
@@ -63,6 +63,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             await DispatchAsync(http).ConfigureAwait(false);
         }
         catch (ODataTranslationException e)
+        {
+            await WriteErrorAsync(http, StatusCodes.Status400BadRequest, "BadRequest", e.Message).ConfigureAwait(false);
+        }
+        catch (ODataBadRequestException e)
         {
             await WriteErrorAsync(http, StatusCodes.Status400BadRequest, "BadRequest", e.Message).ConfigureAwait(false);
         }
@@ -158,14 +162,8 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
-    // Reading and inserting arrive in later tasks. Until then each refuses with 400, after running the caller
+    // Counting and inserting arrive in later tasks. Until then each refuses with 400, after running the caller
     // context classes in an empty operation so that the caller is checked as it will be when the operation is real.
-    private static Task ReadSetAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Reading an entity set");
-
-    private static Task ReadEntityAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Reading an entity by key");
-
-    private static Task ReadNavigationAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Reading a navigation");
-
     private static Task CountAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Counting");
 
     private static Task InsertAsync(ODataRequest<TContext> request) => NotSupportedYetAsync(request, "Inserting");
@@ -206,22 +204,16 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
                 await ODataDocuments.WriteMetadataAsync(http, schema).ConfigureAwait(false);
                 return;
             case EntitySetSegment when HttpMethods.IsPost(http.Request.Method):
-                await InsertAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http))).ConfigureAwait(false);
+                await InsertAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options)).ConfigureAwait(false);
                 return;
         }
 
         RequireGet(http, $"The path '{path.LastSegment.Identifier}'");
-        var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http));
+        var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options);
         switch (path.LastSegment)
         {
-            case EntitySetSegment:
-                await ReadSetAsync(request).ConfigureAwait(false);
-                break;
-            case KeySegment:
-                await ReadEntityAsync(request).ConfigureAwait(false);
-                break;
-            case NavigationPropertySegment:
-                await ReadNavigationAsync(request).ConfigureAwait(false);
+            case EntitySetSegment or KeySegment or NavigationPropertySegment:
+                await ReadHandler.ReadAsync(request).ConfigureAwait(false);
                 break;
             case CountSegment:
                 await CountAsync(request).ConfigureAwait(false);

@@ -87,18 +87,21 @@ public sealed class SkeletonTests
     }
 
     [Theory]
-    [InlineData(32, HttpStatusCode.BadRequest, "not supported yet")]
-    [InlineData(33, HttpStatusCode.BadRequest, "nested deeper than 32 levels")]
-    public async Task Filter_depth_limit_boundary(int levels, HttpStatusCode status, string message)
+    [InlineData(32, HttpStatusCode.OK)]
+    [InlineData(33, HttpStatusCode.BadRequest)]
+    public async Task Filter_depth_limit_boundary(int levels, HttpStatusCode status)
     {
         await using var host = await ODataTestHost.StartAsync();
         var filter = new string('(', levels) + "Id eq 1" + new string(')', levels);
 
         var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
 
-        // 32 levels get past the parser to the (not yet supported) set read; 33 are refused by the depth check.
+        // 32 levels get past the parser and are read; 33 are refused by the depth check.
         response.StatusCode.Should().Be(status);
-        (await ErrorOf(response)).Message.Should().Contain(message);
+        if (status == HttpStatusCode.BadRequest)
+        {
+            (await ErrorOf(response)).Message.Should().Contain("nested deeper than 32 levels");
+        }
     }
 
     [Fact]
@@ -109,17 +112,43 @@ public sealed class SkeletonTests
 
         var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
 
-        // Reading a set arrives in a later task; until then the request gets past the parser and is refused.
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Contain("not supported yet");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Navigation_missing_from_the_api_model_is_left_out_with_a_warning()
+    {
+        // The host's API model registers the entities but none of their navigations, which the guard would refuse.
+        await using var host = await ODataTestHost.StartAsync();
+
+        var metadata = await host.Client.GetStringAsync("/odata/$metadata", Ct);
+        var navigation = await host.Client.GetAsync("/odata/Categories(1)/Products", Ct);
+
+        metadata.Should().NotContain("NavigationProperty");
+        navigation.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        host.Logs.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message).Should().Contain(
+            [
+                "OData model: Navigation 'Products' of entity type Category is not registered in the API model; it is left out.",
+                "OData model: Navigation 'Category' of entity type Product is not registered in the API model; it is left out.",
+            ]);
+    }
+
+    [Fact]
+    public async Task Navigation_registered_in_the_api_model_is_in_the_metadata()
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category));
+
+        var metadata = await host.Client.GetStringAsync("/odata/$metadata", Ct);
+
+        metadata.Should().Contain("<NavigationProperty Name=\"Products\"").And.Contain("<NavigationProperty Name=\"Category\"");
+        host.Logs.Entries.Should().NotContain(e => e.Message.Contains("not registered in the API model"));
     }
 
     [Theory]
-    [InlineData("GET", "/odata/Products(1)")]
-    [InlineData("GET", "/odata/Categories(1)/Products")]
     [InlineData("GET", "/odata/Products/$count")]
     [InlineData("POST", "/odata/Products")]
-    public async Task Data_requests_are_refused_until_their_handlers_arrive(string method, string url)
+    public async Task Counting_and_inserting_are_refused_until_their_handlers_arrive(string method, string url)
     {
         await using var host = await ODataTestHost.StartAsync();
 

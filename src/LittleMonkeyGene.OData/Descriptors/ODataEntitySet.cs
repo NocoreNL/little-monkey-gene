@@ -78,4 +78,25 @@ public abstract class ODataEntitySet
     /// <returns>A <see cref="bool"/> expression.</returns>
     /// <exception cref="ODataTranslationException">The navigation has no descriptor or leads to a single entity.</exception>
     internal abstract Expression All(Expression instance, string navigation, Func<ParameterExpression, Expression> body);
+
+    /// <summary>
+    /// Adds an ordering on a property of this set's entity type to a query of <typeparamref name="TRoot"/>.
+    /// </summary>
+    /// <typeparam name="TRoot">The entity type of the query.</typeparam>
+    /// <param name="query">The query.</param>
+    /// <param name="path">Leads from <typeparamref name="TRoot"/> to this set's entity type: the identity, or a single-valued navigation.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <param name="descending">Whether the ordering is descending.</param>
+    /// <param name="then">Whether the ordering follows another one.</param>
+    /// <returns>The ordered query.</returns>
+    /// <exception cref="ODataTranslationException">The property has no descriptor.</exception>
+    internal abstract ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)
+        where TRoot : class;
+
+    /// <summary>
+    /// Calls the visitor with this set at its entity type.
+    /// </summary>
+    /// <param name="visitor">The visitor.</param>
+    /// <returns>The visitor's task.</returns>
+    internal abstract Task AcceptAsync(IODataSetVisitor visitor);
 }

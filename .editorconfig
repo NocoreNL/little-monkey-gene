@@ -30,3 +30,9 @@ dotnet_diagnostic.SA1618.severity = none
 dotnet_diagnostic.SA1649.severity = none
 dotnet_diagnostic.SA1402.severity = none
 dotnet_diagnostic.CS1591.severity = none
+
+[samples/**/*.cs]
+# A sample keeps its model, hooks and descriptors in one file each, so that a reader finds them by theme.
+dotnet_diagnostic.SA1402.severity = none
+dotnet_diagnostic.SA1649.severity = none
+dotnet_diagnostic.SA1201.severity = none

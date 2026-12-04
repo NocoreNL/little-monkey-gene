@@ -74,5 +74,19 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     }
 
     private ODataSchema Build(TContext context)
-        => EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace);
+        => EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, CanNavigate);
+
+    private bool CanNavigate(Type parentType, string name, Type targetType, bool isCollection)
+    {
+        // Looked up as ApiQuery looks it up: on the parent type or a base type.
+        for (var type = parentType; type is not null; type = type.BaseType)
+        {
+            if (Model.FindNavigation(type, name) is { } binding)
+            {
+                return binding.ChildType == targetType && binding.IsCollection == isCollection;
+            }
+        }
+
+        return false;
+    }
 }

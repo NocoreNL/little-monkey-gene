@@ -21,10 +21,12 @@ internal sealed class EdmModelFactory
     private readonly List<string> _warnings = [];
     private readonly Dictionary<string, HashSet<string>> _exposed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _typeNames = new(StringComparer.Ordinal);
+    private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
 
-    private EdmModelFactory(string schemaNamespace)
+    private EdmModelFactory(string schemaNamespace, Func<Type, string, Type, bool, bool>? canNavigate)
     {
         _namespace = schemaNamespace;
+        _canNavigate = canNavigate;
         _types = new EdmTypes(_edm, schemaNamespace, ReserveName);
     }
 
@@ -35,17 +37,26 @@ internal sealed class EdmModelFactory
     /// <param name="sets">The entity set descriptors, one per <c>DbSet</c>.</param>
     /// <param name="logger">Receives one warning per thing left out of the model.</param>
     /// <param name="schemaNamespace">The EDM namespace, normally the context's CLR namespace; <c>Default</c> if none.</param>
+    /// <param name="canNavigate">
+    /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
+    /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
+    /// </param>
     /// <returns>The model and the sets it exposes.</returns>
     /// <exception cref="InvalidOperationException">
     /// A descriptor does not match the EF model, or a key property has no descriptor or no EDM type.
     /// </exception>
-    internal static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets, ILogger logger, string? schemaNamespace = null)
+    internal static ODataSchema Build(
+        IModel model,
+        IReadOnlyList<ODataEntitySet> sets,
+        ILogger logger,
+        string? schemaNamespace = null,
+        Func<Type, string, Type, bool, bool>? canNavigate = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
         ArgumentNullException.ThrowIfNull(logger);
 
-        var factory = new EdmModelFactory(string.IsNullOrEmpty(schemaNamespace) ? DefaultNamespace : schemaNamespace);
+        var factory = new EdmModelFactory(string.IsNullOrEmpty(schemaNamespace) ? DefaultNamespace : schemaNamespace, canNavigate);
         var schema = factory.Build(model, sets);
         foreach (var warning in schema.Warnings)
         {
@@ -228,6 +239,13 @@ internal sealed class EdmModelFactory
             {
                 throw new InvalidOperationException(
                     $"The descriptor of navigation '{navigation.Name}' of entity type {entity} disagrees with the EF Core model about whether it is a collection.");
+            }
+
+            if (_canNavigate is not null && !_canNavigate(entityType.ClrType, navigation.Name, targetType, isCollection))
+            {
+                // A query through it would fail in the guard, so it is left out rather than answered with 500.
+                Warn($"Navigation '{navigation.Name}' of entity type {entity} is not registered in the API model; it is left out.");
+                continue;
             }
 
             if (!edmSets.TryGetValue(targetType, out var targetSet))

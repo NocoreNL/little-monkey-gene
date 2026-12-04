@@ -30,6 +30,11 @@ public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant
     }
 }
 
+public sealed class HiddenCategoryFilter : IFilter<Category>
+{
+    public System.Linq.Expressions.Expression<Func<Category, bool>> Filter(ReadContext context) => c => c.Name != "Hidden";
+}
+
 public sealed class SeenUser
 {
     public ClaimsPrincipal? User { get; set; }
@@ -65,6 +70,11 @@ public sealed class ODataTestHost : IAsyncDisposable
     public LogCollector Logs { get; }
 
     /// <summary>
+    /// Gets the application's services, for seeding.
+    /// </summary>
+    public IServiceProvider Services => _app.Services;
+
+    /// <summary>
     /// Gets the tenant held by the request scope of the last request, read after the endpoint ran.
     /// </summary>
     public int? LastTenant { get; private set; }
@@ -78,7 +88,8 @@ public sealed class ODataTestHost : IAsyncDisposable
         Action<ApiModelBuilder>? model = null,
         Action<ODataCallerValues>? values = null,
         Action<ODataOptions>? configure = null,
-        bool requireAuthorization = false)
+        bool requireAuthorization = false,
+        Action<EntityBuilder<Category>>? categories = null)
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -89,7 +100,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         builder.Logging.AddProvider(logs);
 
         var apiModel = new ApiModelBuilder()
-            .Entity<Category>("Categories", _ => { })
+            .Entity<Category>("Categories", c => categories?.Invoke(c))
             .Entity<Product>("Products", _ => { });
         model?.Invoke(apiModel);
         builder.Services.AddSingleton(apiModel.Build());
@@ -98,6 +109,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         builder.Services.AddScoped<TenantContext>();
         builder.Services.AddScoped<SeenUser>();
         builder.Services.AddScoped<UserContext>();
+        builder.Services.AddScoped<HiddenCategoryFilter>();
         builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
         if (requireAuthorization)
         {

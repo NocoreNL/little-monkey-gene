@@ -1,0 +1,167 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene.Samples.Shop;
+
+/// <summary>
+/// An entity that belongs to one tenant.
+/// </summary>
+public interface ITenantOwned
+{
+    /// <summary>
+    /// Gets the tenant the entity belongs to.
+    /// </summary>
+    int TenantId { get; }
+}
+
+/// <summary>
+/// Where a product is in its life.
+/// </summary>
+public enum ProductStatus
+{
+    /// <summary>
+    /// For sale.
+    /// </summary>
+    Active,
+
+    /// <summary>
+    /// No longer sold, and hidden from every read.
+    /// </summary>
+    Retired,
+}
+
+/// <summary>
+/// A group of products.
+/// </summary>
+public class Category
+{
+    /// <summary>
+    /// Gets or sets the key.
+    /// </summary>
+    public int Id { get; set; }
+
+    /// <summary>
+    /// Gets or sets the name.
+    /// </summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the products in the category, of every tenant.
+    /// </summary>
+    public List<Product> Products { get; set; } = [];
+}
+
+/// <summary>
+/// A product of one tenant.
+/// </summary>
+public class Product : ITenantOwned
+{
+    /// <summary>
+    /// Gets or sets the key.
+    /// </summary>
+    public int Id { get; set; }
+
+    /// <summary>
+    /// Gets or sets the name.
+    /// </summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the price.
+    /// </summary>
+    public double Price { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the product is no longer made.
+    /// </summary>
+    public bool Discontinued { get; set; }
+
+    /// <summary>
+    /// Gets or sets where the product is in its life.
+    /// </summary>
+    public ProductStatus Status { get; set; }
+
+    /// <inheritdoc/>
+    public int TenantId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the key of the category.
+    /// </summary>
+    public int CategoryId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the category.
+    /// </summary>
+    public Category Category { get; set; } = null!;
+}
+
+/// <summary>
+/// A supplier, keyed by a code that may contain any character.
+/// </summary>
+public class Supplier
+{
+    /// <summary>
+    /// Gets or sets the code, the key.
+    /// </summary>
+    public string Code { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the name.
+    /// </summary>
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// The stock of one product in one warehouse, keyed by both.
+/// </summary>
+public class StockLevel
+{
+    /// <summary>
+    /// Gets or sets the key of the product.
+    /// </summary>
+    public int ProductId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the warehouse.
+    /// </summary>
+    public string Warehouse { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the number of items in stock.
+    /// </summary>
+    public int Quantity { get; set; }
+}
+
+/// <summary>
+/// The shop's database.
+/// </summary>
+/// <param name="options">The options.</param>
+[ApiContext]
+public partial class ShopContext(DbContextOptions<ShopContext> options) : DbContext(options)
+{
+    /// <summary>
+    /// Gets the categories.
+    /// </summary>
+    public DbSet<Category> Categories => Set<Category>();
+
+    /// <summary>
+    /// Gets the products.
+    /// </summary>
+    public DbSet<Product> Products => Set<Product>();
+
+    /// <summary>
+    /// Gets the suppliers.
+    /// </summary>
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+
+    /// <summary>
+    /// Gets the stock levels.
+    /// </summary>
+    public DbSet<StockLevel> StockLevels => Set<StockLevel>();
+
+    /// <inheritdoc/>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Supplier>().HasKey(s => s.Code);
+        modelBuilder.Entity<StockLevel>().HasKey(s => new { s.ProductId, s.Warehouse });
+    }
+}

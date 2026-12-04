@@ -41,6 +41,9 @@ public sealed class ODataCollection<TParent, [DynamicallyAccessedMembers(Trimmin
     /// </summary>
     internal Expression<Func<TParent, IEnumerable<TChild>>> Template { get; }
 
+    /// <inheritdoc/>
+    internal override LambdaExpression? ReferencePath => null;
+
     private static Expression<Func<IEnumerable<TChild>, bool>> AnyTemplate => source => source.Any();
 
     private static Expression<Func<IEnumerable<TChild>, bool>> AnyPredicateTemplate => source => source.Any(element => true);
@@ -69,6 +72,13 @@ public sealed class ODataCollection<TParent, [DynamicallyAccessedMembers(Trimmin
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(body);
         return Expression.Call(AllMethod, source, Predicate(body));
+    }
+
+    /// <inheritdoc/>
+    internal override Task AcceptAsync(IODataNavigationVisitor<TParent> visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        return visitor.VisitCollectionAsync(this);
     }
 
     private static Expression<Func<TChild, bool>> Predicate(Func<ParameterExpression, Expression> body)

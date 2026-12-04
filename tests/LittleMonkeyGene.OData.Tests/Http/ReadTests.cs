@@ -1,0 +1,302 @@
+using System.Net;
+using System.Text.Json;
+using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.OData.Tests.Http;
+
+public sealed class ReadTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Reads_a_set_filtered_by_tenant()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        json.RootElement.GetProperty("@odata.context").GetString().Should().EndWith("/odata/$metadata#Products");
+        Names(json).Should().BeEquivalentTo("Hammer", "Saw");
+    }
+
+    [Fact]
+    public async Task Key_lookup()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var found = await client.GetAsync("/odata/Products(1)", Ct);
+        var otherTenant = await client.GetAsync("/odata/Products(3)", Ct);
+
+        found.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(found))
+        {
+            json.RootElement.GetProperty("Name").GetString().Should().Be("Hammer");
+            json.RootElement.GetProperty("Price").GetDouble().Should().Be(10.0);
+            json.RootElement.GetProperty("Status").GetString().Should().Be("Active");
+            json.RootElement.GetProperty("@odata.context").GetString().Should().EndWith("/odata/$metadata#Products/$entity");
+        }
+
+        otherTenant.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(otherTenant)).Code.Should().Be("NotFound");
+    }
+
+    [Fact]
+    public async Task Composite_key()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        json.RootElement.GetProperty("Quantity").GetInt32().Should().Be(5);
+    }
+
+    [Fact]
+    public async Task String_keys_with_escapes()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var slash = await client.GetAsync("/odata/Suppliers('A%2FB')", Ct);
+        var quote = await client.GetAsync("/odata/Suppliers('O''Brien')", Ct);
+
+        slash.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(slash))
+        {
+            json.RootElement.GetProperty("Code").GetString().Should().Be("A/B");
+            json.RootElement.GetProperty("Name").GetString().Should().Be("Slash Supplies");
+        }
+
+        quote.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(quote))
+        {
+            json.RootElement.GetProperty("Code").GetString().Should().Be("O'Brien");
+        }
+    }
+
+    [Fact]
+    public async Task Collection_navigation()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var tools = await client.GetAsync("/odata/Categories(1)/Products", Ct);
+        var garden = await client.GetAsync("/odata/Categories(2)/Products", Ct);
+        var missing = await client.GetAsync("/odata/Categories(99)/Products", Ct);
+
+        tools.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(tools))
+        {
+            Names(json).Should().BeEquivalentTo("Hammer", "Saw");
+        }
+
+        garden.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(garden))
+        {
+            json.RootElement.GetProperty("value").GetArrayLength().Should().Be(0);
+        }
+
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Collection_navigation_applies_filter_orderby_and_select()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Categories(1)/Products?$filter=Price gt 5&$orderby=Price desc&$select=Name", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Names(json).Should().Equal("Saw", "Hammer");
+        Members(json.RootElement.GetProperty("value")[0]).Should().BeEquivalentTo("Id", "Name");
+    }
+
+    [Fact]
+    public async Task Reference_navigation()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var category = await client.GetAsync("/odata/Products(1)/Category", Ct);
+        var hiddenParent = await client.GetAsync("/odata/Products(3)/Category", Ct);
+
+        category.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(category))
+        {
+            json.RootElement.GetProperty("Name").GetString().Should().Be("Tools");
+        }
+
+        hiddenParent.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Reference_navigation_to_a_hidden_target_is_204()
+    {
+        // The sample's categories are never hidden, so this uses the test host with a category filter.
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Reference<Product, Category>("Category", p => p.Category),
+            categories: c => c.Filter<HiddenCategoryFilter>());
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            context.Products.Add(new Product { Id = 1, Name = "Rake", Category = new Category { Id = 1, Name = "Hidden" } });
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var response = await host.Client.GetAsync("/odata/Products(1)/Category", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await response.Content.ReadAsStringAsync(Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Filter_through_navigation_cannot_match_hidden_rows()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var drill = await client.GetAsync("/odata/Categories?$filter=" + Uri.EscapeDataString("Products/any(p: p/Name eq 'Drill')"), Ct);
+        var hammer = await client.GetAsync("/odata/Categories?$filter=" + Uri.EscapeDataString("Products/any(p: p/Name eq 'Hammer')"), Ct);
+
+        drill.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(drill))
+        {
+            json.RootElement.GetProperty("value").GetArrayLength().Should().Be(0);
+        }
+
+        using (var json = await Json(hammer))
+        {
+            Names(json).Should().Equal("Tools");
+        }
+    }
+
+    [Theory]
+    [InlineData("Price desc", new[] { "Saw", "Hammer" })]
+    [InlineData("Name", new[] { "Hammer", "Saw" })]
+    [InlineData("Name desc", new[] { "Saw", "Hammer" })]
+    [InlineData("Id desc", new[] { "Saw", "Hammer" })]
+    [InlineData("Discontinued desc,Name", new[] { "Saw", "Hammer" })]
+    [InlineData("Category/Name,Id", new[] { "Hammer", "Saw" })]
+    [InlineData("Category/Name,Id desc", new[] { "Saw", "Hammer" })]
+    public async Task Orderby_int_double_string_and_navigation(string orderby, string[] expected)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products?$orderby=" + Uri.EscapeDataString(orderby), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Names(json).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task Select_shapes_the_response()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products?$select=Name", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        var items = json.RootElement.GetProperty("value").EnumerateArray().ToList();
+        items.Should().HaveCount(2);
+        items.Should().AllSatisfy(item => Members(item).Should().BeEquivalentTo("Id", "Name"));
+    }
+
+    [Fact]
+    public async Task Select_on_a_key_lookup_keeps_the_key()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')?$select=Quantity", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Members(json.RootElement).Should().BeEquivalentTo("ProductId", "Warehouse", "Quantity");
+    }
+
+    [Fact]
+    public async Task Anonymous_read_of_products_is_challenged()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(user: null).GetAsync("/odata/Products", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Anonymous_read_of_categories_is_allowed()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(user: null).GetAsync("/odata/Categories", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Names(json).Should().BeEquivalentTo("Tools", "Garden");
+    }
+
+    [Fact]
+    public async Task Read_authorizer_denies_navigation_target()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(user: null).GetAsync("/odata/Categories(1)/Products", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("/odata/Products?$filter=Price add 1 gt 5", "Add")]
+    [InlineData("/odata/Products?$filter=year(Name) eq 1", "year")]
+    [InlineData("/odata/Products?$expand=Category", "$expand")]
+    [InlineData("/odata/Products?$select=Category", "Category")]
+    [InlineData("/odata/Products?$orderby=length(Name)", "$orderby")]
+    [InlineData("/odata/Products(1)?$orderby=Name", "$orderby")]
+    [InlineData("/odata/Products?$top=1", "$top")]
+    [InlineData("/odata/Categories(1)/Products(1)", "Products")]
+    public async Task Unsupported_filter_is_400_named(string url, string named)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync(url, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain(named);
+    }
+
+    [Fact]
+    public async Task Malformed_tenant_header_is_400()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "abc").GetAsync("/odata/Products", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("X-Tenant must be a number.");
+    }
+
+    private static async Task<JsonDocument> Json(HttpResponseMessage response)
+        => await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+
+    private static List<string?> Names(JsonDocument json)
+        => [.. json.RootElement.GetProperty("value").EnumerateArray().Select(e => e.GetProperty("Name").GetString())];
+
+    private static List<string> Members(JsonElement item)
+        => [.. item.EnumerateObject().Select(p => p.Name).Where(n => !n.StartsWith('@'))];
+
+    private static async Task<(string? Code, string? Message)> ErrorOf(HttpResponseMessage response)
+    {
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        using var json = await Json(response);
+        var error = json.RootElement.GetProperty("error");
+        return (error.GetProperty("code").GetString(), error.GetProperty("message").GetString());
+    }
+}

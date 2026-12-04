@@ -1,0 +1,107 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.OData;
+using Microsoft.OData.Edm;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Writes entities as OData JSON with the asynchronous writer: a feed or a single resource, with
+/// <c>@odata.context</c>, holding only the given properties, read with the descriptors' typed getters.
+/// </summary>
+internal static class ResourceWriter
+{
+    /// <summary>
+    /// Writes a feed with status <c>200</c>.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="http">The request; its response must not have started.</param>
+    /// <param name="schema">The EDM model.</param>
+    /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
+    /// <param name="set">The entity set the entities belong to.</param>
+    /// <param name="properties">The properties to write: the selected ones and the key.</param>
+    /// <param name="items">The entities.</param>
+    /// <returns>A task that completes when the feed is written.</returns>
+    internal static async Task WriteFeedAsync<T>(
+        HttpContext http,
+        ODataSchema schema,
+        ODataUri uri,
+        IEdmEntitySetBase set,
+        IReadOnlyList<ODataProperty<T>> properties,
+        IReadOnlyList<T> items)
+        where T : class
+    {
+        http.Response.StatusCode = StatusCodes.Status200OK;
+        var messageWriter = CreateWriter(http, schema, uri);
+        await using (messageWriter.ConfigureAwait(false))
+        {
+            var writer = await messageWriter.CreateODataResourceSetWriterAsync(set, set.EntityType).ConfigureAwait(false);
+            await writer.WriteStartAsync(new ODataResourceSet()).ConfigureAwait(false);
+            foreach (var item in items)
+            {
+                await writer.WriteStartAsync(Resource(item, properties)).ConfigureAwait(false);
+                await writer.WriteEndAsync().ConfigureAwait(false);
+            }
+
+            await writer.WriteEndAsync().ConfigureAwait(false);
+            await writer.FlushAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Writes a single entity with status <c>200</c>.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="http">The request; its response must not have started.</param>
+    /// <param name="schema">The EDM model.</param>
+    /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
+    /// <param name="set">The entity set the entity belongs to.</param>
+    /// <param name="properties">The properties to write: the selected ones and the key.</param>
+    /// <param name="item">The entity.</param>
+    /// <returns>A task that completes when the entity is written.</returns>
+    internal static async Task WriteEntityAsync<T>(
+        HttpContext http,
+        ODataSchema schema,
+        ODataUri uri,
+        IEdmEntitySetBase set,
+        IReadOnlyList<ODataProperty<T>> properties,
+        T item)
+        where T : class
+    {
+        http.Response.StatusCode = StatusCodes.Status200OK;
+        var messageWriter = CreateWriter(http, schema, uri);
+        await using (messageWriter.ConfigureAwait(false))
+        {
+            var writer = await messageWriter.CreateODataResourceWriterAsync(set, set.EntityType).ConfigureAwait(false);
+            await writer.WriteStartAsync(Resource(item, properties)).ConfigureAwait(false);
+            await writer.WriteEndAsync().ConfigureAwait(false);
+            await writer.FlushAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static ODataMessageWriter CreateWriter(HttpContext http, ODataSchema schema, ODataUri uri)
+    {
+        var settings = new ODataMessageWriterSettings
+        {
+            EnableMessageStreamDisposal = false,
+            Version = ODataVersion.V4,
+            BaseUri = uri.ServiceRoot,
+            ODataUri = uri,
+        };
+        settings.SetContentType(ODataFormat.Json);
+        return new ODataMessageWriter(new ODataHttpResponseMessage(http.Response), settings, schema.Model);
+    }
+
+    private static ODataResource Resource<T>(T item, IReadOnlyList<ODataProperty<T>> properties)
+        where T : class
+        => new()
+        {
+            Properties = [.. properties.Select(p => new ODataProperty { Name = p.Name, Value = Value(p.Get(item)) })],
+        };
+
+    private static object? Value(object? value) => value switch
+    {
+        // An enum is written by member name; a flags combination as the names separated by commas.
+        Enum member => new ODataEnumValue(member.ToString().Replace(", ", ",", StringComparison.Ordinal)),
+        _ => value,
+    };
+}

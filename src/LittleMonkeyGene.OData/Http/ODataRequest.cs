@@ -14,10 +14,12 @@ namespace LittleMonkeyGene;
 /// <param name="Parser">The parser, which holds the parsed query options.</param>
 /// <param name="Path">The parsed path.</param>
 /// <param name="Caller">The caller, whose operations run in the request's scope.</param>
+/// <param name="Options">The limits and defaults of the endpoint.</param>
 internal sealed record ODataRequest<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
     HttpContext Http,
     ODataSchema Schema,
     ODataUriParser Parser,
     ODataPath Path,
-    ApiCaller<TContext> Caller)
+    ApiCaller<TContext> Caller,
+    ODataOptions Options)
     where TContext : DbContext;

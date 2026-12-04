@@ -109,6 +109,21 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
         return descriptor.All(descriptor.Access(instance), body);
     }
 
+    /// <inheritdoc/>
+    internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)
+    {
+        var descriptor = FindProperty(property)
+            ?? throw new ODataTranslationException($"$orderby: '{property}' is not a property of {typeof(T).Name}.");
+        return descriptor.Order(query, path, descending, then);
+    }
+
+    /// <inheritdoc/>
+    internal override Task AcceptAsync(IODataSetVisitor visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        return visitor.VisitAsync(this);
+    }
+
     private static ODataTranslationException NoDescriptor(string member)
         => new($"$filter: '{member}' is not a member of {typeof(T).Name}.");
 

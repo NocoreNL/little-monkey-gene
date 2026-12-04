@@ -36,6 +36,9 @@ public sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimming
     internal Expression<Func<TParent, TChild?>> Template { get; }
 
     /// <inheritdoc/>
+    internal override LambdaExpression ReferencePath => Template;
+
+    /// <inheritdoc/>
     internal override Expression Access(Expression instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
@@ -47,6 +50,13 @@ public sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimming
 
     /// <inheritdoc/>
     internal override Expression All(Expression source, Func<ParameterExpression, Expression> body) => throw NotACollection();
+
+    /// <inheritdoc/>
+    internal override Task AcceptAsync(IODataNavigationVisitor<TParent> visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        return visitor.VisitReferenceAsync(this);
+    }
 
     private ODataTranslationException NotACollection()
         => new($"$filter: the navigation '{Name}' leads to a single entity, not a collection.");
