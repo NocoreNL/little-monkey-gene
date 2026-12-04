@@ -237,6 +237,41 @@ public sealed class ScalarTests
         Ids(third.Data).Should().Equal(2, 5);
     }
 
+    [Fact]
+    public async Task An_enum_value_without_a_member_name_in_an_ordering_column_is_a_logged_INTERNAL_cursor_error()
+    {
+        await using var host = await StartAsync();
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<SampleContext>();
+            var row = await context.Samples.SingleAsync(s => s.Id == 5, Ct);
+            row.Status = (ProductStatus)7;
+            await context.SaveChangesAsync(Ct);
+        }
+
+        // Ascending by status the undefined value (7) comes last, so it ends the page.
+        var response = await host.Client.QueryAsync(
+            "{ samples(order: { status: ASC }) { nodes { id } pageInfo { hasNextPage endCursor } } }", cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INTERNAL");
+        var error = response.ErrorList[0];
+        error.GetProperty("message").GetString().Should().Be("The server could not process the request.");
+        error.GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal("samples", "pageInfo", "endCursor");
+        var samples = response.Data.GetProperty("samples");
+        samples.GetProperty("nodes").GetArrayLength().Should().Be(RowCount, "only the cursor fails");
+        samples.GetProperty("pageInfo").GetProperty("endCursor").ValueKind.Should().Be(JsonValueKind.Null);
+        host.Logs.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Category == "LittleMonkeyGene.GraphQL")
+            .Which.Exception!.Message.Should().Contain("no member name");
+
+        // An edge's cursor is not nullable, so its error nulls the page, never with Hot Chocolate's generic error.
+        var edges = await host.Client.QueryAsync(
+            "{ samples(order: { status: ASC }) { edges { cursor node { id } } } }", cancellationToken: Ct);
+
+        edges.ErrorCodes.Should().Equal("INTERNAL");
+        edges.ErrorList[0].GetProperty("path").EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Number ? p.GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture) : p.GetString())
+            .Should().Equal("samples", "edges", "4", "cursor");
+    }
+
     private static async Task<List<int>> PageAsync(HttpClient client, string order)
     {
         var ids = new List<int>();
@@ -301,6 +336,8 @@ public sealed class ScalarTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        var logs = new LogCollector();
+        builder.Logging.AddProvider(logs);
         builder.Services.AddSingleton(new ApiModelBuilder().Entity<Sample>("Samples", _ => { }).Build());
         builder.Services.AddSingleton<ApiPipeline>();
         builder.Services.AddInProcessApi<SampleContext>();
@@ -317,12 +354,14 @@ public sealed class ScalarTests
         }
 
         await app.StartAsync(Ct);
-        return new SampleHost(app, connection);
+        return new SampleHost(app, connection, logs);
     }
 
-    private sealed class SampleHost(WebApplication app, SqliteConnection connection) : IAsyncDisposable
+    private sealed class SampleHost(WebApplication app, SqliteConnection connection, LogCollector logs) : IAsyncDisposable
     {
         public HttpClient Client { get; } = app.GetTestClient();
+
+        public LogCollector Logs => logs;
 
         public IServiceProvider Services => app.Services;
 

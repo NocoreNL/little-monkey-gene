@@ -1,5 +1,6 @@
 using HotChocolate;
 using HotChocolate.Language;
+using HotChocolate.Resolvers;
 using HotChocolate.Types;
 using HotChocolate.Types.Descriptors;
 using HotChocolate.Types.Descriptors.Configurations;
@@ -42,13 +43,13 @@ internal static class GraphQLTypeFactory
         types.AddRange(GraphQLScalars.Create(schema.Entities.SelectMany(e => e.Scalars).Select(s => s.TypeName)));
         types.AddRange(FilterInputFactory.Create(schema));
         types.AddRange(SortInputFactory.Create(schema));
-        types.Add(ObjectType.CreateUnsafe(PageInfo()));
+        types.Add(ObjectType.CreateUnsafe(PageInfo(logger)));
         var query = new ObjectTypeConfiguration("Query");
         foreach (var entity in schema.Entities)
         {
             types.Add(ObjectType.CreateUnsafe(Entity(entity, schema.Options)));
             types.Add(ObjectType.CreateUnsafe(Connection(entity)));
-            types.Add(ObjectType.CreateUnsafe(Edge(entity)));
+            types.Add(ObjectType.CreateUnsafe(Edge(entity, logger)));
             query.Fields.Add(List(schema, entity, logger));
             query.Fields.Add(Lookup(schema, entity, logger));
         }
@@ -172,7 +173,7 @@ internal static class GraphQLTypeFactory
         return type;
     }
 
-    private static ObjectTypeConfiguration Edge(GraphQLSchemaModel.Entity entity)
+    private static ObjectTypeConfiguration Edge(GraphQLSchemaModel.Entity entity, ILogger logger)
     {
         var type = new ObjectTypeConfiguration(entity.EdgeTypeName, $"An entity of a page of {entity.Set.Name}.");
         type.Fields.Add(new ObjectFieldConfiguration(
@@ -184,11 +185,11 @@ internal static class GraphQLTypeFactory
             "cursor",
             "The cursor of the entity, for the after argument of the next page.",
             TypeReference.Parse("String!"),
-            pureResolver: static ctx => ctx.Parent<ConnectionPage.Edge>().Cursor));
+            pureResolver: Guarded(logger, static ctx => ctx.Parent<ConnectionPage.Edge>().Cursor)));
         return type;
     }
 
-    private static ObjectTypeConfiguration PageInfo()
+    private static ObjectTypeConfiguration PageInfo(ILogger logger)
     {
         var type = new ObjectTypeConfiguration(GraphQLNames.PageInfo, "Where a page is among the pages of a connection.");
         type.Fields.Add(new ObjectFieldConfiguration(
@@ -205,14 +206,33 @@ internal static class GraphQLTypeFactory
             "startCursor",
             "The cursor of the first entity of the page; null when the page is empty.",
             TypeReference.Parse("String"),
-            pureResolver: static ctx => ctx.Parent<ConnectionPage>().StartCursor));
+            pureResolver: Guarded(logger, static ctx => ctx.Parent<ConnectionPage>().StartCursor)));
         type.Fields.Add(new ObjectFieldConfiguration(
             "endCursor",
             "The cursor of the last entity of the page, the after argument of the next page; null when the page is empty.",
             TypeReference.Parse("String"),
-            pureResolver: static ctx => ctx.Parent<ConnectionPage>().EndCursor));
+            pureResolver: Guarded(logger, static ctx => ctx.Parent<ConnectionPage>().EndCursor)));
         return type;
     }
+
+    /// <summary>
+    /// Wraps a pure resolver that can fail on a server fault, such as a cursor that cannot be written (an enum value
+    /// without a member name in an ordering column), so that the fault is logged and answered as an <c>INTERNAL</c>
+    /// error on the field, through <see cref="ProblemErrors.FromException"/>, like the faults of the other resolvers,
+    /// instead of Hot Chocolate's generic error.
+    /// </summary>
+    private static PureFieldDelegate Guarded(ILogger logger, PureFieldDelegate resolve)
+        => ctx =>
+        {
+            try
+            {
+                return resolve(ctx);
+            }
+            catch (Exception e) when (e is not GraphQLException)
+            {
+                throw new GraphQLException(ProblemErrors.FromException(e, ctx.Path, logger));
+            }
+        };
 
     private static EnumTypeConfiguration Enum(GraphQLSchemaModel.EnumModel model)
     {

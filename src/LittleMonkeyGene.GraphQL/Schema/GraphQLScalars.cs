@@ -89,6 +89,15 @@ internal static class GraphQLScalars
         /// <summary>
         /// Gets an instance that belongs to no schema, which reads and writes literals of the scalar.
         /// </summary>
+        /// <remarks>
+        /// One instance serves every request at once, which is safe on Hot Chocolate 16.7.8 (checked against its
+        /// source): <c>CoerceInputLiteral</c> and <c>ValueToLiteral</c> of these scalars read only fields their
+        /// constructors set and never change (the bounds of the number types, the formats and the compiled
+        /// <see cref="System.Text.RegularExpressions.Regex"/> of the date and time types, the format of
+        /// <see cref="UuidType"/>), and none of them uses the type converter or anything else that schema
+        /// initialisation sets, which these instances never go through. A test coerces literals of every scalar here
+        /// from many tasks at once; re-check both when Hot Chocolate is upgraded.
+        /// </remarks>
         internal ScalarType Literals { get; } = Create();
 
         /// <summary>
