@@ -104,7 +104,9 @@ internal static class Emitter
                 {{access}} static partial class {{SourceText.ApiClassName(context.Name)}}
                 {
                     /// <summary>
-                    /// Registers the hook classes of this project, the hook table and the pipeline.
+                    /// Registers the hook classes of this project, the hook table and the in-process API. The OData and GraphQL
+                    /// adapters check the hook table against the real model when the host starts; a host that uses only the
+                    /// in-process API calls <c>Validate{{context.Name}}Api</c> at startup itself.
                     /// </summary>
                     /// <param name="services">The service collection to add to.</param>
                     /// <returns>The same service collection.</returns>

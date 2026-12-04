@@ -218,6 +218,7 @@ internal static class GeneratorHarness
     internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
     {
         // The output compilation holds the generated trees too; the edit applies to the input trees only.
+        // After WithApiGenerated the Core generator's output is an input tree and is not regenerated on the edit, so a rerun test must not change what the Core generator emits.
         var inputs = first.Output.SyntaxTrees.Take(first.Output.SyntaxTrees.Count() - first.Generated.Count).ToArray();
         var old = inputs[tree];
         var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());

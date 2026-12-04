@@ -41,5 +41,17 @@ public sealed class ApiModelRegistrationTests
         provider.GetRequiredService<ApiModel>().Should().BeSameAs(own);
     }
 
+    [Fact]
+    public void A_model_the_host_registers_afterwards_wins()
+    {
+        var own = new ApiModelBuilder().Build();
+        using var provider = new ServiceCollection()
+            .AddApiModel<ShopContext>(Empty)
+            .AddSingleton(own)
+            .BuildServiceProvider();
+
+        provider.GetRequiredService<ApiModel>().Should().BeSameAs(own);
+    }
+
     private static ApiModel Empty() => new ApiModelBuilder().Build();
 }
