@@ -53,16 +53,28 @@ public abstract class GraphQLEntitySet
     internal abstract IGraphQLNavigation? NavigationDescriptor(string name);
 
     /// <summary>
-    /// Reads a page of the set as one operation of the caller: at most <paramref name="take"/> entities, ordered by
-    /// key, shaped by <paramref name="selection"/>.
+    /// Translates a <c>where</c> argument over the set's entity type, with <see cref="WhereTranslator"/>.
+    /// </summary>
+    /// <param name="entity">The entity type in the schema model, of <see cref="ClrType"/>.</param>
+    /// <param name="where">The argument's value.</param>
+    /// <param name="options">The adapter's options, whose limits apply.</param>
+    /// <returns>The predicate, an <c>Expression&lt;Func&lt;T, bool&gt;&gt;</c> over <see cref="ClrType"/>.</returns>
+    /// <exception cref="GraphQLArgumentException">The argument is refused.</exception>
+    internal abstract LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLApiOptions options);
+
+    /// <summary>
+    /// Reads a page of the set as one operation of the caller: at most <paramref name="take"/> entities that match
+    /// <paramref name="predicate"/>, ordered by key, shaped by <paramref name="selection"/>.
     /// </summary>
     /// <param name="caller">The request's caller.</param>
+    /// <param name="predicate">The predicate from <see cref="Where"/>, or <see langword="null"/> for every entity.</param>
     /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys included.</param>
     /// <param name="take">The largest number of entities to read.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entities, or the problem that stopped the operation.</returns>
     internal abstract Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
+        LambdaExpression? predicate,
         EntitySelection selection,
         int take,
         CancellationToken cancellationToken);

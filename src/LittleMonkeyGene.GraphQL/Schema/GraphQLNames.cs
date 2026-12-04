@@ -48,6 +48,13 @@ internal static class GraphQLNames
     internal static string? ScalarOf(Type clrType) => Scalars.GetValueOrDefault(clrType);
 
     /// <summary>
+    /// Gives the name of the input type of the operations (<c>eq</c>, <c>gt</c>, ...) on a scalar or enum.
+    /// </summary>
+    /// <param name="typeName">The scalar's or enum's GraphQL name, such as <c>Int</c>.</param>
+    /// <returns>The input type's name, such as <c>IntOperationFilterInput</c>.</returns>
+    internal static string OperationFilter(string typeName) => typeName + "OperationFilterInput";
+
+    /// <summary>
     /// Tells whether a name is a GraphQL name that is not reserved for introspection: letters, digits and underscores,
     /// not starting with a digit or with two underscores.
     /// </summary>

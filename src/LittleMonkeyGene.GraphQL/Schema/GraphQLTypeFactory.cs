@@ -9,8 +9,9 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Builds the Hot Chocolate types of a schema model: an object type per entity type with its scalar and navigation
-/// fields, a connection and an edge type per entity set, the shared <c>PageInfo</c>, an enum type per CLR enum, and a
-/// <c>Query</c> type with a root list field and a key lookup field per entity set.
+/// fields, a connection and an edge type per entity set, the shared <c>PageInfo</c>, an enum type per CLR enum, the
+/// filter input types of <see cref="FilterInputFactory"/>, and a <c>Query</c> type with a root list field (with
+/// <c>where</c> and <c>first</c>) and a key lookup field per entity set.
 /// </summary>
 /// <remarks>
 /// Root fields are nullable, so that a root field that fails is null on its own instead of nulling every other root
@@ -36,6 +37,7 @@ internal static class GraphQLTypeFactory
             types.Add(EnumType.CreateUnsafe(Enum(model)));
         }
 
+        types.AddRange(FilterInputFactory.Create(schema));
         types.Add(ObjectType.CreateUnsafe(PageInfo()));
         var query = new ObjectTypeConfiguration("Query");
         foreach (var entity in schema.Entities)
@@ -58,6 +60,10 @@ internal static class GraphQLTypeFactory
             $"The {entity.Set.Name} the caller may see, a page at a time, ordered by key.",
             TypeReference.Parse(entity.ConnectionTypeName),
             resolver: ReadResolvers.List(schema, entity, logger));
+        field.Arguments.Add(new ArgumentConfiguration(
+            WhereTranslator.Argument,
+            $"Conditions the {entity.Set.Name} must meet; through navigations they see only what the caller may see.",
+            TypeReference.Parse(entity.FilterTypeName)));
         field.Arguments.Add(new ArgumentConfiguration(
             ReadResolvers.First,
             $"The most entities to return; at most and by default {schema.Options.PageSize}.",

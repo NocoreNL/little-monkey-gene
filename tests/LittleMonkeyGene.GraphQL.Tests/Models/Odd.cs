@@ -209,3 +209,24 @@ public class GadgetContext(DbContextOptions<GadgetContext> options) : DbContext(
 
     public DbSet<GadgetsConnection> Links => Set<GadgetsConnection>();
 }
+
+/// <summary>
+/// Has members named like the fields of the filter inputs: <c>or</c> on every filter, <c>eq</c> on a reference filter.
+/// </summary>
+public class Clause
+{
+    public int Id { get; set; }
+
+    public string Or { get; set; } = string.Empty;
+
+    public string Eq { get; set; } = string.Empty;
+
+    public int? ParentId { get; set; }
+
+    public Clause? Parent { get; set; }
+}
+
+public class ClauseContext(DbContextOptions<ClauseContext> options) : DbContext(options)
+{
+    public DbSet<Clause> Clauses => Set<Clause>();
+}

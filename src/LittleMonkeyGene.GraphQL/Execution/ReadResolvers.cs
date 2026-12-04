@@ -1,5 +1,6 @@
 using System.Collections;
 using HotChocolate;
+using HotChocolate.Language;
 using HotChocolate.Resolvers;
 using Microsoft.Extensions.Logging;
 
@@ -20,7 +21,7 @@ internal static class ReadResolvers
 
     /// <summary>
     /// Gives the resolver of a root list field: a page of at most <c>first</c> entities (default and cap
-    /// <see cref="GraphQLApiOptions.PageSize"/>), ordered by key, and whether more follow.
+    /// <see cref="GraphQLApiOptions.PageSize"/>) that meet <c>where</c>, ordered by key, and whether more follow.
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The field's entity type.</param>
@@ -38,12 +39,16 @@ internal static class ReadResolvers
 
             var size = Math.Min(first ?? options.PageSize, options.PageSize);
             var caller = state.Caller;
+
+            // Translated before the operation runs, so that an argument over a limit reaches no hook.
+            var where = context.ArgumentLiteral<IValueNode>(WhereTranslator.Argument);
+            var predicate = where is NullValueNode ? null : entity.Set.Where(entity, where, options);
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
 
             // One more than the page, to know whether another page follows.
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Set.ListAsync(caller, selection, size == int.MaxValue ? size : size + 1, context.RequestAborted),
+                () => entity.Set.ListAsync(caller, predicate, selection, size == int.MaxValue ? size : size + 1, context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             if (!result.IsSuccess)
             {

@@ -334,3 +334,21 @@ public static class GadgetGraphQL
             []),
     ];
 }
+
+public static class ClauseGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    [
+        new GraphQLEntitySet<Clause>(
+            "Clauses",
+            () => new Clause(),
+            () => new Clause(),
+            [
+                new GraphQLProperty<Clause, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Clause, string>("Or", e => e.Or, e => e.Or, (e, v) => e.Or = v),
+                new GraphQLProperty<Clause, string>("Eq", e => e.Eq, e => e.Eq, (e, v) => e.Eq = v),
+                new GraphQLProperty<Clause, int?>("ParentId", e => e.ParentId, e => e.ParentId, (e, v) => e.ParentId = v),
+            ],
+            [new GraphQLReference<Clause, Clause>("Parent", e => e.Parent, e => e.Parent)]),
+    ];
+}

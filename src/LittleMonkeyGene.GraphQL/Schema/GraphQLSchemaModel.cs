@@ -110,6 +110,9 @@ internal sealed class GraphQLSchemaModel
             LookupField = GraphQLNames.ToCamelCase(set.ClrType.Name);
             ConnectionTypeName = set.Name + "Connection";
             EdgeTypeName = set.Name + "Edge";
+            FilterTypeName = TypeName + "FilterInput";
+            ReferenceFilterTypeName = TypeName + "ReferenceFilterInput";
+            ListFilterTypeName = TypeName + "ListFilterInput";
             Keys = keys;
             Scalars = scalars;
             InsertInputs = insertInputs;
@@ -153,6 +156,23 @@ internal sealed class GraphQLSchemaModel
         /// Gets the name of the edge type of the connection, the set's name followed by <c>Edge</c> (<c>ProductsEdge</c>).
         /// </summary>
         internal string EdgeTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the input type of a <c>where</c> over the entity type (<c>ProductFilterInput</c>).
+        /// </summary>
+        internal string FilterTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the input type that filters a reference navigation to the entity type
+        /// (<c>ProductReferenceFilterInput</c>): the fields of <see cref="FilterTypeName"/> and <c>eq</c> / <c>neq</c>.
+        /// </summary>
+        internal string ReferenceFilterTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the input type that filters a collection navigation to the entity type
+        /// (<c>ProductListFilterInput</c>), with <c>some</c>, <c>all</c> and <c>none</c>.
+        /// </summary>
+        internal string ListFilterTypeName { get; }
 
         /// <summary>
         /// Gets the key properties, in the order of the EF Core key; each is an argument of the lookup field.

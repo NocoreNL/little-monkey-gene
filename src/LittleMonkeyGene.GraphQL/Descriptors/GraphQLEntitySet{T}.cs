@@ -104,15 +104,27 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     internal override IGraphQLNavigation? NavigationDescriptor(string name) => FindNavigation(name);
 
     /// <inheritdoc/>
+    internal override LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLApiOptions options)
+        => WhereTranslator.Translate<T>(entity, where, options);
+
+    /// <inheritdoc/>
     internal override async Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
+        LambdaExpression? predicate,
         EntitySelection selection,
         int take,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(selection);
-        var result = await new ApiQuery<T>(caller, new QuerySource<T>.Root())
+        var query = new ApiQuery<T>(caller, new QuerySource<T>.Root());
+        if (predicate is not null)
+        {
+            query = query.Where(predicate as Expression<Func<T, bool>>
+                ?? throw new ArgumentException($"The predicate is not over {typeof(T).Name}.", nameof(predicate)));
+        }
+
+        var result = await query
             .Take(take)
             .Project(selection)
             .ToListAsync(cancellationToken)

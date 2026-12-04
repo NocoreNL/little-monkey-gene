@@ -77,12 +77,21 @@ internal sealed class GraphQLSchemaBuilder
             entities.Add((BuildEntity(set, entityType, key), entityType));
         }
 
-        // The connection and edge types of every set are named after it, so they must not take an entity's or an
-        // enum's name either.
+        // The connection, edge and filter types of every set are named after it, so they must not take an entity's or
+        // an enum's name either.
         foreach (var (entity, _) in entities)
         {
             ReserveTypeName(entity.ConnectionTypeName, $"the connection type of entity set '{entity.Set.Name}'");
             ReserveTypeName(entity.EdgeTypeName, $"the edge type of entity set '{entity.Set.Name}'");
+            ReserveTypeName(entity.FilterTypeName, $"the filter input type of entity type {entity.TypeName}");
+            ReserveTypeName(entity.ReferenceFilterTypeName, $"the reference filter input type of entity type {entity.TypeName}");
+            ReserveTypeName(entity.ListFilterTypeName, $"the list filter input type of entity type {entity.TypeName}");
+        }
+
+        // The operation filter input types are named after the scalars and enums the properties have.
+        foreach (var typeName in entities.SelectMany(e => e.Entity.Scalars).Select(s => s.TypeName).Distinct(StringComparer.Ordinal))
+        {
+            ReserveTypeName(GraphQLNames.OperationFilter(typeName), $"the operation filter input type of {typeName}");
         }
 
         CheckRootFields(entities.Select(e => e.Entity));
@@ -92,6 +101,7 @@ internal sealed class GraphQLSchemaBuilder
             entity.SetNavigations(BuildNavigations(entity, entityType, byClrType));
         }
 
+        WarnAboutUnfilterableMembers(entities.Select(e => e.Entity).ToList());
         WarnAboutTypesWithoutSet();
         return [.. entities.Select(e => e.Entity)];
     }
@@ -331,6 +341,27 @@ internal sealed class GraphQLSchemaBuilder
 
         _enumsByClrType[clrType] = result;
         return result;
+    }
+
+    private void WarnAboutUnfilterableMembers(List<Entity> entities)
+    {
+        // The filter inputs have fields of their own (and, or; eq and neq on a reference), which a member cannot take.
+        foreach (var entity in entities)
+        {
+            var referenced = entities.SelectMany(e => e.Navigations).Any(n => !n.IsCollection && n.Target == entity);
+            var fields = entity.Scalars.Select(s => s.FieldName).Concat(entity.Navigations.Select(n => n.FieldName));
+            foreach (var field in fields)
+            {
+                if (FilterInputFactory.IsReserved(field, reference: false))
+                {
+                    Warn($"Field '{field}' of {entity.TypeName} has the name of a field of every filter input; it cannot be filtered on.");
+                }
+                else if (referenced && FilterInputFactory.IsReserved(field, reference: true))
+                {
+                    Warn($"Field '{field}' of {entity.TypeName} has the name of a field of {entity.ReferenceFilterTypeName}; it cannot be filtered on through a reference.");
+                }
+            }
+        }
     }
 
     private void ReserveTypeName(Type clrType)

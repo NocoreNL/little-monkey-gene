@@ -385,6 +385,28 @@ public sealed class SchemaModelTests
         act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLApiOptions.PageSize));
     }
 
+    [Fact]
+    public void Members_named_like_filter_fields_cannot_be_filtered_on()
+    {
+        var schema = Build(ModelOf.Build<ClauseContext>(), ClauseGraphQL.Sets);
+
+        schema.Warnings.Should().BeEquivalentTo(
+            "Field 'or' of Clause has the name of a field of every filter input; it cannot be filtered on.",
+            "Field 'eq' of Clause has the name of a field of ClauseReferenceFilterInput; it cannot be filtered on through a reference.");
+        schema.Find(typeof(Clause))!.Scalars.Select(s => s.FieldName).Should().Contain(["or", "eq"], "they can still be selected");
+    }
+
+    [Fact]
+    public void Filter_type_names_are_reserved()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+        var product = schema.Find(typeof(Product))!;
+
+        (product.FilterTypeName, product.ReferenceFilterTypeName, product.ListFilterTypeName)
+            .Should().Be(("ProductFilterInput", "ProductReferenceFilterInput", "ProductListFilterInput"));
+        GraphQLNames.OperationFilter("Int").Should().Be("IntOperationFilterInput");
+    }
+
     private static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets)
         => GraphQLSchemaModel.Build(model, sets, new GraphQLApiOptions(), NullLogger.Instance);
 

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -22,17 +23,34 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     private readonly WebApplication _app;
     private readonly SqliteConnection _connection;
 
-    private GraphQLTestHost(WebApplication app, SqliteConnection connection, LogCollector logs)
+    private readonly List<string> _commands;
+
+    private GraphQLTestHost(WebApplication app, SqliteConnection connection, LogCollector logs, List<string> commands)
     {
         _app = app;
         _connection = connection;
         Logs = logs;
+        _commands = commands;
     }
 
     /// <summary>
     /// Gets the warnings and errors the host logged.
     /// </summary>
     public LogCollector Logs { get; }
+
+    /// <summary>
+    /// Gets the SQL commands the host ran after seeding, in order.
+    /// </summary>
+    public IReadOnlyList<string> Commands
+    {
+        get
+        {
+            lock (_commands)
+            {
+                return [.. _commands];
+            }
+        }
+    }
 
     /// <summary>
     /// Gets the host's services.
@@ -105,10 +123,22 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             .Reference<StockLevel, Product>("Product", parent => parent.Product)
             .CallerContext<Tenant, TenantContext>()
             .Build());
-        builder.Services.AddDbContext<ShopContext>(o => o.UseSqlite(connectionString));
+        var commands = new List<string>();
+        void Sqlite(DbContextOptionsBuilder o) => o
+            .UseSqlite(connectionString)
+            .LogTo(
+                message =>
+                {
+                    lock (commands)
+                    {
+                        commands.Add(message);
+                    }
+                },
+                [RelationalEventId.CommandExecuted]);
+        builder.Services.AddDbContext<ShopContext>(Sqlite);
         if (factory)
         {
-            builder.Services.AddDbContextFactory<ShopContext>(o => o.UseSqlite(connectionString), ServiceLifetime.Scoped);
+            builder.Services.AddDbContextFactory<ShopContext>(Sqlite, ServiceLifetime.Scoped);
         }
 
         builder.Services.AddScoped<CurrentTenant>();
@@ -150,6 +180,11 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                 await context.SaveChangesAsync();
             }
 
+            lock (commands)
+            {
+                commands.Clear();
+            }
+
             await app.StartAsync();
         }
         catch
@@ -159,7 +194,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             throw;
         }
 
-        return new GraphQLTestHost(app, connection, logs);
+        return new GraphQLTestHost(app, connection, logs, commands);
     }
 
     /// <summary>

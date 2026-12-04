@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -33,4 +35,29 @@ internal interface IGraphQLNavigation
     /// <param name="item">The entity, of the descriptor's parent type.</param>
     /// <returns>The related entity, or an <see cref="System.Collections.Generic.IEnumerable{T}"/> of them.</returns>
     object? GetValue(object item);
+
+    /// <summary>
+    /// Follows the navigation from an instance expression.
+    /// </summary>
+    /// <param name="instance">An expression of the declaring entity type.</param>
+    /// <returns>An expression of the target entity type, or of a sequence of it.</returns>
+    Expression Access(Expression instance);
+
+    /// <summary>
+    /// Tests whether the collection the navigation leads to has any element, or any element that matches a predicate.
+    /// </summary>
+    /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
+    /// <param name="body">Builds the predicate's body from a new parameter, an element; <see langword="null"/> for none.</param>
+    /// <returns>A <see cref="bool"/> expression.</returns>
+    /// <exception cref="GraphQLArgumentException">The navigation leads to a single entity.</exception>
+    Expression Any(Expression source, Func<ParameterExpression, Expression>? body);
+
+    /// <summary>
+    /// Tests whether every element of the collection the navigation leads to matches a predicate.
+    /// </summary>
+    /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
+    /// <param name="body">Builds the predicate's body from a new parameter, an element.</param>
+    /// <returns>A <see cref="bool"/> expression.</returns>
+    /// <exception cref="GraphQLArgumentException">The navigation leads to a single entity.</exception>
+    Expression All(Expression source, Func<ParameterExpression, Expression> body);
 }
