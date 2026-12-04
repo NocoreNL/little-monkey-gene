@@ -9,7 +9,7 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **API reference:** https://nocore.mintlify.site
 
-**Status:** pre-release. The core pipeline, the generator and the in-process API exist; the OData and GraphQL endpoints do not yet. The API will change.
+**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. The API will change.
 
 ## Install
 

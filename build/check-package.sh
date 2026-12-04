@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Checks the layout of a LittleMonkeyGene package. Usage: build/check-package.sh <path-to.nupkg> [core|odata]
+# Checks the layout of a LittleMonkeyGene package. Usage: build/check-package.sh <path-to.nupkg> [core|odata|graphql]
 set -euo pipefail
 
-package="${1:?usage: check-package.sh <nupkg> [core|odata]}"
+package="${1:?usage: check-package.sh <nupkg> [core|odata|graphql]}"
 kind="${2:-core}"
 listing="$(unzip -Z1 "$package")"
 nuspec="$(unzip -p "$package" '*.nuspec')"
@@ -28,8 +28,16 @@ case "$kind" in
     require_file 'analyzers/dotnet/cs/LittleMonkeyGene.OData.Generators.dll'
     generator='LittleMonkeyGene\.OData\.Generators\.dll'
     ;;
+  graphql)
+    require_file 'lib/net11.0/LittleMonkeyGene.GraphQL.dll'
+    require_file 'lib/net11.0/LittleMonkeyGene.GraphQL.xml'
+    require_file 'analyzers/dotnet/cs/LittleMonkeyGene.GraphQL.Generators.dll'
+    # Roots the Hot Chocolate assemblies a trimmed or Native AOT host needs to build its schema.
+    require_file 'buildTransitive/LittleMonkeyGene.GraphQL.props'
+    generator='LittleMonkeyGene\.GraphQL\.Generators\.dll'
+    ;;
   *)
-    echo "unknown package kind: $kind (expected core or odata)" >&2
+    echo "unknown package kind: $kind (expected core, odata or graphql)" >&2
     exit 2
     ;;
 esac
@@ -55,7 +63,8 @@ if grep -q 'id="LittleMonkeyGene.Generators"' <<<"$nuspec"; then
   failed=1
 fi
 
-if [[ "$kind" == "odata" ]]; then
+# The adapters use Core internals, so they pin the exact Core version and keep its generator (AddXApi).
+if [[ "$kind" == "odata" || "$kind" == "graphql" ]]; then
   version="$(grep -Eo '<version>[^<]+</version>' <<<"$nuspec" | head -n1 | sed -E 's#</?version>##g')"
   core_dependency="$(grep -E '<dependency id="LittleMonkeyGene\.Core"' <<<"$nuspec" || true)"
   if ! grep -Fq "version=\"[${version}]\"" <<<"$core_dependency"; then
