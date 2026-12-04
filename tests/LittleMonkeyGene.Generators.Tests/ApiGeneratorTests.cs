@@ -19,6 +19,7 @@ public partial class ApiGeneratorTests
         var run = Run(Model);
         run.Problems.Should().BeEmpty();
         run.Single.Should().Contain("class ShopContextApi");
+        run.Single.Should().Contain("global::LittleMonkeyGene.ApiModelServiceCollectionExtensions.AddApiModel<global::Shop.ShopContext>(services, static () => BuildModel());");
     }
 
     [Fact]

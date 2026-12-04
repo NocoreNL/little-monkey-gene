@@ -118,7 +118,7 @@ internal static class Emitter
         }
 
         source.Append($$"""
-                        {{TryAdd}}.TryAddSingleton<{{Core}}.ApiModel>(services, static _ => BuildModel());
+                        {{Core}}.ApiModelServiceCollectionExtensions.AddApiModel<{{context.Type}}>(services, static () => BuildModel());
                         {{Core}}.InProcessApiServiceCollectionExtensions.AddInProcessApi<{{context.Type}}>(services);
                         return services;
                     }
