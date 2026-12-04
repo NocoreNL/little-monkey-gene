@@ -356,6 +356,24 @@ public sealed class SchemaModelTests
     }
 
     [Fact]
+    public void Navigation_that_the_api_model_does_not_register_is_left_out_with_a_warning()
+    {
+        var logger = new ListLogger();
+
+        var schema = GraphQLSchemaModel.Build(
+            ModelOf.Build<ShopContext>(),
+            ShopGraphQL.Sets,
+            new GraphQLOptions(),
+            logger,
+            canNavigate: (parent, name, _, _) => !(parent == typeof(Category) && name == "Products"));
+
+        schema.Find(typeof(Category))!.Navigations.Should().NotContain(n => n.FieldName == "products");
+        schema.Find(typeof(Product))!.Navigations.Should().Contain(n => n.FieldName == "category");
+        schema.Warnings.Should().Equal("Navigation 'Products' of entity type Category is not registered in the API model; it is left out.");
+        logger.Messages.Should().Contain("GraphQL schema: Navigation 'Products' of entity type Category is not registered in the API model; it is left out.");
+    }
+
+    [Fact]
     public void Options_have_the_documented_defaults()
     {
         var options = new GraphQLOptions();

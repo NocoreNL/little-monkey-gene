@@ -20,6 +20,7 @@ internal sealed class GraphQLSchemaBuilder
 
     private readonly IModel _model;
     private readonly IReadOnlyList<GraphQLEntitySet> _sets;
+    private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
     private readonly List<string> _warnings = [];
     private readonly List<EnumModel> _enums = [];
     private readonly Dictionary<Type, (EnumModel? Type, string? Problem)> _enumsByClrType = [];
@@ -30,10 +31,18 @@ internal sealed class GraphQLSchemaBuilder
     /// </summary>
     /// <param name="model">The EF Core model.</param>
     /// <param name="sets">The entity set descriptors.</param>
-    internal GraphQLSchemaBuilder(IModel model, IReadOnlyList<GraphQLEntitySet> sets)
+    /// <param name="canNavigate">
+    /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
+    /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
+    /// </param>
+    internal GraphQLSchemaBuilder(
+        IModel model,
+        IReadOnlyList<GraphQLEntitySet> sets,
+        Func<Type, string, Type, bool, bool>? canNavigate)
     {
         _model = model;
         _sets = sets;
+        _canNavigate = canNavigate;
     }
 
     /// <summary>
@@ -447,6 +456,13 @@ internal sealed class GraphQLSchemaBuilder
             {
                 throw new InvalidOperationException(
                     $"The descriptor of navigation '{navigation.Name}' of entity type {name} disagrees with the EF Core model about whether it is a collection.");
+            }
+
+            if (_canNavigate is not null && !_canNavigate(entity.ClrType, navigation.Name, targetType, isCollection))
+            {
+                // A query through it would fail in the guard, so it is left out rather than answered with an error.
+                Warn($"Navigation '{navigation.Name}' of entity type {name} is not registered in the API model; it is left out.");
+                continue;
             }
 
             if (isCollection && !IsSupportedCollection(navigation.ClrType))

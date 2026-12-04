@@ -120,6 +120,6 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     private GraphQLSchemaModel Build(TContext context)
     {
         ApiModelValidator.Validate(Model, context.Model);
-        return GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName);
+        return GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName, Model.CanNavigate);
     }
 }
