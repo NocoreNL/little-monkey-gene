@@ -1,5 +1,7 @@
 # OData Adapter (Spike 1) Implementation Plan
 
+> **As built (see `docs/spike-1-findings.md`):** `ODataCallerValues` became `ODataCallerValues<TContext>`, with the generic `With<TValue>(value)` and generated typed `Add(value)` overloads per caller context value type; the OpenAPI document and `Microsoft.OpenApi.OData` were dropped.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Expose every entity set of a marked `DbContext` as OData (reads with `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$select`, key lookup, one navigation; `POST`), with `$metadata`, the service document and an OpenAPI document, all running through the typed in-process API, and find out what trimming and Native AOT do to it.

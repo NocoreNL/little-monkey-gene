@@ -33,6 +33,9 @@ builder.Services
 
 var app = builder.Build();
 app.UseAuthentication();
+
+// The tenant comes from the client-controlled X-Tenant header, so any caller can name any tenant. Never do this outside
+// a sample or a test: take the tenant from something the server trusts, such as a claim of the authenticated user.
 app.MapOData<ShopContext>("odata", static values =>
 {
     if (values.Http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
