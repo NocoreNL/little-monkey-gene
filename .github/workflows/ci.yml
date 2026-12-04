@@ -148,6 +148,7 @@ jobs:
     # Trimmed publish of the OData sample, then the smoke scenarios against the running binary.
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -175,19 +176,27 @@ jobs:
           dotnet publish samples/LittleMonkeyGene.Samples.Shop -c Release -r "${RID}" --self-contained -p:PublishTrimmed=true -o "${PUBLISH_DIR}" 2>&1 | tee "${RUNNER_TEMP}/publish.log"
           build/check-publish-warnings.sh "${RUNNER_TEMP}/publish.log"
 
+      # Waits up to about a minute for /odata/$metadata, failing at once, with the log, if the process has exited
+      # (a startup failure such as a schema that does not match the model stops the host).
       - name: Start the sample
         run: |
           ConnectionStrings__Shop="Data Source=${RUNNER_TEMP}/shop.db" \
             nohup "${PUBLISH_DIR}/LittleMonkeyGene.Samples.Shop" --urls "${ODATA_SMOKE_URL}" > "${RUNNER_TEMP}/shop.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/shop.pid"
           for attempt in $(seq 1 60); do
-            if curl -fsS --max-time 30 -o /dev/null "${ODATA_SMOKE_URL}/odata/\$metadata"; then
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/shop.pid")" 2>/dev/null; then
+              echo "::error::The sample exited before answering /odata/\$metadata."
+              cat "${RUNNER_TEMP}/shop.log" || true
+              exit 1
+            fi
+            if curl -fsS --max-time 2 -o /dev/null "${ODATA_SMOKE_URL}/odata/\$metadata"; then
               echo "The sample answered /odata/\$metadata after ${attempt} attempt(s)."
               exit 0
             fi
             sleep 1
           done
           echo "::error::The sample did not answer /odata/\$metadata."
+          cat "${RUNNER_TEMP}/shop.log" || true
           exit 1
 
       - name: Smoke tests
@@ -205,6 +214,7 @@ jobs:
     # Native AOT publish of the OData sample, then the smoke scenarios against the running binary.
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -241,23 +251,40 @@ jobs:
           dotnet publish samples/LittleMonkeyGene.Samples.Shop -c Release -r "${RID}" --self-contained -p:PublishAot=true -o "${PUBLISH_DIR}" 2>&1 | tee "${RUNNER_TEMP}/publish.log"
           build/check-publish-warnings.sh "${RUNNER_TEMP}/publish.log"
 
+      # Waits up to about a minute for /odata/$metadata, failing at once, with the log, if the process has exited
+      # (a startup failure such as a schema that does not match the model stops the host).
       - name: Start the sample
         run: |
           ConnectionStrings__Shop="Data Source=${RUNNER_TEMP}/shop.db" \
             nohup "${PUBLISH_DIR}/LittleMonkeyGene.Samples.Shop" --urls "${ODATA_SMOKE_URL}" > "${RUNNER_TEMP}/shop.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/shop.pid"
           for attempt in $(seq 1 60); do
-            if curl -fsS --max-time 30 -o /dev/null "${ODATA_SMOKE_URL}/odata/\$metadata"; then
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/shop.pid")" 2>/dev/null; then
+              echo "::error::The sample exited before answering /odata/\$metadata."
+              cat "${RUNNER_TEMP}/shop.log" || true
+              exit 1
+            fi
+            if curl -fsS --max-time 2 -o /dev/null "${ODATA_SMOKE_URL}/odata/\$metadata"; then
               echo "The sample answered /odata/\$metadata after ${attempt} attempt(s)."
               exit 0
             fi
             sleep 1
           done
           echo "::error::The sample did not answer /odata/\$metadata."
+          cat "${RUNNER_TEMP}/shop.log" || true
           exit 1
 
       - name: Smoke tests
         run: dotnet test --project tests/LittleMonkeyGene.OData.Tests --filter-class "*PublishedSmokeTests"
+
+      # The smoke tests accept a 500 on data reads under Native AOT; this proves the 500 came from EF refusing the
+      # runtime-composed query, not from a startup or DI fault that answers 500 the same way.
+      - name: The data reads failed in EF's query compiler
+        run: |
+          if ! grep -q "Query wasn't precompiled" "${RUNNER_TEMP}/shop.log"; then
+            echo "::error::The sample's log has no \"Query wasn't precompiled\" message from EF."
+            exit 1
+          fi
 
       - name: Console output of the sample
         if: always()
