@@ -1,12 +1,121 @@
-# Spike 1 findings: OData, OpenAPI and AOT probes
+# Spike 1 findings: the OData adapter
 
-Probe project: `samples/Probes/ODataProbes` (throwaway, not in `LittleMonkeyGene.slnx`). Machine: macOS arm64, .NET SDK 11.0.100, `-r osx-arm64`. Packages: Microsoft.OData.Core 9.0.0, Microsoft.OData.Edm 9.0.0, Microsoft.OpenApi.OData 3.2.1 (pulls Microsoft.OpenApi 3.5.1), Microsoft.EntityFrameworkCore(.Sqlite/.Design) 11.0.0. All requested versions exist on nuget.org; no substitutions.
+Date: 2026-12-04. Stack: .NET SDK 11.0.100, EF Core 11.0.0 (SQLite), Microsoft.OData.Core / Edm 9.0.0, xUnit v3 4.0.3, AwesomeAssertions 9.6.0. Built on macOS arm64; the publish jobs were run locally with `-r osx-arm64` and are written for `linux-x64` on `ubuntu-latest` in CI.
 
-## OpenAPI endpoint: dropped
+The first half of this document is the result of the spike. The second half ("Probe results") is the record of the throwaway probes that came first and set the course.
+
+## Answers to the three questions
+
+1. **Fit: yes.** `Microsoft.OData.Core` / `Edm` 9 sits on top of the hook pipeline without bending it. ODataLib parses the URL and the body; the adapter translates the semantic tree into calls on the typed in-process API (`ApiQuery<T>`, `InsertAsync`), so every read and insert runs through the guard rewriter, read authorization, filters and insert hooks. Predicates that navigate (`Category/Name eq 'Tools'`, `Products/any(...)`, `$orderby=Category/Name`) are rewritten like any other lambda, so a filter on the target applies inside them: `Categories?$filter=Products/any(p: p/Name eq 'Drill')` finds nothing for tenant 1. The adapter never queries a `DbContext` itself, and a search of `src/LittleMonkeyGene.OData` and `src/LittleMonkeyGene.Core` for `MakeGeneric`, `Activator.`, `GetMethod(`, `GetProperty(`, `.Compile()`, `GetCustomAttribute` and `GetTypes(` finds nothing: everything that needs a concrete type is generated (the descriptor table, `AddShopContextOData`).
+2. **Trimming and AOT.**
+   - A **trimmed** self-contained publish of the sample works end to end: all 18 runnable smoke scenarios pass against the published binary (the other two are the OpenAPI scenario, dropped, and the Native AOT scenario). EF Core needs its compiled model for that (see "Trimmed and Native AOT publish of the sample"); our own assemblies produce no trim warnings.
+   - Under **Native AOT**, the service document and `$metadata` work (the EDM model is built from the compiled EF model), and every data request fails exactly as EF's documentation says. The binary logs:
+     `System.InvalidOperationException: Query wasn't precompiled and dynamic code isn't supported with NativeAOT.` at `Microsoft.EntityFrameworkCore.Query.Internal.QueryCompiler.ExecuteCore`, and the client gets `500`. The adapter composes every query per request from the URL, so precompiled queries cannot cover it. That is the expected answer, not a failure of the spike: an AOT data path needs either EF support for interpreted queries or a non-EF data path.
+3. **OpenAPI: no.** `Microsoft.OpenApi.OData` 3.2.1 is binary-incompatible with `Microsoft.OData.Edm` 9: it throws `MissingMethodException` (`ExtensionMethods.GetReturn(IEdmOperation)`) on a model with no operations at all, in every publish mode, and ILC lists eight methods that "will always throw" (see "OpenAPI on Edm 9" below). The endpoint is dropped from the spike, `LittleMonkeyGene.OData` does not reference the library, and the OpenAPI test and smoke scenario are skipped with that reason. A home-grown EDM-to-OpenAPI conversion is a non-goal; revisit when a release built against Edm 9 exists. The library also pulls `Microsoft.OpenApi` 3.5.1, which restore flags as `NU1903` (high severity, GHSA-v5pm-xwqc-g5wc); 3.5.4 exists. Moot while the endpoint is dropped, but a pin is needed when it comes back.
+
+## Trimmed and Native AOT publish of the sample
+
+### How the sample is published
+
+- **Compiled model.** `samples/LittleMonkeyGene.Samples.Shop/CompiledModels/` is generated with `dotnet ef dbcontext optimize --nativeaot` (tool `dotnet-ef` 11.0.0 from `.config/dotnet-tools.json`) and committed. A trimmed or Native AOT build (`PublishTrimmed` or `PublishAot` true) defines `COMPILED_MODEL`, and the sample then calls `options.UseModel(ShopContextModel.Instance)`. The generated assembly attribute that would make EF pick the compiled model in every build is excluded from compilation, so JIT builds and the tests keep building the model from `OnModelCreating` and a stale compiled model cannot hide a model change from them. Run the command again after any model change; only the random `modelId` differs when nothing changed.
+- **Seeding.** A published binary never builds the EF model and never calls `EnsureCreated` (which throws under Native AOT). `dotnet run --project samples/LittleMonkeyGene.Samples.Shop -- --seed <path>` (JIT) creates and seeds a SQLite file and exits; the published binary is then started on it with `ConnectionStrings__Shop="Data Source=<path>"` and `--urls`. A published binary refuses `--seed`. The seed (`ShopSeed`) is the same data the in-process tests use, plus 248 bulk products so that tenant 1 has 250 products and three pages.
+- **CI jobs** `publish-trimmed` and `publish-aot` (`needs: build`, `ubuntu-latest`, `contents: read`): restore tools, seed, publish with `-r linux-x64 --self-contained -p:PublishTrimmed=true` or `-p:PublishAot=true`, check the log with `build/check-publish-warnings.sh`, start the binary in the background, wait for `/odata/$metadata` (60 attempts), run `dotnet test --project tests/LittleMonkeyGene.OData.Tests --filter-class "*PublishedSmokeTests"` with `ODATA_SMOKE_URL` (and `ODATA_SMOKE_AOT=1`), then always print the binary's console output and stop it. The AOT job installs `clang` and `zlib1g-dev` only if the runner image lacks them.
+- **Smoke scenarios** (`tests/LittleMonkeyGene.OData.Tests/Smoke`): one abstract class with the spec's list, run in process (`InProcessSmokeTests`, on the same seed) and against the published binary (`PublishedSmokeTests`, skipped unless `ODATA_SMOKE_URL` is set). Skips use xUnit v3's `SkipUnless`; under `ODATA_SMOKE_AOT=1` the data scenarios are skipped and one scenario asserts that `GET /odata/Products` answers `500`. The sample gained an `ArchivedCategoryFilter` and a tenant 2 product in the hidden "Archive" category so that a reference navigation can answer `204` against the published binary.
+
+### The warning gate
+
+`TreatWarningsAsErrors` stays on for the publish (ILLink and ILC honour it), and `TrimmerSingleWarn=false` reports every call site. The third-party codes below are `WarningsNotAsErrors` in the sample's project, one line per code with the assemblies that raise it. Because that list is per code and the codes are generic (IL2026 is raised by EF and would be by us), `build/check-publish-warnings.sh` fails the job on any trim or AOT warning located in this repository's code (`src/`, `samples/`) or about a `LittleMonkeyGene` member, whatever its code. It reports, without failing, warnings in EF's generated compiled model.
+
+Our code needed three changes to publish without warnings:
+
+- `HasKey(s => new { s.ProductId, s.Warehouse })` compiles to `Expression.New` with members (IL2026); the sample uses `HasKey(nameof(...), nameof(...))`.
+- EF marks every `DbContext` constructor `RequiresUnreferencedCode` and `RequiresDynamicCode`, a blanket statement that EF is not trim-safe. Passing the mark on (annotating `ShopContext`'s constructor) puts it on every generated registration that names the context (`AddShopContextApi`, `AddShopContextOData`) and on `Program`. The sample's constructor therefore carries `UnconditionalSuppressMessage` for IL2026 and IL3050 with that justification; EF's own warnings stay visible. Any real host has the same choice to make.
+- The two generator projects (netstandard2.0) treat `PublishTrimmed` and `PublishAot` as local properties set to false: `-p:PublishTrimmed=true` on the command line reaches them as a global property, and the SDK refuses it with `NETSDK1124` ("Trimming assemblies requires .NET Core 3.0 or higher").
+
+### Final warning baselines
+
+Distinct warnings from the publish logs, attributed by the owning method's namespace (EF's shared helpers in `System.Reflection.*`, `System.SharedTypeExtensions` and `Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions` count as EF). Verbatim lists: `docs/spike-1-sample-warnings-trimmed.txt` and `docs/spike-1-sample-warnings-aot.txt`.
+
+Trimmed publish: 455 distinct, none in our code.
+
+| Assembly | Count | Codes |
+|---|---|---|
+| EF Core (Microsoft.EntityFrameworkCore*) | 450 | IL2026 x66, IL2055 x2, IL2060 x105, IL2062 x8, IL2067 x40, IL2069 x7, IL2070 x4, IL2071 x2, IL2072 x127, IL2073 x1, IL2074 x2, IL2075 x21, IL2076 x10, IL2077 x1, IL2081 x3, IL2087 x10, IL2090 x6, IL2091 x13, IL2092 x6, IL2093 x4, IL2111 x12 |
+| Microsoft.OData.Core / Edm | 5 | IL2026 x1, IL2070 x3, IL2072 x1 |
+
+Native AOT publish: 610 distinct, none in our code; no ILC "will always throw" lines (they all came from Microsoft.OpenApi.OData, which is gone).
+
+| Assembly | Count | Codes |
+|---|---|---|
+| EF Core (Microsoft.EntityFrameworkCore*, incl. SQLite's `SpatialiteLoader`) | 602 | IL2026 x66, IL2046 x3, IL2055 x2, IL2060 x93, IL2062 x4, IL2067 x18, IL2069 x2, IL2070 x4, IL2071 x2, IL2072 x67, IL2074 x2, IL2075 x19, IL2076 x9, IL2081 x3, IL2087 x5, IL2090 x4, IL2091 x6, IL2092 x2, IL2093 x1, IL2111 x12, IL3002 x1, IL3050 x272, IL3051 x5 |
+| Microsoft.OData.Core / Edm | 6 | IL2026 x1, IL2070 x3, IL2072 x1, IL3050 x1 |
+| Microsoft.Extensions.DependencyModel | 1 | IL3002 x1 |
+| EF's generated compiled model (in the sample) | 1 | IL3050 x1 (`ProductEntityType.Create`: `Enum.GetValues(Type)` for the `ProductStatus` property) |
+
+The sample's `WarningsNotAsErrors` is the union: IL2026, IL2046, IL2055, IL2060, IL2062, IL2067, IL2069, IL2070, IL2071, IL2072, IL2073, IL2074, IL2075, IL2076, IL2077, IL2081, IL2087, IL2090, IL2091, IL2092, IL2093, IL2111, IL3002, IL3050, IL3051. OData's only warnings are in the Edm validator and `UriParserHelper.TryRemoveQuotes` (a `JsonSerializer.Deserialize<string>` call); the message writer and reader paths are warning-free.
+
+Compared with the probe: the trimmed total is the same (455), now with EF's count including its shared helpers; OpenAPI's warnings and the probe's own `DbContext` warnings are gone.
+
+## Where the design bent
+
+Decisions taken during the build, in the order they came up.
+
+- **OpenAPI dropped.** See question 3. `Microsoft.OpenApi.OData` is not referenced, its version entry left `Directory.Packages.props` with the probes, and the probe project is deleted.
+- **No async message interfaces in ODataLib 9.** There is no `IODataResponseMessageAsync` / `IODataRequestMessageAsync`; `IODataResponseMessage` / `IODataRequestMessage` themselves have `GetStreamAsync`. The adapter's messages implement those, and their synchronous `GetStream()` throws `NotSupportedException`, so any synchronous path fails loudly. ODataLib needs no service provider (it falls back to its defaults), so none is supplied.
+- **EF needs the compiled model in every published build, and published binaries do not create the schema.** Trimmed EF only worked with a compiled model in the probe, and `EnsureCreated` throws under Native AOT. Hence `COMPILED_MODEL` for every trimmed or AOT publish and the JIT `--seed` step.
+- **Filter limits.** ODataLib 9's `FilterLimit` is internal, so the depth limit (`MaxFilterDepth`, 32) is enforced by pre-parsing the `$filter` with a bounded recursion depth (measured factor), and the node limit (`MaxFilterNodeCount`, 200) by the translator counting the nodes it visits; both answer `400`. `MaxUrlLength` (4096) and `PageSize` (100) complete `ODataOptions`.
+- **Owned references are left out of the EDM**, with one startup warning each (as owned collections already were), instead of becoming complex types as the spec proposed. No task built typed access for owned members and the sample has none; adding an owned descriptor family would have rippled through the translator, the reader, the insert path and the generator. One descriptor type and its generator emission later.
+- **Navigations without an ApiModel registration are left out of the EDM** with one warning; otherwise the guard would refuse them at request time (`500`). The generated Core registration normally covers all of them.
+- **`EdmModelFactory.Build` takes the schema namespace**; `AddOData<TContext>` passes the context's namespace. `ODataProperty<T>` and `ODataNavigation<TParent>` constrain `T : class`.
+- **Typed caller values: `ODataCallerValues<TContext>`.** The host's callback gets `ODataCallerValues<TContext>`; its generic method is `With<TValue>(value)`, and the OData generator emits typed `Add(value)` extension methods for each caller context value type of that context (`values.Add(new Tenant(1))`), mirroring `ApiCaller<TContext>.With` and the generated `For`. The instance generic method is not called `Add` because an instance method always wins over an extension and would shadow the typed overloads, and the receiver is generic per context because typed `Add`s for two contexts on a non-generic receiver are ambiguous (CS0121). The adapter takes the request's user before the callback runs, so a callback cannot change whom the operation runs as.
+- **Entities that cannot be created.** For an entity without a usable parameterless constructor the generator passes no factory, and a `POST` to its set answers `400` naming the set ("cannot be created over OData") instead of `500`.
+- **The OData package carries the Core generator.** Its dependency on `LittleMonkeyGene.Core` does not exclude analyzers, so a project that references only `LittleMonkeyGene.OData` still gets `AddXApi`; the package check and the consumer project assert this.
+- **Entity sets are listed by name** in the service document and the EDM, not in `DbSet` declaration order.
+- **A failed schema build is cached** until restart: a host whose model cannot be served answers `500` on every request instead of retrying the build.
+
+## Rules for the In-Process API Design
+
+These come out of running operations in the request's scope (the internal current-scope runner) and belong in the In-Process API Design:
+
+- **Caller context classes must be idempotent.** They run once per operation, and one HTTP request can be several operations: `$count=true` runs the count and the page, a navigation read checks the parent first, a `POST` is the insert and its re-read. A caller context that adds to state instead of setting it breaks. The sample's `TenantContext` only sets the tenant.
+- **One change tracker per operation.** Without an `IDbContextFactory`, the operations of one request share the request's `DbContext`, and the runner clears its change tracker before each operation, so no operation sees what an earlier one tracked (this also drops anything a caller context tracked on that context). With a factory, each operation gets and disposes its own context. A singleton `IDbContextFactory` cannot see a scoped tenant, so the sample registers its context with `AddDbContext`.
+- **No request-scoped caller reaches host code.** Host code configures values in the callback; the operations run on a caller only the adapter holds, and the translator builds every lambda, so the captured-query question stays closed for adapters.
+
+## Behaviour worth knowing
+
+- **Every `DbUpdateException` on insert maps to `409 Conflict`** (except `DbUpdateConcurrencyException`): a duplicate key, another unique constraint, a foreign key or any other constraint the database enforces. The body is a generic message; the database's detail names the schema and stays in the log. Consequences: an omitted required reference property surfaces as a misleading `409`, and an exception while re-reading after the commit is a `500` whose retry then gets `409`.
+- **`$filter` limitations.** A literal must have the property's type: promoted literals such as `Stock lt 2.5` on an `int`, or a `Date` against a `DateTimeOffset`, are refused with `400` rather than converted. A bare `bool?` property used as the whole condition (`$filter=Flag`) is refused. Unsupported constructs (arithmetic, unsupported functions, `$expand`, `$orderby` on an expression) answer `400` naming the construct. URL literals always reach EF as parameters.
+- **Missing required caller values fail closed:** a request without `X-Tenant` answers `500` without data, because the tenant context is required.
+- **Status codes on navigation:** missing or hidden parent `404`, null or hidden reference target `204`, empty collection `200` with `[]`.
+- **Next links** are absolute and built from the request's `Host` header; a deployment behind a proxy must forward the host.
+- **Generated keys are refused on insert** (`400` naming the key); a key with a database default or a client-generated `Guid` therefore cannot be set over OData.
+
+## Deferred
+
+From the spec's non-goals: `PATCH`, `PUT`, `DELETE`; `$expand`; `$batch`, `$compute`, `$search`, `$apply`, ETags, functions and actions, deep insert, delta, key-as-segment URLs, property and `$value` segments; a home-grown EDM-to-OpenAPI converter; making EF run per-request queries under Native AOT; GraphQL; `IConfigureApi` exposure rules; retiring `ApiPipeline.ReadAsync`. CSDL JSON was not added (`$metadata` is XML and ignores `Accept` / `$format`).
+
+Found during the build:
+
+- **OpenAPI** when a `Microsoft.OpenApi.OData` release supports Edm 9 (pin `Microsoft.OpenApi` past 3.5.1, NU1903).
+- **Owned references as complex types** (see "Where the design bent").
+- **Native AOT data path:** EF Core cannot run the adapter's runtime-composed queries; precompiled queries (`--precompile-queries`) cover only queries known at build time and were not tried.
+- **Paging edge cases:** `$skip` plus page size near `int.MaxValue` overflows to `500`; `PageSize = int.MaxValue` overflows `Take(size + 1)` (cap it in validation); `$top=0` still queries; unpaged `$orderby` ties are unordered.
+- **Insert edge cases:** the re-read-after-commit `500` then `409` on retry; an omitted required reference gives `409`; Kestrel's `413` for an oversized body surfaces as `500`; the sample's `TenantStamp` accepts tenant `0` when no tenant was set; no tests yet for a duplicated JSON property, tenant `0` or a computed column.
+- **Reads:** navigation reads run caller contexts twice (document for host authors); a flags enum value with undefined bits may abort a response mid-write; the "not exposed" message on a navigation read can mislead.
+- **Startup:** a failed schema build is cached (consider building eagerly at startup); calling `AddOData` twice silently keeps the first registration; no test for a callback that throws something other than `InvalidOperationException`.
+- **Descriptors:** `ExposedProperties` / `ExposedNavigations` are recomputed per call (cache them if used per request); the Core version pin relies on NuGet's internal `_ProjectReferencesWithVersions`; caller-context discovery runs without the OData package; the emitted "not creatable" comment embeds the reason verbatim.
+- **Tests:** no guarded test for `any()` with all children hidden; the in-memory `ShouldTranslateOrRefuse` tests are weak; factory-context disposal in request mode is untested; the package consumer's body check is loose.
+- **Compiled model upkeep:** the compiled model must be regenerated after every model change; nothing checks that it is current (only the random `modelId` changes when it is). EF's generated code carries one IL3050 under Native AOT.
+
+## Probe results
+
+Probe project: `samples/Probes/ODataProbes` (throwaway, not in `LittleMonkeyGene.slnx`; removed once its results were recorded here). The verbatim probe warning lists are `docs/spike-1-warnings-trimmed.txt` and `docs/spike-1-warnings-aot.txt`. Machine: macOS arm64, .NET SDK 11.0.100, `-r osx-arm64`. Packages: Microsoft.OData.Core 9.0.0, Microsoft.OData.Edm 9.0.0, Microsoft.OpenApi.OData 3.2.1 (pulls Microsoft.OpenApi 3.5.1), Microsoft.EntityFrameworkCore(.Sqlite/.Design) 11.0.0. All requested versions exist on nuget.org; no substitutions.
+
+### OpenAPI endpoint: dropped
 
 `Microsoft.OpenApi.OData` 3.2.1 does not work against `Microsoft.OData.Edm` 9.0.0. The OpenAPI endpoint is dropped from this spike (see "OpenAPI on Edm 9"). Revisit when a Microsoft.OpenApi.OData release is built against Edm 9.
 
-## OpenAPI on Edm 9
+### OpenAPI on Edm 9
 
 Probe: hand-built `EdmModel` (enum `Color`, entity `Customer` with int key, string, enum and a navigation to `OrderLine`, entity `OrderLine` with composite key `OrderId`+`LineNo`, two entity sets), `model.ConvertToOpenApi(new OpenApiConvertSettings())`, then serialize with `OpenApiDocument.SerializeAsV3(new OpenApiJsonWriter(sw))`.
 
@@ -31,7 +140,7 @@ Build-time notes: restore warns `NU1903` (known high severity vulnerability, GHS
 
 The failure is independent of the publish mode: identical `MissingMethodException` in `dotnet run`, trimmed binary and Native AOT binary.
 
-## OData messages without a service provider
+### OData messages without a service provider
 
 Probe: `WebApplication.CreateSlimBuilder`, `MapGet` handlers that write a two-row feed (`Customers`, properties `Id`, `Name`) with `ODataMessageWriter` + `CreateODataResourceSetWriterAsync` over a hand-written `IODataResponseMessage` backed by `HttpResponse` (sync `GetStream()` logs a marker and returns the body; `GetStreamAsync(CancellationToken)` returns the body).
 
@@ -50,7 +159,7 @@ Results (`curl`, both identical, HTTP 200, `OData-Version: 4.0`):
 
 Conclusion: a service provider is not required; supplying a shared one is optional (avoids building the default container per message, a performance choice, not a correctness one).
 
-## Trimmed publish
+### Trimmed publish
 
 Command: `dotnet publish samples/Probes/ODataProbes -c Release -r osx-arm64 --self-contained -p:PublishTrimmed=true -p:TrimmerSingleWarn=false -p:TreatWarningsAsErrors=false` (osx-arm64 instead of linux-x64). Exit 0, output 36 MB.
 
@@ -72,7 +181,7 @@ Runtime behaviour of the published trimmed binary:
 - OpenAPI: same `MissingMethodException` as JIT (library incompatibility, not trimming).
 - EF query (`Where` with captured value, `OrderBy`, `Take`, plus raw-SQL schema and `SaveChanges`): works in the final probe (`QUERY OK: b,c`). In the first probe version the trimmed binary threw `System.MissingMethodException: Constructor on type 'Microsoft.EntityFrameworkCore.ChangeTracking.EntryCurrentValueComparer`1[[System.Int32,...]]' not found.` That version used `Database.EnsureDeleted()/EnsureCreated()` and no compiled model. After the compiled model was added (and EnsureCreated replaced with raw SQL) the same publish settings succeed. So trimmed EF runs only partially by luck of which code paths the app touches; the compiled model is what makes it work, and the warnings stay.
 
-## Native AOT publish
+### Native AOT publish
 
 Steps: `dotnet ef dbcontext optimize --project samples/Probes/ODataProbes --nativeaot` generated `CompiledModels/` (ProbeContextModel, ProbeContextModelBuilder, ItemEntityType, ItemUnsafeAccessors, assembly attributes); "NativeAOT support is experimental and can change in the future." Publish: `dotnet publish ... -r osx-arm64 --self-contained -p:PublishAot=true -p:TrimmerSingleWarn=false -p:TreatWarningsAsErrors=false`. The toolchain is present and publish succeeds (exit 0, 33 MB binary, "Generating native code").
 
@@ -98,7 +207,7 @@ Runtime behaviour of the AOT binary:
   `QUERY FAILED at step [runtime-composed query (Where captured value, OrderBy, Take)]: System.InvalidOperationException: Query wasn't precompiled and dynamic code isn't supported with NativeAOT.`
 - `Database.EnsureDeleted()/EnsureCreated()` throw `InvalidOperationException: Design-time DbContext operations are not supported when publishing with NativeAOT.` (first AOT run; the probe was then changed to raw SQL).
 
-## Consequences for the adapter
+### Consequences for the adapter
 
 - Drop the OpenAPI endpoint for now (library incompatible with Edm 9, regardless of publish mode).
 - `ODataMessageWriter` works without a service provider and without synchronous IO; use async writer APIs only.

@@ -167,12 +167,13 @@ public sealed class InsertTests
     public async Task Bad_bodies_are_400_naming_the_property(string body, string property)
     {
         await using var shop = await ShopFactory.StartAsync();
+        var before = await ProductCountAsync(shop);
 
         var response = await shop.Client().PostAsync("/odata/Products", Body(body), Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await ErrorOf(response)).Message.Should().Contain($"'{property}'");
-        (await ProductCountAsync(shop)).Should().Be(3);
+        (await ProductCountAsync(shop)).Should().Be(before);
     }
 
     [Fact]

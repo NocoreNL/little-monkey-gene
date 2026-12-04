@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Samples.Shop;
@@ -134,10 +135,26 @@ public class StockLevel
 /// <summary>
 /// The shop's database.
 /// </summary>
-/// <param name="options">The options.</param>
 [ApiContext]
-public partial class ShopContext(DbContextOptions<ShopContext> options) : DbContext(options)
+public partial class ShopContext : DbContext
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ShopContext"/> class.
+    /// </summary>
+    /// <param name="options">The options.</param>
+    /// <remarks>
+    /// EF Core marks every <see cref="DbContext"/> constructor as needing unreferenced and dynamic code, a blanket
+    /// statement that EF as a whole is not trim-safe; EF's own warnings stay visible in the publish log. Passing the
+    /// mark on would put it on every generated registration that names this context, so it stops here: a trimmed or
+    /// Native AOT build of the sample uses the compiled model (COMPILED_MODEL), which is what EF needs to run there.
+    /// </remarks>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "EF's blanket mark; published builds use the compiled model.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "EF's blanket mark; published builds use the compiled model.")]
+    public ShopContext(DbContextOptions<ShopContext> options)
+        : base(options)
+    {
+    }
+
     /// <summary>
     /// Gets the categories.
     /// </summary>
@@ -162,6 +179,8 @@ public partial class ShopContext(DbContextOptions<ShopContext> options) : DbCont
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Supplier>().HasKey(s => s.Code);
-        modelBuilder.Entity<StockLevel>().HasKey(s => new { s.ProductId, s.Warehouse });
+
+        // By name: an anonymous-type key selector compiles to Expression.New with members, which the trimmer flags.
+        modelBuilder.Entity<StockLevel>().HasKey(nameof(StockLevel.ProductId), nameof(StockLevel.Warehouse));
     }
 }

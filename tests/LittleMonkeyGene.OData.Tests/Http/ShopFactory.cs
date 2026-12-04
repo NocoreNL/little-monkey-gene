@@ -35,8 +35,7 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
         await using var scope = factory.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
         await context.Database.EnsureCreatedAsync();
-        Seed(context);
-        SeedBulk(context, bulkProducts);
+        ShopSeed.Add(context, bulkProducts);
         await context.SaveChangesAsync();
         return factory;
     }
@@ -73,38 +72,4 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
         => builder
             .UseSetting("ConnectionStrings:Shop", _connectionString)
             .UseSetting("Logging:LogLevel:Default", "Warning");
-
-    private static void Seed(ShopContext context)
-    {
-        var tools = new Category { Id = 1, Name = "Tools" };
-        var garden = new Category { Id = 2, Name = "Garden" };
-        context.Categories.AddRange(tools, garden);
-        context.Products.AddRange(
-            new Product { Id = 1, Name = "Hammer", Price = 10.0, TenantId = 1, Category = tools },
-            new Product { Id = 2, Name = "Saw", Price = 20.0, Discontinued = true, TenantId = 1, Category = tools },
-            new Product { Id = 3, Name = "Drill", Price = 30.0, TenantId = 2, Category = tools });
-        context.Suppliers.AddRange(
-            new Supplier { Code = "A/B", Name = "Slash Supplies" },
-            new Supplier { Code = "O'Brien", Name = "O'Brien and Sons" });
-        context.StockLevels.AddRange(
-            new StockLevel { ProductId = 1, Warehouse = "North", Quantity = 5 },
-            new StockLevel { ProductId = 1, Warehouse = "South", Quantity = 0 });
-    }
-
-    private static void SeedBulk(ShopContext context, int count)
-    {
-        var tools = context.Categories.Local.Single(c => c.Id == 1);
-        for (var i = 1; i <= count; i++)
-        {
-            var bulk = i <= 200;
-            context.Products.Add(new Product
-            {
-                Id = 100 + i,
-                Name = bulk ? $"Bulk{i:D3}" : $"Spare{i:D3}",
-                Price = bulk ? 1.0 : 2.0,
-                TenantId = 1,
-                Category = tools,
-            });
-        }
-    }
 }

@@ -54,6 +54,20 @@ public sealed class RetiredHiddenFilter : IFilter<Product>
 }
 
 /// <summary>
+/// Hides the archive category from every read, so that a product in it has a category nobody can see.
+/// </summary>
+public sealed class ArchivedCategoryFilter : IFilter<Category>
+{
+    /// <summary>
+    /// The name of the hidden category.
+    /// </summary>
+    public const string ArchiveName = "Archive";
+
+    /// <inheritdoc/>
+    public Expression<Func<Category, bool>> Filter(ReadContext context) => c => c.Name != ArchiveName;
+}
+
+/// <summary>
 /// Lets signed-in users only work with products.
 /// </summary>
 public sealed class ProductAuthorizer : IAuthorize<Product>
