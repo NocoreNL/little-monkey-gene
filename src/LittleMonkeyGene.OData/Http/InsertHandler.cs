@@ -66,6 +66,12 @@ internal static class InsertHandler
         where TContext : DbContext
         where T : class
     {
+        // Refused before the body is read, so that the answer does not depend on the body.
+        if (set.Create is null)
+        {
+            throw set.CannotCreate();
+        }
+
         var http = request.Http;
         var item = await ResourceReader.ReadAsync(http, request.Schema, set, edmSet).ConfigureAwait(false);
         ApiResult<T> result;

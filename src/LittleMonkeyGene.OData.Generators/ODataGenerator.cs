@@ -75,7 +75,6 @@ public sealed class ODataGenerator : IIncrementalGenerator
             .Select(s => new ODataEntityModel(
                 s.SetName,
                 s.Entity.FullName(),
-                s.Entity.ToDisplayString(),
                 NotCreatableBecause(s.Entity, compilation),
                 new EquatableArray<ODataPropertyModel>(Properties(s.Entity, entityTypes, compilation)),
                 new EquatableArray<NavigationModel>(ModelReader.Navigations(s.Entity, entityTypes).ToImmutableArray())))
@@ -132,7 +131,8 @@ public sealed class ODataGenerator : IIncrementalGenerator
     /// <summary>
     /// Lists the properties of an entity that get a descriptor: public instance properties with a public getter whose
     /// type generated code can name in a lambda, other than navigations. Base class properties come first; a property
-    /// hidden by one of the same name in a derived class is described once, as the derived class declares it.
+    /// hidden by one of the same name in a derived class is described once, as the derived class declares it, and not at
+    /// all if that declaration is not public.
     /// </summary>
     private static ImmutableArray<ODataPropertyModel> Properties(INamedTypeSymbol entity, HashSet<ITypeSymbol> entityTypes, Compilation compilation)
     {
@@ -143,8 +143,11 @@ public sealed class ODataGenerator : IIncrementalGenerator
             var level = new List<ODataPropertyModel>();
             foreach (var member in current.GetMembers())
             {
-                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public } property
+                // Every name counts as seen, whatever its accessibility: a non-public property that hides a public one
+                // would bind instead of it in generated code, so the name is not described at all.
+                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false } property
                     && seen.Add(property.Name)
+                    && property.DeclaredAccessibility == Accessibility.Public
                     && IsDescribable(property, entityTypes, compilation))
                 {
                     level.Add(new ODataPropertyModel(

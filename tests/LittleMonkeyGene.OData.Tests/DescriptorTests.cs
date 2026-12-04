@@ -13,7 +13,7 @@ public sealed class DescriptorTests
     {
         Products.Name.Should().Be("Products");
         Products.ClrType.Should().Be<Product>();
-        Products.Create().Should().BeOfType<Product>();
+        Products.Create!().Should().BeOfType<Product>();
         Products.Properties.Select(p => p.Name).Should().Contain("Price");
         Products.Navigations.Should().ContainSingle().Which.Should().Match<ODataNavigation<Product>>(
             n => n.Name == "Category" && n.TargetType == typeof(Category) && !n.IsCollection);

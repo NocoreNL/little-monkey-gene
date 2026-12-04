@@ -66,11 +66,10 @@ internal static class ODataEmitter
 
     private static void AppendEntity(StringBuilder source, ODataEntityModel entity)
     {
+        // An entity type generated code cannot construct gets no factory; the adapter refuses inserts into its set.
         var create = entity.NotCreatableBecause is null
-            ? "new " + entity.Type + "()"
-            : "throw new global::System.NotSupportedException("
-                + SymbolDisplay.FormatLiteral($"Entities of type {entity.DisplayName} cannot be created over OData: {entity.NotCreatableBecause}", quote: true)
-                + ")";
+            ? "static () => new " + entity.Type + "(),"
+            : "null, // Not creatable over OData: " + entity.NotCreatableBecause;
         var properties = entity.Properties.Select(p =>
         {
             var member = "e." + SourceText.Identifier(p.Name);
@@ -82,7 +81,7 @@ internal static class ODataEmitter
 
         source.Append(EntityIndent).Append("new ").Append(OData).Append(".ODataEntitySet<").Append(entity.Type).Append(">(\n")
             .Append(EntityIndent).Append("    ").Append(SymbolDisplay.FormatLiteral(entity.SetName, quote: true)).Append(",\n")
-            .Append(EntityIndent).Append("    static () => ").Append(create).Append(",\n");
+            .Append(EntityIndent).Append("    ").Append(create).Append('\n');
         AppendList(source, properties);
         source.Append(",\n");
         AppendList(source, navigations);
@@ -120,15 +119,16 @@ internal static class ODataEmitter
             }
         }
 
+        var callerValues = OData + ".ODataCallerValues<" + context.Type + ">";
         foreach (var overload in overloads)
         {
             source.Append("\n        /// <summary>Passes a ").Append(SourceText.TypeReference(overload.Key)).Append(" to the caller context classes of this request.</summary>\n")
                 .Append("        /// <param name=\"values\">The values of the request.</param>\n")
                 .Append("        /// <param name=\"value\">The value.</param>\n")
                 .Append("        /// <returns>The same values, for chaining.</returns>\n")
-                .Append("        ").Append(overload.Value ? "public" : "internal").Append(" static ").Append(OData).Append(".ODataCallerValues Add(this ")
-                .Append(OData).Append(".ODataCallerValues values, ").Append(overload.Key).Append(" value)\n")
-                .Append("            => values.Add<").Append(overload.Key).Append(">(value);\n");
+                .Append("        ").Append(overload.Value ? "public" : "internal").Append(" static ").Append(callerValues).Append(" Add(this ")
+                .Append(callerValues).Append(" values, ").Append(overload.Key).Append(" value)\n")
+                .Append("            => values.With<").Append(overload.Key).Append(">(value);\n");
         }
     }
 }

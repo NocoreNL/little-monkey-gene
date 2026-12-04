@@ -86,10 +86,11 @@ public sealed class ODataTestHost : IAsyncDisposable
 
     public static async Task<ODataTestHost> StartAsync(
         Action<ApiModelBuilder>? model = null,
-        Action<ODataCallerValues>? values = null,
+        Action<ODataCallerValues<ShopContext>>? values = null,
         Action<ODataOptions>? configure = null,
         bool requireAuthorization = false,
-        Action<EntityBuilder<Category>>? categories = null)
+        Action<EntityBuilder<Category>>? categories = null,
+        IReadOnlyList<ODataEntitySet>? sets = null)
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -110,7 +111,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         builder.Services.AddScoped<SeenUser>();
         builder.Services.AddScoped<UserContext>();
         builder.Services.AddScoped<HiddenCategoryFilter>();
-        builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
+        builder.Services.AddOData<ShopContext>(() => sets ?? ShopOData.Sets);
         if (requireAuthorization)
         {
             builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, NoUserHandler>("Test", null);

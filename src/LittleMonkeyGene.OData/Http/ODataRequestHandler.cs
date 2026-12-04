@@ -29,7 +29,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     private readonly ODataService<TContext> _service;
     private readonly string _prefix;
-    private readonly Action<ODataCallerValues>? _values;
+    private readonly Action<ODataCallerValues<TContext>>? _values;
     private readonly ODataOptions _options;
 
     /// <summary>
@@ -42,7 +42,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     internal ODataRequestHandler(
         ODataService<TContext> service,
         string prefix,
-        Action<ODataCallerValues>? values,
+        Action<ODataCallerValues<TContext>>? values,
         ODataOptions options)
     {
         _service = service;
@@ -273,7 +273,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     {
         // The user is taken before the host's callback runs, so the callback cannot change it through Http.User.
         var user = http.User;
-        var values = new ODataCallerValues(http);
+        var values = new ODataCallerValues<TContext>(http);
         _values?.Invoke(values);
         return RequestCallers.Create<TContext>(http.RequestServices, _service.Model, user, values.Values);
     }

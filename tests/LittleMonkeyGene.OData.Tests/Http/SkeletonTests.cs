@@ -157,6 +157,22 @@ public sealed class SkeletonTests
     }
 
     [Fact]
+    public async Task Post_to_a_set_without_a_factory_is_400_naming_the_set()
+    {
+        await using var host = await ODataTestHost.StartAsync(sets: ShopOData.SetsWithoutCategoryCreate);
+
+        var response = await host.Client.PostAsync(
+            "/odata/Categories",
+            new StringContent("""{"Name":"Tools"}""", System.Text.Encoding.UTF8, "application/json"),
+            Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be(
+            "Entity set 'Categories' cannot be created over OData: Category has no constructor without parameters that the generated code can call.");
+        (await host.Client.GetStringAsync("/odata/Categories", Ct)).Should().Contain("\"value\":[");
+    }
+
+    [Fact]
     public async Task Malformed_filter_is_400_with_the_parser_message()
     {
         await using var host = await ODataTestHost.StartAsync();
@@ -192,7 +208,7 @@ public sealed class SkeletonTests
     {
         await using var host = await ODataTestHost.StartAsync(
             model: m => m.CallerContext<Tenant, TenantContext>(),
-            values: v => v.Add(new Tenant(2)));
+            values: v => v.With(new Tenant(2)));
 
         await host.Client.GetAsync("/odata/Products", Ct);
 
@@ -217,9 +233,9 @@ public sealed class SkeletonTests
     [Fact]
     public void Callback_cannot_pass_a_principal()
     {
-        var values = new ODataCallerValues(new DefaultHttpContext());
+        var values = new ODataCallerValues<ShopContext>(new DefaultHttpContext());
 
-        var act = () => values.Add(new ClaimsPrincipal());
+        var act = () => values.With(new ClaimsPrincipal());
 
         act.Should().Throw<InvalidOperationException>();
     }
@@ -227,9 +243,9 @@ public sealed class SkeletonTests
     [Fact]
     public void Callback_cannot_pass_two_values_of_one_type()
     {
-        var values = new ODataCallerValues(new DefaultHttpContext()).Add(new Tenant(1));
+        var values = new ODataCallerValues<ShopContext>(new DefaultHttpContext()).With(new Tenant(1));
 
-        var act = () => values.Add(new Tenant(2));
+        var act = () => values.With(new Tenant(2));
 
         act.Should().Throw<InvalidOperationException>();
         values.Values.Should().Equal((typeof(Tenant), (object)new Tenant(1)));

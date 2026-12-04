@@ -18,18 +18,20 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// Initializes a new instance of the <see cref="ODataEntitySet{T}"/> class.
     /// </summary>
     /// <param name="name">The name of the entity set, as it appears in URLs.</param>
-    /// <param name="create">Creates a new, empty entity, for inserts.</param>
+    /// <param name="create">
+    /// Creates a new, empty entity, for inserts; <see langword="null"/> if the entity type has no constructor the
+    /// generated code can call, which makes every insert into the set a <c>400 Bad Request</c>.
+    /// </param>
     /// <param name="properties">The descriptors of the entity's scalar and owned-reference properties.</param>
     /// <param name="navigations">The descriptors of the entity's navigations.</param>
     /// <exception cref="ArgumentException">Two descriptors share a name.</exception>
     public ODataEntitySet(
         string name,
-        Func<T> create,
+        Func<T>? create,
         IReadOnlyList<ODataProperty<T>> properties,
         IReadOnlyList<ODataNavigation<T>> navigations)
         : base(name)
     {
-        ArgumentNullException.ThrowIfNull(create);
         ArgumentNullException.ThrowIfNull(properties);
         ArgumentNullException.ThrowIfNull(navigations);
         Create = create;
@@ -43,9 +45,9 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     public override Type ClrType => typeof(T);
 
     /// <summary>
-    /// Gets the factory of new, empty entities.
+    /// Gets the factory of new, empty entities, or <see langword="null"/> if entities cannot be created over OData.
     /// </summary>
-    internal Func<T> Create { get; }
+    internal Func<T>? Create { get; }
 
     /// <summary>
     /// Gets the property descriptors, in the order given.
@@ -123,6 +125,13 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
         ArgumentNullException.ThrowIfNull(visitor);
         return visitor.VisitAsync(this);
     }
+
+    /// <summary>
+    /// Makes the exception that refuses an insert into a set whose entities cannot be created.
+    /// </summary>
+    /// <returns>The exception, which the request handler turns into <c>400 Bad Request</c>.</returns>
+    internal ODataTranslationException CannotCreate()
+        => new($"Entity set '{Name}' cannot be created over OData: {typeof(T).Name} has no constructor without parameters that the generated code can call.");
 
     private static ODataTranslationException NoDescriptor(string member)
         => new($"$filter: '{member}' is not a member of {typeof(T).Name}.");

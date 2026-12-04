@@ -107,6 +107,19 @@ public class ODataGeneratorTests
     }
 
     [Fact]
+    public void Non_public_hider_hides_the_public_member_it_hides()
+    {
+        var run = RunOData(withPackage: true, Zoo
+            .Replace("public class Animal { public int Id { get; set; } }", "public class Animal { public int Id { get; set; } public string Name { get; set; } = \"\"; public Animal? Mother { get; set; } }")
+            .Replace("public class Dog : Animal { public bool Dangerous { get; set; } }", "public class Dog : Animal { public bool Dangerous { get; set; } internal new int Name { get; set; } internal new Dog? Mother { get; set; } }"));
+        run.Problems.Should().BeEmpty();
+        var animal = ODataEntityBlock(run.Single, "Animal");
+        animal.Should().Contain("(\"Name\"").And.Contain("ODataReference<global::Zoo.Animal, global::Zoo.Animal>(\"Mother\"");
+        var dog = ODataEntityBlock(run.Single, "Dog");
+        dog.Should().NotContain("\"Name\"").And.NotContain("\"Mother\"");
+    }
+
+    [Fact]
     public void Nullable_and_keyword_named_properties_compile()
     {
         var run = RunOData(withPackage: true, Model.Replace(
@@ -138,7 +151,7 @@ public class ODataGeneratorTests
             "public class Category\n    {\n        public Category(string name) => Name = name;"));
         run.Problems.Should().BeEmpty();
         var block = ODataEntityBlock(run.Single, "Category");
-        block.Should().Contain("static () => throw new global::System.NotSupportedException(\"Entities of type Shop.Category cannot be created over OData: the type has no accessible parameterless constructor.\")");
+        block.Should().Contain("\n    null, // Not creatable over OData: the type has no accessible parameterless constructor.\n");
         ODataEntityBlock(run.Single, "Product").Should().Contain("static () => new global::Shop.Product()");
     }
 
@@ -149,8 +162,8 @@ public class ODataGeneratorTests
             .Replace("public class Category\n    {", "public class Category\n    {\n        protected Category() { }")
             .Replace("public string Name { get; set; } = \"\";\n        public double", "public required string Name { get; set; }\n        public double"));
         run.Problems.Should().BeEmpty();
-        ODataEntityBlock(run.Single, "Category").Should().Contain("NotSupportedException(\"Entities of type Shop.Category cannot be created over OData: the type has no accessible parameterless constructor.\")");
-        ODataEntityBlock(run.Single, "Product").Should().Contain("NotSupportedException(\"Entities of type Shop.Product cannot be created over OData: the type has required members.\")");
+        ODataEntityBlock(run.Single, "Category").Should().Contain("null, // Not creatable over OData: the type has no accessible parameterless constructor.");
+        ODataEntityBlock(run.Single, "Product").Should().Contain("null, // Not creatable over OData: the type has required members.");
     }
 
     [Fact]
@@ -168,7 +181,7 @@ public class ODataGeneratorTests
     {
         var run = RunOData(withPackage: true, Zoo.Replace("public class Animal", "public abstract class Animal"));
         run.Problems.Should().BeEmpty();
-        ODataEntityBlock(run.Single, "Animal").Should().Contain("NotSupportedException(\"Entities of type Zoo.Animal cannot be created over OData: the type is abstract.\")");
+        ODataEntityBlock(run.Single, "Animal").Should().Contain("null, // Not creatable over OData: the type is abstract.");
     }
 
     [Fact]
@@ -177,10 +190,47 @@ public class ODataGeneratorTests
         var run = RunOData(withPackage: true, Model, "namespace Shop { " + Tenant + " public sealed record Region(int Id); " + Caller("TenantContext", "Tenant") + Caller("RegionContext", "Region", optional: true) + Caller("Other", "Tenant") + " }");
         run.Problems.Should().BeEmpty();
         var text = run.Single;
-        text.Should().Contain("public static global::LittleMonkeyGene.ODataCallerValues Add(this global::LittleMonkeyGene.ODataCallerValues values, global::Shop.Tenant value)");
-        text.Should().Contain("=> values.Add<global::Shop.Tenant>(value);");
-        text.Should().Contain("Add(this global::LittleMonkeyGene.ODataCallerValues values, global::Shop.Region value)");
+        text.Should().Contain("public static global::LittleMonkeyGene.ODataCallerValues<global::Shop.ShopContext> Add(this global::LittleMonkeyGene.ODataCallerValues<global::Shop.ShopContext> values, global::Shop.Tenant value)");
+        text.Should().Contain("=> values.With<global::Shop.Tenant>(value);");
+        text.Should().Contain("Add(this global::LittleMonkeyGene.ODataCallerValues<global::Shop.ShopContext> values, global::Shop.Region value)");
         text.Split("global::Shop.Tenant value)").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Add_call_binds_to_the_generated_overload()
+    {
+        var run = RunOData(withPackage: true, Model, "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " public static class Host { public static void Use(ODataCallerValues<ShopContext> values) => values.Add(new Tenant(1)); } }");
+        run.Problems.Should().BeEmpty();
+        AddTargets(run).Should().Equal("Shop.ShopContextOData");
+    }
+
+    [Fact]
+    public void Two_contexts_each_get_an_Add_without_ambiguity()
+    {
+        const string Other = """
+            namespace Shop
+            {
+                [ApiContext]
+                public class OtherContext : DbContext
+                {
+                    public DbSet<Category> Categories => Set<Category>();
+                }
+
+                public static class Host
+                {
+                    public static void Use(ODataCallerValues<ShopContext> shop, ODataCallerValues<OtherContext> other)
+                    {
+                        shop.Add(new Tenant(1));
+                        other.Add(new Tenant(2));
+                    }
+                }
+            }
+
+            """;
+        var run = RunOData(withPackage: true, Model, Other, "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Generated.Should().HaveCount(2);
+        AddTargets(run).Should().Equal("Shop.ShopContextOData", "Shop.OtherContextOData");
     }
 
     [Fact]
@@ -196,12 +246,12 @@ public class ODataGeneratorTests
     {
         var run = RunOData(withPackage: true, Model, "namespace Shop { internal sealed record Secret(int Id); " + Caller("SecretContext", "Secret", access: "internal") + " }");
         run.Problems.Should().BeEmpty();
-        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ODataCallerValues Add(this global::LittleMonkeyGene.ODataCallerValues values, global::Shop.Secret value)");
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.ODataCallerValues<global::Shop.ShopContext> Add(this global::LittleMonkeyGene.ODataCallerValues<global::Shop.ShopContext> values, global::Shop.Secret value)");
 
         var hidden = RunOData(withPackage: true, Model.Replace("public class ShopContext", "internal class ShopContext"), "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
         hidden.Problems.Should().BeEmpty();
         hidden.Single.Should().Contain("internal static partial class ShopContextOData");
-        hidden.Single.Should().Contain("internal static global::LittleMonkeyGene.ODataCallerValues Add(");
+        hidden.Single.Should().Contain("internal static global::LittleMonkeyGene.ODataCallerValues<global::Shop.ShopContext> Add(");
     }
 
     [Fact]
@@ -276,6 +326,24 @@ public class ODataGeneratorTests
                     new global::LittleMonkeyGene.ODataCollection<global::Shop.Category, global::Shop.Product>("Products", static e => e.Products),
                 ]),
             """.Replace("\r\n", "\n"));
+    }
+
+    /// <summary>
+    /// Lists, in source order, the classes declaring the methods that the <c>Add</c> calls in the test's own source bind to.
+    /// </summary>
+    private static string[] AddTargets(GeneratorRun run)
+    {
+        var compilation = run.Output;
+        return
+        [
+            .. compilation.SyntaxTrees
+                .Where(t => !t.FilePath.EndsWith(".g.cs", StringComparison.Ordinal))
+                .SelectMany(t => t.GetRoot(TestContext.Current.CancellationToken)
+                    .DescendantNodes()
+                    .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                    .Where(i => i.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Name.Identifier.Text: "Add" })
+                    .Select(i => compilation.GetSemanticModel(t).GetSymbolInfo(i, TestContext.Current.CancellationToken).Symbol!.ContainingType.ToDisplayString())),
+        ];
     }
 
     private static string Caller(string name, string value, string access = "public", bool optional = false)

@@ -35,9 +35,12 @@ internal static class ModelReader
         {
             foreach (var member in current.GetMembers())
             {
-                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public } property
-                    || property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.NotMappedAttribute)
-                    || !seen.Add(property.Name))
+                // Every name counts as seen, whatever its accessibility: a non-public property that hides a public one
+                // would bind instead of it in generated code.
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false } property
+                    || !seen.Add(property.Name)
+                    || property.DeclaredAccessibility != Accessibility.Public
+                    || property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.NotMappedAttribute))
                 {
                     continue;
                 }

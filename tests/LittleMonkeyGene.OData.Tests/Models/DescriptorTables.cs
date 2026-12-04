@@ -34,6 +34,25 @@ public static class ShopOData
                 new ODataReference<Product, Category>("Category", e => e.Category),
             ]),
     ];
+
+    /// <summary>
+    /// Gets the table with no factory for categories, as the generator writes it for an entity type without a
+    /// usable parameterless constructor.
+    /// </summary>
+    public static IReadOnlyList<ODataEntitySet> SetsWithoutCategoryCreate { get; } =
+    [
+        new ODataEntitySet<Category>(
+            "Categories",
+            null,
+            [
+                new ODataProperty<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            [
+                new ODataCollection<Category, Product>("Products", e => e.Products),
+            ]),
+        Sets[1],
+    ];
 }
 
 public static class StockOData

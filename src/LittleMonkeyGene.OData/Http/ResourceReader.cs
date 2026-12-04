@@ -101,7 +101,7 @@ internal static class ResourceReader
     private static T Build<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType edmType, ODataResource resource)
         where T : class
     {
-        var item = set.Create();
+        var item = (set.Create ?? throw set.CannotCreate())();
         foreach (var property in resource.Properties.OfType<ODataProperty>())
         {
             var name = property.Name;

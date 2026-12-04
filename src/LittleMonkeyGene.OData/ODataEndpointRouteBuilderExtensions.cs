@@ -33,7 +33,7 @@ public static class ODataEndpointRouteBuilderExtensions
     public static RouteGroupBuilder MapOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IEndpointRouteBuilder endpoints,
         string prefix,
-        Action<ODataCallerValues>? values = null,
+        Action<ODataCallerValues<TContext>>? values = null,
         Action<ODataOptions>? configure = null)
         where TContext : DbContext
     {
