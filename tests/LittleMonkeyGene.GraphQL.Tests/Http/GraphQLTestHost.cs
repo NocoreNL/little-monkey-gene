@@ -61,7 +61,10 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         bool factory = false,
         bool tenantCallback = true)
     {
-        var connection = new SqliteConnection("Data Source=:memory:");
+        // A named in-memory database shared by connection string, kept alive by one open connection: every context
+        // opens its own connection, so contexts from a factory can run side by side.
+        var connectionString = $"Data Source=graphql-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+        var connection = new SqliteConnection(connectionString);
         await connection.OpenAsync();
 
         var builder = WebApplication.CreateSlimBuilder();
@@ -102,10 +105,10 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             .Reference<StockLevel, Product>("Product", parent => parent.Product)
             .CallerContext<Tenant, TenantContext>()
             .Build());
-        builder.Services.AddDbContext<ShopContext>(o => o.UseSqlite(connection));
+        builder.Services.AddDbContext<ShopContext>(o => o.UseSqlite(connectionString));
         if (factory)
         {
-            builder.Services.AddDbContextFactory<ShopContext>(o => o.UseSqlite(connection), ServiceLifetime.Scoped);
+            builder.Services.AddDbContextFactory<ShopContext>(o => o.UseSqlite(connectionString), ServiceLifetime.Scoped);
         }
 
         builder.Services.AddScoped<CurrentTenant>();

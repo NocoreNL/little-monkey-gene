@@ -152,6 +152,7 @@ public sealed class ReadTests
 
         response.ErrorCodes.Should().Equal("INTERNAL", "INTERNAL", "INTERNAL");
         response.ErrorList.Select(e => e.GetProperty("message").GetString()).Should().AllBe("The server could not process the request.");
+        response.ErrorList.Select(e => string.Join('/', Path(e))).Should().BeEquivalentTo("products", "stockLevels", "product");
         response.Data.GetProperty("products").ValueKind.Should().Be(JsonValueKind.Null);
         response.Data.GetProperty("stockLevels").ValueKind.Should().Be(JsonValueKind.Null);
         response.Data.GetProperty("product").ValueKind.Should().Be(JsonValueKind.Null);
@@ -168,6 +169,7 @@ public sealed class ReadTests
 
         response.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
         response.ErrorList[0].GetProperty("message").GetString().Should().Be("X-Tenant must be a positive number.");
+        Path(response.ErrorList[0]).Should().Equal(field);
         response.Data.GetProperty(field).ValueKind.Should().Be(JsonValueKind.Null);
     }
 
@@ -181,6 +183,7 @@ public sealed class ReadTests
         response.ErrorCodes.Should().Equal("INTERNAL");
         var message = response.ErrorList[0].GetProperty("message").GetString();
         message.Should().Be("The server could not process the request.");
+        Path(response.ErrorList[0]).Should().Equal("products");
         response.ErrorList[0].GetProperty("extensions").EnumerateObject().Select(p => p.Name).Should().Equal("code");
     }
 
@@ -256,6 +259,9 @@ public sealed class ReadTests
             .Select(e => e.GetProperty("node").GetProperty("name").GetString()).Should().Equal("Hammer", "Saw");
         Nodes(response.Data, "products").Select(n => n.GetProperty("id").GetInt32()).Should().Equal(1, 2);
     }
+
+    internal static IReadOnlyList<string?> Path(JsonElement error)
+        => error.TryGetProperty("path", out var path) ? [.. path.EnumerateArray().Select(p => p.GetString())] : [];
 
     internal static IReadOnlyList<JsonElement> Nodes(JsonElement data, string field)
         => [.. data.GetProperty(field).GetProperty("nodes").EnumerateArray()];
