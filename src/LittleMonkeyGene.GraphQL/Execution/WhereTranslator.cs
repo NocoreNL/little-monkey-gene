@@ -339,44 +339,7 @@ internal static class WhereTranslator
     /// property's descriptor.
     /// </summary>
     private static Expression Literal(GraphQLSchemaModel.Entity entity, GraphQLSchemaModel.Scalar scalar, IValueNode literal)
-    {
-        object? value;
-        if (literal is NullValueNode)
-        {
-            value = null;
-        }
-        else if (scalar.Enum is { } enumType)
-        {
-            // By the schema's mapping of GraphQL value names to CLR members. A variable may arrive as a string.
-            var name = literal switch
-            {
-                EnumValueNode e => e.Value,
-                StringValueNode s => s.Value,
-                _ => null,
-            };
-            value = enumType.Values.FirstOrDefault(v => v.Name == name).ClrName
-                ?? throw new GraphQLArgumentException(
-                    $"The value '{Excerpt.Of(literal.ToString())}' is not a value of {enumType.Name} for property '{scalar.FieldName}' of {entity.TypeName}.");
-        }
-        else if (GraphQLScalars.Named(scalar.TypeName)?.Literals is { } leaf)
-        {
-            try
-            {
-                value = leaf.CoerceInputLiteral(literal);
-            }
-            catch (LeafCoercionException)
-            {
-                throw new GraphQLArgumentException(
-                    $"The value '{Excerpt.Of(literal.ToString())}' is not valid for property '{scalar.FieldName}' of {entity.TypeName}, of type {scalar.TypeName}.");
-            }
-        }
-        else
-        {
-            throw new GraphQLArgumentException($"The property '{scalar.FieldName}' of {entity.TypeName} cannot be compared.");
-        }
-
-        return scalar.Descriptor.Literal(value);
-    }
+        => scalar.Descriptor.Literal(InputLiterals.Read(entity, scalar, literal));
 
     /// <summary>
     /// The members of <see cref="string"/> the translator calls, closed by the compiler in C# expression templates rather

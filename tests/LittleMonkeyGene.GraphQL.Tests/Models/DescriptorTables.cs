@@ -352,3 +352,25 @@ public static class ClauseGraphQL
             [new GraphQLReference<Clause, Clause>("Parent", e => e.Parent, e => e.Parent)]),
     ];
 }
+
+public static class GizmoGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    [
+        new GraphQLEntitySet<Gizmo>(
+            "Gizmos",
+            () => new Gizmo(),
+            () => new Gizmo(),
+            [
+                new GraphQLProperty<Gizmo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Gizmo, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            []),
+        new GraphQLEntitySet<CreateGizmoPayload>(
+            "Payloads",
+            () => new CreateGizmoPayload(),
+            () => new CreateGizmoPayload(),
+            [new GraphQLProperty<CreateGizmoPayload, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            []),
+    ];
+}

@@ -19,8 +19,18 @@ internal static class ProblemErrors
     internal const string ConflictMessage = "The item conflicts with an existing one.";
 
     /// <summary>
+    /// The extension of an error that lists the per-property messages of its problem.
+    /// </summary>
+    internal const string Details = "details";
+
+    private const string Target = "target";
+    private const string Message = "message";
+
+    /// <summary>
     /// Gives the error of a problem: <c>AUTH_NOT_AUTHENTICATED</c> or <c>AUTH_NOT_AUTHORIZED</c> for a denial,
-    /// depending on whether the user is authenticated, <c>NOT_FOUND</c>, <c>INVALID</c> or <c>CONFLICT</c>.
+    /// depending on whether the user is authenticated, <c>NOT_FOUND</c>, <c>INVALID</c> or <c>CONFLICT</c>. When the
+    /// problem has per-property messages, the error's <c>details</c> extension lists them, each with its <c>target</c>
+    /// property and its <c>message</c>, as the OData adapter does.
     /// </summary>
     /// <param name="problem">The problem.</param>
     /// <param name="user">The request's user.</param>
@@ -39,7 +49,16 @@ internal static class ProblemErrors
             ProblemKind.Conflict => GraphQLErrorCodes.Conflict,
             _ => GraphQLErrorCodes.Invalid,
         };
-        return ErrorBuilder.New().SetMessage(problem.Message).SetCode(code).SetPath(path).Build();
+        var error = ErrorBuilder.New().SetMessage(problem.Message).SetCode(code).SetPath(path);
+        if (problem.Details is { Count: > 0 } details)
+        {
+            // What the OData adapter writes as its error's details: one entry per message, with the property it targets.
+            error.SetExtension(
+                Details,
+                details.SelectMany(d => d.Value.Select(m => new Dictionary<string, object?> { [Target] = d.Key, [Message] = m })).ToList());
+        }
+
+        return error.Build();
     }
 
     /// <summary>

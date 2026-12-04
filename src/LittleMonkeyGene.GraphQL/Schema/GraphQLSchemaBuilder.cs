@@ -87,6 +87,12 @@ internal sealed class GraphQLSchemaBuilder
             ReserveTypeName(entity.ReferenceFilterTypeName, $"the reference filter input type of entity type {entity.TypeName}");
             ReserveTypeName(entity.ListFilterTypeName, $"the list filter input type of entity type {entity.TypeName}");
             ReserveTypeName(entity.SortTypeName, $"the sort input type of entity type {entity.TypeName}");
+            if (entity.CanInsert)
+            {
+                ReserveTypeName(entity.InsertInputTypeName, $"the insert input type of entity type {entity.TypeName}");
+                ReserveTypeName(entity.InsertPayloadTypeName, $"the insert payload type of entity type {entity.TypeName}");
+                CheckPayloadFields(entity);
+            }
         }
 
         // The operation filter input types are named after the scalars and enums the properties have.
@@ -147,6 +153,16 @@ internal sealed class GraphQLSchemaBuilder
         {
             throw new InvalidOperationException(
                 $"Two members of entity type {entity} have the GraphQL field name '{field}', the second is '{member}'; rename one of them.");
+        }
+    }
+
+    private static void CheckPayloadFields(Entity entity)
+    {
+        // The payload holds the key fields and the entity under its lookup field's name.
+        if (entity.Keys.FirstOrDefault(k => k.FieldName == entity.LookupField) is { } key)
+        {
+            throw new InvalidOperationException(
+                $"The key property '{key.Name}' of entity type {entity.TypeName} has the field name '{key.FieldName}', which {entity.InsertPayloadTypeName} gives the new {entity.TypeName}; rename the property or the type.");
         }
     }
 

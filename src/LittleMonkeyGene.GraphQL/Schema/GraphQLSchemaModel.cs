@@ -114,6 +114,9 @@ internal sealed class GraphQLSchemaModel
             ReferenceFilterTypeName = TypeName + "ReferenceFilterInput";
             ListFilterTypeName = TypeName + "ListFilterInput";
             SortTypeName = TypeName + "SortInput";
+            InsertField = "create" + TypeName;
+            InsertInputTypeName = "Create" + TypeName + "Input";
+            InsertPayloadTypeName = "Create" + TypeName + "Payload";
             Keys = keys;
             Scalars = scalars;
             InsertInputs = insertInputs;
@@ -179,6 +182,22 @@ internal sealed class GraphQLSchemaModel
         /// Gets the name of the input type of an <c>order</c> over the entity type (<c>ProductSortInput</c>).
         /// </summary>
         internal string SortTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the insert mutation, <c>create</c> followed by the type's name (<c>createProduct</c>).
+        /// </summary>
+        internal string InsertField { get; }
+
+        /// <summary>
+        /// Gets the name of the input type of the insert mutation (<c>CreateProductInput</c>).
+        /// </summary>
+        internal string InsertInputTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the payload type of the insert mutation (<c>CreateProductPayload</c>), which holds the new
+        /// entity's key fields and the entity itself, under <see cref="LookupField"/>.
+        /// </summary>
+        internal string InsertPayloadTypeName { get; }
 
         /// <summary>
         /// Gets the key properties, in the order of the EF Core key; each is an argument of the lookup field.

@@ -230,3 +230,25 @@ public class ClauseContext(DbContextOptions<ClauseContext> options) : DbContext(
 {
     public DbSet<Clause> Clauses => Set<Clause>();
 }
+
+public class Gizmo
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// An entity type named like the insert payload type of <see cref="Gizmo"/>.
+/// </summary>
+public class CreateGizmoPayload
+{
+    public int Id { get; set; }
+}
+
+public class GizmoContext(DbContextOptions<GizmoContext> options) : DbContext(options)
+{
+    public DbSet<Gizmo> Gizmos => Set<Gizmo>();
+
+    public DbSet<CreateGizmoPayload> Payloads => Set<CreateGizmoPayload>();
+}

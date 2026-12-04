@@ -285,6 +285,24 @@ public sealed class SchemaModelTests
     }
 
     [Fact]
+    public void Type_named_like_an_insert_payload_type_fails_naming_the_entity_type()
+    {
+        var act = () => Build(ModelOf.Build<GizmoContext>(), GizmoGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*insert payload type of entity type Gizmo*CreateGizmoPayload*");
+    }
+
+    [Fact]
+    public void Insert_mutation_and_its_types_are_named_after_the_entity_type()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+        var product = schema.Find(typeof(Product))!;
+
+        (product.InsertField, product.InsertInputTypeName, product.InsertPayloadTypeName)
+            .Should().Be(("createProduct", "CreateProductInput", "CreateProductPayload"));
+    }
+
+    [Fact]
     public void Connection_and_edge_types_are_named_after_the_set()
     {
         var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);

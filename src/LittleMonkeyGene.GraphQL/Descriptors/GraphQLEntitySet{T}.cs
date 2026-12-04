@@ -182,6 +182,33 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
         return result.IsSuccess ? ApiResult<object?>.Success(result.Value) : ApiResult<object?>.Failure(result.Problem!);
     }
 
+    /// <inheritdoc/>
+    internal override object CreateItem(IReadOnlyList<(IGraphQLProperty Property, object? Value)> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var item = (CreateInstance ?? throw new InvalidOperationException($"Entity set '{Name}' cannot create entities."))();
+        foreach (var (property, value) in values)
+        {
+            (property as GraphQLProperty<T> ?? throw new ArgumentException($"'{property.Name}' is not a property of {typeof(T).Name}.", nameof(values)))
+                .Set(item, value);
+        }
+
+        return item;
+    }
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<object>> InsertAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        ApiCaller<TContext> caller,
+        object item,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var result = await caller.InsertAsync(
+            item as T ?? throw new ArgumentException($"The item is not a {typeof(T).Name}.", nameof(item)),
+            cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess ? ApiResult<object>.Success(result.Value) : ApiResult<object>.Failure(result.Problem!);
+    }
+
     private static ApiQuery<T> Filtered(IApiCaller caller, LambdaExpression? predicate)
     {
         var query = new ApiQuery<T>(caller, new QuerySource<T>.Root());

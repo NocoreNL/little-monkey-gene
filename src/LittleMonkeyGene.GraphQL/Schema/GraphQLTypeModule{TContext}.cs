@@ -7,8 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Gives Hot Chocolate the types of the schema of one context, built by <see cref="GraphQLTypeFactory"/> from the
-/// context's schema model.
+/// Gives Hot Chocolate the types of the schema of one context, built by <see cref="GraphQLTypeFactory"/> and
+/// <see cref="MutationTypeFactory"/> from the context's schema model.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 /// <param name="service">The adapter's service, which gives the schema model.</param>
@@ -36,6 +36,6 @@ internal sealed class GraphQLTypeModule<[DynamicallyAccessedMembers(Trimming.Con
         CancellationToken cancellationToken)
     {
         var schema = await service.GetSchemaAsync().ConfigureAwait(false);
-        return GraphQLTypeFactory.Create(schema, service.Logger);
+        return [.. GraphQLTypeFactory.Create(schema, service.Logger), .. MutationTypeFactory.Create<TContext>(schema, service.Logger)];
     }
 }

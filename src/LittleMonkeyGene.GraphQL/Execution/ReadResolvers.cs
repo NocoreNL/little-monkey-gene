@@ -167,7 +167,16 @@ internal static class ReadResolvers
             : context => descriptor.GetValue(context.Parent<object>());
     }
 
-    private static async ValueTask<object?> ResolveAsync(
+    /// <summary>
+    /// Runs a resolver of the adapter with the request's state, turning every failure but a cancelled request into one
+    /// error on the field: a <see cref="GraphQLException"/> as it is, anything else through
+    /// <see cref="ProblemErrors.FromException"/>.
+    /// </summary>
+    /// <param name="context">The field's resolver context.</param>
+    /// <param name="logger">Receives the server faults.</param>
+    /// <param name="resolve">Resolves the field.</param>
+    /// <returns>The field's value.</returns>
+    internal static async ValueTask<object?> ResolveAsync(
         IResolverContext context,
         ILogger logger,
         Func<GraphQLRequestState, Task<object?>> resolve)
@@ -193,9 +202,14 @@ internal static class ReadResolvers
     }
 
     /// <summary>
-    /// Counts the entities a root field loaded, at every level, and refuses the field when they are more than the cap.
+    /// Counts the entities a field loaded, at every level, and refuses the field when they are more than the cap.
     /// </summary>
-    private static void CheckEntityCount(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items, int max)
+    /// <param name="entity">The field's entity type.</param>
+    /// <param name="selection">What the field loaded of each entity.</param>
+    /// <param name="items">The entities the field loaded.</param>
+    /// <param name="max">The cap, <see cref="GraphQLApiOptions.MaxEntitiesPerField"/>.</param>
+    /// <exception cref="GraphQLArgumentException">The field loaded more than <paramref name="max"/> entities.</exception>
+    internal static void CheckEntityCount(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items, int max)
     {
         var count = 0;
         Count(entity, selection, items, ref count, max);

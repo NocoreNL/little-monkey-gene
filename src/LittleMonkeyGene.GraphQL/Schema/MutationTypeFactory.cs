@@ -1,0 +1,105 @@
+using System.Diagnostics.CodeAnalysis;
+using HotChocolate.Types;
+using HotChocolate.Types.Descriptors;
+using HotChocolate.Types.Descriptors.Configurations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Builds the insert mutations of a schema model: for every entity type that
+/// <see cref="GraphQLSchemaModel.Entity.CanInsert"/>, an input type <c>Create{Entity}Input</c> with a field per insert
+/// input property, a payload type <c>Create{Entity}Payload</c> with the new entity's key fields and the entity itself,
+/// and a field <c>create{Entity}(input: Create{Entity}Input!): Create{Entity}Payload</c> of the <c>Mutation</c> type.
+/// No <c>Mutation</c> type is built when no entity type can be inserted.
+/// </summary>
+/// <remarks>
+/// Every input field is nullable and may be left out: a property left out keeps the value the entity's constructor
+/// gave it (a hook such as the sample's tenant stamp may fill it), and <c>null</c> is refused for a property the EF
+/// Core model does not allow to be null. The mutation field is nullable, so that a refused insert is null with its
+/// error; the key fields are not, as they exist once the insert has committed.
+/// </remarks>
+internal static class MutationTypeFactory
+{
+    /// <summary>
+    /// The name of the root mutation type.
+    /// </summary>
+    internal const string Mutation = "Mutation";
+
+    /// <summary>
+    /// Creates the types.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <param name="schema">The schema model.</param>
+    /// <param name="logger">Receives the server faults of the resolvers.</param>
+    /// <returns>The types; none when no entity type can be inserted.</returns>
+    internal static IReadOnlyList<ITypeSystemMember> Create<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        GraphQLSchemaModel schema,
+        ILogger logger)
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(logger);
+        var types = new List<ITypeSystemMember>();
+        var mutation = new ObjectTypeConfiguration(Mutation);
+        foreach (var entity in schema.Entities.Where(e => e.CanInsert))
+        {
+            types.Add(InputObjectType.CreateUnsafe(Input(entity)));
+            types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger)));
+            var field = new ObjectFieldConfiguration(
+                entity.InsertField,
+                $"Inserts a {entity.TypeName} through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new {entity.TypeName} back is an error on its {entity.LookupField} field alone.",
+                TypeReference.Parse(entity.InsertPayloadTypeName),
+                resolver: InsertResolver.Insert<TContext>(schema, entity, logger));
+            field.Arguments.Add(new ArgumentConfiguration(
+                InsertResolver.Input,
+                $"The values of the new {entity.TypeName}.",
+                TypeReference.Parse(entity.InsertInputTypeName + "!")));
+            mutation.Fields.Add(field);
+        }
+
+        if (mutation.Fields.Count > 0)
+        {
+            types.Add(ObjectType.CreateUnsafe(mutation));
+        }
+
+        return types;
+    }
+
+    private static InputObjectTypeConfiguration Input(GraphQLSchemaModel.Entity entity)
+    {
+        var type = new InputObjectTypeConfiguration(
+            entity.InsertInputTypeName,
+            $"The values of a new {entity.TypeName}; a field left out keeps the property's default, and values the database sets are not taken.");
+        foreach (var scalar in entity.InsertInputs)
+        {
+            type.Fields.Add(new InputFieldConfiguration(
+                scalar.FieldName,
+                scalar.IsNullable ? null : $"Cannot be null; left out, the {scalar.FieldName} keeps its default.",
+                TypeReference.Parse(scalar.TypeName)));
+        }
+
+        return type;
+    }
+
+    private static ObjectTypeConfiguration Payload(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
+    {
+        var type = new ObjectTypeConfiguration(entity.InsertPayloadTypeName, $"A {entity.TypeName} that was inserted.");
+        foreach (var key in entity.Keys)
+        {
+            type.Fields.Add(new ObjectFieldConfiguration(
+                key.FieldName,
+                $"The {key.FieldName} of the new {entity.TypeName}.",
+                TypeReference.Parse(key.TypeName + "!"),
+                pureResolver: InsertResolver.Key(key)));
+        }
+
+        type.Fields.Add(new ObjectFieldConfiguration(
+            entity.LookupField,
+            $"The new {entity.TypeName}, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed.",
+            TypeReference.Parse(entity.TypeName),
+            resolver: InsertResolver.ReRead(schema, entity, logger)));
+        return type;
+    }
+}
