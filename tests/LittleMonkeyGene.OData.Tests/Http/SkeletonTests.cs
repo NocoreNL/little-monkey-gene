@@ -342,13 +342,13 @@ public sealed class SkeletonTests
     [Theory]
     [InlineData("/")]
     [InlineData("//")]
-    public void MapOData_refuses_a_prefix_without_a_segment(string prefix)
+    public void MapOData_refuses_a_prefix_without_a_segment(string onlySlashes)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
         using var app = builder.Build();
 
-        var act = () => app.MapOData<ShopContext>(prefix);
+        var act = () => app.MapOData<ShopContext>(onlySlashes);
 
         act.Should().Throw<ArgumentException>().WithParameterName("prefix");
     }
