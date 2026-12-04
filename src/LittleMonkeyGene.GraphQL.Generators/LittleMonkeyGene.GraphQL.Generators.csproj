@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed;PublishAot">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene.GraphQL.Generators</RootNamespace>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <!-- Ships inside the LittleMonkeyGene.GraphQL package, under analyzers/dotnet/cs. -->
+    <IsPackable>false</IsPackable>
+    <!-- A compiler plug-in is never trimmed: a trimmed or Native AOT publish of an app (-p:PublishTrimmed=true) reaches
+         this netstandard2.0 project as a global property, which the SDK refuses with NETSDK1124. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishAot>false</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Linked rather than referenced: an analyzer assembly cannot depend on another one the package does not ship. -->
+    <Compile Include="..\LittleMonkeyGene.Generators\EquatableArray.cs" Link="Shared\EquatableArray.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\IsExternalInit.cs" Link="Shared\IsExternalInit.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\KnownNames.cs" Link="Shared\KnownNames.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\ModelReader.cs" Link="Shared\ModelReader.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\SourceText.cs" Link="Shared\SourceText.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\SymbolExtensions.cs" Link="Shared\SymbolExtensions.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\Tables\*.cs" Link="Shared\Tables\%(Filename)%(Extension)" />
+    <Compile Include="..\LittleMonkeyGene.Generators\Models\CallerContextModel.cs" Link="Shared\Models\CallerContextModel.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\Models\HookKind.cs" Link="Shared\Models\HookKind.cs" />
+    <Compile Include="..\LittleMonkeyGene.Generators\Models\NavigationModel.cs" Link="Shared\Models\NavigationModel.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddGeneratorToPackage</TargetsForTfmSpecificContentInPackage>
+    <Description>Serves a GraphQL API over an Entity Framework Core model described by Little Monkey Gene, through its hook pipeline, on Hot Chocolate.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="HotChocolate.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- PrivateAssets="none": a consumer of this package gets the Core generator (AddXApi) too. -->
+    <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" PrivateAssets="none" />
+    <!-- Builds the generator first; it is not referenced, it is packed as an analyzer (see AddGeneratorToPackage). -->
+    <ProjectReference Include="..\LittleMonkeyGene.GraphQL.Generators\LittleMonkeyGene.GraphQL.Generators.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LittleMonkeyGene.GraphQL.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!--
+      Roots the Hot Chocolate assemblies whose internal type interceptors are created with ActivatorUtilities: without
+      them a trimmed or Native AOT host fails to build its schema (docs/spike-2-findings.md, "Trimmed and AOT publish").
+      buildTransitive applies to direct and transitive consumers alike.
+    -->
+    <None Include="buildTransitive\LittleMonkeyGene.GraphQL.props" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+  <!--
+    The package uses Core internals (InternalsVisibleTo), so it depends on exactly the Core version it was built with:
+    the project reference's version becomes [x.y.z] in the nuspec.
+  -->
+  <Target Name="PinCoreVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'LittleMonkeyGene.Core'">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+  <Target Name="AddGeneratorToPackage">
+    <MSBuild Projects="..\LittleMonkeyGene.GraphQL.Generators\LittleMonkeyGene.GraphQL.Generators.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="GeneratorAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(GeneratorAssembly)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+</Project>

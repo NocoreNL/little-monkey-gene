@@ -1,0 +1,353 @@
+using LittleMonkeyGene.GraphQL.Tests.Models;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace LittleMonkeyGene.GraphQL.Tests;
+
+public sealed class SchemaModelTests
+{
+    [Fact]
+    public void Names_follow_hot_chocolate_conventions()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+
+        schema.Entities.Select(e => (e.TypeName, e.ListField, e.LookupField)).Should().Equal(
+            ("Category", "categories", "category"),
+            ("Product", "products", "product"),
+            ("StockLevel", "stockLevels", "stockLevel"));
+        var stock = schema.Find(typeof(StockLevel))!;
+        stock.Keys.Select(k => k.FieldName).Should().Equal("productId", "warehouse");
+        stock.Keys.Select(k => k.TypeName).Should().Equal("Int", "String");
+        schema.Find(typeof(Product))!.Keys.Select(k => k.FieldName).Should().Equal("id");
+        schema.Find(typeof(Product))!.Scalars.Select(s => s.FieldName).Should().Contain(["categoryId", "price", "status"]);
+        schema.FindByTypeName("Product")!.Set.Should().BeSameAs(ShopGraphQL.Products);
+        schema.FindByTypeName("Products").Should().BeNull();
+        schema.Find(typeof(Note)).Should().BeNull();
+        schema.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Navigations_have_targets_and_nullability()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+        var product = schema.Find(typeof(Product))!;
+
+        var category = product.Navigations.Single(n => n.Name == "Category");
+        category.FieldName.Should().Be("category");
+        category.IsCollection.Should().BeFalse();
+        category.IsNullable.Should().BeTrue("a filter can hide a required reference");
+        category.Target.Should().BeSameAs(schema.Find(typeof(Category)));
+
+        var levels = product.Navigations.Single(n => n.Name == "StockLevels");
+        levels.FieldName.Should().Be("stockLevels");
+        levels.IsCollection.Should().BeTrue();
+        levels.IsNullable.Should().BeFalse();
+        levels.Target.TypeName.Should().Be("StockLevel");
+    }
+
+    [Fact]
+    public void Scalars_map_to_hot_chocolate_built_ins()
+    {
+        var schema = Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets);
+
+        schema.Find(typeof(Sample))!.Scalars.ToDictionary(s => s.Name, s => s.TypeName).Should().BeEquivalentTo(
+            new Dictionary<string, string>
+            {
+                ["Id"] = "Int",
+                ["Long"] = "Long",
+                ["Short"] = "Short",
+                ["Byte"] = "Byte",
+                ["Decimal"] = "Decimal",
+                ["Double"] = "Float",
+                ["Single"] = "Float",
+                ["Bool"] = "Boolean",
+                ["Text"] = "String",
+                ["Guid"] = "UUID",
+                ["When"] = "DateTime",
+                ["Day"] = "Date",
+                ["Time"] = "LocalTime",
+                ["Span"] = "TimeSpan",
+                ["Bytes"] = "Base64String",
+                ["Status"] = "ProductStatus",
+                ["MaybeInt"] = "Int",
+            });
+        schema.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Nullability_comes_from_the_ef_model()
+    {
+        var scalars = Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets).Find(typeof(Sample))!.Scalars;
+
+        scalars.Single(s => s.Name == "MaybeInt").IsNullable.Should().BeTrue();
+        scalars.Single(s => s.Name == "Id").IsNullable.Should().BeFalse();
+        scalars.Single(s => s.Name == "Text").IsNullable.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Enum_becomes_a_graphql_enum_with_upper_snake_case_values()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+
+        var status = schema.Find(typeof(Product))!.Scalars.Single(s => s.Name == "Status");
+        status.Enum.Should().NotBeNull();
+        status.Enum!.Name.Should().Be("ProductStatus");
+        status.Enum.ClrType.Should().Be<ProductStatus>();
+        status.Enum.Values.Should().Equal(("ACTIVE", "Active"), ("OUT_OF_STOCK", "OutOfStock"));
+        schema.Enums.Should().ContainSingle().Which.Should().BeSameAs(status.Enum);
+    }
+
+    [Fact]
+    public void Insert_inputs_leave_out_generated_computed_and_read_only_properties()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.Sets);
+
+        var product = schema.Find(typeof(Product))!;
+        product.CanInsert.Should().BeTrue();
+        product.InsertInputs.Select(p => p.Name).Should().BeEquivalentTo("Name", "Price", "Status", "Stock", "CategoryId");
+        product.Scalars.Select(p => p.Name).Should().Contain(["Id", "Total", "Version"]);
+
+        var stock = schema.Find(typeof(StockLevel))!;
+        stock.InsertInputs.Select(p => p.Name).Should().BeEquivalentTo("ProductId", "Warehouse", "Quantity");
+    }
+
+    [Fact]
+    public void Entity_without_a_factory_cannot_be_inserted()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.SetsWithoutStockLevelFactory);
+
+        schema.Find(typeof(StockLevel))!.CanInsert.Should().BeFalse();
+        schema.Find(typeof(Product))!.CanInsert.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Entity_without_a_template_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.SetsWithoutCategoryCreate);
+
+        schema.Find(typeof(Category)).Should().BeNull();
+        schema.Find(typeof(Product))!.Navigations.Select(n => n.Name).Should().Equal("StockLevels");
+        schema.Warnings.Should().Equal(
+            "Entity type Category has no constructor without parameters that the generated code can call, so it cannot be projected; entity set 'Categories' is left out.",
+            "Navigation 'Category' of entity type Product leads to Category, which is not in the GraphQL schema; it is left out.");
+    }
+
+    [Fact]
+    public void Keyless_entity_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<KeylessContext>(), KeylessGraphQL.Sets);
+
+        schema.Find(typeof(Report)).Should().BeNull();
+        schema.Find(typeof(Note)).Should().NotBeNull();
+        schema.Warnings.Should().Equal("Entity type Report has no key; entity set 'Reports' is left out.");
+    }
+
+    [Fact]
+    public void Derived_type_without_a_set_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<ZooContext>(), ZooGraphQL.Sets);
+
+        schema.Find(typeof(Animal))!.Scalars.Select(s => s.Name).Should().NotContain("Barks");
+        schema.Find(typeof(Dog)).Should().BeNull();
+        schema.Warnings.Should().Equal(
+            "Entity type Dog derives from Animal and has no entity set of its own; it is left out, and its rows are returned as Animal.");
+    }
+
+    [Fact]
+    public void Owned_reference_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<SupplierContext>(), SupplierGraphQL.Sets);
+
+        schema.Find(typeof(Supplier))!.Scalars.Select(s => s.Name).Should().Equal("Id");
+        schema.Warnings.Should().Equal("Owned reference 'Address' of entity type Supplier is not supported; it is left out.");
+    }
+
+    [Fact]
+    public void Owned_collection_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<PhoneBookContext>(), SupplierGraphQL.Sets);
+
+        schema.Find(typeof(Supplier))!.Scalars.Select(s => s.Name).Should().Equal("Id");
+        schema.Warnings.Should().Equal("Owned collection 'Phones' of entity type Supplier is not supported; it is left out.");
+    }
+
+    [Fact]
+    public void DateTime_flags_enum_and_unsupported_types_are_left_out_with_a_warning_each()
+    {
+        var schema = Build(ModelOf.Build<MeetingContext>(), MeetingGraphQL.Sets);
+
+        schema.Find(typeof(Meeting))!.Scalars.Select(s => s.Name).Should().Equal("Id");
+        schema.Enums.Should().BeEmpty();
+        schema.Warnings.Should().BeEquivalentTo(
+            "Property 'At' of entity type Meeting has type DateTime, which the GraphQL schema does not support (use DateTimeOffset); it is left out.",
+            "Property 'Until' of entity type Meeting has type DateTime (nullable), which the GraphQL schema does not support (use DateTimeOffset); it is left out.",
+            "Property 'Finish' of entity type Meeting has type Finish, a flags enum, which a GraphQL enum cannot represent; it is left out.",
+            "Property 'Link' of entity type Meeting has type Uri, which has no GraphQL scalar; it is left out.");
+    }
+
+    [Fact]
+    public void Shadow_property_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<ShadowContext>(), NoteGraphQL.Sets);
+
+        schema.Find(typeof(Note))!.Scalars.Select(s => s.Name).Should().BeEquivalentTo("Id", "Text");
+        schema.Warnings.Should().Equal("Property 'ShadowNote' of entity type Note has no descriptor (a shadow property?); it is left out.");
+    }
+
+    [Fact]
+    public void Property_without_a_setter_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<TagContext>(), TagGraphQL.Sets);
+
+        schema.Find(typeof(Tag))!.Scalars.Select(s => s.Name).Should().Equal("Id");
+        schema.Warnings.Should().Equal("Property 'Code' of entity type Tag has no setter, so it cannot be projected; it is left out.");
+    }
+
+    [Fact]
+    public void Navigation_of_an_unsupported_collection_type_is_left_out_with_a_warning()
+    {
+        var schema = Build(ModelOf.Build<LibraryContext>(), LibraryGraphQL.Sets);
+
+        schema.Find(typeof(Shelf))!.Navigations.Should().BeEmpty();
+        schema.Warnings.Should().Equal(
+            "Navigation 'Books' of entity type Shelf has type HashSet<Book>, which the projection cannot build (use List<T>, IList<T>, ICollection<T>, IEnumerable<T>, IReadOnlyList<T> or IReadOnlyCollection<T>); it is left out.");
+    }
+
+    [Fact]
+    public void Navigation_without_a_descriptor_is_left_out_with_a_warning()
+    {
+        IReadOnlyList<GraphQLEntitySet> sets =
+        [
+            ShopGraphQL.Categories,
+            new GraphQLEntitySet<Product>("Products", () => new Product(), () => new Product(), ShopGraphQL.Products.Properties, []),
+            ShopGraphQL.StockLevels,
+        ];
+
+        var schema = Build(ModelOf.Build<ShopContext>(), sets);
+
+        schema.Find(typeof(Product))!.Navigations.Should().BeEmpty();
+        schema.Warnings.Should().BeEquivalentTo(
+            "Navigation 'Category' of entity type Product has no descriptor; it is left out.",
+            "Navigation 'StockLevels' of entity type Product has no descriptor; it is left out.");
+    }
+
+    [Fact]
+    public void Key_without_descriptor_fails()
+    {
+        var act = () => Build(ModelOf.Build<WidgetContext>(), WidgetGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Widget*Code*");
+    }
+
+    [Fact]
+    public void Root_field_collision_fails_naming_both_sets()
+    {
+        var act = () => Build(ModelOf.Build<CrowdContext>(), CrowdGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'people'*'People'*'Groups'*");
+    }
+
+    [Fact]
+    public void Type_named_like_a_built_in_scalar_fails()
+    {
+        var act = () => Build(ModelOf.Build<CalendarContext>(), CalendarGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Date*");
+    }
+
+    [Fact]
+    public void Set_for_an_unmapped_type_fails()
+    {
+        var act = () => Build(ModelOf.Build<ZooContext>(), NoteGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Note*");
+    }
+
+    [Fact]
+    public void Invalid_options_fail()
+    {
+        var act = () => GraphQLSchemaModel.Build(
+            ModelOf.Build<ShopContext>(), ShopGraphQL.Sets, new GraphQLApiOptions { PageSize = 0 }, NullLogger.Instance);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Warnings_are_logged()
+    {
+        var logger = new ListLogger();
+
+        GraphQLSchemaModel.Build(ModelOf.Build<KeylessContext>(), KeylessGraphQL.Sets, new GraphQLApiOptions(), logger);
+
+        logger.Messages.Should().Equal("GraphQL schema: Entity type Report has no key; entity set 'Reports' is left out.");
+    }
+
+    [Fact]
+    public void Options_have_the_documented_defaults()
+    {
+        var options = new GraphQLApiOptions();
+
+        options.MaxSelectionDepth.Should().Be(3);
+        options.PageSize.Should().Be(100);
+        options.MaxEntitiesPerField.Should().Be(10_000);
+        options.AssumedNestedListSize.Should().Be(50);
+        options.MaxFilterDepth.Should().Be(32);
+        options.MaxFilterNodes.Should().Be(200);
+        options.MaxFilterNavigations.Should().Be(16);
+        options.EnforceCostLimits.Should().BeFalse();
+        options.Validate();
+    }
+
+    [Theory]
+    [InlineData(nameof(GraphQLApiOptions.MaxSelectionDepth))]
+    [InlineData(nameof(GraphQLApiOptions.PageSize))]
+    [InlineData(nameof(GraphQLApiOptions.MaxEntitiesPerField))]
+    [InlineData(nameof(GraphQLApiOptions.AssumedNestedListSize))]
+    [InlineData(nameof(GraphQLApiOptions.MaxFilterDepth))]
+    [InlineData(nameof(GraphQLApiOptions.MaxFilterNodes))]
+    [InlineData(nameof(GraphQLApiOptions.MaxFilterNavigations))]
+    public void Options_must_be_positive(string option)
+    {
+        var options = new GraphQLApiOptions();
+        switch (option)
+        {
+            case nameof(GraphQLApiOptions.MaxSelectionDepth): options.MaxSelectionDepth = 0; break;
+            case nameof(GraphQLApiOptions.PageSize): options.PageSize = 0; break;
+            case nameof(GraphQLApiOptions.MaxEntitiesPerField): options.MaxEntitiesPerField = -1; break;
+            case nameof(GraphQLApiOptions.AssumedNestedListSize): options.AssumedNestedListSize = 0; break;
+            case nameof(GraphQLApiOptions.MaxFilterDepth): options.MaxFilterDepth = 0; break;
+            case nameof(GraphQLApiOptions.MaxFilterNodes): options.MaxFilterNodes = 0; break;
+            default: options.MaxFilterNavigations = 0; break;
+        }
+
+        var act = options.Validate;
+
+        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(option);
+    }
+
+    [Fact]
+    public void Page_size_must_not_exceed_the_entities_per_field()
+    {
+        var act = new GraphQLApiOptions { PageSize = 101, MaxEntitiesPerField = 100 }.Validate;
+
+        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be(nameof(GraphQLApiOptions.PageSize));
+    }
+
+    private static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets)
+        => GraphQLSchemaModel.Build(model, sets, new GraphQLApiOptions(), NullLogger.Instance);
+
+    private sealed class ListLogger : ILogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+            => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Messages.Add(formatter(state, exception));
+    }
+}

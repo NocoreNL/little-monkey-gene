@@ -1,0 +1,59 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// A navigation of an entity type the GraphQL adapter exposes.
+/// </summary>
+/// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
+public abstract class GraphQLNavigation<TParent>
+    where TParent : class
+{
+    private protected GraphQLNavigation(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        Name = name;
+    }
+
+    /// <summary>
+    /// Gets the name of the navigation, as the EF Core model names it.
+    /// </summary>
+    public string Name { get; }
+
+    /// <summary>
+    /// Gets the entity type the navigation leads to.
+    /// </summary>
+    public abstract Type TargetType { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the navigation leads to a collection rather than a single entity.
+    /// </summary>
+    public abstract bool IsCollection { get; }
+
+    /// <summary>
+    /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.
+    /// </summary>
+    /// <param name="instance">An expression of type <typeparamref name="TParent"/>.</param>
+    /// <returns>An expression of the target entity type, or of a sequence of it.</returns>
+    internal abstract Expression Access(Expression instance);
+
+    /// <summary>
+    /// Tests whether the collection the navigation leads to has any element, or any element that matches a predicate:
+    /// <c>Enumerable.Any</c> over <paramref name="source"/>.
+    /// </summary>
+    /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
+    /// <param name="body">Builds the predicate's body from its parameter, an element; <see langword="null"/> for none.</param>
+    /// <returns>A <see cref="bool"/> expression.</returns>
+    /// <exception cref="GraphQLArgumentException">The navigation leads to a single entity.</exception>
+    internal abstract Expression Any(Expression source, Func<ParameterExpression, Expression>? body);
+
+    /// <summary>
+    /// Tests whether every element of the collection the navigation leads to matches a predicate: <c>Enumerable.All</c>
+    /// over <paramref name="source"/>.
+    /// </summary>
+    /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
+    /// <param name="body">Builds the predicate's body from its parameter, an element.</param>
+    /// <returns>A <see cref="bool"/> expression.</returns>
+    /// <exception cref="GraphQLArgumentException">The navigation leads to a single entity.</exception>
+    internal abstract Expression All(Expression source, Func<ParameterExpression, Expression> body);
+}

@@ -1,0 +1,212 @@
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// What the GraphQL schema of one database context exposes, built once from EF Core's <see cref="IModel"/> and the
+/// generated entity set descriptors with the same rules as the OData EDM model: the EF model decides the shape (keys,
+/// ignored properties), the descriptors supply the typed access, and whatever has no descriptor or no GraphQL
+/// equivalent is left out with one warning. Names follow Hot Chocolate's conventions.
+/// </summary>
+internal sealed class GraphQLSchemaModel
+{
+    private readonly Dictionary<Type, Entity> _byClrType;
+    private readonly Dictionary<string, Entity> _byTypeName;
+
+    private GraphQLSchemaModel(GraphQLApiOptions options, IReadOnlyList<Entity> entities, IReadOnlyList<EnumModel> enums, IReadOnlyList<string> warnings)
+    {
+        Options = options;
+        Entities = entities;
+        Enums = enums;
+        Warnings = warnings;
+        _byClrType = entities.ToDictionary(e => e.ClrType);
+        _byTypeName = entities.ToDictionary(e => e.TypeName, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Gets the options the schema was built with.
+    /// </summary>
+    internal GraphQLApiOptions Options { get; }
+
+    /// <summary>
+    /// Gets the entity types in the schema, in the order of their sets.
+    /// </summary>
+    internal IReadOnlyList<Entity> Entities { get; }
+
+    /// <summary>
+    /// Gets the enum types in the schema, in the order they were first met.
+    /// </summary>
+    internal IReadOnlyList<EnumModel> Enums { get; }
+
+    /// <summary>
+    /// Gets one warning per thing left out of the schema.
+    /// </summary>
+    internal IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>
+    /// Builds the schema model and logs its warnings.
+    /// </summary>
+    /// <param name="model">The EF Core model.</param>
+    /// <param name="sets">The entity set descriptors, one per <c>DbSet</c>.</param>
+    /// <param name="options">The adapter's options.</param>
+    /// <param name="logger">Receives one warning per thing left out of the schema.</param>
+    /// <returns>The schema model.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A descriptor does not match the EF model; a key property has no descriptor, no GraphQL scalar or no setter; or
+    /// two types or two root fields would have the same name.
+    /// </exception>
+    internal static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets, GraphQLApiOptions options, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(sets);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+        options.Validate();
+
+        var builder = new GraphQLSchemaBuilder(model, sets);
+        var entities = builder.Build();
+        var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings);
+        foreach (var warning in schema.Warnings)
+        {
+            GraphQLLog.SchemaWarning(logger, warning);
+        }
+
+        return schema;
+    }
+
+    /// <summary>
+    /// Finds the entity type of a CLR type.
+    /// </summary>
+    /// <param name="clrType">The CLR type.</param>
+    /// <returns>The entity type, or <see langword="null"/> if it is not in the schema.</returns>
+    internal Entity? Find(Type clrType) => _byClrType.GetValueOrDefault(clrType);
+
+    /// <summary>
+    /// Finds an entity type by its GraphQL type name.
+    /// </summary>
+    /// <param name="graphQLTypeName">The GraphQL object type name, such as <c>Product</c>.</param>
+    /// <returns>The entity type, or <see langword="null"/> if no entity type has that name.</returns>
+    internal Entity? FindByTypeName(string graphQLTypeName) => _byTypeName.GetValueOrDefault(graphQLTypeName);
+
+    /// <summary>
+    /// An entity type in the schema, with the GraphQL names of its type, root fields and members.
+    /// </summary>
+    internal sealed class Entity
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="Entity"/> class.
+        /// </summary>
+        /// <param name="set">The entity set descriptor.</param>
+        /// <param name="keys">The key properties, in the order of the EF Core key.</param>
+        /// <param name="scalars">The scalar properties, keys included, in the order of the EF Core model.</param>
+        /// <param name="insertInputs">The properties an insert takes.</param>
+        internal Entity(GraphQLEntitySet set, IReadOnlyList<Scalar> keys, IReadOnlyList<Scalar> scalars, IReadOnlyList<Scalar> insertInputs)
+        {
+            Set = set;
+            TypeName = set.ClrType.Name;
+            ListField = GraphQLNames.ToCamelCase(set.Name);
+            LookupField = GraphQLNames.ToCamelCase(set.ClrType.Name);
+            Keys = keys;
+            Scalars = scalars;
+            InsertInputs = insertInputs;
+
+            // An input object type needs at least one field.
+            CanInsert = set.CanCreateInstance && insertInputs.Count > 0;
+        }
+
+        /// <summary>
+        /// Gets the entity set descriptor.
+        /// </summary>
+        internal GraphQLEntitySet Set { get; }
+
+        /// <summary>
+        /// Gets the CLR type of the entities.
+        /// </summary>
+        internal Type ClrType => Set.ClrType;
+
+        /// <summary>
+        /// Gets the name of the GraphQL object type, the CLR type's name (<c>Product</c>).
+        /// </summary>
+        internal string TypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the root list field, the set's name in camelCase (<c>products</c>).
+        /// </summary>
+        internal string ListField { get; }
+
+        /// <summary>
+        /// Gets the name of the root key lookup field, the type's name in camelCase (<c>product</c>).
+        /// </summary>
+        internal string LookupField { get; }
+
+        /// <summary>
+        /// Gets the key properties, in the order of the EF Core key; each is an argument of the lookup field.
+        /// </summary>
+        internal IReadOnlyList<Scalar> Keys { get; }
+
+        /// <summary>
+        /// Gets the scalar properties, keys included, in the order of the EF Core model.
+        /// </summary>
+        internal IReadOnlyList<Scalar> Scalars { get; }
+
+        /// <summary>
+        /// Gets the navigations to other entity types in the schema.
+        /// </summary>
+        internal IReadOnlyList<Navigation> Navigations { get; private set; } = [];
+
+        /// <summary>
+        /// Gets a value indicating whether the entity type gets an insert mutation: its set can create entities and an
+        /// insert has at least one property to take.
+        /// </summary>
+        internal bool CanInsert { get; }
+
+        /// <summary>
+        /// Gets the properties an insert takes: those the descriptor can write that the database does not set itself
+        /// (not generated on add, not computed).
+        /// </summary>
+        internal IReadOnlyList<Scalar> InsertInputs { get; }
+
+        /// <summary>
+        /// Sets the navigations, once every entity type exists.
+        /// </summary>
+        /// <param name="navigations">The navigations.</param>
+        internal void SetNavigations(IReadOnlyList<Navigation> navigations) => Navigations = navigations;
+    }
+
+    /// <summary>
+    /// A scalar property in the schema.
+    /// </summary>
+    /// <param name="Name">The property's name in the EF Core model and its descriptor.</param>
+    /// <param name="FieldName">The GraphQL field name, in camelCase.</param>
+    /// <param name="ClrType">The CLR type of the property, possibly <see cref="Nullable{T}"/>.</param>
+    /// <param name="IsNullable">Whether the EF Core model allows null.</param>
+    /// <param name="TypeName">The name of the Hot Chocolate scalar or of the GraphQL enum.</param>
+    /// <param name="Enum">The enum type, if the property is an enum.</param>
+    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum);
+
+    /// <summary>
+    /// A navigation in the schema.
+    /// </summary>
+    /// <param name="Name">The navigation's name in the EF Core model and its descriptor.</param>
+    /// <param name="FieldName">The GraphQL field name, in camelCase.</param>
+    /// <param name="IsCollection">Whether it leads to a list.</param>
+    /// <param name="Target">The entity type it leads to.</param>
+    internal sealed record Navigation(string Name, string FieldName, bool IsCollection, Entity Target)
+    {
+        /// <summary>
+        /// Gets a value indicating whether the field is nullable: a reference always is, whatever EF Core says,
+        /// because the target's filters can hide it; a list never is.
+        /// </summary>
+        internal bool IsNullable => !IsCollection;
+    }
+
+    /// <summary>
+    /// A GraphQL enum type for a CLR enum.
+    /// </summary>
+    /// <param name="Name">The GraphQL type name, the CLR enum's name.</param>
+    /// <param name="ClrType">The CLR enum type.</param>
+    /// <param name="Values">The GraphQL value names, in UPPER_SNAKE_CASE, with the CLR member names they stand for.</param>
+    internal sealed record EnumModel(string Name, Type ClrType, IReadOnlyList<(string Name, string ClrName)> Values);
+}

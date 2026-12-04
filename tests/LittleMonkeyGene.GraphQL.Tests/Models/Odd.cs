@@ -1,0 +1,149 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene.GraphQL.Tests.Models;
+
+public class Note
+{
+    public int Id { get; set; }
+
+    public string Text { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// <see cref="Note"/> has a shadow property, <c>ShadowNote</c>, that no descriptor can read.
+/// </summary>
+public class ShadowContext(DbContextOptions<ShadowContext> options) : DbContext(options)
+{
+    public DbSet<Note> Notes => Set<Note>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Note>().Property<string>("ShadowNote");
+}
+
+public class Report
+{
+    public string Title { get; set; } = string.Empty;
+}
+
+public class KeylessContext(DbContextOptions<KeylessContext> options) : DbContext(options)
+{
+    public DbSet<Note> Notes => Set<Note>();
+
+    public DbSet<Report> Reports => Set<Report>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Report>().HasNoKey();
+}
+
+public class Animal
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+}
+
+public class Dog : Animal
+{
+    public bool Barks { get; set; }
+}
+
+/// <summary>
+/// <see cref="Dog"/> is mapped as a derived type of <see cref="Animal"/>, without a set of its own.
+/// </summary>
+public class ZooContext(DbContextOptions<ZooContext> options) : DbContext(options)
+{
+    public DbSet<Animal> Animals => Set<Animal>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Dog>();
+}
+
+public class Widget
+{
+    public string Code { get; set; } = string.Empty;
+
+    public string Label { get; set; } = string.Empty;
+}
+
+public class WidgetContext(DbContextOptions<WidgetContext> options) : DbContext(options)
+{
+    public DbSet<Widget> Widgets => Set<Widget>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Widget>().HasKey(w => w.Code);
+}
+
+public class Tag
+{
+    public int Id { get; set; }
+
+    public string Code { get; } = string.Empty;
+}
+
+/// <summary>
+/// <see cref="Tag.Code"/> is mapped through its backing field, but has no setter.
+/// </summary>
+public class TagContext(DbContextOptions<TagContext> options) : DbContext(options)
+{
+    public DbSet<Tag> Tags => Set<Tag>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Tag>().Property(t => t.Code);
+}
+
+public class Book
+{
+    public int Id { get; set; }
+
+    public int ShelfId { get; set; }
+}
+
+public class Shelf
+{
+    public int Id { get; set; }
+
+    public HashSet<Book> Books { get; set; } = [];
+}
+
+/// <summary>
+/// <see cref="Shelf.Books"/> is a collection type the projection cannot build.
+/// </summary>
+public class LibraryContext(DbContextOptions<LibraryContext> options) : DbContext(options)
+{
+    public DbSet<Shelf> Shelves => Set<Shelf>();
+
+    public DbSet<Book> Books => Set<Book>();
+}
+
+public class Person
+{
+    public int Id { get; set; }
+}
+
+/// <summary>
+/// An entity type whose lookup field, <c>people</c>, is the list field of <see cref="Person"/>'s set.
+/// </summary>
+public class People
+{
+    public int Id { get; set; }
+}
+
+public class CrowdContext(DbContextOptions<CrowdContext> options) : DbContext(options)
+{
+    public DbSet<Person> People => Set<Person>();
+
+    public DbSet<People> Groups => Set<People>();
+}
+
+/// <summary>
+/// An entity type named like a built-in scalar.
+/// </summary>
+public class Date
+{
+    public int Id { get; set; }
+}
+
+public class CalendarContext(DbContextOptions<CalendarContext> options) : DbContext(options)
+{
+    public DbSet<Date> Dates => Set<Date>();
+}

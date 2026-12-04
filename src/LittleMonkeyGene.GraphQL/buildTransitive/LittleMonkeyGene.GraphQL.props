@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Hot Chocolate creates internal type interceptors (DataLoaderRootFieldTypeInterceptor, CostTypeInterceptor) with
+    ActivatorUtilities, and the trimmer removes their constructors without a warning that points at them: a trimmed or
+    Native AOT host then fails to build its GraphQL schema. Rooting the two assemblies keeps them.
+  -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="HotChocolate.Types" />
+    <TrimmerRootAssembly Include="HotChocolate.CostAnalysis" />
+  </ItemGroup>
+</Project>
