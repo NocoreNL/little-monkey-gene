@@ -3,6 +3,11 @@ namespace LittleMonkeyGene.Generators;
 /// <summary>
 /// A database context marked for API generation.
 /// </summary>
+/// <param name="Namespace">The namespace of the context, or <see langword="null"/> for the global namespace.</param>
+/// <param name="Name">The name generated classes and methods start with: the context class name, prefixed with the names of the types it is nested in (<c>Outer_ShopContext</c>).</param>
+/// <param name="Type">The fully qualified name of the context.</param>
+/// <param name="IsPublic">Whether the context and every type it is nested in are public.</param>
+/// <param name="Entities">The entity sets the context exposes.</param>
 internal sealed record ContextModel(
     string? Namespace,
     string Name,

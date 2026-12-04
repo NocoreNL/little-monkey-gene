@@ -75,12 +75,6 @@ public abstract class SmokeScenarios
             .And.Contain("<PropertyRef Name=\"Warehouse\"");
     }
 
-    [Fact(Skip = "Microsoft.OpenApi.OData 3.2.1 fails on Edm 9: see docs/spike-1-findings.md")]
-    public void Openapi_document()
-    {
-        // Dropped from the spike: the OpenAPI endpoint returns when a Microsoft.OpenApi.OData release is built against Edm 9.
-    }
-
     [Fact(SkipUnless = nameof(AotScenario), Skip = NotAot)]
     public async Task Data_query_fails_under_native_aot()
     {

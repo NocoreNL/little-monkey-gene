@@ -31,6 +31,8 @@ public class Product
 
     public bool Discontinued { get; set; }
 
+    public float Rating { get; set; }
+
     public DateTimeOffset Created { get; set; }
 
     public int CategoryId { get; set; }

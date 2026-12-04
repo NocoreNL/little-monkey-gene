@@ -166,6 +166,32 @@ public sealed class InProcessInsertTests : IDisposable
         result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
     }
 
+    [Fact]
+    public async Task Item_of_a_separately_registered_derived_type_is_refused_as_its_base()
+    {
+        // PriorityOrder has an entity registration, and so hooks, of its own; inserting it as an Order would skip them.
+        var model = SalesModel.Build(extra: b => b.Entity<PriorityOrder>("PriorityOrders", _ => { }));
+        var runner = new OperationRunner<SalesContext>(_provider.GetRequiredService<IServiceScopeFactory>(), model);
+        var caller = new ApiCaller<SalesContext>(runner, User, [(typeof(Tenant), new Tenant(1))]);
+
+        var insert = () => caller.InsertAsync<Order>(new PriorityOrder { CustomerId = 1 }, Ct);
+
+        await insert.Should().ThrowAsync<ArgumentException>().WithParameterName("item").WithMessage("*PriorityOrder*Order*");
+        (await Caller(1).Query<Order>().CountAsync(Ct)).Value.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Pipeline_refuses_an_item_of_a_separately_registered_derived_type()
+    {
+        var model = SalesModel.Build(extra: b => b.Entity<PriorityOrder>("PriorityOrders", _ => { }));
+        await using var scope = _provider.CreateAsyncScope();
+        var operation = new OperationScope(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<SalesContext>(), User);
+
+        var insert = () => new ApiPipeline(model).InsertAsync("Orders", new PriorityOrder { CustomerId = 1 }, operation, Ct);
+
+        await insert.Should().ThrowAsync<ArgumentException>().WithParameterName("item");
+    }
+
     public void Dispose()
     {
         _provider.Dispose();

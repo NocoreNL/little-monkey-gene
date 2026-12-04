@@ -5,6 +5,13 @@
   <ItemGroup>
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
+    <!--
+      The generators ship inside the packages as analyzers, so this is the oldest compiler they load in (an older one
+      gives CS9057 and the generators do not run). 5.12.0 is the Roslyn of SDK 11.0.100 (sdk/11.0.100/Roslyn/bincore/
+      csc.deps.json), the first SDK that can build for net11.0, which LittleMonkeyGene.Core and .OData target; every
+      consumer therefore has it or later. Do not raise it beyond the Roslyn of the oldest supported SDK; lower it only
+      if the packages start targeting an older framework.
+    -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />

@@ -65,8 +65,9 @@ public sealed class ODataGenerator : IIncrementalGenerator
 
     private static ODataContextModel? ReadContext(INamedTypeSymbol context, Compilation compilation)
     {
-        // Generated code cannot name an open generic context; the Core analyzer reports it.
-        if (context.IsOpenGeneric())
+        // Generated code cannot name an open generic context (LMG011), nor one that is private, protected or
+        // file-local, itself or a type it is nested in (LMG019); the Core analyzer reports both.
+        if (context.IsOpenGeneric() || !context.IsAccessibleFromAssembly())
         {
             return null;
         }
@@ -81,9 +82,9 @@ public sealed class ODataGenerator : IIncrementalGenerator
             .ToImmutableArray();
         return new ODataContextModel(
             context.ContainingNamespace.IsGlobalNamespace ? null : context.ContainingNamespace.ToDisplayString(),
-            context.Name,
+            context.GeneratedBaseName(),
             context.FullName(),
-            context.DeclaredAccessibility == Accessibility.Public,
+            context.IsPublicEverywhere(),
             new EquatableArray<ODataEntityModel>(entities));
     }
 

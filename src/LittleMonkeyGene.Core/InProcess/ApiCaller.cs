@@ -81,12 +81,17 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// </returns>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
-    /// caller context class.
+    /// caller context class; or the database context has pending changes, which the insert would save without hooks.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The item's runtime type, or a type between it and <typeparamref name="T"/>, has an entity registration of its
+    /// own, whose hooks an insert as <typeparamref name="T"/> would skip.
     /// </exception>
     public async Task<ApiResult<T>> InsertAsync<T>(T item, CancellationToken cancellationToken = default)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(item);
+        _runner.Model.RequireInsertedAsOwnType(typeof(T), item);
         var result = await _runner.RunAsync(
             _user,
             _values,

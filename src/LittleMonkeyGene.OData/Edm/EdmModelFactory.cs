@@ -120,12 +120,12 @@ internal sealed class EdmModelFactory
         }
     }
 
+    /// <summary>
+    /// A reference is always optional in the EDM, even over a required foreign key: the target's filters can hide it,
+    /// and the service then answers it as missing (<c>null</c>, or <c>204</c> for the navigation itself).
+    /// </summary>
     private static EdmMultiplicity Multiplicity(INavigationBase navigation)
-        => navigation.IsCollection
-            ? EdmMultiplicity.Many
-            : navigation is INavigation { IsOnDependent: true, ForeignKey.IsRequired: true }
-                ? EdmMultiplicity.One
-                : EdmMultiplicity.ZeroOrOne;
+        => navigation.IsCollection ? EdmMultiplicity.Many : EdmMultiplicity.ZeroOrOne;
 
     private static bool IsSetByServer(IProperty property)
         => (property.ValueGenerated & ValueGenerated.OnAdd) != 0
@@ -312,10 +312,24 @@ internal sealed class EdmModelFactory
     }
 
     private string ReserveName(Type clrType)
-        => _typeNames.Add(clrType.Name)
+    {
+        if (clrType.IsGenericType)
+        {
+            throw new InvalidOperationException(
+                $"The type {TypeNames.Of(clrType)} in the OData model is generic; its CLR name {clrType.Name} is not an EDM identifier.");
+        }
+
+        if (string.Equals(clrType.Name, ContainerName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"The type {clrType.Name} in the OData model has the name of the EDM entity container; schema element names must be unique within the namespace.");
+        }
+
+        return _typeNames.Add(clrType.Name)
             ? clrType.Name
             : throw new InvalidOperationException(
                 $"Two types in the OData model are named {clrType.Name}; EDM type names must be unique within the namespace.");
+    }
 
     private void Expose(ODataEntitySet set, string member) => Add(_exposed, set, member);
 

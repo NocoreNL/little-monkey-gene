@@ -9,7 +9,8 @@ namespace LittleMonkeyGene;
 /// synchronous read anywhere in the reader fails loudly instead of blocking a thread.
 /// </summary>
 /// <param name="request">The request.</param>
-internal sealed class ODataHttpRequestMessage(HttpRequest request) : IODataRequestMessage
+/// <param name="body">The stream to read the body from; <see langword="null"/> for the request's own.</param>
+internal sealed class ODataHttpRequestMessage(HttpRequest request, Stream? body = null) : IODataRequestMessage
 {
     /// <inheritdoc/>
     public IEnumerable<KeyValuePair<string, string>> Headers
@@ -42,5 +43,5 @@ internal sealed class ODataHttpRequestMessage(HttpRequest request) : IODataReque
         => throw new NotSupportedException("The OData adapter reads requests asynchronously only.");
 
     /// <inheritdoc/>
-    public Task<Stream> GetStreamAsync(CancellationToken cancellationToken) => Task.FromResult(request.Body);
+    public Task<Stream> GetStreamAsync(CancellationToken cancellationToken) => Task.FromResult(body ?? request.Body);
 }

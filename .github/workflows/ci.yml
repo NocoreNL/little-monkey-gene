@@ -118,19 +118,25 @@ jobs:
       - name: Check the release tag
         # Before anything is signed: a v* tag must be semver, match the package version and be on main.
         if: startsWith(github.ref, 'refs/tags/v')
-        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${{ steps.version.outputs.version }}" "${GITHUB_SHA}"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${VERSION}" "${GITHUB_SHA}"
 
       - name: Test the release tag check
         if: github.event_name == 'pull_request'
         run: build/check-release-tag.test.sh
 
       - name: Check package layout
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${{ steps.version.outputs.version }}.nupkg" core
-          build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.OData.${{ steps.version.outputs.version }}.nupkg" odata
+          build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${VERSION}.nupkg" core
+          build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.OData.${VERSION}.nupkg" odata
 
       - name: Install the package in a consumer project
-        run: dotnet run --project tests/PackageConsumer -c Release -p:LittleMonkeyGeneVersion="${{ steps.version.outputs.version }}"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: dotnet run --project tests/PackageConsumer -c Release -p:LittleMonkeyGeneVersion="${VERSION}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -427,7 +433,8 @@ jobs:
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, sign, aikido-release-gate]
+    # The trimmed and Native AOT smoke jobs gate a release like the tests do.
+    needs: [build, sign, aikido-release-gate, publish-trimmed, publish-aot]
     runs-on: ubuntu-latest
     environment: nuget-org
     permissions:
@@ -440,7 +447,9 @@ jobs:
           fetch-depth: 0
 
       - name: Check the release tag again
-        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${{ needs.build.outputs.version }}" "${GITHUB_SHA}"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: build/check-release-tag.sh "${GITHUB_REF_NAME}" "${VERSION}" "${GITHUB_SHA}"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

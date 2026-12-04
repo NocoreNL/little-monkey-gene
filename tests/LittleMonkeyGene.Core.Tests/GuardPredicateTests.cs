@@ -132,6 +132,16 @@ public class GuardPredicateTests
     }
 
     [Fact]
+    public async Task References_at_one_place_through_different_parameters_are_each_guarded()
+    {
+        // a and b range over the same collection, so a.Order.Customer and b.Order.Customer share a place but
+        // can be different rows: each needs its own guard.
+        var guarded = await Guarded(o => o.Lines.Any(a => o.Lines.Any(b => a.Order.Customer!.Age > b.Order.Customer!.Age)));
+        var text = guarded.ToString();
+        text.Should().Contain("(a.Order.Customer == null)").And.Contain("(b.Order.Customer == null)");
+    }
+
+    [Fact]
     public async Task Guarding_a_lambda_that_was_not_added_throws()
     {
         var guarding = () => Guarded(o => o.Customer!.Name == "x", add: o => o.Status == OrderStatus.Open);

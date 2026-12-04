@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -230,6 +231,34 @@ public sealed class SkeletonTests
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public async Task Invalid_body_size_limit_is_refused_when_mapping(long size)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o => o.MaxBodySize = size);
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task Filter_with_too_many_navigations_is_400()
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Reference<Product, Category>("Category", p => p.Category),
+            configure: o => o.MaxFilterNavigationCount = 1);
+
+        var filter = Uri.EscapeDataString("Category/Name eq 'x' or Category/Id eq 1");
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + filter, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain("more than 1 navigations");
+    }
+
+    [Fact]
+    public void Default_body_size_limit_is_one_mebibyte()
+        => new ODataOptions().MaxBodySize.Should().Be(1024 * 1024);
+
     [Fact]
     public async Task Largest_page_size_is_accepted()
     {
@@ -308,6 +337,20 @@ public sealed class SkeletonTests
         var response = await host.Client.GetAsync("/odata/$metadata", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("//")]
+    public void MapOData_refuses_a_prefix_without_a_segment(string onlySlashes)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
+        using var app = builder.Build();
+
+        var act = () => app.MapOData<ShopContext>(onlySlashes);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("prefix");
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -37,7 +38,7 @@ internal static class FilterTranslator
         => Translate(filter, set, schema, new ODataOptions().MaxFilterNodeCount);
 
     /// <summary>
-    /// Translates a filter.
+    /// Translates a filter, with the default limit on its navigations.
     /// </summary>
     /// <typeparam name="T">The entity type of the set the filter applies to.</typeparam>
     /// <param name="filter">The parsed filter.</param>
@@ -48,18 +49,39 @@ internal static class FilterTranslator
     /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema, int maxNodeCount)
         where T : class
+        => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigationCount);
+
+    /// <summary>
+    /// Translates a filter.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set the filter applies to.</typeparam>
+    /// <param name="filter">The parsed filter.</param>
+    /// <param name="set">The entity set the filter applies to.</param>
+    /// <param name="schema">The schema the filter was parsed against.</param>
+    /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
+    /// <param name="maxNavigationCount">The most navigations (single-valued, and <c>any</c> or <c>all</c> over a collection) the filter may have.</param>
+    /// <returns>The predicate.</returns>
+    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    internal static Expression<Func<T, bool>> Translate<T>(
+        FilterClause filter,
+        ODataEntitySet<T> set,
+        ODataSchema schema,
+        int maxNodeCount,
+        int maxNavigationCount)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNodeCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNavigationCount);
         if (schema.FindSet(typeof(T)) != set)
         {
             throw new ArgumentException($"The entity set '{set.Name}' is not part of the schema.", nameof(set));
         }
 
         var parameter = Expression.Parameter(typeof(T), filter.RangeVariable.Name);
-        var translation = new Translation(schema, maxNodeCount);
+        var translation = new Translation(schema, maxNodeCount, maxNavigationCount);
         var body = translation.Bound(filter.RangeVariable.Name, parameter, filter.Expression);
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
@@ -68,13 +90,23 @@ internal static class FilterTranslator
 
     private static bool CannotBeNull(Type type) => type.IsValueType && Nullable.GetUnderlyingType(type) is null;
 
+    private static double AsDouble(ConstantNode constant)
+    {
+        // A literal may carry a type suffix (1.5f, 1.5d, 1.5m); without one it is the number as written.
+        var text = constant.LiteralText?.TrimEnd('f', 'F', 'd', 'D', 'm', 'M');
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : System.Convert.ToDouble(constant.Value, CultureInfo.InvariantCulture);
+    }
+
     /// <summary>
-    /// One translation: the range variables in scope and the number of nodes visited so far.
+    /// One translation: the range variables in scope and the numbers of nodes and navigations visited so far.
     /// </summary>
-    private sealed class Translation(ODataSchema schema, int maxNodeCount)
+    private sealed class Translation(ODataSchema schema, int maxNodeCount, int maxNavigationCount)
     {
         private readonly Dictionary<string, ParameterExpression> _variables = new(StringComparer.Ordinal);
         private int _nodes;
+        private int _navigations;
 
         /// <summary>
         /// Translates a condition with a range variable bound to a parameter.
@@ -106,141 +138,7 @@ internal static class FilterTranslator
             return node;
         }
 
-        private Expression Condition(SingleValueNode node)
-        {
-            var condition = Value(node);
-            return condition.Type == typeof(bool)
-                ? condition
-                : throw Unsupported($"a condition of type {TypeNames.Of(condition.Type)}");
-        }
-
-        private Expression Value(SingleValueNode node)
-        {
-            Count();
-            return node switch
-            {
-                BinaryOperatorNode binary => Binary(binary),
-                UnaryOperatorNode { OperatorKind: UnaryOperatorKind.Not } not => Expression.Not(Condition(not.Operand)),
-                UnaryOperatorNode unary => throw Unsupported($"the operator {unary.OperatorKind}"),
-                ConvertNode conversion => Convert(conversion),
-                ConstantNode constant => Constant(constant),
-                SingleValuePropertyAccessNode property => Property(property).Access,
-                SingleNavigationNode navigation => Member(Value(navigation.Source), navigation.NavigationProperty.Name),
-                ResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
-                NonResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
-                SingleValueFunctionCallNode function => Function(function),
-                AnyNode any => Quantifier(any, all: false),
-                AllNode all => Quantifier(all, all: true),
-                _ => throw Unsupported(node.Kind.ToString()),
-            };
-        }
-
-        private void Count()
-        {
-            if (++_nodes > maxNodeCount)
-            {
-                throw new ODataTranslationException($"$filter: the expression has more than {maxNodeCount} nodes.");
-            }
-        }
-
-        private SingleValueNode Strip(SingleValueNode node)
-        {
-            while (node is ConvertNode conversion)
-            {
-                Count();
-                node = conversion.Source;
-            }
-
-            return node;
-        }
-
-        private Expression Binary(BinaryOperatorNode node)
-        {
-            switch (node.OperatorKind)
-            {
-                case BinaryOperatorKind.And:
-                    return Expression.AndAlso(Condition(node.Left), Condition(node.Right));
-                case BinaryOperatorKind.Or:
-                    return Expression.OrElse(Condition(node.Left), Condition(node.Right));
-                case BinaryOperatorKind.Equal:
-                case BinaryOperatorKind.NotEqual:
-                case BinaryOperatorKind.GreaterThan:
-                case BinaryOperatorKind.GreaterThanOrEqual:
-                case BinaryOperatorKind.LessThan:
-                case BinaryOperatorKind.LessThanOrEqual:
-                    return Comparison(node);
-                default:
-                    throw Unsupported($"the operator {node.OperatorKind}");
-            }
-        }
-
-        private Expression Comparison(BinaryOperatorNode node)
-        {
-            var leftIsLiteral = Peel(node.Left) is ConstantNode;
-            var rightIsLiteral = Peel(node.Right) is ConstantNode;
-            if (leftIsLiteral && rightIsLiteral)
-            {
-                throw Unsupported("a comparison of two literals");
-            }
-
-            if (!leftIsLiteral && !rightIsLiteral)
-            {
-                return Compare(node.OperatorKind, Value(node.Left), Value(node.Right));
-            }
-
-            var literal = leftIsLiteral ? Literal(node.Left, node.Right, out var value) : Literal(node.Right, node.Left, out value);
-            if (literal is null)
-            {
-                // null compared with a value that cannot be null: never equal, and never ordered.
-                return Literals.Of(node.OperatorKind == BinaryOperatorKind.NotEqual);
-            }
-
-            return leftIsLiteral ? Compare(node.OperatorKind, literal, value) : Compare(node.OperatorKind, value, literal);
-        }
-
-        /// <summary>
-        /// Translates the two sides of a comparison with a literal. A literal compared with a property takes the
-        /// property's type, so that enums and nullable types match; any other literal takes its EDM type.
-        /// </summary>
-        /// <param name="literalNode">The literal side, possibly wrapped in conversions.</param>
-        /// <param name="valueNode">The other side.</param>
-        /// <param name="value">The translation of the other side.</param>
-        /// <returns>The literal, or <see langword="null"/> when it is <c>null</c> and the other side cannot be null.</returns>
-        private Expression? Literal(SingleValueNode literalNode, SingleValueNode valueNode, out Expression value)
-        {
-            var constant = (ConstantNode)Strip(literalNode);
-            Count();
-            if (Peel(valueNode) is SingleValuePropertyAccessNode propertyNode)
-            {
-                Strip(valueNode);
-                Count();
-                var property = Property(propertyNode);
-                value = property.Access;
-                return constant.Value is null && CannotBeNull(value.Type) ? null : property.Set.Literal(property.Name, constant.Value);
-            }
-
-            value = Value(valueNode);
-            if (constant.Value is not null)
-            {
-                return literalNode.TypeReference is IEdmPrimitiveTypeReference primitive
-                    ? Literals.ForPrimitive(constant.Value, primitive)
-                    : throw Unsupported($"a literal of type {literalNode.TypeReference?.FullName()} here");
-            }
-
-            if (CannotBeNull(value.Type))
-            {
-                return null;
-            }
-
-            // The guard accepts an entity only in a comparison with the null constant itself.
-            return schema.FindSet(value.Type) is not null
-                ? Expression.Constant(null, value.Type)
-                : valueNode.TypeReference is IEdmPrimitiveTypeReference type
-                    ? Literals.ForPrimitive(null, EdmCoreModel.Instance.GetPrimitive(type.PrimitiveKind(), isNullable: true))
-                    : throw Unsupported($"a comparison of {TypeNames.Of(value.Type)} with null");
-        }
-
-        private Expression Compare(BinaryOperatorKind kind, Expression left, Expression right)
+        private static BinaryExpression Compare(BinaryOperatorKind kind, Expression left, Expression right)
         {
             if (left.Type != right.Type)
             {
@@ -294,6 +192,186 @@ internal static class FilterTranslator
             }
         }
 
+        private static Expression Constant(ConstantNode node)
+            => node.TypeReference is IEdmPrimitiveTypeReference type && node.Value is not null
+                ? Literals.ForPrimitive(node.Value, type)
+                : throw Unsupported($"the literal '{node.LiteralText}' outside a comparison with a property");
+
+        private Expression Condition(SingleValueNode node)
+        {
+            var condition = Value(node);
+            return condition.Type == typeof(bool)
+                ? condition
+                : throw Unsupported($"a condition of type {TypeNames.Of(condition.Type)}");
+        }
+
+        private Expression Value(SingleValueNode node)
+        {
+            Count();
+            return node switch
+            {
+                BinaryOperatorNode binary => Binary(binary),
+                UnaryOperatorNode { OperatorKind: UnaryOperatorKind.Not } not => Expression.Not(Condition(not.Operand)),
+                UnaryOperatorNode unary => throw Unsupported($"the operator {unary.OperatorKind}"),
+                ConvertNode conversion => Convert(conversion),
+                ConstantNode constant => Constant(constant),
+                SingleValuePropertyAccessNode property => Property(property).Access,
+                SingleNavigationNode navigation => Navigate(navigation),
+                ResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
+                NonResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
+                SingleValueFunctionCallNode function => Function(function),
+                AnyNode any => Quantifier(any, all: false),
+                AllNode all => Quantifier(all, all: true),
+                _ => throw Unsupported(node.Kind.ToString()),
+            };
+        }
+
+        private void Count()
+        {
+            if (++_nodes > maxNodeCount)
+            {
+                throw new ODataTranslationException($"$filter: the expression has more than {maxNodeCount} nodes.");
+            }
+        }
+
+        private void CountNavigation()
+        {
+            // Each navigation is a join in SQL; a long chain stays under the node limit but over a provider's join limit.
+            if (++_navigations > maxNavigationCount)
+            {
+                throw new ODataTranslationException($"$filter: the expression has more than {maxNavigationCount} navigations.");
+            }
+        }
+
+        private Expression Navigate(SingleNavigationNode navigation)
+        {
+            CountNavigation();
+            return Member(Value(navigation.Source), navigation.NavigationProperty.Name);
+        }
+
+        private SingleValueNode Strip(SingleValueNode node)
+        {
+            while (node is ConvertNode conversion)
+            {
+                Count();
+                node = conversion.Source;
+            }
+
+            return node;
+        }
+
+        private Expression Binary(BinaryOperatorNode node)
+        {
+            switch (node.OperatorKind)
+            {
+                case BinaryOperatorKind.And:
+                    return Expression.AndAlso(Condition(node.Left), Condition(node.Right));
+                case BinaryOperatorKind.Or:
+                    return Expression.OrElse(Condition(node.Left), Condition(node.Right));
+                case BinaryOperatorKind.Equal:
+                case BinaryOperatorKind.NotEqual:
+                case BinaryOperatorKind.GreaterThan:
+                case BinaryOperatorKind.GreaterThanOrEqual:
+                case BinaryOperatorKind.LessThan:
+                case BinaryOperatorKind.LessThanOrEqual:
+                    return Comparison(node);
+                default:
+                    throw Unsupported($"the operator {node.OperatorKind}");
+            }
+        }
+
+        private Expression Comparison(BinaryOperatorNode node)
+        {
+            var leftIsLiteral = Peel(node.Left) is ConstantNode;
+            var rightIsLiteral = Peel(node.Right) is ConstantNode;
+            if (leftIsLiteral && rightIsLiteral)
+            {
+                throw Unsupported("a comparison of two literals");
+            }
+
+            if (!leftIsLiteral && !rightIsLiteral)
+            {
+                return Compare(node.OperatorKind, Value(node.Left), Value(node.Right));
+            }
+
+            var literal = leftIsLiteral
+                ? Literal(node.OperatorKind, node.Left, node.Right, out var value)
+                : Literal(node.OperatorKind, node.Right, node.Left, out value);
+            if (literal is null)
+            {
+                // null compared with a value that cannot be null: never equal, and never ordered.
+                return Literals.Of(node.OperatorKind == BinaryOperatorKind.NotEqual);
+            }
+
+            return leftIsLiteral ? Compare(node.OperatorKind, literal, value) : Compare(node.OperatorKind, value, literal);
+        }
+
+        /// <summary>
+        /// Translates the two sides of a comparison with a literal. A literal compared with a property takes the
+        /// property's type, so that enums and nullable types match; any other literal takes its EDM type.
+        /// </summary>
+        /// <param name="kind">The comparison operator.</param>
+        /// <param name="literalNode">The literal side, possibly wrapped in conversions.</param>
+        /// <param name="valueNode">The other side.</param>
+        /// <param name="value">The translation of the other side.</param>
+        /// <returns>The literal, or <see langword="null"/> when it is <c>null</c> and the other side cannot be null.</returns>
+        private Expression? Literal(BinaryOperatorKind kind, SingleValueNode literalNode, SingleValueNode valueNode, out Expression value)
+        {
+            var constant = (ConstantNode)Strip(literalNode);
+            Count();
+            if (Peel(valueNode) is SingleValuePropertyAccessNode propertyNode)
+            {
+                Strip(valueNode);
+                Count();
+                var property = Property(propertyNode);
+                value = property.Access;
+                if (constant.Value is float or double or decimal && (value.Type == typeof(float) || value.Type == typeof(float?)))
+                {
+                    // OData promotes Edm.Single to Edm.Double; narrowing the literal to float instead would make
+                    // 0.1 equal to a stored 0.1f and not less than it. ODataLib may already have narrowed the
+                    // value, so the literal's own text is read as a double.
+                    var nullable = value.Type == typeof(float?);
+                    value = Expression.Convert(value, nullable ? typeof(double?) : typeof(double));
+                    return Literals.ForPrimitive(AsDouble(constant), EdmCoreModel.Instance.GetPrimitive(EdmPrimitiveTypeKind.Double, nullable));
+                }
+
+                if (constant.Value is not null || !CannotBeNull(value.Type))
+                {
+                    return property.Set.Literal(property.Name, constant.Value);
+                }
+
+                if (propertyNode.Source is SingleNavigationNode && kind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual)
+                {
+                    // A member that cannot be null is null exactly when the reference that holds it is missing (or
+                    // hidden), so Category/Id eq null is Category eq null.
+                    value = property.Instance;
+                    return Expression.Constant(null, value.Type);
+                }
+
+                return null;
+            }
+
+            value = Value(valueNode);
+            if (constant.Value is not null)
+            {
+                return literalNode.TypeReference is IEdmPrimitiveTypeReference primitive
+                    ? Literals.ForPrimitive(constant.Value, primitive)
+                    : throw Unsupported($"a literal of type {literalNode.TypeReference?.FullName()} here");
+            }
+
+            if (CannotBeNull(value.Type))
+            {
+                return null;
+            }
+
+            // The guard accepts an entity only in a comparison with the null constant itself.
+            return schema.FindSet(value.Type) is not null
+                ? Expression.Constant(null, value.Type)
+                : valueNode.TypeReference is IEdmPrimitiveTypeReference type
+                    ? Literals.ForPrimitive(null, EdmCoreModel.Instance.GetPrimitive(type.PrimitiveKind(), isNullable: true))
+                    : throw Unsupported($"a comparison of {TypeNames.Of(value.Type)} with null");
+        }
+
         private Expression Convert(ConvertNode node)
         {
             var source = Value(node.Source);
@@ -322,16 +400,11 @@ internal static class FilterTranslator
             }
         }
 
-        private Expression Constant(ConstantNode node)
-            => node.TypeReference is IEdmPrimitiveTypeReference type && node.Value is not null
-                ? Literals.ForPrimitive(node.Value, type)
-                : throw Unsupported($"the literal '{node.LiteralText}' outside a comparison with a property");
-
-        private (Expression Access, ODataEntitySet Set, string Name) Property(SingleValuePropertyAccessNode node)
+        private (Expression Access, Expression Instance, ODataEntitySet Set, string Name) Property(SingleValuePropertyAccessNode node)
         {
             var instance = Value(node.Source);
             var name = node.Property.Name;
-            return (Member(instance, name), SetOf(instance), name);
+            return (Member(instance, name), instance, SetOf(instance), name);
         }
 
         private Expression Member(Expression instance, string name)
@@ -377,6 +450,7 @@ internal static class FilterTranslator
             }
 
             Count();
+            CountNavigation();
             var instance = Value(source.Source);
             var name = source.NavigationProperty.Name;
             var set = SetOf(instance);

@@ -27,6 +27,7 @@ public static class ShopOData
                 new ODataProperty<Product, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
                 new ODataProperty<Product, int?>("Stock", e => e.Stock, e => e.Stock, (e, v) => e.Stock = v),
                 new ODataProperty<Product, bool>("Discontinued", e => e.Discontinued, e => e.Discontinued, (e, v) => e.Discontinued = v),
+                new ODataProperty<Product, float>("Rating", e => e.Rating, e => e.Rating, (e, v) => e.Rating = v),
                 new ODataProperty<Product, DateTimeOffset>("Created", e => e.Created, e => e.Created, (e, v) => e.Created = v),
                 new ODataProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
             ],
@@ -160,6 +161,30 @@ public static class ZooOData
                 new ODataProperty<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
                 new ODataProperty<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
             ],
+            []),
+    ];
+}
+
+public static class ContainerOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Container>(
+            "Containers",
+            () => new Container(),
+            [new ODataProperty<Container, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            []),
+    ];
+}
+
+public static class BoxOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Box<int>>(
+            "Boxes",
+            () => new Box<int>(),
+            [new ODataProperty<Box<int>, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
     ];
 }

@@ -153,6 +153,37 @@ public sealed class ReadTests
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await response.Content.ReadAsStringAsync(Ct)).Should().BeEmpty();
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
+    }
+
+    [Fact]
+    public async Task Count_is_plain_text_with_the_odata_version()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products/$count", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("text/plain");
+        response.Content.Headers.ContentType.CharSet.Should().Be("utf-8");
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
+    }
+
+    [Theory]
+    [InlineData("$orderby=Name&$orderby=Price")]
+    [InlineData("$filter=Price gt 1&$FILTER=Price gt 2")]
+    [InlineData("$top=1&$top=2")]
+    [InlineData("$skip=1&$skip=2")]
+    [InlineData("$count=true&$count=false")]
+    [InlineData("$select=Name&$select=Price")]
+    public async Task Repeated_system_query_option_is_400(string query)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/Products?" + query, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(Ct)).Should().Contain("more than once");
     }
 
     [Fact]
@@ -330,15 +361,19 @@ public sealed class ReadTests
         (await ErrorOf(response)).Message.Should().Contain(named);
     }
 
-    [Fact]
-    public async Task Malformed_tenant_header_is_400()
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData(" 1")]
+    public async Task Malformed_tenant_header_is_400(string tenant)
     {
         await using var shop = await ShopFactory.StartAsync();
 
-        var response = await shop.Client(tenant: "abc").GetAsync("/odata/Products", Ct);
+        var response = await shop.Client(tenant: tenant).GetAsync("/odata/Products", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Be("X-Tenant must be a number.");
+        (await ErrorOf(response)).Message.Should().Be("X-Tenant must be a positive number.");
     }
 
     [Fact]

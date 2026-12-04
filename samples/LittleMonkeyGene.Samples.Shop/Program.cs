@@ -1,3 +1,4 @@
+using System.Globalization;
 using LittleMonkeyGene;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.AspNetCore.Authentication;
@@ -27,6 +28,9 @@ builder.Services.AddDbContext<ShopContext>(options =>
 builder.Services.AddScoped<CurrentTenant>();
 builder.Services.AddShopContextApi();
 builder.Services.AddShopContextOData();
+
+// SAMPLE ONLY: the header scheme believes whatever user name the client sends in X-User. Never copy this registration;
+// use a real authentication scheme (JWT bearer, cookies, OpenID Connect) instead.
 builder.Services
     .AddAuthentication(HeaderAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>(HeaderAuthenticationHandler.SchemeName, null);
@@ -36,11 +40,16 @@ app.UseAuthentication();
 
 // The tenant comes from the client-controlled X-Tenant header, so any caller can name any tenant. Never do this outside
 // a sample or a test: take the tenant from something the server trusts, such as a claim of the authenticated user.
+// Tenant numbers are positive: 0 is what the hooks read as "no tenant given", so a client may not name it. A request
+// without the header fails closed, because TenantContext is a required caller context.
 app.MapOData<ShopContext>("odata", static values =>
 {
     if (values.Http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
     {
-        values.Add(new Tenant(int.TryParse(tenant, out var id) ? id : throw new ODataBadRequestException("X-Tenant must be a number.")));
+        values.Add(new Tenant(
+            int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+                ? id
+                : throw new ODataBadRequestException("X-Tenant must be a positive number.")));
     }
 });
 
@@ -59,9 +68,15 @@ static async Task<int> SeedAsync(string? path)
         return 2;
     }
 
+    // EnsureDeleted below would drop whatever database the path names, so only a new file is seeded.
+    if (File.Exists(path))
+    {
+        await Console.Error.WriteLineAsync($"{path} exists; --seed only creates a new file. Delete it first.");
+        return 3;
+    }
+
     var options = new DbContextOptionsBuilder<ShopContext>().UseSqlite($"Data Source={path}").Options;
     await using var context = new ShopContext(options);
-    await context.Database.EnsureDeletedAsync();
     await context.Database.EnsureCreatedAsync();
     ShopSeed.Add(context, ShopSeed.SmokeBulkProducts);
     await context.SaveChangesAsync();
@@ -69,8 +84,3 @@ static async Task<int> SeedAsync(string? path)
     return 0;
 #endif
 }
-
-/// <summary>
-/// The sample's entry point, public so that tests can host it.
-/// </summary>
-public partial class Program;

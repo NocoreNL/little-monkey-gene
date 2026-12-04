@@ -99,13 +99,16 @@ public sealed class ApiQuery<T>
     /// </summary>
     /// <param name="count">The number of rows to skip.</param>
     /// <returns>A new description.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="count"/> is negative, or the skips of the query add up to more than <see cref="int.MaxValue"/>.
+    /// </exception>
     public ApiQuery<T> Skip(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, int.MaxValue - _skip);
 
         // As in LINQ, skipping after a Take shortens what that Take left.
-        return new(_caller, _source, _filters, _ordering, checked(_skip + count), _take is { } take ? Math.Max(take - count, 0) : null);
+        return new(_caller, _source, _filters, _ordering, _skip + count, _take is { } take ? Math.Max(take - count, 0) : null);
     }
 
     /// <summary>
