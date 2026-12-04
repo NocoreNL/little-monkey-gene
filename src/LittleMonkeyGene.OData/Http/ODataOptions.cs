@@ -42,6 +42,15 @@ public sealed class ODataOptions
     public int MaxFilterNodeCount { get; set; } = 200;
 
     /// <summary>
+    /// Gets or sets the largest request body, in bytes; a larger one is refused with <c>413</c>. The default is 1 MiB.
+    /// </summary>
+    /// <remarks>
+    /// The limit is also set on the server's own request body limit where the server allows that, and enforced while
+    /// the body is read, so a body without a <c>Content-Length</c> is held to it as well.
+    /// </remarks>
+    public long MaxBodySize { get; set; } = 1024 * 1024;
+
+    /// <summary>
     /// Checks that every limit is positive and the page size at most <see cref="MaxPageSize"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A limit is zero or negative, or the page size too large.</exception>
@@ -52,5 +61,6 @@ public sealed class ODataOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxUrlLength);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodeCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxBodySize);
     }
 }

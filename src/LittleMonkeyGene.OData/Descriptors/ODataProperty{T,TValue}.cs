@@ -94,5 +94,5 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
         => ValueConverter.TryConvert(value, out TValue result)
             ? result
             : throw new ODataTranslationException(
-                $"The value '{value}' is not valid for property '{Name}' of type {TypeNames.Of(typeof(TValue))}.");
+                $"The value '{Excerpt.Of(value)}' is not valid for property '{Name}' of type {TypeNames.Of(typeof(TValue))}.");
 }

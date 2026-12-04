@@ -231,6 +231,20 @@ public sealed class SkeletonTests
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public async Task Invalid_body_size_limit_is_refused_when_mapping(long size)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o => o.MaxBodySize = size);
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Default_body_size_limit_is_one_mebibyte()
+        => new ODataOptions().MaxBodySize.Should().Be(1024 * 1024);
+
     [Fact]
     public async Task Largest_page_size_is_accepted()
     {
