@@ -154,6 +154,14 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    internal static readonly DiagnosticDescriptor ContextNotAccessible = new(
+        "LMG019",
+        "Marked context cannot be named by generated code",
+        "'{0}' is marked with [ApiContext] but is private, protected or file-local, or nested in such a type; no API wiring is generated for it",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     private const string Category = "LittleMonkeyGene";
 
     /// <summary>

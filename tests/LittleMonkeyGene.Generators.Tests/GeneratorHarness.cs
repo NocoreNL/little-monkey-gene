@@ -85,6 +85,37 @@ internal static class GeneratorHarness
 
         """;
 
+    /// <summary>
+    /// Two marked contexts of the same name, nested in different types of one namespace.
+    /// </summary>
+    internal const string TwoNestedContexts = """
+        namespace Shop
+        {
+            public class Thing { public int Id { get; set; } }
+
+            public static class A
+            {
+                [ApiContext]
+                public class Db : DbContext
+                {
+                    public Db(DbContextOptions<Db> options) : base(options) { }
+                    public DbSet<Thing> Things => Set<Thing>();
+                }
+            }
+
+            public static class B
+            {
+                [ApiContext]
+                public class Db : DbContext
+                {
+                    public Db(DbContextOptions<Db> options) : base(options) { }
+                    public DbSet<Thing> Things => Set<Thing>();
+                }
+            }
+        }
+
+        """;
+
     // The OData package is referenced by the test project but not by the harness's compilations, so that a
     // compilation without it can be tested; WithOData adds it.
     private static readonly string ODataAssembly = typeof(ODataEntitySet).Assembly.Location;
@@ -160,6 +191,26 @@ internal static class GeneratorHarness
                 .OrderBy(d => d.Id, StringComparer.Ordinal)
                 .ThenBy(d => d.Location.SourceSpan.Start),
         ];
+    }
+
+    /// <summary>
+    /// Runs the driver of an earlier run again after replacing the source of one of its trees, and returns the
+    /// generated text and the reasons of the tracked output steps.
+    /// </summary>
+    internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
+    {
+        // The output compilation holds the generated trees too; the edit applies to the input trees only.
+        var inputs = first.Output.SyntaxTrees.Take(first.Output.SyntaxTrees.Count() - first.Generated.Count).ToArray();
+        var old = inputs[tree];
+        var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
+        text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
+        var edited = first.Output
+            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(inputs.Length))
+            .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
+        var result = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        return (
+            [.. result.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString())],
+            [.. result.Results.Single().TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).Select(output => output.Reason)]);
     }
 
     /// <summary>

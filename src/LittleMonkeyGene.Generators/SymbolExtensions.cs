@@ -124,6 +124,22 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Returns the name that generated classes and methods for a marked context start with: the context's name, or for
+    /// a nested context the names of the types it is nested in and its own, joined by underscores (<c>Outer_ShopContext</c>),
+    /// so that same-named contexts nested in different types of one namespace do not collide.
+    /// </summary>
+    internal static string GeneratedBaseName(this INamedTypeSymbol context)
+    {
+        var name = context.Name;
+        for (var container = context.ContainingType; container is not null; container = container.ContainingType)
+        {
+            name = container.Name + "_" + name;
+        }
+
+        return name;
+    }
+
+    /// <summary>
     /// Tells whether a type or one of the types it is nested in has type parameters.
     /// </summary>
     internal static bool IsOpenGeneric(this INamedTypeSymbol type)

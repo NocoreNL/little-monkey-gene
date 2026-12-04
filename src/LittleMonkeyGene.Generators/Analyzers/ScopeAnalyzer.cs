@@ -72,7 +72,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ScopeMixed, declaration.Identifier.GetLocation()));
         }
-        else if (!places && !exceptions)
+        else if (!places && !exceptions && !ScopeEscapes(context, declaration, method))
         {
             var location = declaration.Parent is TypeDeclarationSyntax type ? type.Identifier.GetLocation() : declaration.Identifier.GetLocation();
             context.ReportDiagnostic(Diagnostic.Create(
@@ -82,6 +82,40 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
                 entity.Name,
                 "that lists nothing; remove IScoped to apply the filter everywhere"));
         }
+    }
+
+    /// <summary>
+    /// Tells whether the scope parameter is used other than as the receiver of a <c>FilterScope</c> method: passed to a
+    /// helper, stored, captured or extended. The body then cannot be proven to list nothing, so LMG003 stays silent.
+    /// </summary>
+    private static bool ScopeEscapes(SyntaxNodeAnalysisContext context, MethodDeclarationSyntax declaration, IMethodSymbol method)
+    {
+        if (method.Parameters.Length != 1)
+        {
+            return true;
+        }
+
+        var parameter = method.Parameters[0];
+        foreach (var identifier in declaration.DescendantNodes().OfType<IdentifierNameSyntax>())
+        {
+            if (identifier.Identifier.ValueText != parameter.Name
+                || !SymbolEqualityComparer.Default.Equals(context.SemanticModel.GetSymbolInfo(identifier, context.CancellationToken).Symbol, parameter))
+            {
+                continue;
+            }
+
+            var isScopeCall = identifier.Parent is MemberAccessExpressionSyntax access
+                && access.Expression == identifier
+                && access.Parent is InvocationExpressionSyntax invocation
+                && context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol { ContainingType.Name: KnownNames.FilterScope } called
+                && called.ContainingType.ContainingNamespace.ToDisplayString() == KnownNames.Namespace;
+            if (!isScopeCall)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
