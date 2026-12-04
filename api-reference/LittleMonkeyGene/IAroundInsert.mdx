@@ -1,0 +1,52 @@
+---
+title: IAroundInsert
+description: "A wrapper around the staging of a new entity. It may replace how the change is staged, but saving and the transaction stay with the pipeline."
+icon: plug
+keywords: ['IAroundInsert', 'LittleMonkeyGene.IAroundInsert<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IAroundInsert<T>
+```
+
+## Summary
+
+A wrapper around the staging of a new entity. It may replace how the change is staged, but saving and the transaction stay with the pipeline.
+
+## Type Parameters
+
+- `T` - The entity type, or a base type or interface of the entities, the hook applies to.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AroundInsert <Badge color="orange">Abstract</Badge>
+
+Wraps the staging of the insert.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult> AroundInsert(T item, LittleMonkeyGene.WriteContext<T> context, LittleMonkeyGene.WriteStep next)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The entity being written. |
+| `context` | `LittleMonkeyGene.WriteContext<T>` | The context of the write. |
+| `next` | `LittleMonkeyGene.WriteStep` | Stages the insert, or invokes the next wrapper. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult>`
+The result of *next*, or a result of its own.
+

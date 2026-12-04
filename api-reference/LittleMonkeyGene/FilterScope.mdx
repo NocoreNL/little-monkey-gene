@@ -1,0 +1,320 @@
+---
+title: FilterScope
+description: "Declares where a filter applies: either by listing places ([FilterScope`1.AtRoot](/api-reference/LittleMonkeyGene/FilterScope#atroot), `Via`) or by listing e..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['FilterScope', 'LittleMonkeyGene.FilterScope<T>', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.FilterScope<T>
+```
+
+## Summary
+
+Declares where a filter applies: either by listing places ([FilterScope`1.AtRoot](/api-reference/LittleMonkeyGene/FilterScope#atroot), `Via`) or by listing
+exceptions ([FilterScope`1.ExceptRoot](/api-reference/LittleMonkeyGene/FilterScope#exceptroot), `Except`), in which case it applies everywhere else.
+
+## Type Parameters
+
+- `T` - The entity type the filter applies to.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+#### Syntax
+
+```csharp
+public FilterScope()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AtRoot
+
+Applies the filter where the entity is the root of the request.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.FilterScope<T> AtRoot()
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.FilterScope<T>`
+This scope.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Build
+
+Produces the declared scope.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ScopeDefinition Build()
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.ScopeDefinition`
+The scope definition.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | Nothing was listed, places and exceptions were mixed, or a lambda is not a plain property access. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Except
+
+Applies the filter everywhere except where the entity is reached through a reference navigation.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.FilterScope<T> Except<TParent>(System.Linq.Expressions.Expression<System.Func<TParent, T>> reference) where TParent : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `reference` | `System.Linq.Expressions.Expression<System.Func<TParent, T?>>` | The navigation property, such as `line => line.Product`. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.FilterScope<T>`
+This scope.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Except
+
+Applies the filter everywhere except where the entity is reached through a collection navigation.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.FilterScope<T> Except<TParent>(System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<T>>> collection) where TParent : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `collection` | `System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<T>>>` | The navigation property, such as `category => category.Products`. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.FilterScope<T>`
+This scope.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ExceptRoot
+
+Applies the filter everywhere except where the entity is the root of the request.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.FilterScope<T> ExceptRoot()
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.FilterScope<T>`
+This scope.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Via
+
+Applies the filter where the entity is reached through a reference navigation.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.FilterScope<T> Via<TParent>(System.Linq.Expressions.Expression<System.Func<TParent, T>> reference) where TParent : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `reference` | `System.Linq.Expressions.Expression<System.Func<TParent, T?>>` | The navigation property, such as `line => line.Product`. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.FilterScope<T>`
+This scope.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Via
+
+Applies the filter where the entity is reached through a collection navigation.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.FilterScope<T> Via<TParent>(System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<T>>> collection) where TParent : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `collection` | `System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<T>>>` | The navigation property, such as `category => category.Products`. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.FilterScope<T>`
+This scope.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+

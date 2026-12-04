@@ -1,0 +1,425 @@
+---
+title: GraphQLReference
+description: "A navigation to a single entity."
+icon: code-branch
+tag: "SEALED"
+keywords: ['GraphQLReference', 'LittleMonkeyGene.GraphQLReference<TParent, TChild>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.GraphQLNavigation<TParent>', 'LittleMonkeyGene.IGraphQLNavigation']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.GraphQL.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.GraphQLNavigation&lt;TParent&gt;
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.GraphQLReference<TParent, TChild>
+```
+
+## Summary
+
+A navigation to a single entity.
+
+## Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+- `TChild` - The entity type the navigation leads to.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+Initializes a new instance of the `GraphQLReference`2` class.
+
+#### Syntax
+
+```csharp
+public GraphQLReference(string name, System.Linq.Expressions.Expression<System.Func<TParent, TChild>> template, System.Func<TParent, TChild> get)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the navigation. |
+| `template` | `System.Linq.Expressions.Expression<System.Func<TParent, TChild?>>` | The navigation as an expression, such as `p => p.Category`. |
+| `get` | `System.Func<TParent, TChild?>` | Reads the navigation, such as `p => p.Category`. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+#### Syntax
+
+```csharp
+private protected GraphQLNavigation(string name)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | - |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CanProject <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Gets a value indicating whether a projection can set the navigation: its template reads a property with a
+setter on the template's own parameter, as Core's projection requires.
+
+#### Syntax
+
+```csharp
+internal abstract bool CanProject { get; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> IsCollection <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override bool IsCollection { get; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> IsCollection <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Gets a value indicating whether the navigation leads to a collection rather than a single entity.
+
+#### Syntax
+
+```csharp
+public abstract bool IsCollection { get; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Name <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Gets the name of the navigation, as the EF Core model names it.
+
+#### Syntax
+
+```csharp
+public string Name { get; }
+```
+
+#### Property Value
+
+Type: `string`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> TargetType <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override System.Type TargetType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> TargetType <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Gets the entity type the navigation leads to.
+
+#### Syntax
+
+```csharp
+public abstract System.Type TargetType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Access <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Follows the navigation from an instance expression, by the template's body with its parameter replaced.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.Expression Access(System.Linq.Expressions.Expression instance)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `instance` | `System.Linq.Expressions.Expression` | An expression of type *TParent*. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression`
+An expression of the target entity type, or of a sequence of it.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> All <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Tests whether every element of the collection the navigation leads to matches a predicate: `Enumerable.All`
+over *source*.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.Expression All(System.Linq.Expressions.Expression source, System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression> body)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `source` | `System.Linq.Expressions.Expression` | The collection, as `Access` gives it. |
+| `body` | `System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression>` | Builds the predicate's body from its parameter, an element. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression`
+A [Boolean](https://learn.microsoft.com/dotnet/api/system.boolean) expression.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `GraphQLBadRequestException` | The navigation leads to a single entity. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Any <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Tests whether the collection the navigation leads to has any element, or any element that matches a predicate:
+`Enumerable.Any` over *source*.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.Expression Any(System.Linq.Expressions.Expression source, System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression> body)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `source` | `System.Linq.Expressions.Expression` | The collection, as `Access` gives it. |
+| `body` | `System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression>?` | Builds the predicate's body from its parameter, an element; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for none. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression`
+A [Boolean](https://learn.microsoft.com/dotnet/api/system.boolean) expression.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `GraphQLBadRequestException` | The navigation leads to a single entity. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Get <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Reads the navigation's value from an entity, through the getter the generated code gives.
+
+#### Syntax
+
+```csharp
+internal abstract object Get(TParent item)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `TParent` | The entity. |
+
+#### Returns
+
+Type: `object?`
+The related entity or entities; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) when there are none.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> IsSettableRead <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLNavigation<TParent>`</Note>
+
+Tells whether a navigation template reads a settable property on its own parameter, after removing the
+reference conversion the compiler adds when a collection property is read as [IEnumerable`1](https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1); the
+same unwrapping as Core's projection.
+
+#### Syntax
+
+```csharp
+private protected static bool IsSettableRead(System.Linq.Expressions.LambdaExpression template)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `template` | `System.Linq.Expressions.LambdaExpression` | The navigation template. |
+
+#### Returns
+
+Type: `bool`
+Whether a projection can set the navigation.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+## Related APIs
+
+- LittleMonkeyGene.IGraphQLNavigation
+

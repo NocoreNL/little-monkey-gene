@@ -1,0 +1,42 @@
+---
+title: ProblemKind
+description: "Classifies why a hook stopped a request, independent of the wire protocol."
+icon: list-ol
+tag: "ENUM"
+keywords: ['ProblemKind', 'LittleMonkeyGene.ProblemKind', 'LittleMonkeyGene', 'enum', 'System.Enum', 'System.IComparable', 'System.ISpanFormattable', 'System.IFormattable', 'System.IConvertible']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** System.Enum
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ProblemKind
+```
+
+## Summary
+
+Classifies why a hook stopped a request, independent of the wire protocol.
+
+## Values
+
+| Name | Value | Description |
+|------|-------|-------------|
+| `Forbidden` | 0 | The caller is not allowed to perform the operation. |
+| `NotFound` | 1 | The addressed entity set, navigation or entity does not exist for this caller. |
+| `Invalid` | 2 | The supplied data is not acceptable. |
+| `Conflict` | 3 | The operation conflicts with the current state of the data. |
+
+## Related APIs
+
+- System.IComparable
+- System.ISpanFormattable
+- System.IFormattable
+- System.IConvertible
+

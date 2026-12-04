@@ -1,0 +1,553 @@
+---
+title: ApiQuery
+description: "An immutable description of a read: every method returns a new description, and nothing touches the database until a terminal call, each of which is one oper..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['ApiQuery', 'LittleMonkeyGene.ApiQuery<T>', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ApiQuery<T>
+```
+
+## Summary
+
+An immutable description of a read: every method returns a new description, and nothing touches the database
+until a terminal call, each of which is one operation. Filters and read authorization apply at the source and
+inside every lambda; filters always apply before paging.
+
+## Type Parameters
+
+- `T` - The entity type the query yields.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AnyAsync
+
+Runs the query as one operation and decides whether it has any row.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<bool>> AnyAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<bool>>`
+Whether there is a row, or the problem that stopped the operation.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | A lambda contains an expression the API does not accept. |
+| `InvalidOperationException` | A required caller context class was not applied, a value passed with `With` has no caller context class, or
+the query picks rows (`FirstOrDefaultAsync`, `Skip`, `Take`) of an entity type without a primary key. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CountAsync
+
+Runs the query as one operation and counts its rows.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<int>> CountAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<int>>`
+The number of rows, or the problem that stopped the operation.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | A lambda contains an expression the API does not accept. |
+| `InvalidOperationException` | A required caller context class was not applied, a value passed with `With` has no caller context class, or
+the query picks rows (`FirstOrDefaultAsync`, `Skip`, `Take`) of an entity type without a primary key. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> FirstOrDefaultAsync
+
+Runs the query as one operation and returns its first row, ordered by the caller's ordering and then by the
+entity key. The entity is not tracked.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T>> FirstOrDefaultAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T?>>`
+The first row, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) when there is none; or the problem that stopped the operation.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | A lambda contains an expression the API does not accept. |
+| `InvalidOperationException` | A required caller context class was not applied, a value passed with `With` has no caller context class, or
+the query picks rows (`FirstOrDefaultAsync`, `Skip`, `Take`) of an entity type without a primary key. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> OrderBy
+
+Orders the query ascending by a key, replacing any earlier ordering.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> key)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `System.Linq.Expressions.Expression<System.Func<T, TKey>>` | The key. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+A new description.
+
+#### Type Parameters
+
+- `TKey` - The type of the key.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The query is already paged. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> OrderByDescending
+
+Orders the query descending by a key, replacing any earlier ordering.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> OrderByDescending<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> key)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `System.Linq.Expressions.Expression<System.Func<T, TKey>>` | The key. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+A new description.
+
+#### Type Parameters
+
+- `TKey` - The type of the key.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The query is already paged. |
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Select
+
+Continues the query at the related entity of a reference navigation: one row per parent that has a visible
+related entity, duplicates kept, never [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null). The filters of the related entity apply at the
+navigation's place, and its read authorization is part of the operation.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<TChild> Select<TChild>(System.Linq.Expressions.Expression<System.Func<T, TChild>> navigation) where TChild : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `navigation` | `System.Linq.Expressions.Expression<System.Func<T, TChild?>>` | A registered reference navigation read on the lambda's parameter, such as `o => o.Customer`. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<TChild>`
+A new description over the related entities.
+
+#### Type Parameters
+
+- `TChild` - The entity type the navigation leads to.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | The lambda is not a registered reference navigation of *T*, or the query already followed a navigation. |
+| `InvalidOperationException` | The query is already ordered or paged. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> SelectMany
+
+Continues the query at the related entities of a collection navigation. The filters of the related entity
+apply at the navigation's place, and its read authorization is part of the operation.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<TChild> SelectMany<TChild>(System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TChild>>> navigation) where TChild : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `navigation` | `System.Linq.Expressions.Expression<System.Func<T, System.Collections.Generic.IEnumerable<TChild>>>` | A registered collection navigation read on the lambda's parameter, such as `o => o.Lines`. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<TChild>`
+A new description over the related entities.
+
+#### Type Parameters
+
+- `TChild` - The entity type the navigation leads to.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | The lambda is not a registered collection navigation of *T*, or the query already followed a navigation. |
+| `InvalidOperationException` | The query is already ordered or paged. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Skip
+
+Skips a number of rows. The rows are ordered by the caller's ordering and then by the entity key, so pages are stable.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> Skip(int count)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `count` | `int` | The number of rows to skip. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+A new description.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentOutOfRangeException` | *count* is negative, or the skips of the query add up to more than [MaxValue](https://learn.microsoft.com/dotnet/api/system.int32.maxvalue). |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Take
+
+Takes at most a number of rows. The rows are ordered by the caller's ordering and then by the entity key, so
+pages are stable.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> Take(int count)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `count` | `int` | The largest number of rows to return. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+A new description.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentOutOfRangeException` | *count* is negative. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ThenBy
+
+Orders rows that are equal under the earlier ordering ascending by a further key.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> ThenBy<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> key)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `System.Linq.Expressions.Expression<System.Func<T, TKey>>` | The key. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+A new description.
+
+#### Type Parameters
+
+- `TKey` - The type of the key.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The query is not ordered yet, or is already paged. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ThenByDescending
+
+Orders rows that are equal under the earlier ordering descending by a further key.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> ThenByDescending<TKey>(System.Linq.Expressions.Expression<System.Func<T, TKey>> key)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `System.Linq.Expressions.Expression<System.Func<T, TKey>>` | The key. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+A new description.
+
+#### Type Parameters
+
+- `TKey` - The type of the key.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The query is not ordered yet, or is already paged. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToListAsync
+
+Runs the query as one operation and returns the rows. The entities are not tracked.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<System.Collections.Generic.IReadOnlyList<T>>> ToListAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<System.Collections.Generic.IReadOnlyList<T>>>`
+The rows, or the problem that stopped the operation, such as a denial or an entity type that is not exposed.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | A lambda contains an expression the API does not accept. |
+| `InvalidOperationException` | A required caller context class was not applied, a value passed with `With` has no caller context class, or
+the query picks rows (`FirstOrDefaultAsync`, `Skip`, `Take`) of an entity type without a primary key. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Where
+
+Restricts the query; repeated calls are combined with AND. Filters of every entity the predicate reaches
+through a navigation are placed inside it.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> Where(System.Linq.Expressions.Expression<System.Func<T, bool>> predicate)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `predicate` | `System.Linq.Expressions.Expression<System.Func<T, bool>>` | The predicate. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+A new description.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The query is already paged. |
+

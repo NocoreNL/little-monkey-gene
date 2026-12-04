@@ -1,0 +1,257 @@
+---
+title: ApiCaller
+description: "A caller of the in-process API: the user and the values passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with). It is immutable; [Api..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['ApiCaller', 'LittleMonkeyGene.ApiCaller<TContext>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.IApiCaller']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ApiCaller<TContext>
+```
+
+## Summary
+
+A caller of the in-process API: the user and the values passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with). It is immutable;
+[ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) returns a new caller. Every terminal call of an operation started from it runs in a new
+scope, which the caller context classes registered for these values fill.
+
+## Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> InsertAsync
+
+Inserts one item into the entity set of *T* as one operation, running the insert hooks of
+its entity type inside one transaction. The item must not carry related entities: set foreign keys instead.
+Owned entities are part of the item, and an empty collection is allowed.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T>> InsertAsync<T>(T item, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The item to insert. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T>>`
+The inserted item with its database-generated values; or the problem that stopped the insert, such as an
+entity type that is not exposed, an item carrying related entities, a denial or a rejection by a hook.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A required caller context class was not applied, or a value passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) has no
+caller context class; or the database context has pending changes, which the insert would save without hooks. |
+| `ArgumentException` | The item's runtime type, or a type between it and *T*, has an entity registration of its
+own, whose hooks an insert as *T* would skip. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Query
+
+Starts a query at the entity set of *T*. Nothing touches the database until a terminal call.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> Query<T>() where T : class
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+An empty query description.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> With
+
+Adds a value that caller context classes turn into scoped state, such as the current tenant. Only the value
+and its static type are recorded; the classes registered for *TValue* run when an
+operation runs, after those registered for the user, in the order of the chain.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiCaller<TContext> With<TValue>(TValue value) where TValue : notnull
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `value` | `TValue` | The value. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiCaller<TContext>`
+A new caller with the value added.
+
+#### Type Parameters
+
+- `TValue` - The static type of the value, which selects the caller context classes.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A value of the same static type was already added, or the value is a [ClaimsPrincipal](https://learn.microsoft.com/dotnet/api/system.security.claims.claimsprincipal), which is
+passed with [IApi`1.For](/api-reference/LittleMonkeyGene/IApi#for). |
+
+## Related APIs
+
+- LittleMonkeyGene.IApiCaller
+

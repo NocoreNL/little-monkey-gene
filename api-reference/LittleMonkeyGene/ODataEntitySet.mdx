@@ -1,0 +1,476 @@
+---
+title: ODataEntitySet
+description: "An entity set of entities of type *T*, with the typed access the OData adapter uses instead of reflection."
+icon: code-branch
+tag: "SEALED"
+keywords: ['ODataEntitySet', 'LittleMonkeyGene.ODataEntitySet<T>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.ODataEntitySet']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.OData.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.ODataEntitySet
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ODataEntitySet<T>
+```
+
+## Summary
+
+An entity set of entities of type *T*, with the typed access the OData adapter uses
+instead of reflection.
+
+## Type Parameters
+
+- `T` - The entity type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+Initializes a new instance of the `ODataEntitySet`1` class.
+
+#### Syntax
+
+```csharp
+public ODataEntitySet(string name, System.Func<T> create, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ODataProperty<T>> properties, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ODataNavigation<T>> navigations)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the entity set, as it appears in URLs. |
+| `create` | `System.Func<T>?` | Creates a new, empty entity, for inserts; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if the entity type has no constructor the
+generated code can call, which makes every insert into the set a `400 Bad Request`. |
+| `properties` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ODataProperty<T>>` | The descriptors of the entity's scalar and owned-reference properties. |
+| `navigations` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ODataNavigation<T>>` | The descriptors of the entity's navigations. |
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentException` | Two descriptors share a name. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+#### Syntax
+
+```csharp
+private protected ODataEntitySet(string name)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | - |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Gets the CLR type of the set's entities.
+
+#### Syntax
+
+```csharp
+public abstract System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Name <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Gets the name of the entity set, as it appears in URLs.
+
+#### Syntax
+
+```csharp
+public string Name { get; }
+```
+
+#### Property Value
+
+Type: `string`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AcceptAsync <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Calls the visitor with this set at its entity type.
+
+#### Syntax
+
+```csharp
+internal abstract System.Threading.Tasks.Task AcceptAsync(LittleMonkeyGene.IODataSetVisitor visitor)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `visitor` | `LittleMonkeyGene.IODataSetVisitor` | The visitor. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task`
+The visitor's task.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Access <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Reads a property, or follows a navigation, that has a descriptor, from an instance expression.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.Expression Access(System.Linq.Expressions.Expression instance, string member)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `instance` | `System.Linq.Expressions.Expression` | An expression of type [ODataEntitySet.ClrType](/api-reference/LittleMonkeyGene/ODataEntitySet#clrtype). |
+| `member` | `string` | The name of the property or navigation. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression?`
+The access, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if the member has no descriptor.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> All <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Tests whether every element of a collection navigation of an instance matches a predicate.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.Expression All(System.Linq.Expressions.Expression instance, string navigation, System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression> body)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `instance` | `System.Linq.Expressions.Expression` | An expression of type [ODataEntitySet.ClrType](/api-reference/LittleMonkeyGene/ODataEntitySet#clrtype). |
+| `navigation` | `string` | The name of the collection navigation. |
+| `body` | `System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression>` | Builds the predicate's body from its parameter, an element. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression`
+A [Boolean](https://learn.microsoft.com/dotnet/api/system.boolean) expression.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ODataTranslationException` | The navigation has no descriptor or leads to a single entity. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Any <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Tests whether a collection navigation of an instance has any element, or any element that matches a predicate.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.Expression Any(System.Linq.Expressions.Expression instance, string navigation, System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression> body)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `instance` | `System.Linq.Expressions.Expression` | An expression of type [ODataEntitySet.ClrType](/api-reference/LittleMonkeyGene/ODataEntitySet#clrtype). |
+| `navigation` | `string` | The name of the collection navigation. |
+| `body` | `System.Func<System.Linq.Expressions.ParameterExpression, System.Linq.Expressions.Expression>?` | Builds the predicate's body from its parameter, an element; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for none. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression`
+A [Boolean](https://learn.microsoft.com/dotnet/api/system.boolean) expression.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ODataTranslationException` | The navigation has no descriptor or leads to a single entity. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Literal <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Gives a value for a property as a parameter, converted to the property's type.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.Expression Literal(string property, object value)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `property` | `string` | The name of the property. |
+| `value` | `object?` | The value, as the OData parser gives it. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression`
+A member read on a captured closure, of the property's type.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ODataTranslationException` | The property has no descriptor, or the value does not fit it. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Order <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Adds an ordering on a property of this set's entity type to a query of *TRoot*.
+
+#### Syntax
+
+```csharp
+internal abstract LittleMonkeyGene.ApiQuery<TRoot> Order<TRoot>(LittleMonkeyGene.ApiQuery<TRoot> query, System.Linq.Expressions.LambdaExpression path, string property, bool descending, bool then) where TRoot : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `query` | `LittleMonkeyGene.ApiQuery<TRoot>` | The query. |
+| `path` | `System.Linq.Expressions.LambdaExpression` | Leads from *TRoot* to this set's entity type: the identity, or a single-valued navigation. |
+| `property` | `string` | The name of the property. |
+| `descending` | `bool` | Whether the ordering is descending. |
+| `then` | `bool` | Whether the ordering follows another one. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<TRoot>`
+The ordered query.
+
+#### Type Parameters
+
+- `TRoot` - The entity type of the query.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ODataTranslationException` | The property has no descriptor. |
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> TryGetNavigation <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Gives the shape of a navigation that has a descriptor.
+
+#### Syntax
+
+```csharp
+internal abstract bool TryGetNavigation(string name, out System.Type targetType, out bool isCollection)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The navigation name. |
+| `targetType` | `System.Type?` | The entity type it leads to, if the navigation has a descriptor. |
+| `isCollection` | `bool` | Whether it leads to a collection. |
+
+#### Returns
+
+Type: `bool`
+Whether the navigation has a descriptor.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> TryGetPropertyType <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.ODataEntitySet`</Note>
+
+Gives the value type of a property that has a descriptor.
+
+#### Syntax
+
+```csharp
+internal abstract bool TryGetPropertyType(string name, out System.Type valueType)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The property name. |
+| `valueType` | `System.Type?` | The value type, if the property has a descriptor. |
+
+#### Returns
+
+Type: `bool`
+Whether the property has a descriptor.
+

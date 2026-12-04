@@ -1,0 +1,50 @@
+---
+title: IAsyncFilter
+description: "A filter that must await something, such as a cache lookup, before it can build its predicate."
+icon: plug
+keywords: ['IAsyncFilter', 'LittleMonkeyGene.IAsyncFilter<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IAsyncFilter<T>
+```
+
+## Summary
+
+A filter that must await something, such as a cache lookup, before it can build its predicate.
+
+## Type Parameters
+
+- `T` - The entity type, or a base type or interface of the entities, the hook applies to.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> FilterAsync <Badge color="orange">Abstract</Badge>
+
+Builds the predicate for one occurrence of the entity in a request.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<System.Linq.Expressions.Expression<System.Func<T, bool>>> FilterAsync(LittleMonkeyGene.ReadContext context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `context` | `LittleMonkeyGene.ReadContext` | The occurrence being filtered. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<System.Linq.Expressions.Expression<System.Func<T, bool>>>`
+A predicate that is translated into the query.
+

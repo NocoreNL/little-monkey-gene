@@ -1,0 +1,113 @@
+---
+title: IEndpointRouteBuilder
+description: "Extension methods for IEndpointRouteBuilder from Microsoft.AspNetCore.Routing"
+icon: file-brackets-curly
+keywords: ['IEndpointRouteBuilder', 'Microsoft.AspNetCore.Routing.IEndpointRouteBuilder', 'Microsoft.AspNetCore.Routing', 'error']
+---
+
+## Definition
+
+**Assembly:** Microsoft.AspNetCore.Routing.dll
+
+**Namespace:** Microsoft.AspNetCore.Routing
+
+## Syntax
+
+```csharp
+Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
+```
+
+## Summary
+
+This type is defined in Microsoft.AspNetCore.Routing.
+
+## Remarks
+
+See [Microsoft documentation](https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.routing.iendpointroutebuilder) for more information about the rest of the API.
+
+## Methods
+
+### <Icon icon="puzzle-piece" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MapGraphQLApi <Badge color="green">Extension</Badge>
+
+<Note>Extension method from `LittleMonkeyGene.GraphQLApiEndpointRouteBuilderExtensions`</Note>
+
+Serves the GraphQL schema of *TContext* at *path*, with Hot Chocolate's
+Nitro tool off. Every HTTP request gets one caller, built when the request arrives from the request's user and
+the values *values* adds, and every operation of the request runs for it in the request's
+scope.
+
+#### Syntax
+
+```csharp
+public static HotChocolate.AspNetCore.Extensions.GraphQLEndpointConventionBuilder MapGraphQLApi<TContext>(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string path, System.Action<LittleMonkeyGene.GraphQLCallerValues<TContext>> values = null) where TContext : Microsoft.EntityFrameworkCore.DbContext
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `endpoints` | `Microsoft.AspNetCore.Routing.IEndpointRouteBuilder` | The endpoints of the application. |
+| `path` | `string` | The literal path, such as `graphql`. |
+| `values` | `System.Action<LittleMonkeyGene.GraphQLCallerValues<TContext>>?` | Adds, per request, the values for the caller context classes, such as the tenant; the user is always
+[User](https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.httpcontext.user). A [GraphQLBadRequestException](/api-reference/LittleMonkeyGene/GraphQLBadRequestException) it throws
+fails every field that needs the caller with `INVALID_ARGUMENT` and the exception's message; any other
+exception is logged and fails them with `INTERNAL`. A required class without a value fails every data
+field with `INTERNAL`. |
+
+#### Returns
+
+Type: `HotChocolate.AspNetCore.Extensions.GraphQLEndpointConventionBuilder`
+The endpoint's convention builder, so that the host can add authorization, rate limiting or CORS, or turn the
+Nitro tool on with `WithOptions`.
+
+#### Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | [GraphQLApiServiceCollectionExtensions.AddGraphQLApi](/api-reference/Microsoft/Extensions/DependencyInjection/IServiceCollection#addgraphqlapi) was not called, or the endpoint is
+already mapped. |
+
+### <Icon icon="puzzle-piece" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MapOData <Badge color="green">Extension</Badge>
+
+<Note>Extension method from `LittleMonkeyGene.ODataEndpointRouteBuilderExtensions`</Note>
+
+Serves *TContext* as an OData service at *prefix*: the service document,
+`$metadata`, and the entity sets, all through one catch-all route for `GET` and `POST`. Every
+operation runs in the request's scope as the request's user, with the values *values* adds.
+
+#### Syntax
+
+```csharp
+public static Microsoft.AspNetCore.Routing.RouteGroupBuilder MapOData<TContext>(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string prefix, System.Action<LittleMonkeyGene.ODataCallerValues<TContext>> values = null, System.Action<LittleMonkeyGene.ODataOptions> configure = null) where TContext : Microsoft.EntityFrameworkCore.DbContext
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `endpoints` | `Microsoft.AspNetCore.Routing.IEndpointRouteBuilder` | The endpoints of the application. |
+| `prefix` | `string` | The literal route prefix, such as `odata`. |
+| `values` | `System.Action<LittleMonkeyGene.ODataCallerValues<TContext>>?` | Adds, per request, the values for the caller context classes, such as the tenant; the user is always
+[User](https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.httpcontext.user). A required class without a value makes every data
+request fail with `500`. |
+| `configure` | `System.Action<LittleMonkeyGene.ODataOptions>?` | Changes the limits and defaults. |
+
+#### Returns
+
+Type: `Microsoft.AspNetCore.Routing.RouteGroupBuilder`
+The route group, so that the host can add authorization, rate limiting or CORS to the whole service.
+
+#### Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | [ODataServiceCollectionExtensions.AddOData](/api-reference/Microsoft/Extensions/DependencyInjection/IServiceCollection#addodata) was not called. |
+

@@ -1,0 +1,531 @@
+---
+title: GraphQLEntitySet
+description: "An entity set of entities of type *T*, with the typed access the GraphQL adapter uses instead of reflection."
+icon: code-branch
+tag: "SEALED"
+keywords: ['GraphQLEntitySet', 'LittleMonkeyGene.GraphQLEntitySet<T>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.GraphQLEntitySet']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.GraphQL.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.GraphQLEntitySet
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.GraphQLEntitySet<T>
+```
+
+## Summary
+
+An entity set of entities of type *T*, with the typed access the GraphQL adapter uses
+instead of reflection.
+
+## Type Parameters
+
+- `T` - The entity type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+Initializes a new instance of the `GraphQLEntitySet`1` class.
+
+#### Syntax
+
+```csharp
+public GraphQLEntitySet(string name, System.Linq.Expressions.Expression<System.Func<T>> create, System.Func<T> createInstance, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.GraphQLProperty<T>> properties, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.GraphQLNavigation<T>> navigations)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the entity set, from which the GraphQL list field is named. |
+| `create` | `System.Linq.Expressions.Expression<System.Func<T>>?` | The call of the parameterless constructor as an expression, `() => new T()`, from which projections
+build entities; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if the entity type has no constructor the generated code can call,
+which leaves the entity type out of the GraphQL schema with a warning, because it cannot be projected. |
+| `createInstance` | `System.Func<T>?` | Creates a new, empty entity, for inserts; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if the entity type has no constructor the
+generated code can call. |
+| `properties` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.GraphQLProperty<T>>` | The descriptors of the entity's scalar properties. |
+| `navigations` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.GraphQLNavigation<T>>` | The descriptors of the entity's navigations. |
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentException` | *create* does not call the parameterless constructor of *T*, or two
+descriptors share a name. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+#### Syntax
+
+```csharp
+private protected GraphQLEntitySet(string name)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | - |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CanCreateInstance <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Gets a value indicating whether the set has a factory of new, empty entities, which inserts need.
+
+#### Syntax
+
+```csharp
+internal abstract bool CanCreateInstance { get; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Gets the CLR type of the set's entities.
+
+#### Syntax
+
+```csharp
+public abstract System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CreateExpression <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Gets the call of the entity type's parameterless constructor, from which projections build entities; without
+it the entity type is left out of the GraphQL schema.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.NewExpression CreateExpression { get; }
+```
+
+#### Property Value
+
+Type: `System.Linq.Expressions.NewExpression?`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Name <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Gets the name of the entity set, from which the GraphQL list field is named.
+
+#### Syntax
+
+```csharp
+public string Name { get; }
+```
+
+#### Property Value
+
+Type: `string`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CountAsync <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Counts the entities of the set that match *predicate* as one operation of the caller.
+
+#### Syntax
+
+```csharp
+internal abstract System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<int>> CountAsync(LittleMonkeyGene.IApiCaller caller, System.Linq.Expressions.LambdaExpression predicate, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `caller` | `LittleMonkeyGene.IApiCaller` | The request's caller. |
+| `predicate` | `System.Linq.Expressions.LambdaExpression?` | The predicate from [GraphQLEntitySet.Where](/api-reference/LittleMonkeyGene/GraphQLEntitySet#where), or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for every entity. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Cancels the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<int>>`
+The number of entities, or the problem that stopped the operation.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CreateItem <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Creates a new entity of [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype) with the set's factory and writes the given values to it through
+their descriptors; every other property keeps the value the constructor gave it.
+
+#### Syntax
+
+```csharp
+internal abstract object CreateItem(System.Collections.Generic.IReadOnlyList<(LittleMonkeyGene.IGraphQLProperty Property, object Value)> values)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `values` | `System.Collections.Generic.IReadOnlyList<(LittleMonkeyGene.IGraphQLProperty Property, object? Value)>` | Insert input properties of [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype), from the schema model, with their values. |
+
+#### Returns
+
+Type: `object`
+The new entity.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The set has no factory of new entities. |
+| `GraphQLBadRequestException` | A value does not fit its property. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> FindAsync <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Reads the entity with a key as one operation of the caller: a `Where` with one equality per key property,
+each value a parameter, shaped by *selection*.
+
+#### Syntax
+
+```csharp
+internal abstract System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<object>> FindAsync(LittleMonkeyGene.IApiCaller caller, System.Collections.Generic.IReadOnlyList<(LittleMonkeyGene.IGraphQLProperty Property, object Value)> key, LittleMonkeyGene.EntitySelection selection, int? collectionLimit, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `caller` | `LittleMonkeyGene.IApiCaller` | The request's caller. |
+| `key` | `System.Collections.Generic.IReadOnlyList<(LittleMonkeyGene.IGraphQLProperty Property, object? Value)>` | The key properties, from the schema model, with their values as Hot Chocolate gives them. |
+| `selection` | `LittleMonkeyGene.EntitySelection` | What to load of the entity, of [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype), keys included. |
+| `collectionLimit` | `int?` | The most elements the database reads of every nested collection, per parent, in the order of the element's
+key; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) reads them all. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Cancels the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<object?>>`
+The entity, [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) when it is missing or hidden, or the problem that stopped the operation.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `GraphQLBadRequestException` | A value does not fit its key property. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> InsertAsync <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Inserts an entity from [GraphQLEntitySet.CreateItem](/api-reference/LittleMonkeyGene/GraphQLEntitySet#createitem) as one operation of the caller, so that the insert hooks, the
+item-only rule and the core's transaction apply.
+
+#### Syntax
+
+```csharp
+internal abstract System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<object>> InsertAsync(LittleMonkeyGene.IApiCaller caller, object item, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `caller` | `LittleMonkeyGene.IApiCaller` | The request's caller. |
+| `item` | `object` | The entity, of [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype). |
+| `cancellationToken` | `System.Threading.CancellationToken` | Cancels the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<object>>`
+The inserted entity with its database-generated values, or the problem that stopped the insert.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `DbUpdateException` | The database refused the insert. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ListAsync <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Reads a page of the set as one operation of the caller: at most *take* entities that match
+*predicate* and come after *after*, ordered by *columns* (Core
+appends the key), shaped by *selection*.
+
+#### Syntax
+
+```csharp
+internal abstract System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<System.Collections.Generic.IReadOnlyList<object>>> ListAsync(LittleMonkeyGene.IApiCaller caller, System.Linq.Expressions.LambdaExpression predicate, System.Collections.Generic.IReadOnlyList<(LittleMonkeyGene.IGraphQLProperty Property, bool Descending, bool Nullable)> columns, int ordered, System.Collections.Generic.IReadOnlyList<object> after, LittleMonkeyGene.EntitySelection selection, int take, int? collectionLimit, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `caller` | `LittleMonkeyGene.IApiCaller` | The request's caller. |
+| `predicate` | `System.Linq.Expressions.LambdaExpression?` | The predicate from [GraphQLEntitySet.Where](/api-reference/LittleMonkeyGene/GraphQLEntitySet#where), or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for every entity. |
+| `columns` | `System.Collections.Generic.IReadOnlyList<(LittleMonkeyGene.IGraphQLProperty Property, bool Descending, bool Nullable)>` | The ordering's columns, properties of [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype) from the schema model, ending with the key properties,
+each with its direction and whether the EF Core model allows it to be null (which orders it by its null rank first). |
+| `ordered` | `int` | How many of the first columns to order by; the rest are the key, which Core appends. |
+| `after` | `System.Collections.Generic.IReadOnlyList<object?>?` | The values of a cursor, one per column, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for the first page. |
+| `selection` | `LittleMonkeyGene.EntitySelection` | What to load of each entity, of [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype), keys and every column included. |
+| `take` | `int` | The largest number of entities to read. |
+| `collectionLimit` | `int?` | The most elements the database reads of every nested collection, per parent, in the order of the element's
+key; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) reads them all. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Cancels the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<System.Collections.Generic.IReadOnlyList<object>>>`
+The entities, or the problem that stopped the operation.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `GraphQLBadRequestException` | A cursor value does not fit its column. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> NavigationDescriptor <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Finds the descriptor of a navigation; the schema builder takes it into the schema model, through which
+everything else reaches it.
+
+#### Syntax
+
+```csharp
+internal abstract LittleMonkeyGene.IGraphQLNavigation NavigationDescriptor(string name)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The navigation name. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.IGraphQLNavigation?`
+The descriptor, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if the navigation has none.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> PropertyDescriptor <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Finds the descriptor of a property; the schema builder takes it into the schema model, through which everything
+else reaches it.
+
+#### Syntax
+
+```csharp
+internal abstract LittleMonkeyGene.IGraphQLProperty PropertyDescriptor(string name)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The property name. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.IGraphQLProperty?`
+The descriptor, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if the property has none.
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Where <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.GraphQLEntitySet`</Note>
+
+Translates a `where` argument over the set's entity type, with `WhereTranslator`.
+
+#### Syntax
+
+```csharp
+internal abstract System.Linq.Expressions.LambdaExpression Where(LittleMonkeyGene.GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, LittleMonkeyGene.GraphQLOptions options)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `entity` | `LittleMonkeyGene.GraphQLSchemaModel.Entity` | The entity type in the schema model, of [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype). |
+| `where` | `HotChocolate.Language.IValueNode` | The argument's value. |
+| `options` | `LittleMonkeyGene.GraphQLOptions` | The adapter's options, whose limits apply. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.LambdaExpression`
+The predicate, an `Expression<Func<T, bool>>` over [GraphQLEntitySet.ClrType](/api-reference/LittleMonkeyGene/GraphQLEntitySet#clrtype).
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `GraphQLBadRequestException` | The argument is refused. |
+

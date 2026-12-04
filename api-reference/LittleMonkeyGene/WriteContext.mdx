@@ -1,0 +1,297 @@
+---
+title: WriteContext
+description: "The context of a write to one entity."
+icon: code-branch
+tag: "SEALED"
+keywords: ['WriteContext', 'LittleMonkeyGene.WriteContext<T>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.HookContext']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.HookContext
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.WriteContext<T>
+```
+
+## Summary
+
+The context of a write to one entity.
+
+## Type Parameters
+
+- `T` - The entity type being written.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+#### Syntax
+
+```csharp
+public WriteContext()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.HookContext`</Note>
+
+#### Syntax
+
+```csharp
+protected HookContext()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CancellationToken <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.HookContext`</Note>
+
+Gets the token that signals cancellation of the request.
+
+#### Syntax
+
+```csharp
+public System.Threading.CancellationToken CancellationToken { get; init; }
+```
+
+#### Property Value
+
+Type: `System.Threading.CancellationToken`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> DbContext <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.HookContext`</Note>
+
+Gets the database context of the current operation. Hooks must use this instance rather than an injected one.
+
+#### Syntax
+
+```csharp
+public required Microsoft.EntityFrameworkCore.DbContext DbContext { get; init; }
+```
+
+#### Property Value
+
+Type: `Microsoft.EntityFrameworkCore.DbContext`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> EntityType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.HookContext`</Note>
+
+Gets the entity type the hook is being invoked for.
+
+#### Syntax
+
+```csharp
+public required System.Type EntityType { get; init; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Items <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.HookContext`</Note>
+
+Gets a bag in which hooks can share values for the duration of the operation.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.IDictionary<object, object> Items { get; init; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IDictionary<object, object?>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Operation
+
+Gets the write that is being performed.
+
+#### Syntax
+
+```csharp
+public required LittleMonkeyGene.Operation Operation { get; init; }
+```
+
+#### Property Value
+
+Type: `LittleMonkeyGene.Operation`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> User <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.HookContext`</Note>
+
+Gets the caller on whose behalf the operation runs.
+
+#### Syntax
+
+```csharp
+public required System.Security.Claims.ClaimsPrincipal User { get; init; }
+```
+
+#### Property Value
+
+Type: `System.Security.Claims.ClaimsPrincipal`
+
+## Methods
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Set <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.HookContext`</Note>
+
+Gets a set of the current operation's database context, for use in subqueries and further changes.
+
+#### Syntax
+
+```csharp
+public Microsoft.EntityFrameworkCore.DbSet<TEntity> Set<TEntity>() where TEntity : class
+```
+
+#### Returns
+
+Type: `Microsoft.EntityFrameworkCore.DbSet<TEntity>`
+The set for *TEntity*.
+
+#### Type Parameters
+
+- `TEntity` - The entity type of the set.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

@@ -1,0 +1,214 @@
+---
+title: GraphQLCallerValues
+description: "Collects, for one request, the values the caller context classes turn into scoped state, such as the current tenant. The host fills it in the `values` callba..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['GraphQLCallerValues', 'LittleMonkeyGene.GraphQLCallerValues<TContext>', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.GraphQL.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.GraphQLCallerValues<TContext>
+```
+
+## Summary
+
+Collects, for one request, the values the caller context classes turn into scoped state, such as the current
+tenant. The host fills it in the `values` callback of the GraphQL endpoint's mapping; the user is always
+[User](https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.httpcontext.user) and cannot be passed here. The GraphQL generator adds a typed `Add` per value
+type of the project's caller context classes; like `ApiCaller`1`, the type is generic in the
+context so that the overloads of two contexts do not collide.
+
+## Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Http
+
+Gets the request, from which the values are taken.
+
+#### Syntax
+
+```csharp
+public Microsoft.AspNetCore.Http.HttpContext Http { get; }
+```
+
+#### Property Value
+
+Type: `Microsoft.AspNetCore.Http.HttpContext`
+
+## Methods
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> With
+
+Adds a value for the caller context classes registered for *TValue*, with the same rules
+as [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with). Prefer the generated `Add` overloads, which accept
+only the value types the project's caller context classes take.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.GraphQLCallerValues<TContext> With<TValue>(TValue value) where TValue : notnull
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `value` | `TValue` | The value. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.GraphQLCallerValues<TContext>`
+This instance, for chaining.
+
+#### Type Parameters
+
+- `TValue` - The static type of the value, which selects the caller context classes.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A value of the same static type was already added, or the value is a [ClaimsPrincipal](https://learn.microsoft.com/dotnet/api/system.security.claims.claimsprincipal); the user
+is always the request's. |
+
