@@ -45,6 +45,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
         Model = model;
         Options = options;
         Logger = loggers.CreateLogger(LogCategory);
+        PipelineLogger = loggers.CreateLogger(Log.Category);
         _schema = new Lazy<Task<GraphQLSchemaModel>>(BuildSchemaAsync, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -67,6 +68,12 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// Gets the adapter's logger.
     /// </summary>
     internal ILogger Logger { get; }
+
+    /// <summary>
+    /// Gets the logger handed to the core pipeline, in the core's own category, so that a failure the pipeline logs
+    /// (a failing after-commit hook) is found in one category whichever entry point ran the operation.
+    /// </summary>
+    internal ILogger PipelineLogger { get; }
 
     /// <summary>
     /// Gets the callback that adds the caller values of a request; <see langword="null"/> for none.
@@ -114,8 +121,12 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
         }
     }
 
-    // The context the schema is built from comes from the same registration as the operations' contexts, so its
-    // provider is theirs.
+    // The hook table is checked against the context's model first, so that a navigation or entity the model lacks
+    // stops the host with every fault at once. The context the schema is built from comes from the same registration
+    // as the operations' contexts, so its provider is theirs.
     private GraphQLSchemaModel Build(TContext context)
-        => GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName);
+    {
+        ApiModelValidator.Validate(Model, context.Model);
+        return GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName, Model.CanNavigate);
+    }
 }

@@ -9,7 +9,6 @@ using PackageConsumer;
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Services.AddDbContext<ConsumerContext>(options => options.UseSqlite("DataSource=:memory:"));
-builder.Services.AddConsumerContextApi();
 builder.Services.AddConsumerContextOData();
 builder.Services.AddConsumerContextGraphQL();
 

@@ -101,14 +101,16 @@ internal static class Emitter
                 /// named directly, so nothing is discovered at run time.
                 /// </summary>
                 [global::System.CodeDom.Compiler.GeneratedCode("LittleMonkeyGene.Generators", "1.0")]
-                {{access}} static partial class {{context.Name}}Api
+                {{access}} static partial class {{SourceText.ApiClassName(context.Name)}}
                 {
                     /// <summary>
-                    /// Registers the hook classes of this project, the hook table and the pipeline.
+                    /// Registers the hook classes of this project, the hook table and the in-process API. The OData and GraphQL
+                    /// adapters check the hook table against the real model when the host starts; a host that uses only the
+                    /// in-process API calls <c>Validate{{context.Name}}Api</c> at startup itself.
                     /// </summary>
                     /// <param name="services">The service collection to add to.</param>
                     /// <returns>The same service collection.</returns>
-                    public static {{Services}} Add{{context.Name}}Api(this {{Services}} services)
+                    public static {{Services}} {{SourceText.ApiMethodName(context.Name)}}(this {{Services}} services)
                     {
 
             """.Replace("\r\n", "\n"));
@@ -118,15 +120,15 @@ internal static class Emitter
         }
 
         source.Append($$"""
-                        {{TryAdd}}.TryAddSingleton<{{Core}}.ApiModel>(services, static _ => BuildModel());
-                        {{TryAdd}}.TryAddSingleton<{{Core}}.ApiPipeline>(services);
+                        {{Core}}.ApiModelServiceCollectionExtensions.AddApiModel<{{context.Type}}>(services, static () => BuildModel());
                         {{Core}}.InProcessApiServiceCollectionExtensions.AddInProcessApi<{{context.Type}}>(services);
                         return services;
                     }
 
                     /// <summary>
                     /// Checks the generated hook table against the real model of the context and fails with every fault at once.
-                    /// Call it at startup.
+                    /// The OData and GraphQL adapters run this check when the host starts. A host that uses only the in-process
+                    /// API calls it at startup itself.
                     /// </summary>
                     /// <param name="services">The application's service provider.</param>
                     public static void Validate{{context.Name}}Api(this global::System.IServiceProvider services)
@@ -179,6 +181,9 @@ internal static class Emitter
                 return $".BaseFilter<{implementation.Argument}, {hook.Type}>()";
             case HookKind.AsyncFilter when entity.BaseTypes.Contains(implementation.Argument):
                 return $".BaseAsyncFilter<{implementation.Argument}, {hook.Type}>()";
+
+            // A filter on a type derived from an entity is wired; HookClassAnalyzer.AnalyzeEntities
+            // accepts the same hooks for LMG001, so change the two rule sets together.
             case HookKind.Filter when implementation.ArgumentBaseClasses.Contains(entity.Type):
                 return $".DerivedFilter<{implementation.Argument}, {hook.Type}>()";
             case HookKind.AsyncFilter when implementation.ArgumentBaseClasses.Contains(entity.Type):

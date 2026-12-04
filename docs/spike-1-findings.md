@@ -105,6 +105,8 @@ These come out of running operations in the request's scope (the internal curren
 
 From the spec's non-goals: `PATCH`, `PUT`, `DELETE`; `$expand`; `$batch`, `$compute`, `$search`, `$apply`, ETags, functions and actions, deep insert, delta, key-as-segment URLs, property and `$value` segments; a home-grown EDM-to-OpenAPI converter; making EF run per-request queries under Native AOT; GraphQL; `IConfigureApi` exposure rules; retiring `ApiPipeline.ReadAsync`. CSDL JSON was not added (`$metadata` is XML and ignores `Accept` / `$format`).
 
+`ApiPipeline` was removed on 2026-12-04; the typed route is the only one.
+
 Found during the build:
 
 - **OpenAPI** when a `Microsoft.OpenApi.OData` release supports Edm 9 (pin `Microsoft.OpenApi` past 3.5.1, NU1903).

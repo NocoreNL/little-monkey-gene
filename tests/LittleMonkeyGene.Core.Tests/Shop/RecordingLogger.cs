@@ -5,7 +5,7 @@ namespace LittleMonkeyGene.Core.Tests.Shop;
 /// <summary>
 /// A logger that keeps what was written to it.
 /// </summary>
-public sealed class RecordingLogger<T> : ILogger<T>
+public sealed class RecordingLogger : ILogger
 {
     public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
 

@@ -52,6 +52,28 @@ public sealed class ApiModel
         => _navigations.GetValueOrDefault((parentType, name));
 
     /// <summary>
+    /// Tells whether the API can follow a navigation: it is registered on the parent type or one of its base types
+    /// (where a query looks it up), with the same target type and the same kind.
+    /// </summary>
+    /// <param name="parentType">The entity type the navigation is declared on.</param>
+    /// <param name="name">The name of the navigation.</param>
+    /// <param name="targetType">The entity type the navigation leads to.</param>
+    /// <param name="isCollection">Whether the navigation is a collection.</param>
+    /// <returns><see langword="true"/> when a registration matches; otherwise <see langword="false"/>.</returns>
+    internal bool CanNavigate(Type parentType, string name, Type targetType, bool isCollection)
+    {
+        for (var type = parentType; type is not null; type = type.BaseType)
+        {
+            if (FindNavigation(type, name) is { } binding)
+            {
+                return binding.ChildType == targetType && binding.IsCollection == isCollection;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Refuses an item to be inserted as <paramref name="declared"/> when its runtime type, or a type between the two,
     /// has an entity registration of its own: the insert would run only the hooks of <paramref name="declared"/>.
     /// The hooks of a type are chosen by its static type, and the runtime type cannot be turned into one without

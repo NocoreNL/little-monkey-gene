@@ -9,7 +9,7 @@ namespace LittleMonkeyGene;
 /// <param name="Services">The service provider of the current request, from which hooks are resolved.</param>
 /// <param name="DbContext">The database context of this operation.</param>
 /// <param name="User">The caller.</param>
-public sealed record OperationScope(IServiceProvider Services, DbContext DbContext, ClaimsPrincipal User)
+internal sealed record OperationScope(IServiceProvider Services, DbContext DbContext, ClaimsPrincipal User)
 {
     /// <summary>
     /// Gets the bag every hook of this operation shares through <see cref="HookContext.Items"/>.

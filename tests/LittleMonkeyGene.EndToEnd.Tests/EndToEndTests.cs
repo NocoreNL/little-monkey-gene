@@ -45,22 +45,22 @@ public sealed class EndToEndTests : IDisposable
 
     [Fact]
     public async Task Root_read_applies_tenant_and_active()
-        => (await Names(new ReadRequest("Products"))).Should().Equal(["Hammer"]);
+        => (await Names(caller => caller.Query<Product>())).Should().Equal(["Hammer"]);
 
     [Fact]
     public async Task Navigation_read_applies_tenant_only()
-        => (await Names(new ReadRequest("Categories", "Products"))).Should().Equal(["Hammer", "Saw"]);
+        => (await Names(caller => caller.Query<Category>().SelectMany(c => c.Products))).Should().Equal(["Hammer", "Saw"]);
 
     [Fact]
     public async Task Reference_navigation_is_generated()
-        => (await Names(new ReadRequest("Products", "Category"))).Should().Equal(["Tools"]);
+        => (await Names(caller => caller.Query<Product>().Select(p => p.Category))).Should().Equal(["Tools"]);
 
     [Fact]
     public async Task Insert_runs_generated_hooks()
     {
         var result = await Insert(new Product { Name = "  Nail ", Price = 1, TenantId = 1, CategoryId = 1 });
         result.Problem.Should().BeNull();
-        (await Names(new ReadRequest("Products"))).Should().Contain("Nail");
+        (await Names(caller => caller.Query<Product>())).Should().Contain("Nail");
     }
 
     [Fact]
@@ -68,29 +68,19 @@ public sealed class EndToEndTests : IDisposable
     {
         var result = await Insert(new Product { Name = "Nail", Price = -1, TenantId = 1, CategoryId = 1 });
         result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
-        (await Names(new ReadRequest("Products"))).Should().NotContain("Nail");
+        (await Names(caller => caller.Query<Product>())).Should().NotContain("Nail");
     }
 
-    private static OperationScope Operation(IServiceProvider services)
+    private async Task<string[]> Names<T>(Func<ApiCaller<ShopContext>, ApiQuery<T>> query)
+        where T : class
     {
-        // These tests drive the pipeline directly, so they fill the scoped tenant the way TenantContext would.
-        services.GetRequiredService<CurrentTenant>().Id = 1;
-        return new(services, services.GetRequiredService<ShopContext>(), new ClaimsPrincipal());
-    }
-
-    private async Task<string[]> Names(ReadRequest request)
-    {
-        await using var scope = _provider.CreateAsyncScope();
-        var result = await scope.ServiceProvider.GetRequiredService<ApiPipeline>()
-            .ReadAsync(request, Operation(scope.ServiceProvider), TestContext.Current.CancellationToken);
+        var caller = _provider.GetRequiredService<IApi<ShopContext>>().For(new ClaimsPrincipal()).For(new Tenant(1));
+        var result = await query(caller).ToListAsync(TestContext.Current.CancellationToken);
         result.Problem.Should().BeNull();
-        return [.. result.Items.Select(i => i is Product p ? p.Name : ((Category)i).Name).Order()];
+        return [.. result.Value.Select(i => i is Product p ? p.Name : ((Category)(object)i).Name).Order()];
     }
 
-    private async Task<WriteResult> Insert(Product product)
-    {
-        await using var scope = _provider.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<ApiPipeline>()
-            .InsertAsync("Products", product, Operation(scope.ServiceProvider), TestContext.Current.CancellationToken);
-    }
+    private Task<ApiResult<Product>> Insert(Product product)
+        => _provider.GetRequiredService<IApi<ShopContext>>().For(new ClaimsPrincipal()).For(new Tenant(1))
+            .InsertAsync(product, TestContext.Current.CancellationToken);
 }

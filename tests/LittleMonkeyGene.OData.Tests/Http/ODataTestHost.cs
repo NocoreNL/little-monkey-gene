@@ -45,6 +45,15 @@ public sealed class FailingProductFilter : IFilter<Product>
         => throw new InvalidOperationException("The read failed.");
 }
 
+/// <summary>
+/// Fails after every committed insert of a product, standing in for a side effect (a message, a mail) that fails.
+/// </summary>
+public sealed class ThrowingAfterCommit : IAfterInsertCommitted<Product>
+{
+    public ValueTask AfterInsertCommitted(Product item, WriteContext<Product> context)
+        => throw new InvalidOperationException("The side effect failed.");
+}
+
 public sealed class SeenUser
 {
     public ClaimsPrincipal? User { get; set; }
@@ -123,6 +132,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         builder.Services.AddScoped<UserContext>();
         builder.Services.AddScoped<HiddenCategoryFilter>();
         builder.Services.AddScoped<FailingProductFilter>();
+        builder.Services.AddScoped<ThrowingAfterCommit>();
         builder.Services.AddOData<ShopContext>(() => sets ?? ShopOData.Sets);
         if (requireAuthorization)
         {

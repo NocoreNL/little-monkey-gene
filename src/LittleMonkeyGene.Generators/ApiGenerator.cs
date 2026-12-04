@@ -41,15 +41,13 @@ public sealed class ApiGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(
             contexts.Combine(hooks).Combine(callerContexts),
             static (output, input) => output.AddSource(
-                $"{(input.Left.Left.Namespace is null ? string.Empty : input.Left.Left.Namespace + ".")}{input.Left.Left.Name}Api.g.cs",
+                $"{(input.Left.Left.Namespace is null ? string.Empty : input.Left.Left.Namespace + ".")}{SourceText.ApiClassName(input.Left.Left.Name)}.g.cs",
                 Emitter.Emit(input.Left.Left, input.Left.Right, input.Right)));
     }
 
     private static ContextModel? ReadContext(INamedTypeSymbol context)
     {
-        // Generated code cannot name an open generic context (LMG011), nor one that is private, protected or
-        // file-local, itself or a type it is nested in (LMG019); the analyzer reports both.
-        if (context.IsOpenGeneric() || !context.IsAccessibleFromAssembly())
+        if (!ModelReader.GetsGeneratedCode(context))
         {
             return null;
         }

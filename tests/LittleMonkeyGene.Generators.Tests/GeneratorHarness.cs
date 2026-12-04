@@ -166,7 +166,7 @@ internal static class GeneratorHarness
         }
 
         var parseOptions = diagnoseDocumentation ? new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose) : null;
-        return Run([new GraphQL.Generators.GraphQLGenerator()], parseOptions, compilation);
+        return Run([new GraphQL.Generators.GraphQLGenerator()], parseOptions, WithApiGenerated(compilation, parseOptions));
     }
 
     /// <summary>
@@ -218,6 +218,7 @@ internal static class GeneratorHarness
     internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
     {
         // The output compilation holds the generated trees too; the edit applies to the input trees only.
+        // After WithApiGenerated the Core generator's output is an input tree and is not regenerated on the edit, so a rerun test must not change what the Core generator emits.
         var inputs = first.Output.SyntaxTrees.Take(first.Output.SyntaxTrees.Count() - first.Generated.Count).ToArray();
         var old = inputs[tree];
         var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
@@ -252,7 +253,20 @@ internal static class GeneratorHarness
             compilation = compilation.AddReferences(MetadataReference.CreateFromFile(ODataAssembly));
         }
 
-        return Run([new OData.Generators.ODataGenerator()], parseOptions, compilation);
+        return Run([new OData.Generators.ODataGenerator()], parseOptions, WithApiGenerated(compilation, parseOptions));
+    }
+
+    /// <summary>
+    /// Adds the Core generator's output to a compilation. An adapter package brings the Core package, whose generator
+    /// runs beside the adapter's and writes the <c>Add{Context}Api</c> that the adapter's generated code calls. It runs
+    /// first, in a driver of its own, so that the adapter's run (its driver, <see cref="GeneratorRun.Generated"/>) holds
+    /// only the adapter's output while the compilation it reports problems for holds both.
+    /// </summary>
+    private static CSharpCompilation WithApiGenerated(CSharpCompilation compilation, CSharpParseOptions? parseOptions)
+    {
+        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()], parseOptions: parseOptions)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _, TestContext.Current.CancellationToken);
+        return (CSharpCompilation)output;
     }
 
     private static GeneratorRun Run(CSharpParseOptions? parseOptions, string[] sources)

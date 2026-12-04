@@ -30,16 +30,14 @@ internal static class InsertResolver
     /// refused without the database is refused before the insert, so that nothing is written: the input's values, and
     /// the depth of what the payload's entity field selects.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The entity type to insert, which <see cref="GraphQLSchemaModel.Entity.CanInsert"/>.</param>
     /// <param name="logger">Receives the server faults.</param>
     /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate Insert<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+    internal static FieldResolverDelegate Insert(
         GraphQLSchemaModel schema,
         GraphQLSchemaModel.Entity entity,
         ILogger logger)
-        where TContext : DbContext
         => context => ReadResolvers.ResolveAsync(context, logger, async state =>
         {
             state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
@@ -56,7 +54,7 @@ internal static class InsertResolver
             }
 
             var item = entity.Set.CreateItem(Values(entity, context.ArgumentLiteral<IValueNode>(Input)));
-            var caller = state.CallerFor<TContext>(context.Path);
+            var caller = state.Caller(context.Path);
             var result = await OperationGate.RunAsync(
                 state,
                 () => entity.Set.InsertAsync(caller, item, context.RequestAborted),

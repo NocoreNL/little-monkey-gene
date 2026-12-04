@@ -36,6 +36,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
         _sets = sets;
         Model = model;
         Logger = loggers.CreateLogger(LogCategory);
+        PipelineLogger = loggers.CreateLogger(Log.Category);
         _schema = new Lazy<Task<ODataSchema>>(BuildSchemaAsync, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -48,6 +49,12 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     /// Gets the adapter's logger.
     /// </summary>
     internal ILogger Logger { get; }
+
+    /// <summary>
+    /// Gets the logger handed to the core pipeline, in the core's own category, so that a failure the pipeline logs
+    /// (a failing after-commit hook) is found in one category whichever entry point ran the operation.
+    /// </summary>
+    internal ILogger PipelineLogger { get; }
 
     /// <summary>
     /// Gives the schema, building it on the first call, which is the host's start; requests get the built schema.
@@ -74,20 +81,11 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
         }
     }
 
+    // The hook table is checked against the context's model first, so that a navigation or entity the model lacks
+    // stops the host with every fault at once.
     private ODataSchema Build(TContext context)
-        => EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, CanNavigate);
-
-    private bool CanNavigate(Type parentType, string name, Type targetType, bool isCollection)
     {
-        // Looked up as ApiQuery looks it up: on the parent type or a base type.
-        for (var type = parentType; type is not null; type = type.BaseType)
-        {
-            if (Model.FindNavigation(type, name) is { } binding)
-            {
-                return binding.ChildType == targetType && binding.IsCollection == isCollection;
-            }
-        }
-
-        return false;
+        ApiModelValidator.Validate(Model, context.Model);
+        return EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, Model.CanNavigate);
     }
 }

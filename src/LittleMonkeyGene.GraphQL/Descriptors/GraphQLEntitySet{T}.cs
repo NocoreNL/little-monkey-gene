@@ -176,7 +176,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
         var predicate = Expression.Lambda<Func<T, bool>>(
             body ?? throw new ArgumentException("The key has no properties.", nameof(key)),
             entity);
-        var result = await new ApiQuery<T>(caller, new QuerySource<T>.Root())
+        var result = await caller.Query<T>()
             .Where(predicate)
             .Project(selection, collectionLimit)
             .FirstOrDefaultAsync(cancellationToken)
@@ -199,10 +199,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
-    internal override async Task<ApiResult<object>> InsertAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ApiCaller<TContext> caller,
-        object item,
-        CancellationToken cancellationToken)
+    internal override async Task<ApiResult<object>> InsertAsync(IApiCaller caller, object item, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         var result = await caller.InsertAsync(
@@ -213,7 +210,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
 
     private static ApiQuery<T> Filtered(IApiCaller caller, LambdaExpression? predicate)
     {
-        var query = new ApiQuery<T>(caller, new QuerySource<T>.Root());
+        var query = caller.Query<T>();
         return predicate is null
             ? query
             : query.Where(predicate as Expression<Func<T, bool>>

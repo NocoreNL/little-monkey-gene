@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -23,16 +24,19 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     private readonly IServiceScopeFactory? _scopes;
     private readonly IServiceProvider? _requestServices;
     private readonly ApiModel _model;
+    private readonly ILogger? _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OperationRunner{TContext}"/> class that creates a new scope for each operation.
     /// </summary>
     /// <param name="scopes">Creates the scope of each operation; from the root provider, so no scoped service is inherited.</param>
     /// <param name="model">The hook table.</param>
-    internal OperationRunner(IServiceScopeFactory scopes, ApiModel model)
+    /// <param name="logger">Receives failures that must not change a result, such as a failing after-commit hook. Optional.</param>
+    internal OperationRunner(IServiceScopeFactory scopes, ApiModel model, ILogger? logger)
     {
         _scopes = scopes;
         _model = model;
+        _logger = logger;
     }
 
     /// <summary>
@@ -40,16 +44,23 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     /// </summary>
     /// <param name="requestServices">The request's service provider; the runner never disposes its scope.</param>
     /// <param name="model">The hook table.</param>
-    internal OperationRunner(IServiceProvider requestServices, ApiModel model)
+    /// <param name="logger">Receives failures that must not change a result, such as a failing after-commit hook. Optional.</param>
+    internal OperationRunner(IServiceProvider requestServices, ApiModel model, ILogger? logger)
     {
         _requestServices = requestServices;
         _model = model;
+        _logger = logger;
     }
 
     /// <summary>
     /// Gets the hook table.
     /// </summary>
     internal ApiModel Model => _model;
+
+    /// <summary>
+    /// Gets the logger that receives failures which must not change a result, or <see langword="null"/>.
+    /// </summary>
+    internal ILogger? Logger => _logger;
 
     /// <summary>
     /// Runs one operation.

@@ -30,17 +30,17 @@ public sealed class DerivedFilterTests : IDisposable
 
     [Fact]
     public async Task Derived_filter_applies_through_base_set()
-        => (await Names(new ReadRequest("Animals"))).Should().Equal(["Fido", "Tom"]);
+        => (await Names(caller => caller.Query<Animal>())).Should().Equal(["Fido", "Tom"]);
 
     [Fact]
     public async Task Derived_filter_applies_through_base_typed_navigation()
-        => (await Names(new ReadRequest("Owners", "Pets"))).Should().Equal(["Fido", "Tom"]);
+        => (await Names(caller => caller.Query<Owner>().SelectMany(o => o.Pets))).Should().Equal(["Fido", "Tom"]);
 
     [Fact]
     public async Task Derived_async_filter_applies_through_base_set()
-        => (await Names(new ReadRequest("Animals"), async: true)).Should().Equal(["Fido", "Tom"]);
+        => (await Names(caller => caller.Query<Animal>(), async: true)).Should().Equal(["Fido", "Tom"]);
 
-    private async Task<string[]> Names(ReadRequest request, bool async = false)
+    private async Task<string[]> Names(Func<ApiCaller<ZooContext>, ApiQuery<Animal>> query, bool async = false)
     {
         var model = new ApiModelBuilder()
             .Entity<Owner>("Owners", _ => { })
@@ -50,15 +50,14 @@ public sealed class DerivedFilterTests : IDisposable
         var services = new ServiceCollection();
         services.AddScoped<SafeDogs>();
         services.AddScoped<SafeDogsAsync>();
+        services.AddScoped(_ => NewContext());
+        services.AddSingleton(model);
+        services.AddInProcessApi<ZooContext>();
         await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        await using var context = NewContext();
-        var result = await new ApiPipeline(model).ReadAsync(
-            request,
-            new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal()),
-            TestContext.Current.CancellationToken);
+        var result = await query(provider.GetRequiredService<IApi<ZooContext>>().For(new ClaimsPrincipal()))
+            .ToListAsync(TestContext.Current.CancellationToken);
         result.Problem.Should().BeNull();
-        return [.. result.Items.Cast<Animal>().Select(a => a.Name).Order()];
+        return [.. result.Value.Select(a => a.Name).Order()];
     }
 
     private ZooContext NewContext()

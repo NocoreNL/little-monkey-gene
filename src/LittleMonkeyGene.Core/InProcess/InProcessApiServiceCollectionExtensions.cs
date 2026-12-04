@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -12,8 +13,9 @@ public static class InProcessApiServiceCollectionExtensions
 {
     /// <summary>
     /// Registers <see cref="IApi{TContext}"/> as a singleton. The <see cref="ApiModel"/>, the database context (or a
-    /// factory for it), the hooks and the caller context classes are registered by the application. The in-process API
-    /// does not use <see cref="ApiPipeline"/>; the adapters' registration adds that.
+    /// factory for it), the hooks and the caller context classes are registered by the application. When an
+    /// <see cref="ILoggerFactory"/> is registered, failures that must not change a result, such as a failing
+    /// after-commit hook, are logged in the <c>LittleMonkeyGene</c> category.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
@@ -24,7 +26,8 @@ public static class InProcessApiServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<IApi<TContext>>(sp => new Api<TContext>(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            sp.GetRequiredService<ApiModel>()));
+            sp.GetRequiredService<ApiModel>(),
+            sp.GetService<ILoggerFactory>()));
         return services;
     }
 }

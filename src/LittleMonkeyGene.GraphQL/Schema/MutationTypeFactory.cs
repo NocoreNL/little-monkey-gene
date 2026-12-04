@@ -30,14 +30,12 @@ internal static class MutationTypeFactory
     /// <summary>
     /// Creates the types.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="schema">The schema model.</param>
     /// <param name="logger">Receives the server faults of the resolvers.</param>
     /// <returns>The types; none when no entity type can be inserted.</returns>
-    internal static IReadOnlyList<ITypeSystemMember> Create<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+    internal static IReadOnlyList<ITypeSystemMember> Create(
         GraphQLSchemaModel schema,
         ILogger logger)
-        where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(logger);
@@ -51,7 +49,7 @@ internal static class MutationTypeFactory
                 entity.InsertField,
                 $"Inserts a {entity.TypeName} through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new {entity.TypeName} back is an error on its {entity.LookupField} field alone.",
                 TypeReference.Parse(entity.InsertPayloadTypeName),
-                resolver: InsertResolver.Insert<TContext>(schema, entity, logger));
+                resolver: InsertResolver.Insert(schema, entity, logger));
             field.Arguments.Add(new ArgumentConfiguration(
                 InsertResolver.Input,
                 $"The values of the new {entity.TypeName}.",

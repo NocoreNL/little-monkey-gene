@@ -2,6 +2,7 @@ using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
@@ -273,6 +274,23 @@ public abstract class InsertTests : HostScenarios
     }
 
     [Fact]
+    public async Task After_commit_hook_that_throws_is_logged_once_and_the_mutation_still_succeeds()
+    {
+        await using var host = await StartHostAsync(
+            products: p => p.AfterInsertCommitted<ThrowingAfterCommit>(),
+            services: s => s.AddScoped<ThrowingAfterCommit>());
+
+        var response = await host.Client().QueryAsync(CreateHammer2, cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        var id = response.Data.GetProperty("createProduct").GetProperty("id").GetInt32();
+        (await FindProductAsync(host, id))!.Name.Should().Be("Hammer 2");
+        host.Logs.Entries.Where(r => r.Level == LogLevel.Error && r.Message.Contains("After-commit hook ThrowingAfterCommit failed", StringComparison.Ordinal))
+            .Should().ContainSingle()
+            .Which.Category.Should().Be("LittleMonkeyGene");
+    }
+
+    [Fact]
     public async Task Payload_selection_too_deep_is_refused_before_inserting()
     {
         await using var host = await StartHostAsync(options: o => o.MaxSelectionDepth = 1);
@@ -408,6 +426,15 @@ public abstract class InsertTests : HostScenarios
                     "The product is not valid.",
                     new Dictionary<string, string[]> { ["Name"] = ["Too short.", "Not a word."] }))
                 : HookResult.Continue;
+    }
+
+    /// <summary>
+    /// Fails after every committed insert of a product, standing in for a side effect (a message, a mail) that fails.
+    /// </summary>
+    public sealed class ThrowingAfterCommit : IAfterInsertCommitted<Product>
+    {
+        public ValueTask AfterInsertCommitted(Product item, WriteContext<Product> context)
+            => throw new InvalidOperationException("The side effect failed.");
     }
 
     /// <summary>

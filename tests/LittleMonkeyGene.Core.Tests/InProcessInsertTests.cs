@@ -2,6 +2,7 @@ using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.Core.Tests;
 
@@ -123,7 +124,7 @@ public sealed class InProcessInsertTests : IDisposable
     }
 
     [Fact]
-    public async Task Owned_value_carrying_an_entity_is_rejected_by_the_pipeline()
+    public async Task Owned_value_carrying_an_entity_is_rejected_by_the_insert()
     {
         await using var provider = new ServiceCollection().AddScoped<CurrentTenant>().AddScoped<TenantFilter>().BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -131,7 +132,7 @@ public sealed class InProcessInsertTests : IDisposable
         var operation = new OperationScope(scope.ServiceProvider, context, User);
         var item = new Customer { Name = "Dan", TenantId = 1, Contact = new ContactInfo { Phone = "555", Mailing = new Address { City = "Utrecht", TenantId = 1 } } };
 
-        var result = await new ApiPipeline(SalesModel.Build()).InsertAsync("Customers", item, operation, Ct);
+        var result = await SalesModel.Build().FindEntity(typeof(Customer))!.InsertAsync(item, operation, null, Ct);
 
         result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
         result.Problem.Message.Should().EndWith("(navigation 'Contact.Mailing').");
@@ -171,7 +172,7 @@ public sealed class InProcessInsertTests : IDisposable
     {
         // PriorityOrder has an entity registration, and so hooks, of its own; inserting it as an Order would skip them.
         var model = SalesModel.Build(extra: b => b.Entity<PriorityOrder>("PriorityOrders", _ => { }));
-        var runner = new OperationRunner<SalesContext>(_provider.GetRequiredService<IServiceScopeFactory>(), model);
+        var runner = new OperationRunner<SalesContext>(_provider.GetRequiredService<IServiceScopeFactory>(), model, null);
         var caller = new ApiCaller<SalesContext>(runner, User, [(typeof(Tenant), new Tenant(1))]);
 
         var insert = () => caller.InsertAsync<Order>(new PriorityOrder { CustomerId = 1 }, Ct);
@@ -181,15 +182,41 @@ public sealed class InProcessInsertTests : IDisposable
     }
 
     [Fact]
-    public async Task Pipeline_refuses_an_item_of_a_separately_registered_derived_type()
+    public async Task Request_scope_caller_refuses_an_item_of_a_separately_registered_derived_type()
     {
         var model = SalesModel.Build(extra: b => b.Entity<PriorityOrder>("PriorityOrders", _ => { }));
         await using var scope = _provider.CreateAsyncScope();
-        var operation = new OperationScope(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<SalesContext>(), User);
+        var caller = RequestCallers.Create<SalesContext>(scope.ServiceProvider, model, User, [(typeof(Tenant), new Tenant(1))], null);
 
-        var insert = () => new ApiPipeline(model).InsertAsync("Orders", new PriorityOrder { CustomerId = 1 }, operation, Ct);
+        var insert = () => caller.InsertAsync<Order>(new PriorityOrder { CustomerId = 1 }, Ct);
 
         await insert.Should().ThrowAsync<ArgumentException>().WithParameterName("item");
+    }
+
+    [Fact]
+    public async Task After_commit_hook_that_throws_is_logged_in_the_core_category()
+    {
+        var logs = new RecordingLoggerProvider();
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.AddProvider(logs));
+        services.AddDbContext<SalesContext>(o => o.UseSqlite(Db.ConnectionString));
+        services.AddScoped<CurrentTenant>();
+        services.AddScoped<TenantFilter>();
+        services.AddScoped<TenantContext>();
+        services.AddScoped<ThrowingAfterCommit>();
+        services.AddSingleton(SalesModel.Build(
+            extra: b => b.CallerContext<Tenant, TenantContext>(),
+            orderLine: l => l.AfterInsertCommitted<ThrowingAfterCommit>()));
+        services.AddInProcessApi<SalesContext>();
+        await using var provider = services.BuildServiceProvider();
+
+        var result = await provider.GetRequiredService<IApi<SalesContext>>().For(User).With(new Tenant(1))
+            .InsertAsync(new OrderLine { OrderId = 1, ProductName = "Nail", Quantity = 3, TenantId = 1 }, Ct);
+
+        result.IsSuccess.Should().BeTrue();
+        var error = logs.Entries.Where(e => e.Level == LogLevel.Error).Should().ContainSingle().Which;
+        error.Category.Should().Be("LittleMonkeyGene");
+        error.Message.Should().Contain("After-commit hook ThrowingAfterCommit failed");
     }
 
     public void Dispose()
@@ -208,4 +235,55 @@ public sealed class InProcessInsertTests : IDisposable
     private IApi<SalesContext> Api() => _provider.GetRequiredService<IApi<SalesContext>>();
 
     private ApiCaller<SalesContext> Caller(int tenant) => Api().For(User).With(new Tenant(tenant));
+
+    /// <summary>
+    /// Fails after every committed insert of an order line, standing in for a side effect that fails.
+    /// </summary>
+    private sealed class ThrowingAfterCommit : IAfterInsertCommitted<OrderLine>
+    {
+        public ValueTask AfterInsertCommitted(OrderLine item, WriteContext<OrderLine> context)
+            => throw new InvalidOperationException("The side effect failed.");
+    }
+
+    /// <summary>
+    /// Keeps what every logger it creates was given, with the logger's category.
+    /// </summary>
+    private sealed class RecordingLoggerProvider : ILoggerProvider
+    {
+        private readonly List<(string Category, LogLevel Level, string Message)> _entries = [];
+
+        public IReadOnlyList<(string Category, LogLevel Level, string Message)> Entries
+        {
+            get
+            {
+                lock (_entries)
+                {
+                    return [.. _entries];
+                }
+            }
+        }
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(RecordingLoggerProvider owner, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull
+                => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (owner._entries)
+                {
+                    owner._entries.Add((category, logLevel, formatter(state, exception)));
+                }
+            }
+        }
+    }
 }

@@ -23,9 +23,7 @@ internal static class EntityTableReader
     /// <returns>The model, or <see langword="null"/> if generated code cannot name the context.</returns>
     internal static EntityTableModel? Read(INamedTypeSymbol context, Compilation compilation)
     {
-        // Generated code cannot name an open generic context (LMG011), nor one that is private, protected or
-        // file-local, itself or a type it is nested in (LMG019); the Core analyzer reports both.
-        if (context.IsOpenGeneric() || !context.IsAccessibleFromAssembly())
+        if (!ModelReader.GetsGeneratedCode(context))
         {
             return null;
         }

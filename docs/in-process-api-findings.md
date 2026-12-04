@@ -16,7 +16,7 @@ Everything below was observed on branch `feature/in-process-api`. The suite is 2
 - **Results are untracked,** and a context from `IDbContextFactory` is used and disposed when one is registered.
 - **Paging is stable.** The entity key ends every ordering that picks rows (`Skip`, `Take`, `FirstOrDefaultAsync`), so pages do not depend on the database. On a keyless entity type these calls throw `InvalidOperationException` during analysis, before any hook.
 - **Filters are collected once per place per operation.** A hop target is registered with the guard session like a lambda's occurrence, so `Query<Order>().Where(o => o.Customer.Name != "x").Select(o => o.Customer)` collects the `Customer` filters once (tested; the first version collected them twice).
-- **An insert carries one item only, with its owned entities.** An item whose navigation holds a related, non-owned entity is rejected as "invalid" before authorization, through the in-process API and through `ApiPipeline.InsertAsync` alike. Nothing is written and the item is not tracked. Owned entities are part of the item, so the check looks inside them: the value of an owned reference and every element of an owned collection are checked the same way, at any depth. A regular entity carried by an owned value (`Contact.Mailing`) is rejected, naming the path. The final review found that the first version skipped owned targets entirely, so such an entity was written without its hooks (tested now).
+- **An insert carries one item only, with its owned entities.** An item whose navigation holds a related, non-owned entity is rejected as "invalid" before authorization, through the in-process API and, while it existed, through `ApiPipeline.InsertAsync` alike (that route was removed on 2026-12-04). Nothing is written and the item is not tracked. Owned entities are part of the item, so the check looks inside them: the value of an owned reference and every element of an owned collection are checked the same way, at any depth. A regular entity carried by an owned value (`Contact.Mailing`) is rejected, naming the path. The final review found that the first version skipped owned targets entirely, so such an entity was written without its hooks (tested now).
 - **Owned types work in caller lambdas.** EF models an owned type as a navigation. An owned reference is part of its owner: the owner's place, no occurrence, no guard of its own (owned types are not hookable; the owner's guard covers them). Its mapped properties classify against the owned type, and nested owned references are transparent the same way. `c.Contact.Phone` works in `Where` and `OrderBy`; `o.Customer.Contact.Phone == "x"` carries the guard of `Customer`; `o.Customer.Contact != null` is false when the customer is hidden. Owned collections and navigations from an owned type to a regular entity are refused, each with its own `NotSupportedException` message.
 
 ## Places where the design had to bend
@@ -36,9 +36,10 @@ Everything below was observed on branch `feature/in-process-api`. The suite is 2
 - **C# 14 binds `ids.Contains(o.Id)` on an array to `MemoryExtensions.Contains`** through `ReadOnlySpan<T>.op_Implicit`. The grammar accepts exactly that pair for non-entity element types; EF Core 11 translates it.
 - **`With(value)` was the stand-in for the generated `For` overloads in part 1.** Part 2 generates the overloads and registers caller context classes (see Part 2).
 - **The surface is closed on purpose.** `IApi<TContext>.For` returns `ApiCaller<TContext>`; `ApiCaller<TContext>` and `ApiQuery<T>` are sealed with internal constructors, and a query runs through the internal `IApiCaller` seam, which keeps a library-owned remote implementation possible. Consumers therefore cannot fake `IApi` in their unit tests; they test against a real one over a test database.
-- **`AddInProcessApi` registers `IApi<TContext>` only.** It no longer registers `ApiPipeline`, which the in-process API never uses; the generated `Add{Context}Api` registers the pipeline for the adapters.
+- **`AddInProcessApi` registers `IApi<TContext>` only.** It no longer registers `ApiPipeline`, which the in-process API never used; the generated `Add{Context}Api` registered the pipeline for the adapters while it existed, and now registers the in-process API.
+  - `ApiPipeline` was removed on 2026-12-04; the typed route is the only one.
 - **`TContext` carries `[DynamicallyAccessedMembers]`** on `IApi`, `ApiCaller`, `Api`, `OperationRunner` and `AddInProcessApi`, because `IDbContextFactory<TContext>` requires it (IL2091).
-- **The reference hop of the pipeline drops nulls,** so `Select(o => o.Customer)` never yields `null`, for the adapters as well.
+- **The reference hop drops nulls,** so `Select(o => o.Customer)` never yields `null`. The hop of the typed route does this for the in-process API and for the adapters alike; the name-based pipeline, where this was first built, was removed on 2026-12-04.
 - **Navigations of a hop are checked when `Select` or `SelectMany` is called,** not when the query runs.
 - **`Where` and ordering after `Skip` or `Take` throw `InvalidOperationException`,** because accepting them would change what LINQ means by that order.
 
@@ -50,16 +51,16 @@ From the reviews of each task; none leaks data, each fails closed or is a test g
 - A nested double conversion in a key (`(object)(IComparable)x`) keeps the inner one inside the condition, so the query fails to translate.
 - `byte[]` ordering keys are refused.
 - `Skip` overflow is a checked `OverflowException`.
-- The hop's navigation lookup walks base types, unlike `ApiPipeline`; untested.
+- The hop's navigation lookup walks base types, unlike `ApiPipeline` did before it was removed on 2026-12-04; untested.
 - `Query<Unregistered>().Select(...)` throws `NotSupportedException` instead of giving "not found".
 - `Hop_after_ordering_throws` does not cover `Skip`.
 - `PriorityOrder` in the tests is an unmapped CLR subclass, not a real EF hierarchy.
 - The "TenantId" substring test is brittle, and test types crowd `GuardGrammarTests.cs`.
-- In the in-process path, no test fails without the reference hop's null filter; it is proven through `ApiPipeline`.
+- In the in-process path, no test failed without the reference hop's null filter; it was proven through `ApiPipeline`. Since that route was removed on 2026-12-04, `ReadFilterTests.Reference_navigation_never_yields_null` covers the filter through the in-process route.
 
 ## Open after part 2
 
-- `ApiModel` is registered unkeyed, while `IApi<TContext>` is keyed on the context. With two contexts in one application both resolve the same model. Not part 2's scope: more than one marked context in one application remains unsupported.
+- `ApiModel` is registered unkeyed, while `IApi<TContext>` is keyed on the context. With two contexts in one application both resolve the same model. Not part 2's scope: more than one marked context in one application remains unsupported. Since 2026-12-04 the generated registration refuses the second context at startup instead of silently sharing the first one's model. The refusal also applies when the host registered its own `ApiModel` before the generated call.
 - Owned collections and navigations from an owned type to a regular entity in caller lambdas (refused today).
 - LMG017 matches passed values by their exact type, as the runtime looks caller context classes up: `With(derived)` or `With<Derived>` for an `ICallerContext<Base>`, and a `Nullable<T>` for `ICallerContext<T>`, would throw at run time, so the warning is right. Pass a derived value through the typed `For(Base)` overload or as `With<Base>(value)`.
 - LMG017 is silent for callers in other projects than the marked context, because it only knows the caller context classes of its own compilation. An idea: emit the required classes (and their value types) as metadata on the public `{Context}Api` class, so a consuming project's analyzer can read them.

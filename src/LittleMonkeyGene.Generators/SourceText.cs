@@ -21,4 +21,27 @@ internal static class SourceText
     /// </summary>
     internal static string Identifier(string name)
         => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
+
+    /// <summary>
+    /// Returns the name of the class the Core generator writes for a marked context.
+    /// </summary>
+    /// <param name="baseName">The name generated classes and methods of the context start with (<c>GeneratedBaseName</c>).</param>
+    internal static string ApiClassName(string baseName)
+        => baseName + "Api";
+
+    /// <summary>
+    /// Returns the name of the method, in <see cref="ApiClassName"/>, that registers the API of a marked context.
+    /// </summary>
+    /// <param name="baseName">The name generated classes and methods of the context start with (<c>GeneratedBaseName</c>).</param>
+    internal static string ApiMethodName(string baseName)
+        => "Add" + baseName + "Api";
+
+    /// <summary>
+    /// Returns the fully qualified name of the method that registers the API of a marked context, for generated code
+    /// that calls it: <c>global::Shop.ShopContextApi.AddShopContextApi</c>.
+    /// </summary>
+    /// <param name="contextNamespace">The namespace of the context, or <see langword="null"/> for the global namespace.</param>
+    /// <param name="baseName">The name generated classes and methods of the context start with (<c>GeneratedBaseName</c>).</param>
+    internal static string ApiRegistration(string? contextNamespace, string baseName)
+        => "global::" + (contextNamespace is null ? string.Empty : contextNamespace + ".") + ApiClassName(baseName) + "." + ApiMethodName(baseName);
 }

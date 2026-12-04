@@ -31,6 +31,24 @@ public class ODataGeneratorTests
     }
 
     [Fact]
+    public void Add_method_registers_the_api_first()
+        => RunOData(withPackage: true, Model).Single.Should().Contain("global::Shop.ShopContextApi.AddShopContextApi(services);");
+
+    [Fact]
+    public void Generated_code_compiles_when_the_host_calls_only_the_adapter_method()
+        => RunOData(withPackage: true, Model, "namespace Shop { static class Host { static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection s) => s.AddShopContextOData(); } }")
+            .Problems.Should().BeEmpty();
+
+    [Fact]
+    public void Add_method_of_a_nested_context_calls_the_prefixed_api_method()
+    {
+        var run = RunOData(withPackage: true, TwoNestedContexts);
+        run.Problems.Should().BeEmpty();
+        run.Generated.Should().ContainSingle(g => g.Contains("global::Shop.A_DbApi.AddA_DbApi(services);", StringComparison.Ordinal));
+        run.Generated.Should().ContainSingle(g => g.Contains("global::Shop.B_DbApi.AddB_DbApi(services);", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Generated_file_is_named_after_the_context()
     {
         var run = RunOData(withPackage: true, Model);

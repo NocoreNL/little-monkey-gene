@@ -76,6 +76,10 @@ internal sealed class GraphQLSchemaModel
     /// are limited in the database when <see cref="GraphQLOptions.LimitNestedCollectionsInDatabase"/> is not set;
     /// <see langword="null"/> when unknown, which limits them.
     /// </param>
+    /// <param name="canNavigate">
+    /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
+    /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
+    /// </param>
     /// <returns>The schema model.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="InvalidOperationException">
@@ -87,7 +91,8 @@ internal sealed class GraphQLSchemaModel
         IReadOnlyList<GraphQLEntitySet> sets,
         GraphQLOptions options,
         ILogger logger,
-        string? providerName = null)
+        string? providerName = null,
+        Func<Type, string, Type, bool, bool>? canNavigate = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
@@ -95,7 +100,7 @@ internal sealed class GraphQLSchemaModel
         ArgumentNullException.ThrowIfNull(logger);
         options.Validate();
 
-        var builder = new GraphQLSchemaBuilder(model, sets);
+        var builder = new GraphQLSchemaBuilder(model, sets, canNavigate);
         var entities = builder.Build();
         var limit = options.LimitNestedCollectionsInDatabase ?? !string.Equals(providerName, SqliteProvider, StringComparison.Ordinal);
         var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings, limit);

@@ -139,15 +139,10 @@ public abstract class GraphQLEntitySet
     /// Inserts an entity from <see cref="CreateItem"/> as one operation of the caller, so that the insert hooks, the
     /// item-only rule and the core's transaction apply.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="caller">The request's caller.</param>
     /// <param name="item">The entity, of <see cref="ClrType"/>.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The inserted entity with its database-generated values, or the problem that stopped the insert.</returns>
     /// <exception cref="Microsoft.EntityFrameworkCore.DbUpdateException">The database refused the insert.</exception>
-    internal abstract Task<ApiResult<object>> InsertAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ApiCaller<TContext> caller,
-        object item,
-        CancellationToken cancellationToken)
-        where TContext : Microsoft.EntityFrameworkCore.DbContext;
+    internal abstract Task<ApiResult<object>> InsertAsync(IApiCaller caller, object item, CancellationToken cancellationToken);
 }

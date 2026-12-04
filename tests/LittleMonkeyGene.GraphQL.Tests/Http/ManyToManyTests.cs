@@ -138,7 +138,6 @@ public sealed class ManyToManyTests
             .Collection<Article, Topic>("Topics", parent => parent.Topics)
             .Collection<Topic, Article>("Articles", parent => parent.Articles)
             .Build());
-        builder.Services.AddSingleton<ApiPipeline>();
         builder.Services.AddScoped<DraftHidden>().AddScoped<HiddenTopicHidden>().AddScoped<DenyTopics>();
         builder.Services.AddInProcessApi<BlogContext>();
         builder.Services.AddDbContext<BlogContext>(o => o.UseSqlite(connectionString));

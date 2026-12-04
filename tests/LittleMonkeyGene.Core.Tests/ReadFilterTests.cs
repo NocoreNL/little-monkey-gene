@@ -5,10 +5,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.Core.Tests;
 
-public class ReadPipelineTests
+public class ReadFilterTests
 {
-    private static readonly ReadRequest Products = new("Products");
-    private static readonly ReadRequest ProductsViaCategory = new("Categories", "Products");
+    private static readonly Func<ApiCaller<ShopContext>, ApiQuery<Product>> Products = caller => caller.Query<Product>();
+
+    private static readonly Func<ApiCaller<ShopContext>, ApiQuery<Product>> ProductsViaCategory
+        = caller => caller.Query<Category>().SelectMany(c => c.Products);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task No_hooks_returns_everything()
@@ -56,7 +60,7 @@ public class ReadPipelineTests
 
     [Fact]
     public async Task Reference_navigation_reads_parent()
-        => (await Names(Shop(), new ReadRequest("Products", "Category"))).Should().Equal(["Tools", "Tools", "Tools"]);
+        => (await Names(Shop(), caller => caller.Query<Product>().Select(p => p.Category))).Should().Equal(["Tools", "Tools", "Tools"]);
 
     [Fact]
     public async Task Filter_sees_its_path()
@@ -68,27 +72,11 @@ public class ReadPipelineTests
     }
 
     [Fact]
-    public async Task Unknown_set_is_not_found()
-    {
-        var result = await Read(Shop(), new ReadRequest("Nope"));
-        result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
-        result.Items.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Unknown_navigation_is_not_found()
-    {
-        var result = await Read(Shop(), new ReadRequest("Categories", "Nope"));
-
-        result.Problem!.Kind.Should().Be(ProblemKind.NotFound);
-    }
-
-    [Fact]
     public async Task Denied_read_on_navigation_target_rejects_whole_request()
     {
         var result = await Read(Shop(p => p.Authorize<DenyProducts>()), ProductsViaCategory);
+        result.IsSuccess.Should().BeFalse();
         result.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
-        result.Items.Should().BeEmpty();
     }
 
     [Fact]
@@ -109,7 +97,7 @@ public class ReadPipelineTests
             ProductsViaCategory,
             registerHooks: false);
         result.Problem.Should().BeNull();
-        result.Items.Should().HaveCount(3);
+        result.Value.Should().HaveCount(3);
     }
 
     [Fact]
@@ -124,52 +112,50 @@ public class ReadPipelineTests
     public async Task Reference_navigation_never_yields_null()
     {
         // Order 4 has no customer; without filters nothing else would drop the missing reference.
-        var result = await ReadSales(new ReadRequest("Orders", "Customer"));
-
-        result.Problem.Should().BeNull();
-        result.Items.Should().NotContainNulls();
-        result.Items.Cast<Sales.Customer>().Select(c => c.Name).Order().Should().Equal("Ann", "Bob", "Cid");
-    }
-
-    [Fact]
-    public async Task Read_does_not_track_or_fix_up_to_entities_the_context_already_tracks()
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => new Sales.CurrentTenant { Id = 1 });
-        services.AddScoped<Sales.TenantFilter>();
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        using var db = Sales.SalesDb.CreateSeeded();
-        await using var context = db.NewContext();
-
-        // Bob belongs to tenant 2. The context tracks him from earlier work, so a tracking read of order 2 would
-        // fix its Customer up to him although this operation's filters hide him.
-        var bob = await context.Customers.SingleAsync(c => c.Id == 2, TestContext.Current.CancellationToken);
-        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-
-        var result = await new ApiPipeline(Sales.SalesModel.Build()).ReadAsync(
-            new ReadRequest("Orders"),
-            operation,
-            TestContext.Current.CancellationToken);
-
-        result.Problem.Should().BeNull();
-        result.Items.Cast<Sales.Order>().Should().OnlyContain(o => o.Customer == null);
-        context.ChangeTracker.Entries().Should().ContainSingle().Which.Entity.Should().BeSameAs(bob);
-    }
-
-    private static async Task<ReadResult> ReadSales(ReadRequest request)
-    {
         var model = new ApiModelBuilder()
             .Entity<Sales.Order>("Orders", _ => { })
             .Entity<Sales.Customer>("Customers", _ => { })
             .Reference<Sales.Order, Sales.Customer>("Customer", o => o.Customer!)
             .Build();
-        await using var provider = new ServiceCollection().BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
         using var db = Sales.SalesDb.CreateSeeded();
-        await using var context = db.NewContext();
-        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        return await new ApiPipeline(model).ReadAsync(request, operation, TestContext.Current.CancellationToken);
+        var services = new ServiceCollection();
+        services.AddDbContext<Sales.SalesContext>(o => o.UseSqlite(db.ConnectionString));
+        services.AddSingleton(model);
+        services.AddInProcessApi<Sales.SalesContext>();
+        await using var provider = services.BuildServiceProvider();
+
+        var result = await provider.GetRequiredService<IApi<Sales.SalesContext>>().For(new ClaimsPrincipal())
+            .Query<Sales.Order>().Select(o => o.Customer).ToListAsync(Ct);
+
+        result.Problem.Should().BeNull();
+        result.Value.Should().NotContainNulls();
+        result.Value.Select(c => c.Name).Order().Should().Equal("Ann", "Bob", "Cid");
+    }
+
+    [Fact]
+    public async Task Read_does_not_track_or_fix_up_to_entities_the_context_already_tracks()
+    {
+        using var db = Sales.SalesDb.CreateSeeded();
+        var model = Sales.SalesModel.Build();
+        var services = new ServiceCollection();
+        services.AddDbContext<Sales.SalesContext>(o => o.UseSqlite(db.ConnectionString));
+        services.AddScoped(_ => new Sales.CurrentTenant { Id = 1 });
+        services.AddScoped<Sales.TenantFilter>();
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        // Bob belongs to tenant 2. The request's context tracks him from earlier work, so a tracking read of order 2
+        // would fix its Customer up to him although this operation's filters hide him. A caller created for the
+        // request runs in its scope, so the read sees that context.
+        var context = scope.ServiceProvider.GetRequiredService<Sales.SalesContext>();
+        var bob = await context.Customers.SingleAsync(c => c.Id == 2, Ct);
+        var caller = RequestCallers.Create<Sales.SalesContext>(scope.ServiceProvider, model, new ClaimsPrincipal(), [], null);
+
+        var result = await caller.Query<Sales.Order>().ToListAsync(Ct);
+
+        result.Problem.Should().BeNull();
+        result.Value.Should().OnlyContain(o => o.Customer == null);
+        context.ChangeTracker.Entries().Should().ContainSingle().Which.Entity.Should().BeSameAs(bob);
     }
 
     private static ApiModel Tenanted()
@@ -186,22 +172,26 @@ public class ReadPipelineTests
             .Reference<Product, Category>("Category", p => p.Category)
             .Build();
 
-    private static async Task<string[]> Names(ApiModel model, ReadRequest request, int tenant = 1)
+    private static async Task<string[]> Names<T>(ApiModel model, Func<ApiCaller<ShopContext>, ApiQuery<T>> query, int tenant = 1)
+        where T : class
     {
-        var result = await Read(model, request, tenant);
+        var result = await Read(model, query, tenant);
         result.Problem.Should().BeNull();
-        return [.. result.Items.Select(i => i is Product p ? p.Name : ((Category)i).Name).Order()];
+        return [.. result.Value.Select(i => i is Product p ? p.Name : ((Category)(object)i).Name).Order()];
     }
 
-    private static async Task<ReadResult> Read(
+    private static async Task<ApiResult<IReadOnlyList<T>>> Read<T>(
         ApiModel model,
-        ReadRequest request,
+        Func<ApiCaller<ShopContext>, ApiQuery<T>> query,
         int tenant = 1,
         bool registerHooks = true,
         Recorder? recorder = null,
         Action<string>? log = null)
+        where T : class
     {
+        using var db = ShopDb.CreateSeeded(log);
         var services = new ServiceCollection();
+        services.AddScoped(_ => db.NewContext());
         services.AddSingleton<ICurrentTenant>(new FixedTenant(tenant));
         services.AddSingleton(recorder ?? new Recorder());
         if (registerHooks)
@@ -215,11 +205,9 @@ public class ReadPipelineTests
             services.AddScoped<DenyProducts>();
         }
 
+        services.AddSingleton(model);
+        services.AddInProcessApi<ShopContext>();
         await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        using var db = ShopDb.CreateSeeded(log);
-        await using var context = db.NewContext();
-        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        return await new ApiPipeline(model).ReadAsync(request, operation, TestContext.Current.CancellationToken);
+        return await query(provider.GetRequiredService<IApi<ShopContext>>().For(new ClaimsPrincipal())).ToListAsync(Ct);
     }
 }

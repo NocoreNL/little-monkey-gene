@@ -7,6 +7,11 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static partial class Log
 {
+    /// <summary>
+    /// The category of the logger the in-process API writes to; a protocol adapter passes a logger of its own.
+    /// </summary>
+    internal const string Category = "LittleMonkeyGene";
+
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Error,

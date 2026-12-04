@@ -36,6 +36,6 @@ internal sealed class GraphQLTypeModule<[DynamicallyAccessedMembers(Trimming.Con
         CancellationToken cancellationToken)
     {
         var schema = await service.GetSchemaAsync().ConfigureAwait(false);
-        return [.. GraphQLTypeFactory.Create(schema, service.Logger), .. MutationTypeFactory.Create<TContext>(schema, service.Logger)];
+        return [.. GraphQLTypeFactory.Create(schema, service.Logger), .. MutationTypeFactory.Create(schema, service.Logger)];
     }
 }
