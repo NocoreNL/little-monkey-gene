@@ -290,7 +290,7 @@ public sealed class InsertTests
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         host.Logs.Entries.Where(r => r.Level == LogLevel.Error && r.Message.Contains("After-commit hook ThrowingAfterCommit failed"))
             .Should().ContainSingle()
-            .Which.Category.Should().Be("LittleMonkeyGene.OData");
+            .Which.Category.Should().Be("LittleMonkeyGene");
     }
 
     [Fact]

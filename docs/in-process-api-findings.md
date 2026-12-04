@@ -39,7 +39,7 @@ Everything below was observed on branch `feature/in-process-api`. The suite is 2
 - **`AddInProcessApi` registers `IApi<TContext>` only.** It no longer registers `ApiPipeline`, which the in-process API never used; the generated `Add{Context}Api` registered the pipeline for the adapters while it existed, and now registers the in-process API.
   - `ApiPipeline` was removed on 2026-12-04; the typed route is the only one.
 - **`TContext` carries `[DynamicallyAccessedMembers]`** on `IApi`, `ApiCaller`, `Api`, `OperationRunner` and `AddInProcessApi`, because `IDbContextFactory<TContext>` requires it (IL2091).
-- **The reference hop of the pipeline drops nulls,** so `Select(o => o.Customer)` never yields `null`, for the adapters as well.
+- **The reference hop drops nulls,** so `Select(o => o.Customer)` never yields `null`. The hop of the typed route does this for the in-process API and for the adapters alike; the name-based pipeline, where this was first built, was removed on 2026-12-04.
 - **Navigations of a hop are checked when `Select` or `SelectMany` is called,** not when the query runs.
 - **`Where` and ordering after `Skip` or `Take` throw `InvalidOperationException`,** because accepting them would change what LINQ means by that order.
 

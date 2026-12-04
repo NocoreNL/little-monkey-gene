@@ -287,7 +287,7 @@ public abstract class InsertTests : HostScenarios
         (await FindProductAsync(host, id))!.Name.Should().Be("Hammer 2");
         host.Logs.Entries.Where(r => r.Level == LogLevel.Error && r.Message.Contains("After-commit hook ThrowingAfterCommit failed", StringComparison.Ordinal))
             .Should().ContainSingle()
-            .Which.Category.Should().Be("LittleMonkeyGene.GraphQL");
+            .Which.Category.Should().Be("LittleMonkeyGene");
     }
 
     [Fact]
