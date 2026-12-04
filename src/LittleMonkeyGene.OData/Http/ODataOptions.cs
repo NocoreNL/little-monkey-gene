@@ -18,9 +18,15 @@ public sealed class ODataOptions
     public int MaxUrlLength { get; set; } = 4096;
 
     /// <summary>
-    /// Gets or sets the deepest <c>$filter</c> expression the parser accepts; a deeper one is refused with
-    /// <c>400</c>. The default is 32.
+    /// Gets or sets the deepest <c>$filter</c> expression the parser accepts, in nesting levels of parentheses,
+    /// function calls and lambdas; a deeper one is refused with <c>400</c>. The default is 32.
     /// </summary>
+    /// <remarks>
+    /// The limit is enforced through the URI parser's recursion limit, at about eight recursion steps per level.
+    /// Values above about 99 are capped by ODataLib's own internal limit of 800 steps. Unary chains such as
+    /// <c>not not ...</c> cost only part of a level each (measured: about a third), so long chains are bounded by
+    /// <see cref="MaxFilterNodeCount"/> rather than by this limit.
+    /// </remarks>
     public int MaxFilterDepth { get; set; } = 32;
 
     /// <summary>

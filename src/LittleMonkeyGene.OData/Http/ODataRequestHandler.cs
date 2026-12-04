@@ -293,8 +293,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     private ApiCaller<TContext> Caller(HttpContext http)
     {
+        // The user is taken before the host's callback runs, so the callback cannot change it through Http.User.
+        var user = http.User;
         var values = new ODataCallerValues(http);
         _values?.Invoke(values);
-        return RequestCallers.Create<TContext>(http.RequestServices, _service.Model, http.User, values.Values);
+        return RequestCallers.Create<TContext>(http.RequestServices, _service.Model, user, values.Values);
     }
 }

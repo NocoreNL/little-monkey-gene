@@ -86,6 +86,21 @@ public sealed class SkeletonTests
         (await ErrorOf(response)).Message.Should().Contain("nested deeper than 32 levels");
     }
 
+    [Theory]
+    [InlineData(32, HttpStatusCode.BadRequest, "not supported yet")]
+    [InlineData(33, HttpStatusCode.BadRequest, "nested deeper than 32 levels")]
+    public async Task Filter_depth_limit_boundary(int levels, HttpStatusCode status, string message)
+    {
+        await using var host = await ODataTestHost.StartAsync();
+        var filter = new string('(', levels) + "Id eq 1" + new string(')', levels);
+
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
+
+        // 32 levels get past the parser to the (not yet supported) set read; 33 are refused by the depth check.
+        response.StatusCode.Should().Be(status);
+        (await ErrorOf(response)).Message.Should().Contain(message);
+    }
+
     [Fact]
     public async Task Filter_within_the_depth_limit_is_parsed()
     {
@@ -166,6 +181,21 @@ public sealed class SkeletonTests
         await host.Client.GetAsync("/odata/Products", Ct);
 
         host.LastTenant.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Callback_cannot_change_the_user()
+    {
+        var forged = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "admin")], "forged"));
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.CallerContext<ClaimsPrincipal, UserContext>(),
+            values: v => v.Http.User = forged);
+
+        await host.Client.GetAsync("/odata/Products", Ct);
+
+        host.LastUser.Should().NotBeNull();
+        host.LastUser.Should().NotBeSameAs(forged);
+        host.LastUser!.Identity!.IsAuthenticated.Should().BeFalse();
     }
 
     [Fact]

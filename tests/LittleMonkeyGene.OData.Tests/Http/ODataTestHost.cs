@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using LittleMonkeyGene.OData.Tests.Models;
 using Microsoft.AspNetCore.Authentication;
@@ -29,6 +30,20 @@ public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant
     }
 }
 
+public sealed class SeenUser
+{
+    public ClaimsPrincipal? User { get; set; }
+}
+
+public sealed class UserContext(SeenUser seen) : ICallerContext<ClaimsPrincipal>
+{
+    public ValueTask Apply(ClaimsPrincipal value, CancellationToken cancellationToken)
+    {
+        seen.User = value;
+        return ValueTask.CompletedTask;
+    }
+}
+
 /// <summary>
 /// A minimal web application on <see cref="TestServer"/> that serves <see cref="ShopContext"/> over OData, with the
 /// hand-written descriptor table and SQLite in memory.
@@ -54,6 +69,11 @@ public sealed class ODataTestHost : IAsyncDisposable
     /// </summary>
     public int? LastTenant { get; private set; }
 
+    /// <summary>
+    /// Gets the user the caller context classes saw in the last request, when <see cref="UserContext"/> is registered.
+    /// </summary>
+    public ClaimsPrincipal? LastUser { get; private set; }
+
     public static async Task<ODataTestHost> StartAsync(
         Action<ApiModelBuilder>? model = null,
         Action<ODataCallerValues>? values = null,
@@ -76,6 +96,8 @@ public sealed class ODataTestHost : IAsyncDisposable
         builder.Services.AddDbContext<ShopContext>(o => o.UseSqlite(connection));
         builder.Services.AddScoped<CurrentTenant>();
         builder.Services.AddScoped<TenantContext>();
+        builder.Services.AddScoped<SeenUser>();
+        builder.Services.AddScoped<UserContext>();
         builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
         if (requireAuthorization)
         {
@@ -89,6 +111,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         {
             await next(http);
             host.LastTenant = http.RequestServices.GetRequiredService<CurrentTenant>().Id;
+            host.LastUser = http.RequestServices.GetRequiredService<SeenUser>().User;
         });
         if (requireAuthorization)
         {
