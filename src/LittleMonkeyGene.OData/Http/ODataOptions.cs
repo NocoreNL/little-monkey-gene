@@ -42,6 +42,17 @@ public sealed class ODataOptions
     public int MaxFilterNodeCount { get; set; } = 200;
 
     /// <summary>
+    /// Gets or sets the most navigations a <c>$filter</c> expression may have, counting each single-valued navigation
+    /// and each <c>any</c> or <c>all</c> over a collection; a filter with more is refused with <c>400</c>. The default
+    /// is 16.
+    /// </summary>
+    /// <remarks>
+    /// Every navigation becomes a join or a subquery in SQL, and providers limit those (SQLite to 64 tables in a join),
+    /// so a chain that stays under <see cref="MaxFilterNodeCount"/> could still fail in the database.
+    /// </remarks>
+    public int MaxFilterNavigationCount { get; set; } = 16;
+
+    /// <summary>
     /// Gets or sets the largest request body, in bytes; a larger one is refused with <c>413</c>. The default is 1 MiB.
     /// </summary>
     /// <remarks>
@@ -61,6 +72,7 @@ public sealed class ODataOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxUrlLength);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodeCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNavigationCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxBodySize);
     }
 }

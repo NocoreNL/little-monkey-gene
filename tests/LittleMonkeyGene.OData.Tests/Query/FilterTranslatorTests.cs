@@ -336,6 +336,33 @@ public sealed class FilterTranslatorTests
     }
 
     [Fact]
+    public void Navigation_count_limit_counts_references_and_quantifiers()
+    {
+        // Category, Products/any, p/Category, Products/any, q/Category: five navigations.
+        var filter = "Category/Products/any(p: p/Category/Products/any(q: q/Category/Name eq 'x'))";
+
+        var within = () => FilterTranslator.Translate(Parse("Products", filter), Products, Schema, 200, 5);
+        var over = () => FilterTranslator.Translate(Parse("Products", filter), Products, Schema, 200, 4);
+
+        within.Should().NotThrow();
+        over.Should().Throw<ODataTranslationException>().WithMessage("$filter: *more than 4 navigations*");
+    }
+
+    [Fact]
+    public void Default_navigation_limit_is_the_option_default()
+    {
+        // Category and Products/any, then p/Category and Products/any once per level: well over the default.
+        var limit = new ODataOptions().MaxFilterNavigationCount;
+        var filter = "Category/Products/any(p0: "
+            + string.Concat(Enumerable.Range(1, limit).Select(i => $"p{i - 1}/Category/Products/any(p{i}: "))
+            + $"p{limit}/Name eq 'x'" + new string(')', limit + 1);
+
+        var act = () => Translate(Products, filter);
+
+        act.Should().Throw<ODataTranslationException>().WithMessage($"$filter: *more than {limit} navigations*");
+    }
+
+    [Fact]
     public void Default_node_count_limit_is_the_option_default()
     {
         var filter = string.Join(" or ", Enumerable.Range(1, 60).Select(i => $"Id eq {i}"));

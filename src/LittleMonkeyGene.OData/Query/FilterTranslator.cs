@@ -37,7 +37,7 @@ internal static class FilterTranslator
         => Translate(filter, set, schema, new ODataOptions().MaxFilterNodeCount);
 
     /// <summary>
-    /// Translates a filter.
+    /// Translates a filter, with the default limit on its navigations.
     /// </summary>
     /// <typeparam name="T">The entity type of the set the filter applies to.</typeparam>
     /// <param name="filter">The parsed filter.</param>
@@ -48,18 +48,39 @@ internal static class FilterTranslator
     /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema, int maxNodeCount)
         where T : class
+        => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigationCount);
+
+    /// <summary>
+    /// Translates a filter.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set the filter applies to.</typeparam>
+    /// <param name="filter">The parsed filter.</param>
+    /// <param name="set">The entity set the filter applies to.</param>
+    /// <param name="schema">The schema the filter was parsed against.</param>
+    /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
+    /// <param name="maxNavigationCount">The most navigations (single-valued, and <c>any</c> or <c>all</c> over a collection) the filter may have.</param>
+    /// <returns>The predicate.</returns>
+    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    internal static Expression<Func<T, bool>> Translate<T>(
+        FilterClause filter,
+        ODataEntitySet<T> set,
+        ODataSchema schema,
+        int maxNodeCount,
+        int maxNavigationCount)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNodeCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNavigationCount);
         if (schema.FindSet(typeof(T)) != set)
         {
             throw new ArgumentException($"The entity set '{set.Name}' is not part of the schema.", nameof(set));
         }
 
         var parameter = Expression.Parameter(typeof(T), filter.RangeVariable.Name);
-        var translation = new Translation(schema, maxNodeCount);
+        var translation = new Translation(schema, maxNodeCount, maxNavigationCount);
         var body = translation.Bound(filter.RangeVariable.Name, parameter, filter.Expression);
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
@@ -69,12 +90,13 @@ internal static class FilterTranslator
     private static bool CannotBeNull(Type type) => type.IsValueType && Nullable.GetUnderlyingType(type) is null;
 
     /// <summary>
-    /// One translation: the range variables in scope and the number of nodes visited so far.
+    /// One translation: the range variables in scope and the numbers of nodes and navigations visited so far.
     /// </summary>
-    private sealed class Translation(ODataSchema schema, int maxNodeCount)
+    private sealed class Translation(ODataSchema schema, int maxNodeCount, int maxNavigationCount)
     {
         private readonly Dictionary<string, ParameterExpression> _variables = new(StringComparer.Ordinal);
         private int _nodes;
+        private int _navigations;
 
         /// <summary>
         /// Translates a condition with a range variable bound to a parameter.
@@ -184,7 +206,7 @@ internal static class FilterTranslator
                 ConvertNode conversion => Convert(conversion),
                 ConstantNode constant => Constant(constant),
                 SingleValuePropertyAccessNode property => Property(property).Access,
-                SingleNavigationNode navigation => Member(Value(navigation.Source), navigation.NavigationProperty.Name),
+                SingleNavigationNode navigation => Navigate(navigation),
                 ResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
                 NonResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
                 SingleValueFunctionCallNode function => Function(function),
@@ -200,6 +222,21 @@ internal static class FilterTranslator
             {
                 throw new ODataTranslationException($"$filter: the expression has more than {maxNodeCount} nodes.");
             }
+        }
+
+        private void CountNavigation()
+        {
+            // Each navigation is a join in SQL; a long chain stays under the node limit but over a provider's join limit.
+            if (++_navigations > maxNavigationCount)
+            {
+                throw new ODataTranslationException($"$filter: the expression has more than {maxNavigationCount} navigations.");
+            }
+        }
+
+        private Expression Navigate(SingleNavigationNode navigation)
+        {
+            CountNavigation();
+            return Member(Value(navigation.Source), navigation.NavigationProperty.Name);
         }
 
         private SingleValueNode Strip(SingleValueNode node)
@@ -393,6 +430,7 @@ internal static class FilterTranslator
             }
 
             Count();
+            CountNavigation();
             var instance = Value(source.Source);
             var name = source.NavigationProperty.Name;
             var set = SetOf(instance);
