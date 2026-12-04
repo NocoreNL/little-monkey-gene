@@ -69,8 +69,3 @@ static async Task<int> SeedAsync(string? path)
     return 0;
 #endif
 }
-
-/// <summary>
-/// The sample's entry point, public so that tests can host it.
-/// </summary>
-public partial class Program;

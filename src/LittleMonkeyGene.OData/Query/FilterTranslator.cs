@@ -106,6 +106,65 @@ internal static class FilterTranslator
             return node;
         }
 
+        private static BinaryExpression Compare(BinaryOperatorKind kind, Expression left, Expression right)
+        {
+            if (left.Type != right.Type)
+            {
+                if (Nullable.GetUnderlyingType(left.Type) == right.Type)
+                {
+                    right = Expression.Convert(right, left.Type);
+                }
+                else if (Nullable.GetUnderlyingType(right.Type) == left.Type)
+                {
+                    left = Expression.Convert(left, right.Type);
+                }
+                else
+                {
+                    throw Unsupported($"a comparison of {TypeNames.Of(left.Type)} with {TypeNames.Of(right.Type)}");
+                }
+            }
+
+            var expressionType = kind switch
+            {
+                BinaryOperatorKind.Equal => ExpressionType.Equal,
+                BinaryOperatorKind.NotEqual => ExpressionType.NotEqual,
+                BinaryOperatorKind.GreaterThan => ExpressionType.GreaterThan,
+                BinaryOperatorKind.GreaterThanOrEqual => ExpressionType.GreaterThanOrEqual,
+                BinaryOperatorKind.LessThan => ExpressionType.LessThan,
+                _ => ExpressionType.LessThanOrEqual,
+            };
+            if (expressionType is not (ExpressionType.Equal or ExpressionType.NotEqual))
+            {
+                if (left.Type == typeof(string))
+                {
+                    // string has no ordering operators: string.Compare(a, b) > 0, which EF translates to a > b.
+                    return Expression.MakeBinary(expressionType, Expression.Call(QueryMethods.Compare, left, right), QueryMethods.Zero);
+                }
+
+                var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
+                if (underlying.IsEnum)
+                {
+                    var number = Enum.GetUnderlyingType(underlying);
+                    var target = underlying == left.Type ? number : NullableUnderlying[number];
+                    (left, right) = (Expression.Convert(left, target), Expression.Convert(right, target));
+                }
+            }
+
+            try
+            {
+                return Expression.MakeBinary(expressionType, left, right);
+            }
+            catch (InvalidOperationException)
+            {
+                throw Unsupported($"the operator {kind} on {TypeNames.Of(left.Type)}");
+            }
+        }
+
+        private static Expression Constant(ConstantNode node)
+            => node.TypeReference is IEdmPrimitiveTypeReference type && node.Value is not null
+                ? Literals.ForPrimitive(node.Value, type)
+                : throw Unsupported($"the literal '{node.LiteralText}' outside a comparison with a property");
+
         private Expression Condition(SingleValueNode node)
         {
             var condition = Value(node);
@@ -240,60 +299,6 @@ internal static class FilterTranslator
                     : throw Unsupported($"a comparison of {TypeNames.Of(value.Type)} with null");
         }
 
-        private Expression Compare(BinaryOperatorKind kind, Expression left, Expression right)
-        {
-            if (left.Type != right.Type)
-            {
-                if (Nullable.GetUnderlyingType(left.Type) == right.Type)
-                {
-                    right = Expression.Convert(right, left.Type);
-                }
-                else if (Nullable.GetUnderlyingType(right.Type) == left.Type)
-                {
-                    left = Expression.Convert(left, right.Type);
-                }
-                else
-                {
-                    throw Unsupported($"a comparison of {TypeNames.Of(left.Type)} with {TypeNames.Of(right.Type)}");
-                }
-            }
-
-            var expressionType = kind switch
-            {
-                BinaryOperatorKind.Equal => ExpressionType.Equal,
-                BinaryOperatorKind.NotEqual => ExpressionType.NotEqual,
-                BinaryOperatorKind.GreaterThan => ExpressionType.GreaterThan,
-                BinaryOperatorKind.GreaterThanOrEqual => ExpressionType.GreaterThanOrEqual,
-                BinaryOperatorKind.LessThan => ExpressionType.LessThan,
-                _ => ExpressionType.LessThanOrEqual,
-            };
-            if (expressionType is not (ExpressionType.Equal or ExpressionType.NotEqual))
-            {
-                if (left.Type == typeof(string))
-                {
-                    // string has no ordering operators: string.Compare(a, b) > 0, which EF translates to a > b.
-                    return Expression.MakeBinary(expressionType, Expression.Call(QueryMethods.Compare, left, right), QueryMethods.Zero);
-                }
-
-                var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
-                if (underlying.IsEnum)
-                {
-                    var number = Enum.GetUnderlyingType(underlying);
-                    var target = underlying == left.Type ? number : NullableUnderlying[number];
-                    (left, right) = (Expression.Convert(left, target), Expression.Convert(right, target));
-                }
-            }
-
-            try
-            {
-                return Expression.MakeBinary(expressionType, left, right);
-            }
-            catch (InvalidOperationException)
-            {
-                throw Unsupported($"the operator {kind} on {TypeNames.Of(left.Type)}");
-            }
-        }
-
         private Expression Convert(ConvertNode node)
         {
             var source = Value(node.Source);
@@ -321,11 +326,6 @@ internal static class FilterTranslator
                     throw Unsupported($"a conversion to {node.TypeReference?.FullName()}");
             }
         }
-
-        private Expression Constant(ConstantNode node)
-            => node.TypeReference is IEdmPrimitiveTypeReference type && node.Value is not null
-                ? Literals.ForPrimitive(node.Value, type)
-                : throw Unsupported($"the literal '{node.LiteralText}' outside a comparison with a property");
 
         private (Expression Access, ODataEntitySet Set, string Name) Property(SingleValuePropertyAccessNode node)
         {

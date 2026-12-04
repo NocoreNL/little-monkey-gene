@@ -164,7 +164,7 @@ internal static partial class GuardRewriter
         private static Expression? Or(Expression? left, Expression? right)
             => left is null ? right : right is null ? left : Expression.OrElse(left, right);
 
-        private static Expression? Not(Expression? operand) => operand is null ? null : Expression.Not(operand);
+        private static UnaryExpression? Not(Expression? operand) => operand is null ? null : Expression.Not(operand);
 
         /// <summary>
         /// Rewrites an atom and puts the guards of the references it reads in front of it.

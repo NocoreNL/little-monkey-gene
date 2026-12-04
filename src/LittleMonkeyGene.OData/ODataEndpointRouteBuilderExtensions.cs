@@ -53,7 +53,7 @@ public static class ODataEndpointRouteBuilderExtensions
 
         var handler = new ODataRequestHandler<TContext>(service, trimmed, values, options);
         var group = endpoints.MapGroup(trimmed);
-        group.MapMethods("{**path}", [HttpMethods.Get, HttpMethods.Post], handler.HandleAsync);
+        group.MapMethods("{**path}", [HttpMethods.Get, HttpMethods.Post], new RequestDelegate(handler.HandleAsync));
         return group;
     }
 }

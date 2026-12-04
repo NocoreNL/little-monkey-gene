@@ -88,7 +88,7 @@ public class GuardGrammarTests
             { "nullable foreign key against captured", (Expression<Func<Order, bool>>)(o => o.CustomerId == id) },
             { "enum", (Expression<Func<Order, bool>>)(o => o.Status == OrderStatus.Open) },
             { "captured string", (Expression<Func<Order, bool>>)(o => o.Customer!.Name == name) },
-            { "string method on reference", (Expression<Func<Order, bool>>)(o => o.Customer!.Name.StartsWith("B")) },
+            { "string method on reference", (Expression<Func<Order, bool>>)(o => o.Customer!.Name.StartsWith('B')) },
             { "null check", (Expression<Func<Order, bool>>)(o => o.Customer == null) },
             { "two references", (Expression<Func<Order, bool>>)(o => o.Customer!.Address!.City == "Berlin") },
             { "Any with nested lambda", (Expression<Func<Order, bool>>)(o => o.Lines.Any(l => l.ProductName == "Saw")) },
@@ -102,12 +102,12 @@ public class GuardGrammarTests
     }
 
     [Theory]
-    [MemberData(nameof(Rejected))]
+    [MemberData(nameof(Rejected), DisableDiscoveryEnumeration = true)]
     public void Rejected_shapes_throw(string shape, LambdaExpression lambda, string reason)
         => Analysing(lambda).Should().Throw<NotSupportedException>(shape).WithMessage(reason);
 
     [Theory]
-    [MemberData(nameof(Accepted))]
+    [MemberData(nameof(Accepted), DisableDiscoveryEnumeration = true)]
     public void Accepted_shapes_pass(string shape, LambdaExpression lambda)
         => Analysing(lambda).Should().NotThrow(shape);
 

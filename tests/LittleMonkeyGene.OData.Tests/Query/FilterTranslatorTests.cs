@@ -335,7 +335,7 @@ public sealed class FilterTranslatorTests
     }
 
     [Theory]
-    [MemberData(nameof(PrimitiveLiterals))]
+    [MemberData(nameof(PrimitiveLiterals), DisableDiscoveryEnumeration = true)]
     public void Primitive_literals_are_closure_reads(EdmPrimitiveTypeKind kind, bool nullable, object? value, Type type)
     {
         var literal = Literals.ForPrimitive(value, EdmCoreModel.Instance.GetPrimitive(kind, nullable));

@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
 
 namespace LittleMonkeyGene.Generators.Tests;
 
-public class ApiGeneratorTests
+public partial class ApiGeneratorTests
 {
     private const string Filter = "public Expression<Func<Product, bool>> Filter(ReadContext context) => p => true;";
     private const string AsyncFilter = "public ValueTask<Expression<Func<Product, bool>>> FilterAsync(ReadContext context) => new(p => true);";
@@ -119,7 +120,7 @@ public class ApiGeneratorTests
             }
             """);
         run.Problems.Should().BeEmpty();
-        System.Text.RegularExpressions.Regex.Matches(run.Single, "TryAddScoped<global::Shop\\.Both>").Should().ContainSingle();
+        BothRegistration().Matches(run.Single).Should().ContainSingle();
     }
 
     [Fact]
@@ -499,4 +500,7 @@ public class ApiGeneratorTests
 
     private static string Caller(string name, string value, string access = "public")
         => access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";
+
+    [GeneratedRegex(@"TryAddScoped<global::Shop\.Both>")]
+    private static partial Regex BothRegistration();
 }
