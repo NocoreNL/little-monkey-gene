@@ -13,4 +13,12 @@ internal enum HookKind
     AroundInsert,
     AfterInsert,
     AfterInsertCommitted,
+    BeforeUpdate,
+    AroundUpdate,
+    AfterUpdate,
+    AfterUpdateCommitted,
+    BeforeDelete,
+    AroundDelete,
+    AfterDelete,
+    AfterDeleteCommitted,
 }

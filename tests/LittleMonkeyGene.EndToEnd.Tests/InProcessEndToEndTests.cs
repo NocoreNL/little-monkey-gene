@@ -72,4 +72,16 @@ public sealed class InProcessEndToEndTests : IDisposable
         await api.For(new ClaimsPrincipal()).For(new Tenant(1)).For(new Region("EU")).Query<Product>().ToListAsync(TestContext.Current.CancellationToken);
         RegionContext.Applied.Should().Be(before + 1);
     }
+
+    [Fact]
+    public async Task Generated_registration_runs_an_update_hook()
+    {
+        var api = _provider.GetRequiredService<IApi<ShopContext>>();
+        var caller = api.For(new ClaimsPrincipal()).For(new Tenant(1));
+        var key = (await caller.Query<Product>().OrderBy(p => p.Name).ToListAsync(TestContext.Current.CancellationToken)).Value.Single().Id;
+
+        var result = await caller.UpdateAsync<Product>(key, c => c.Set(p => p.Name, "  Mallet  "), cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Value.Item.Name.Should().Be("Mallet");
+    }
 }

@@ -108,6 +108,23 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Emits_update_and_delete_hooks_with_their_order()
+    {
+        var run = Run(Model, """
+            namespace Shop
+            {
+                [HookOrder(2)]
+                public class UpdateHook : IBeforeUpdate<Product> { public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context) => HookResult.Continue; }
+                public class DeleteHook : IAroundDelete<Product> { public ValueTask<HookResult> AroundDelete(Product item, WriteContext<Product> context, WriteStep next) => next(); }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        var block = EntityBlock(run.Single, "Products");
+        block.Should().Contain(".BeforeUpdate<global::Shop.UpdateHook>(order: 2)");
+        block.Should().Contain(".AroundDelete<global::Shop.DeleteHook>()");
+    }
+
+    [Fact]
     public void Hooks_are_registered_once()
     {
         var run = Run(Model, """

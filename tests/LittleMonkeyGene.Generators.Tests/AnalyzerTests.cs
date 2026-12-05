@@ -226,6 +226,14 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG009_reports_a_delete_step_on_a_base_type()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public class Audit : IBeforeDelete<ITenantOwned> { public ValueTask<HookResult> BeforeDelete(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG009:Audit"]);
+    }
+
+    [Fact]
     public async Task LMG009_step_on_a_base_entity_that_has_derived_sets()
     {
         var diagnostics = await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Animal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
