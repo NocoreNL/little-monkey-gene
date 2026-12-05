@@ -178,3 +178,67 @@ public sealed class SupplierNameNormalizer : IBeforeUpdate<Supplier>
             : HookResult.Continue;
     }
 }
+
+/// <summary>
+/// Gives a supplier a new shadow <c>Version</c>, its concurrency token, on every insert and update. On insert the
+/// version is set after <c>next</c> has staged the supplier, because a before-insert step runs while the supplier is
+/// not tracked yet; on update it is set before staging, on the supplier Core has loaded.
+/// </summary>
+public sealed class SupplierVersionStamp : IAroundInsert<Supplier>, IBeforeUpdate<Supplier>
+{
+    /// <summary>
+    /// The name of the shadow property that holds a supplier's version.
+    /// </summary>
+    public const string VersionProperty = "Version";
+
+    /// <inheritdoc/>
+    public async ValueTask<HookResult> AroundInsert(Supplier item, WriteContext<Supplier> context, WriteStep next)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(next);
+        var result = await next();
+        if (!result.IsRejected)
+        {
+            Stamp(item, context);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeUpdate(Supplier item, WriteContext<Supplier> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
+        Stamp(item, context);
+        return HookResult.Continue;
+    }
+
+    private static void Stamp(Supplier item, WriteContext<Supplier> context)
+        => context.DbContext.Entry(item).Property(VersionProperty).CurrentValue = Guid.NewGuid();
+}
+
+/// <summary>
+/// Deletes a supplier softly: it is archived instead of removed, and <see cref="ArchivedSupplierFilter"/> hides it.
+/// <c>next</c> is not called, so the row stays.
+/// </summary>
+public sealed class SupplierArchive : IAroundDelete<Supplier>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> AroundDelete(Supplier item, WriteContext<Supplier> context, WriteStep next)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        item.Archive();
+        return HookResult.Continue;
+    }
+}
+
+/// <summary>
+/// Hides archived suppliers from every read, so that an archived supplier answers like a missing one.
+/// </summary>
+public sealed class ArchivedSupplierFilter : IFilter<Supplier>
+{
+    /// <inheritdoc/>
+    public Expression<Func<Supplier, bool>> Filter(ReadContext context) => s => !s.Archived;
+}

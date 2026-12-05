@@ -147,13 +147,13 @@ public sealed class SkeletonTests
     }
 
     [Theory]
-    [InlineData("/odata")]
-    [InlineData("/odata/$metadata")]
-    [InlineData("/odata/Products(1)")]
-    [InlineData("/odata/Products/$count")]
-    [InlineData("/odata/Categories(1)/Products")]
-    [InlineData("/odata/Products(1)/Category")]
-    public async Task Post_outside_an_entity_set_is_405_allowing_get(string url)
+    [InlineData("/odata", "GET")]
+    [InlineData("/odata/$metadata", "GET")]
+    [InlineData("/odata/Products(1)", "GET", "PATCH", "PUT", "DELETE")]
+    [InlineData("/odata/Products/$count", "GET")]
+    [InlineData("/odata/Categories(1)/Products", "GET")]
+    [InlineData("/odata/Products(1)/Category", "GET")]
+    public async Task Post_outside_an_entity_set_is_405_allowing_the_methods_of_the_path(string url, params string[] allow)
     {
         await using var host = await ODataTestHost.StartAsync(
             model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category));
@@ -161,7 +161,7 @@ public sealed class SkeletonTests
         var response = await host.Client.PostAsync(url, new StringContent("{}"), Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
-        response.Content.Headers.Allow.Should().Equal("GET");
+        response.Content.Headers.Allow.Should().Equal(allow);
         (await ErrorOf(response)).Code.Should().Be("MethodNotAllowed");
     }
 
@@ -170,7 +170,8 @@ public sealed class SkeletonTests
     {
         await using var host = await ODataTestHost.StartAsync();
 
-        var response = await host.Client.DeleteAsync("/odata/Products(1)", Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/odata/Products(1)");
+        var response = await host.Client.SendAsync(request, Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
     }

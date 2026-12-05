@@ -14,6 +14,11 @@ internal static class GraphQLNames
     internal const string PageInfo = "PageInfo";
 
     /// <summary>
+    /// The name of the field that gives an entity's concurrency token, on every entity type with concurrency.
+    /// </summary>
+    internal const string ConcurrencyToken = "concurrencyToken";
+
+    /// <summary>
     /// Gets the type names an entity or enum type cannot take: the scalars the schema uses, the specification's
     /// scalars, the root operation types and the types the adapter adds whatever the model (<see cref="PageInfo"/> and
     /// the sort direction).

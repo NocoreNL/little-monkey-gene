@@ -48,6 +48,24 @@ internal static class ODataQueryOptions
     }
 
     /// <summary>
+    /// Refuses every system query option, for a method that takes none, such as a write.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="method">The request's method, for the message.</param>
+    /// <exception cref="ODataRequestException">The request carries a system query option.</exception>
+    internal static void RefuseAll(HttpRequest request, string method)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        foreach (var name in request.Query.Keys)
+        {
+            if (name.StartsWith('$'))
+            {
+                throw ODataRequestException.BadRequest($"The query option '{name}' is not supported on {method}.");
+            }
+        }
+    }
+
+    /// <summary>
     /// Works out which properties <c>$select</c> asks for; the key is always among them.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>

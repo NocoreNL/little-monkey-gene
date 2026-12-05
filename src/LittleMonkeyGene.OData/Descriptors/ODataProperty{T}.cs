@@ -35,6 +35,17 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
     internal abstract Type ValueType { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the property's CLR type is a value type, which has no null.
+    /// </summary>
+    internal abstract bool IsValueType { get; }
+
+    /// <summary>
+    /// Gets <see langword="default"/> of the property's CLR type, boxed: what a <c>PUT</c> gives a value-type property
+    /// its body leaves out.
+    /// </summary>
+    internal abstract object? DefaultValue { get; }
+
+    /// <summary>
     /// Gets a value indicating whether the property has a setter.
     /// </summary>
     internal abstract bool CanWrite { get; }
@@ -60,6 +71,14 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
     /// <returns>An expression of type <see cref="ValueType"/>.</returns>
     /// <exception cref="ODataRequestException">The value does not fit the property.</exception>
     internal abstract Expression Literal(object? value);
+
+    /// <summary>
+    /// Converts a value to <see cref="ValueType"/>, as a key part is handed to the core.
+    /// </summary>
+    /// <param name="value">The value, as the OData parser gives it.</param>
+    /// <returns>The value of <see cref="ValueType"/>, boxed.</returns>
+    /// <exception cref="ODataRequestException">The value does not fit the property.</exception>
+    internal abstract object? ClrValue(object? value);
 
     /// <summary>
     /// Orders a query by this property, read from the entity a path leads to.

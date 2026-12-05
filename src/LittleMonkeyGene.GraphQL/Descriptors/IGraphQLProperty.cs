@@ -23,4 +23,12 @@ internal interface IGraphQLProperty : IPropertyDescriptor
     /// <param name="item">The entity, of the descriptor's entity type.</param>
     /// <returns>The value, boxed.</returns>
     object? GetValue(object item);
+
+    /// <summary>
+    /// Converts a value, as Hot Chocolate or <see cref="InputLiterals.Read"/> gives it, to the property's CLR type.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value of the property's type, boxed.</returns>
+    /// <exception cref="GraphQLBadRequestException">The value does not fit the property.</exception>
+    object? ClrValue(object? value);
 }

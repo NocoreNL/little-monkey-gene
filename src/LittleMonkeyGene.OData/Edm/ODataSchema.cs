@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.OData.Edm;
+using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
 
@@ -42,6 +44,18 @@ internal sealed class ODataSchema
     /// Gets what was left out of the model, and why; each was also logged as a warning.
     /// </summary>
     internal IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>
+    /// Decides whether an exposed property is computed by the service: a concurrency token, or a property the database
+    /// generates on add or on update, or computes.
+    /// </summary>
+    /// <param name="property">An exposed property.</param>
+    /// <returns>Whether the property is computed.</returns>
+    internal static bool IsComputed(ExposedProperty<IPropertyDescriptor> property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return property.IsSetByServer || property.Property.IsConcurrencyToken || property.Property.ValueGenerated != ValueGenerated.Never;
+    }
 
     /// <summary>
     /// Finds the descriptor of an EDM entity set.
@@ -135,16 +149,58 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
-    /// Decides whether the database sets a property's value on insert, so that a client may not give one: the EF Core
-    /// model marks it as generated on add, or gives it computed SQL.
+    /// Decides whether a property of a set is computed by the service, which <c>$metadata</c> marks with
+    /// <c>Core.Computed</c>: a concurrency token, or a property the database generates on add or on update (a generated
+    /// key included) or computes. OData 4.01 §11.4.2 and §11.4.3 have a client omit it, and the service ignore a value
+    /// the body gives it.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="property">The name of the property.</param>
-    /// <returns>Whether the property is set by the database.</returns>
-    internal bool IsSetByServer(ODataEntitySet set, string property)
+    /// <returns>Whether the property is computed; <see langword="false"/> if the set is not in this schema.</returns>
+    internal bool IsComputed(ODataEntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return Entity(set)?.Properties.Any(p => p.IsSetByServer && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
+        return Entity(set)?.Properties.Any(p => IsComputed(p) && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
+    }
+
+    /// <summary>
+    /// Decides whether a set's entities carry a concurrency token: the EF Core model marks at least one property of the
+    /// entity type, exposed or not, shadow properties included, as a concurrency token.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <returns>Whether the set has a concurrency token; <see langword="false"/> if the set is not in this schema.</returns>
+    internal bool HasConcurrency(ODataEntitySet set)
+        => Entity(set) is { } entity && ConcurrencyTokens.Of(entity.EntityType).Count > 0;
+
+    /// <summary>
+    /// Gives a parsed key as the core takes it: each part converted to the CLR type of its property, in the order of
+    /// the EF Core primary key, matched by name, so that a key written in another order addresses the same entity.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="key">The key, parsed against this schema's model.</param>
+    /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
+    /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
+    internal object KeyOf<T>(ODataEntitySet<T> set, KeySegment key)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        var entity = Entity(set)
+            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
+        var properties = entity.EntityType.FindPrimaryKey()!.Properties;
+        var parts = new object[properties.Count];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var name = properties[i].Name;
+            var descriptor = set.FindProperty(name)
+                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
+            var value = key.Keys.FirstOrDefault(k => string.Equals(k.Key, name, StringComparison.Ordinal)).Value;
+            parts[i] = descriptor.ClrValue(value)
+                ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{name}'.");
+        }
+
+        return parts.Length == 1 ? parts[0] : parts;
     }
 
     /// <summary>

@@ -11,6 +11,11 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class ProjectionBuilder
 {
+    // TokenTable.Attach, closed by the compiler in a C# expression template, so that it is found without reflection.
+    private static readonly MethodInfo AttachMethod = ((MethodCallExpression)AttachTemplate.Body).Method;
+
+    private static Expression<Func<object, TokenValues?, object>> AttachTemplate => (entity, tokens) => TokenTable.Attach(entity, tokens);
+
     /// <summary>
     /// Checks a selection before any hook runs and adds the entity at every navigation's place to the session,
     /// which counts its type as touched so that its read authorizers run, and collects its filters there.
@@ -19,7 +24,10 @@ internal static class ProjectionBuilder
     /// <param name="session">The operation's guard session, not yet prepared.</param>
     /// <param name="basePath">The place of the selection's entity in the request.</param>
     /// <param name="model">The hook table.</param>
-    /// <exception cref="InvalidOperationException">A selection at some level lacks a key property of its entity type.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A selection at some level lacks a key property of its entity type, or reads the concurrency tokens of an entity
+    /// type that has none.
+    /// </exception>
     /// <exception cref="NotSupportedException">
     /// A member is not a mapped scalar property, or a navigation is not registered in the API model or does not lead
     /// to the entity type of its selection.
@@ -33,6 +41,11 @@ internal static class ProjectionBuilder
             {
                 throw new InvalidOperationException($"The selection of {type.Name} must include its key property {key}.");
             }
+        }
+
+        if (selection.ReadsTokens && session.TokensOf(type).Count == 0)
+        {
+            throw new InvalidOperationException($"{type.Name} has no concurrency token, so there is none to read.");
         }
 
         foreach (var member in selection.Members)
@@ -88,7 +101,10 @@ internal static class ProjectionBuilder
         return Expression.Lambda<Func<T, T>>(Shape(selection, entity, session, basePath, model, collectionLimit), entity);
     }
 
-    private static MemberInitExpression Shape(
+    // The entity of one level: new T { ... }, or, when its selection reads tokens,
+    // (T)TokenTable.Attach(new T { ... }, new TokenValues(EF.Property<object>(source, "N1"), ...)), which EF Core
+    // evaluates on the client with the token values it read in the same query.
+    private static Expression Shape(
         EntitySelection selection,
         Expression source,
         GuardSession session,
@@ -151,7 +167,14 @@ internal static class ProjectionBuilder
             bindings.Add(Expression.Bind(property, value));
         }
 
-        return Expression.MemberInit(selection.Create, bindings);
+        var created = Expression.MemberInit(selection.Create, bindings);
+        if (!selection.ReadsTokens)
+        {
+            return created;
+        }
+
+        var tokens = ConcurrencyTokens.Body(source, session.TokensOf(selection.EntityType));
+        return Expression.Convert(Expression.Call(AttachMethod, created, tokens), selection.EntityType);
     }
 
     private static PropertyInfo PropertyOf(LambdaExpression member) => (PropertyInfo)((MemberExpression)member.Body).Member;

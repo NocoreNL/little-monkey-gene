@@ -38,12 +38,27 @@ internal static class ConcurrencyTokens
     {
         ArgumentNullException.ThrowIfNull(tokens);
         var entity = Expression.Parameter(typeof(T), "e");
+        return Expression.Lambda<Func<T, TokenValues?>>(Body(entity, tokens), entity);
+    }
+
+    /// <summary>
+    /// Builds <c>new TokenValues(EF.Property&lt;object&gt;(entity, "N1"), new TokenValues(...))</c> over any expression of
+    /// an entity, such as an element of a nested collection, without generic instantiation or dynamic code at run time.
+    /// </summary>
+    /// <param name="entity">The entity expression whose tokens are read.</param>
+    /// <param name="tokens">The token properties of its entity type, as <see cref="Of"/> gives them.</param>
+    /// <returns>The values, typed <see cref="TokenValues"/>: one value per token, in the order given; a
+    /// <see langword="null"/> constant when no tokens are given.</returns>
+    internal static Expression Body(Expression entity, IReadOnlyList<IProperty> tokens)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(tokens);
         Expression values = Expression.Constant(null, typeof(TokenValues));
         for (var i = tokens.Count - 1; i >= 0; i--)
         {
             values = NodeTemplate.Update([EfProperty.Call(entity, tokens[i].Name), values]);
         }
 
-        return Expression.Lambda<Func<T, TokenValues?>>(values, entity);
+        return values;
     }
 }

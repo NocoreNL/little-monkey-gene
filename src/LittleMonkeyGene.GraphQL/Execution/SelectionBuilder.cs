@@ -29,7 +29,8 @@ internal static class SelectionBuilder
     /// <summary>
     /// Builds the selection of a root field: of the entity itself for a lookup, of <c>nodes</c> and
     /// <c>edges { node }</c> merged for a connection. Two selections of one navigation (aliases, fragments) merge into
-    /// one, and the key properties are always selected, at every level.
+    /// one, and the key properties are always selected, at every level. A level reads the concurrency tokens of its
+    /// entities when any of its selections names <c>concurrencyToken</c>.
     /// </summary>
     /// <param name="entity">The entity type of the field.</param>
     /// <param name="selection">The root field's selection.</param>
@@ -131,12 +132,19 @@ internal static class SelectionBuilder
         }
 
         var navigations = new List<(GraphQLSchemaModel.Navigation Navigation, List<Selection> Selections)>();
+        var readsTokens = false;
         foreach (var selection in selections)
         {
             foreach (var child in context.GetSelections((ObjectType)selection.Type.NamedType(), selection))
             {
                 var field = child.Field.Name;
-                if (entity.Scalars.FirstOrDefault(s => s.FieldName == field) is { } scalar)
+
+                // Any number of aliases, at the root or under nodes and edges, read the level's tokens once.
+                if (entity.HasConcurrency && field == GraphQLNames.ConcurrencyToken)
+                {
+                    readsTokens = true;
+                }
+                else if (entity.Scalars.FirstOrDefault(s => s.FieldName == field) is { } scalar)
                 {
                     if (!members.Contains(scalar))
                     {
@@ -164,7 +172,8 @@ internal static class SelectionBuilder
         return new EntitySelection(
             entity.Set.CreateExpression!,
             [.. members.Select(m => m.Descriptor.Template)],
-            [.. navigations.Select(n => new NavigationSelection(n.Navigation.Name, Collect(n.Navigation.Target, n.Selections, context, hopsLeft - 1, [])))]);
+            [.. navigations.Select(n => new NavigationSelection(n.Navigation.Name, Collect(n.Navigation.Target, n.Selections, context, hopsLeft - 1, [])))],
+            readsTokens);
     }
 
     /// <summary>

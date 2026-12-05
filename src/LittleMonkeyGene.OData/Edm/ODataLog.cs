@@ -15,4 +15,7 @@ internal static partial class ODataLog
 
     [LoggerMessage(EventId = 103, Level = LogLevel.Warning, Message = "OData insert into {Set} committed as {Location}, but reading it back failed; it was answered with 201 without a body.")]
     internal static partial void ReadBackFailed(ILogger logger, Exception exception, string set, string location);
+
+    [LoggerMessage(EventId = 104, Level = LogLevel.Warning, Message = "OData update of {Set} at {Location} committed, but reading it back failed; answered with 204.")]
+    internal static partial void UpdateReadBackFailed(ILogger logger, Exception exception, string set, string location);
 }

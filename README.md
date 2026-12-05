@@ -9,7 +9,7 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **API reference:** https://nocore.mintlify.site
 
-**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData and GraphQL endpoints do not offer them yet. The API will change.
+**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. The API will change.
 
 ## Install
 
@@ -33,7 +33,9 @@ var deleted = await caller.DeleteAsync<Product>(key);
 - Optimistic concurrency works on any EF concurrency token, shadow tokens included. Read a token with `ConcurrencyTokenOf<T>(entity)` or `WithConcurrencyTokens()` on a query, and pass it as `expected`; a changed row gives `PreconditionFailed`. A token holds the tokens of the set's type `T`, whatever the row's own type, and the token a write returns is read back from the database, so it is the one a read gives. Callers cannot set token properties.
 - Any save failure becomes `Conflict` (or `PreconditionFailed` for a concurrency failure) in Core, insert included.
 - The startup check fails when a `Cascade` relationship reaches an entity with delete hooks, or a `SetNull` one reaches an entity with update hooks, a derived entity included, because the database would change those rows without their hooks. `ClientCascade` and `ClientSetNull` act only on tracked dependents, which a write does not load, and are not reported.
-- Not yet: OData `PATCH`, `PUT`, `DELETE` and ETags, and GraphQL update and delete mutations.
+- OData: `PATCH`, `PUT` and `DELETE` by key (`/odata/Suppliers('A/B')`) go through the same pipeline. Every entity read or written carries a weak ETag (`W/"…"`, `@odata.etag` in a feed) when its type has a concurrency token, and `$metadata` marks those sets with the `OptimisticConcurrency` annotation, marks every exposed token property and every generated or computed property, a generated key included, with `Core.Computed`, and every property without a setter with `Core.Permissions` `Read`. As OData 4.01 §11.4.2 and §11.4.3 require, a `POST`, `PATCH` or `PUT` body may give these, and an update's body its key, even one that differs from the URL: the values are ignored, so the body of a read, `@odata.etag` and the token included, can be sent back as it is. A key the client supplies (one the database does not generate, such as `Supplier.Code`) is taken on `POST`. Unknown properties, navigations, `@odata.bind`, `null` for a non-nullable property and malformed values stay `400`. `If-Match` takes one tag or `*`, and it is the check, not a token in the body; a stale tag is `412`, a hidden row `404` whatever `If-Match` says. A key no visible row has answers `404` with the same message for a read and a write, for example `There is no StockLevels with key (1, Nowhere).` `If-Match` stays optional. `PATCH` and `PUT` answer `204` with the new ETag, or the entity with `Prefer: return=representation`; `PUT` resets the properties OData exposes and keeps the rest (shadow tokens included).
+- The sample's `Supplier` shows a shadow version stamped by an `IAroundInsert`/`IBeforeUpdate` hook, and a soft delete: an `IAroundDelete` that archives instead of calling `next`, with a filter that hides archived rows. `Archived` has a private setter, so no insert or update can set it past the delete hooks and authorizers: OData marks it read-only and ignores a value for it, and GraphQL has no input field for it.
+- GraphQL: every entity type with a concurrency token has a `concurrencyToken: String!` field, readable at any depth, holding the same string as the OData ETag without `W/"…"` and the in-process token. It is the token read when the entity was projected: an entity object a host field caches and serves again carries the token from that read, and one materialized outside a projection has none, which makes the field an `INTERNAL` error. `update{T}(input: Update{T}Input!)` takes the key, the fields to change and an optional `concurrencyToken: String`: a field left out keeps its value, `null` clears it (a non-nullable one is `INVALID_ARGUMENT`), and the payload holds the key and the entity as it reads back, token included, ready for the next write. `delete{T}(input: Delete{T}Input!)` takes the key and the same optional `concurrencyToken: String` and answers the key. A stale token is `PRECONDITION_FAILED`, a hidden row `NOT_FOUND` with the missing-key message whatever token is sent, and a malformed token `INVALID_ARGUMENT`. Token properties are never input fields, of `Create{T}Input` or `Update{T}Input` (the database or a host hook supplies them), there is no GraphQL replace, and an entity type with concurrency that already has a `concurrencyToken` field fails at startup.
 
 ## Build and test
 
@@ -77,7 +79,7 @@ The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitie
 
 ## Releases
 
-Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`.
+Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`; what changed is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 

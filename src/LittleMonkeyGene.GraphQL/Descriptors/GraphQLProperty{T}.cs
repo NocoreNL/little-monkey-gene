@@ -65,6 +65,9 @@ internal abstract class GraphQLProperty<T> : IGraphQLProperty
     /// <inheritdoc/>
     object? IGraphQLProperty.GetValue(object item) => Get((T)item);
 
+    /// <inheritdoc/>
+    object? IGraphQLProperty.ClrValue(object? value) => ClrValue(value);
+
     /// <summary>
     /// Reads the property from an instance expression, by the template's body with its parameter replaced.
     /// </summary>
@@ -108,4 +111,13 @@ internal abstract class GraphQLProperty<T> : IGraphQLProperty
     /// <exception cref="InvalidOperationException">The descriptor has no setter.</exception>
     /// <exception cref="GraphQLBadRequestException">The value does not fit the property.</exception>
     internal abstract void Set(T item, object? value);
+
+    /// <summary>
+    /// Converts a value to <see cref="ValueType"/>, as <see cref="Set"/> and <see cref="Literal"/> do: an enum's
+    /// member name becomes the enum, a number the property's numeric type.
+    /// </summary>
+    /// <param name="value">The value, as Hot Chocolate or <see cref="InputLiterals.Read"/> gives it.</param>
+    /// <returns>The value of <see cref="ValueType"/>, boxed.</returns>
+    /// <exception cref="GraphQLBadRequestException">The value does not fit the property.</exception>
+    internal abstract object? ClrValue(object? value);
 }

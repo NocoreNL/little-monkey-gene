@@ -79,7 +79,7 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
             return (
                 new Problem(
                     ProblemKind.Invalid,
-                    $"The entity with key {TargetLocator<T>.FormatKey(Key)} is a {target.GetType().Name}, not a {_item.GetType().Name}; replace it with an item of its own type."),
+                    $"The entity with key {KeyText.Format(Key)} is a {target.GetType().Name}, not a {_item.GetType().Name}; replace it with an item of its own type."),
                 null);
         }
 

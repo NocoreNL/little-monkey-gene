@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.OData.Edm;
+using Microsoft.OData.Edm.Csdl;
+using Microsoft.OData.Edm.Vocabularies;
+using Microsoft.OData.Edm.Vocabularies.V1;
 
 namespace LittleMonkeyGene;
 
@@ -91,11 +94,15 @@ internal sealed class EdmModelFactory
             {
                 // The rules refused every property without an EDM type, so each one has one here.
                 var type = _types.Reference(property.Property.ClrType, property.Property.IsNullable)!;
-                structural[property.Property.Name] = edmType.AddStructuralProperty(property.Property.Name, type);
+                var edmProperty = edmType.AddStructuralProperty(property.Property.Name, type);
+                structural[property.Property.Name] = edmProperty;
+                AnnotateReadOnly(edmProperty, property);
             }
 
             edmType.AddKeys(entity.Keys.Select(k => structural[k.Property.Name]));
-            edm[entity] = (edmType, container.AddEntitySet(entity.Set.Name, edmType));
+            var edmSet = container.AddEntitySet(entity.Set.Name, edmType);
+            AnnotateConcurrency(edmSet, entity, structural);
+            edm[entity] = (edmType, edmSet);
         }
 
         foreach (var entity in exposed.Entities)
@@ -115,6 +122,55 @@ internal sealed class EdmModelFactory
         }
 
         return new ODataSchema(_edm, exposed, exposed.Warnings);
+    }
+
+    /// <summary>
+    /// Marks a set whose entity type has concurrency tokens with <c>Core.OptimisticConcurrency</c>, which tells clients
+    /// that its entities carry ETags. It names the token properties when every one of them is exposed; otherwise the
+    /// collection is empty, which the Core vocabulary reads as an ETag computed in a way the service does not describe.
+    /// </summary>
+    private void AnnotateConcurrency(
+        EdmEntitySet edmSet,
+        ExposedEntity<IPropertyDescriptor, INavigationDescriptor> entity,
+        Dictionary<string, EdmStructuralProperty> structural)
+    {
+        var tokens = ConcurrencyTokens.Of(entity.EntityType);
+        if (tokens.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<IEdmStructuralProperty> properties = tokens.All(t => structural.ContainsKey(t.Name))
+            ? [.. tokens.Select(t => structural[t.Name])]
+            : [];
+        _edm.SetOptimisticConcurrencyAnnotation(edmSet, properties, EdmVocabularyAnnotationSerializationLocation.Inline);
+    }
+
+    /// <summary>
+    /// Marks a property whose value the service sets with <c>Core.Computed</c>: a concurrency token, or one the database
+    /// generates or computes, a generated key included. A property without a setter is marked read-only with
+    /// <c>Core.Permissions</c> <c>Read</c>. A body may give either; the service ignores the value (OData 4.01 §11.4.2,
+    /// §11.4.3).
+    /// </summary>
+    private void AnnotateReadOnly(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
+    {
+        if (ODataSchema.IsComputed(property))
+        {
+            Annotate(new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.ComputedTerm, new EdmBooleanConstant(true)));
+        }
+
+        if (!property.Descriptor.CanWrite)
+        {
+            var permission = (IEdmEnumType)CoreVocabularyModel.PermissionsTerm.Type.Definition;
+            var read = permission.Members.Single(m => string.Equals(m.Name, "Read", StringComparison.Ordinal));
+            Annotate(new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.PermissionsTerm, new EdmEnumMemberExpression(read)));
+        }
+    }
+
+    private void Annotate(EdmVocabularyAnnotation annotation)
+    {
+        annotation.SetSerializationLocation(_edm, EdmVocabularyAnnotationSerializationLocation.Inline);
+        _edm.SetVocabularyAnnotation(annotation);
     }
 
     private string ReserveName(Type clrType)
