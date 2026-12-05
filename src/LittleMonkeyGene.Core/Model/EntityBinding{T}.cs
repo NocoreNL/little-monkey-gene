@@ -113,7 +113,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                 null));
         }
 
-        return InsertOperation<T>.RunAsync(this, entity, scope, logger, cancellationToken);
+        return WriteRunner.RunAsync(new InsertOperation<T>(this, entity), scope, logger, cancellationToken);
     }
 
     /// <summary>
