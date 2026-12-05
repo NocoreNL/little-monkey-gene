@@ -12,10 +12,16 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
 {
     private static readonly ImmutableHashSet<string> QueryMembers = ImmutableHashSet.Create(
-        "Where", "Select", "SelectMany", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Skip", "Take");
+        "Where", "Select", "SelectMany", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Skip", "Take", "WithConcurrencyTokens");
 
     private static readonly ImmutableHashSet<string> QueryTerminals = ImmutableHashSet.Create(
         "ToListAsync", "FirstOrDefaultAsync", "CountAsync", "AnyAsync");
+
+    private static readonly ImmutableHashSet<string> VersionedQueryTerminals = ImmutableHashSet.Create(
+        "ToListAsync", "FirstOrDefaultAsync");
+
+    private static readonly ImmutableHashSet<string> CallerTerminals = ImmutableHashSet.Create(
+        "InsertAsync", "UpdateAsync", "ReplaceAsync", "DeleteAsync");
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [DiagnosticDescriptors.ChainWithoutRequiredValue];
@@ -87,7 +93,8 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
 
     private static bool IsTerminal(IMethodSymbol method)
         => (QueryTerminals.Contains(method.Name) && IsCore(method.ContainingType, "ApiQuery"))
-            || (method.Name == "InsertAsync" && IsCore(method.ContainingType, "ApiCaller"));
+            || (VersionedQueryTerminals.Contains(method.Name) && IsCore(method.ContainingType, "VersionedQuery"))
+            || (CallerTerminals.Contains(method.Name) && IsCore(method.ContainingType, "ApiCaller"));
 
     private static void AnalyzeInvocation(OperationAnalysisContext context, Lazy<ImmutableArray<INamedTypeSymbol>> required)
     {

@@ -10,9 +10,41 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal abstract class EntityBinding
 {
+    private ApiModel? _model;
+
     internal abstract string SetName { get; }
 
     internal abstract Type EntityType { get; }
+
+    /// <summary>
+    /// Gets or sets the model the binding belongs to; the model sets it when it is built.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The binding is not part of a model yet.</exception>
+    internal ApiModel Model
+    {
+        get => _model ?? throw new InvalidOperationException($"The binding of '{SetName}' is not part of an API model.");
+        set => _model = value;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether any update hook is registered for the entity.
+    /// </summary>
+    internal abstract bool HasUpdateHooks { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether any delete hook is registered for the entity.
+    /// </summary>
+    internal abstract bool HasDeleteHooks { get; }
+
+    /// <summary>
+    /// Gets the first registered update hook class, or <see langword="null"/> when there is none.
+    /// </summary>
+    internal abstract Type? FirstUpdateHookType { get; }
+
+    /// <summary>
+    /// Gets the first registered delete hook class, or <see langword="null"/> when there is none.
+    /// </summary>
+    internal abstract Type? FirstDeleteHookType { get; }
 
     internal abstract IEnumerable<(Type HookType, Type FilteredType, ScopeDefinition Scope)> FilterScopes { get; }
 
@@ -25,6 +57,78 @@ internal abstract class EntityBinding
         CancellationToken cancellationToken);
 
     internal abstract Task<WriteResult> InsertAsync(object item, OperationScope scope, ILogger? logger, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Updates the entity with the given key through the update hooks: the properties in the change list are set, the
+    /// others keep the values the database holds.
+    /// </summary>
+    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
+    /// <param name="changes">The properties to set, each with its new value.</param>
+    /// <param name="expected">
+    /// The concurrency token the caller read the entity with, if any: the write is refused with
+    /// <see cref="ProblemKind.PreconditionFailed"/>, before any hook runs, when the entity no longer has it.
+    /// </param>
+    /// <param name="scope">The scope of the operation.</param>
+    /// <param name="logger">Where failures are logged, if anywhere.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The updated entity and its concurrency token, or why the update was stopped.</returns>
+    /// <exception cref="ArgumentException">
+    /// The key does not match the entity's key in arity or type, or a token is expected of an entity type without
+    /// concurrency tokens.
+    /// </exception>
+    internal abstract Task<WriteResult> UpdateAsync(
+        object key,
+        IReadOnlyList<PropertyChange> changes,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Replaces the entity with the item's key through the update hooks: every property a caller may set gets the
+    /// item's value; keys, generated values, concurrency tokens, shadow properties, owned collections and complex
+    /// properties keep the values the database holds. The item itself is only read, never tracked.
+    /// </summary>
+    /// <param name="item">The item that holds the key and the new values.</param>
+    /// <param name="expected">
+    /// The concurrency token the caller read the entity with, if any: the write is refused with
+    /// <see cref="ProblemKind.PreconditionFailed"/>, before any hook runs, when the entity no longer has it.
+    /// </param>
+    /// <param name="scope">The scope of the operation.</param>
+    /// <param name="logger">Where failures are logged, if anywhere.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The replaced entity and its concurrency token, or why the replace was stopped.</returns>
+    /// <exception cref="ArgumentException">A token is expected of an entity type without concurrency tokens.</exception>
+    internal abstract Task<WriteResult> ReplaceAsync(
+        object item,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Deletes the entity with the key through the delete hooks. A wrapper may take over, as a soft delete does; the
+    /// result's item is the entity as it was found, and its token is always <see langword="null"/>.
+    /// </summary>
+    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
+    /// <param name="expected">
+    /// The concurrency token the caller read the entity with, if any: the write is refused with
+    /// <see cref="ProblemKind.PreconditionFailed"/>, before any hook runs, when the entity no longer has it.
+    /// </param>
+    /// <param name="scope">The scope of the operation.</param>
+    /// <param name="logger">Where failures are logged, if anywhere.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The deleted entity, or why the delete was stopped.</returns>
+    /// <exception cref="ArgumentException">
+    /// The key does not match the entity's key in arity or type, or a token is expected of an entity type without
+    /// concurrency tokens.
+    /// </exception>
+    internal abstract Task<WriteResult> DeleteAsync(
+        object key,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct);
 
     internal abstract IQueryable Query(DbContext dbContext);
 

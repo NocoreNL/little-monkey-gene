@@ -213,6 +213,110 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
         return this;
     }
 
+    /// <summary>
+    /// Registers a step that runs before an existing entity is saved, inside the transaction.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> BeforeUpdate<THook>(int order = 0)
+        where THook : class, IBeforeUpdate<T>
+    {
+        _binding.BeforeUpdate.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a wrapper around the staging of an update.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AroundUpdate<THook>(int order = 0)
+        where THook : class, IAroundUpdate<T>
+    {
+        _binding.AroundUpdate.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs after an update is saved, inside the transaction.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AfterUpdate<THook>(int order = 0)
+        where THook : class, IAfterUpdate<T>
+    {
+        _binding.AfterUpdate.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a side effect that runs once the update has committed.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AfterUpdateCommitted<THook>(int order = 0)
+        where THook : class, IAfterUpdateCommitted<T>
+    {
+        _binding.AfterUpdateCommitted.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs before an existing entity is deleted, inside the transaction.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> BeforeDelete<THook>(int order = 0)
+        where THook : class, IBeforeDelete<T>
+    {
+        _binding.BeforeDelete.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a wrapper around the staging of a delete.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AroundDelete<THook>(int order = 0)
+        where THook : class, IAroundDelete<T>
+    {
+        _binding.AroundDelete.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs after a delete is saved, inside the transaction.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AfterDelete<THook>(int order = 0)
+        where THook : class, IAfterDelete<T>
+    {
+        _binding.AfterDelete.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a side effect that runs once the delete has committed.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    public EntityBuilder<T> AfterDeleteCommitted<THook>(int order = 0)
+        where THook : class, IAfterDeleteCommitted<T>
+    {
+        _binding.AfterDeleteCommitted.Add(order, typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
     private static void EnsureAssignableTo<TBase>(Type hookType)
     {
         if (!typeof(TBase).IsAssignableFrom(typeof(T)))

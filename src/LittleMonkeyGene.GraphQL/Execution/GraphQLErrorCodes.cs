@@ -31,6 +31,11 @@ internal static class GraphQLErrorCodes
     internal const string Conflict = "CONFLICT";
 
     /// <summary>
+    /// The entity was changed by someone else since the caller read it.
+    /// </summary>
+    internal const string PreconditionFailed = "PRECONDITION_FAILED";
+
+    /// <summary>
     /// An argument, a caller value or a selection the adapter refuses; the message names it.
     /// </summary>
     internal const string InvalidArgument = "INVALID_ARGUMENT";

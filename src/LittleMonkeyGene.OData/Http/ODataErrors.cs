@@ -22,7 +22,7 @@ internal static class ODataErrors
         => WriteAsync(http, status, new ODataError { Code = code, Message = message });
 
     /// <summary>
-    /// Writes the problem that stopped an operation: <c>403</c>, <c>404</c>, <c>400</c> or <c>409</c> by its kind.
+    /// Writes the problem that stopped an operation: <c>403</c>, <c>404</c>, <c>400</c>, <c>409</c> or <c>412</c> by its kind.
     /// A denial for a user who is not authenticated becomes a challenge of the host's default scheme, when it has
     /// one, so that the client is asked to log in (usually <c>401</c>).
     /// </summary>
@@ -47,6 +47,7 @@ internal static class ODataErrors
             ProblemKind.Forbidden => (StatusCodes.Status403Forbidden, "Forbidden"),
             ProblemKind.NotFound => (StatusCodes.Status404NotFound, "NotFound"),
             ProblemKind.Conflict => (StatusCodes.Status409Conflict, "Conflict"),
+            ProblemKind.PreconditionFailed => (StatusCodes.Status412PreconditionFailed, "PreconditionFailed"),
             _ => (StatusCodes.Status400BadRequest, "BadRequest"),
         };
         var error = new ODataError { Code = code, Message = problem.Message };

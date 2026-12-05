@@ -1,20 +1,13 @@
 using System.Linq.Expressions;
-using System.Reflection;
-using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Orders a query by the key of its entity type, whose CLR type the core does not know: each key property is read
-/// as <c>EF.Property&lt;object&gt;(e, name)</c>, which needs no generic instantiation at run time.
+/// Orders a query by the key of its entity type, whose CLR type the core does not know: each key property is
+/// read with <see cref="EfProperty"/>, which needs no generic instantiation at run time.
 /// </summary>
 internal static class KeyOrdering
 {
-    // EF.Property<object>, closed by the compiler in a C# expression template.
-    private static readonly MethodInfo PropertyMethod = ((MethodCallExpression)PropertyTemplate.Body).Method;
-
-    private static Expression<Func<object, object>> PropertyTemplate => e => EF.Property<object>(e, string.Empty);
-
     /// <summary>
     /// Orders a query ascending by the given key properties, in the order given.
     /// </summary>
@@ -65,8 +58,6 @@ internal static class KeyOrdering
         where T : class
     {
         var entity = Expression.Parameter(typeof(T), "e");
-        return Expression.Lambda<Func<T, object>>(
-            Expression.Call(PropertyMethod, entity, Expression.Constant(name)),
-            entity);
+        return Expression.Lambda<Func<T, object>>(EfProperty.Call(entity, name), entity);
     }
 }

@@ -29,3 +29,12 @@ public sealed class NameTrimmer : IBeforeInsert<Product>
         return HookResult.Continue;
     }
 }
+
+public sealed class UpdateNameTrimmer : IBeforeUpdate<Product>
+{
+    public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context)
+    {
+        item.Name = item.Name.Trim();
+        return HookResult.Continue;
+    }
+}

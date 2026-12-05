@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace LittleMonkeyGene.Core.Tests.Shop;
 
 public sealed class RecBefore(Recorder recorder) : IBeforeInsert<Product>
@@ -260,5 +262,39 @@ public sealed class ItemReadingBefore(Recorder recorder) : IBeforeInsert<Product
     {
         recorder.Events.Add(context.Items.TryGetValue("greeting", out var value) ? $"item:{value}" : "item-missing");
         return HookResult.Continue;
+    }
+}
+
+public sealed class ThrowConcurrencyAround : IAroundInsert<Product>
+{
+    public ValueTask<HookResult> AroundInsert(Product item, WriteContext<Product> context, WriteStep next)
+    {
+        return Run();
+
+        async ValueTask<HookResult> Run()
+        {
+            await next();
+            throw new DbUpdateConcurrencyException("x");
+        }
+    }
+}
+
+public sealed class FailOnceWithTransientDbUpdateAround(Recorder recorder) : IAroundInsert<Product>
+{
+    public ValueTask<HookResult> AroundInsert(Product item, WriteContext<Product> context, WriteStep next)
+    {
+        return Run();
+
+        async ValueTask<HookResult> Run()
+        {
+            var result = await next();
+            if (!recorder.Events.Contains("failed"))
+            {
+                recorder.Events.Add("failed");
+                throw new DbUpdateException("save failed", new TransientTestException());
+            }
+
+            return result;
+        }
     }
 }

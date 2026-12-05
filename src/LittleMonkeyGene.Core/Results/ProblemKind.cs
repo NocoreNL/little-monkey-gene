@@ -16,4 +16,7 @@ public enum ProblemKind
 
     /// <summary>The operation conflicts with the current state of the data.</summary>
     Conflict,
+
+    /// <summary>The entity was changed by someone else since the caller read it.</summary>
+    PreconditionFailed,
 }

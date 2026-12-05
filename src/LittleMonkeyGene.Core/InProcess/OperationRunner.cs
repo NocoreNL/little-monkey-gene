@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -63,6 +64,15 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     internal ILogger? Logger => _logger;
 
     /// <summary>
+    /// Gets the Entity Framework Core model of <typeparamref name="TContext"/>, for what needs the model outside an
+    /// operation, such as the concurrency tokens of an entity. Read once per application and kept on the
+    /// <see cref="ApiModel"/>, which every runner of the context shares: the first read creates a database context in
+    /// a new scope of its own and disposes it at once. No caller context class is applied to that scope, so the
+    /// context must not need the caller's state to be created. A request's own context is never created this way.
+    /// </summary>
+    internal IModel EntityModel => _model.EntityModel ??= ReadEntityModel();
+
+    /// <summary>
     /// Runs one operation.
     /// </summary>
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>
@@ -122,6 +132,20 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
 
         RequestCallers.Enter(_requestServices, this, user, values);
         await ApplyCallerContextsAsync(_requestServices, user, values, cancellationToken).ConfigureAwait(false);
+    }
+
+    private IModel ReadEntityModel()
+    {
+        var scopes = _scopes ?? _requestServices!.GetRequiredService<IServiceScopeFactory>();
+        using var scope = scopes.CreateScope();
+        var factory = scope.ServiceProvider.GetService<IDbContextFactory<TContext>>();
+        if (factory is null)
+        {
+            return scope.ServiceProvider.GetRequiredService<TContext>().Model;
+        }
+
+        using var db = factory.CreateDbContext();
+        return db.Model;
     }
 
     private async Task<ApiResult<TResult>> RunInScopeAsync<TResult>(

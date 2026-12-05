@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using HotChocolate;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Path = HotChocolate.Path;
 
@@ -14,11 +13,6 @@ namespace LittleMonkeyGene;
 internal static class ProblemErrors
 {
     /// <summary>
-    /// The message of a <c>CONFLICT</c> for a write the database refused, which carries no database text.
-    /// </summary>
-    internal const string ConflictMessage = "The item conflicts with an existing one.";
-
-    /// <summary>
     /// The extension of an error that lists the per-property messages of its problem.
     /// </summary>
     internal const string Details = "details";
@@ -28,7 +22,7 @@ internal static class ProblemErrors
 
     /// <summary>
     /// Gives the error of a problem: <c>AUTH_NOT_AUTHENTICATED</c> or <c>AUTH_NOT_AUTHORIZED</c> for a denial,
-    /// depending on whether the user is authenticated, <c>NOT_FOUND</c>, <c>INVALID</c> or <c>CONFLICT</c>. When the
+    /// depending on whether the user is authenticated, <c>NOT_FOUND</c>, <c>INVALID</c>, <c>CONFLICT</c> or <c>PRECONDITION_FAILED</c>. When the
     /// problem has per-property messages, the error's <c>details</c> extension lists them, each with its <c>target</c>
     /// property and its <c>message</c>, as the OData adapter does.
     /// </summary>
@@ -47,6 +41,7 @@ internal static class ProblemErrors
             ProblemKind.Forbidden => GraphQLErrorCodes.NotAuthorized,
             ProblemKind.NotFound => GraphQLErrorCodes.NotFound,
             ProblemKind.Conflict => GraphQLErrorCodes.Conflict,
+            ProblemKind.PreconditionFailed => GraphQLErrorCodes.PreconditionFailed,
             _ => GraphQLErrorCodes.Invalid,
         };
         var error = ErrorBuilder.New().SetMessage(problem.Message).SetCode(code).SetPath(path);
@@ -63,8 +58,7 @@ internal static class ProblemErrors
 
     /// <summary>
     /// Gives the error of an exception: <c>INVALID_ARGUMENT</c> with the message of a
-    /// <see cref="GraphQLBadRequestException"/>; <c>CONFLICT</c> with <see cref="ConflictMessage"/> for a
-    /// <see cref="DbUpdateException"/> other than a concurrency failure; otherwise <c>INTERNAL</c>, logged, without
+    /// <see cref="GraphQLBadRequestException"/>; otherwise <c>INTERNAL</c>, logged, without
     /// detail (a missing caller value, a guard refusal of a lambda the adapter built, an EF translation failure).
     /// </summary>
     /// <param name="exception">The exception.</param>
@@ -80,10 +74,6 @@ internal static class ProblemErrors
         {
             case GraphQLBadRequestException argument:
                 return ErrorBuilder.New().SetMessage(argument.Message).SetCode(GraphQLErrorCodes.InvalidArgument).SetPath(path).Build();
-            case DbUpdateException when exception is not DbUpdateConcurrencyException:
-                // The database's text names tables and constraints; the client gets a fixed message.
-                GraphQLLog.WriteConflict(logger, exception, path.Print());
-                return ErrorBuilder.New().SetMessage(ConflictMessage).SetCode(GraphQLErrorCodes.Conflict).SetPath(path).Build();
             default:
                 GraphQLLog.FieldFailed(logger, exception, path.Print());
                 return ErrorBuilder.FromError(GraphQLRequestState.Internal()).SetPath(path).Build();

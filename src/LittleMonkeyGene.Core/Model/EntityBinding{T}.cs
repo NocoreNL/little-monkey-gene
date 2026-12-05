@@ -28,7 +28,35 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     internal OrderedHooks<IAfterInsertCommitted<T>> AfterInsertCommitted { get; } = new();
 
+    internal OrderedHooks<IBeforeUpdate<T>> BeforeUpdate { get; } = new();
+
+    internal OrderedHooks<IAroundUpdate<T>> AroundUpdate { get; } = new();
+
+    internal OrderedHooks<IAfterUpdate<T>> AfterUpdate { get; } = new();
+
+    internal OrderedHooks<IAfterUpdateCommitted<T>> AfterUpdateCommitted { get; } = new();
+
+    internal OrderedHooks<IBeforeDelete<T>> BeforeDelete { get; } = new();
+
+    internal OrderedHooks<IAroundDelete<T>> AroundDelete { get; } = new();
+
+    internal OrderedHooks<IAfterDelete<T>> AfterDelete { get; } = new();
+
+    internal OrderedHooks<IAfterDeleteCommitted<T>> AfterDeleteCommitted { get; } = new();
+
     internal override string SetName { get; } = setName;
+
+    internal override bool HasUpdateHooks
+        => BeforeUpdate.Count + AroundUpdate.Count + AfterUpdate.Count + AfterUpdateCommitted.Count > 0;
+
+    internal override bool HasDeleteHooks
+        => BeforeDelete.Count + AroundDelete.Count + AfterDelete.Count + AfterDeleteCommitted.Count > 0;
+
+    internal override Type? FirstUpdateHookType
+        => FirstOf(BeforeUpdate) ?? FirstOf(AroundUpdate) ?? FirstOf(AfterUpdate) ?? FirstOf(AfterUpdateCommitted);
+
+    internal override Type? FirstDeleteHookType
+        => FirstOf(BeforeDelete) ?? FirstOf(AroundDelete) ?? FirstOf(AfterDelete) ?? FirstOf(AfterDeleteCommitted);
 
     internal override Type EntityType => typeof(T);
 
@@ -113,8 +141,35 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                 null));
         }
 
-        return InsertOperation<T>.RunAsync(this, entity, scope, logger, cancellationToken);
+        return WriteRunner.RunAsync(new InsertOperation<T>(this, entity), scope, logger, cancellationToken);
     }
+
+    internal override Task<WriteResult> UpdateAsync(
+        object key,
+        IReadOnlyList<PropertyChange> changes,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct)
+        => WriteRunner.RunAsync(new UpdateOperation<T>(this, key, changes, expected), scope, logger, ct);
+
+    internal override Task<WriteResult> ReplaceAsync(
+        object item,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct)
+        => item is T entity
+            ? WriteRunner.RunAsync(new ReplaceOperation<T>(this, entity, expected), scope, logger, ct)
+            : Task.FromResult(new WriteResult(new Problem(ProblemKind.Invalid, $"An item for '{SetName}' must be a {typeof(T).Name}."), null));
+
+    internal override Task<WriteResult> DeleteAsync(
+        object key,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct)
+        => WriteRunner.RunAsync(new DeleteOperation<T>(this, key, expected), scope, logger, ct);
 
     /// <summary>
     /// Starts a query at the entity set without tracking: the context may already track entities this operation's
@@ -152,4 +207,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
+
+    private static Type? FirstOf<THook>(OrderedHooks<THook> hooks)
+        => hooks.Entries.Select(static entry => entry.HookType).FirstOrDefault();
 }

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.Core.Tests;
@@ -208,6 +209,71 @@ public sealed class InsertPipelineTests : IDisposable
     {
         await Insert(p => p.Authorize<ItemSettingAuthorizer>().BeforeInsert<ItemReadingBefore>());
         _recorder.Events.Should().Equal(["item:hello"]);
+    }
+
+    [Fact]
+    public async Task Duplicate_key_is_a_conflict()
+    {
+        var logger = new RecordingLogger();
+
+        var result = await Insert(
+            _ => { },
+            item: new Product { Id = 1, Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 },
+            logger: logger);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Conflict);
+        result.Problem.Message.Should().Be("The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.");
+        Stored().Should().BeEmpty();
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(Microsoft.Extensions.Logging.LogLevel.Warning);
+        entry.Exception.Should().BeAssignableTo<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task Concurrency_exception_at_save_is_precondition_failed()
+    {
+        var result = await Insert(p => p.AroundInsert<ThrowConcurrencyAround>());
+
+        result.Problem!.Kind.Should().Be(ProblemKind.PreconditionFailed);
+        result.Problem.Message.Should().Be("The entity was changed by someone else since it was read.");
+        Stored().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Transient_save_failure_is_retried_before_it_becomes_a_problem()
+    {
+        var logger = new RecordingLogger();
+
+        var result = await Insert(p => p.AroundInsert<FailOnceWithTransientDbUpdateAround>(), retrying: true, logger: logger);
+
+        result.Problem.Should().BeNull();
+        _recorder.Events.Should().Equal(["failed"]);
+        Stored().Should().Equal(["Nail"]);
+        logger.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Insert_result_carries_the_token()
+    {
+        using var ledger = Ledger.LedgerDb.CreateSeeded();
+        var model = new ApiModelBuilder().Entity<Ledger.Posting>("Postings", _ => { }).Build();
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        await using var context = ledger.NewContext();
+        var operation = new OperationScope(provider, context, new ClaimsPrincipal());
+        var posting = new Ledger.Posting { Id = 10, AccountId = 1, Amount = 5 };
+        context.Entry(posting).Property("Stamp").CurrentValue = 42L;
+
+        var result = await model.FindEntity(typeof(Ledger.Posting))!.InsertAsync(posting, operation, null, TestContext.Current.CancellationToken);
+
+        result.Problem.Should().BeNull();
+        result.Token.Should().Be(ConcurrencyToken.From([42L]));
+    }
+
+    [Fact]
+    public async Task Insert_result_has_no_token_without_tokens()
+    {
+        var result = await Insert(_ => { });
+        result.Token.Should().BeNull();
     }
 
     private string[] Stored()

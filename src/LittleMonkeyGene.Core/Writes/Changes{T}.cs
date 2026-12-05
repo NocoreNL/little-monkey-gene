@@ -1,0 +1,56 @@
+using System.Linq.Expressions;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// The properties an update sets, each with its new value. Properties that are not set keep the value the database holds.
+/// </summary>
+/// <typeparam name="T">The entity type.</typeparam>
+public sealed class Changes<T>
+    where T : class
+{
+    private readonly List<PropertyChange> _list = [];
+
+    /// <summary>
+    /// Gets the changes, in the order they were set.
+    /// </summary>
+    internal IReadOnlyList<PropertyChange> List => _list;
+
+    /// <summary>
+    /// Sets a property, or a property of an owned value such as <c>a =&gt; a.Address.City</c>, to a new value.
+    /// </summary>
+    /// <typeparam name="TValue">The type of the property.</typeparam>
+    /// <param name="member">The property, as a chain of member accesses from the entity.</param>
+    /// <param name="value">The new value.</param>
+    /// <returns>These changes.</returns>
+    /// <exception cref="ArgumentException">
+    /// The expression is not a chain of member accesses from the entity, or the property is already set.
+    /// </exception>
+    public Changes<T> Set<TValue>(Expression<Func<T, TValue>> member, TValue value)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var path = new List<string>();
+        var current = member.Body;
+        while (current is MemberExpression access)
+        {
+            path.Add(access.Member.Name);
+            current = access.Expression;
+        }
+
+        if (path.Count == 0 || current != member.Parameters[0])
+        {
+            throw new ArgumentException(
+                $"A change must name a property of {typeof(T).Name} as a chain of members, such as e => e.Name; '{member}' does not.",
+                nameof(member));
+        }
+
+        path.Reverse();
+        if (_list.Exists(c => c.Path.SequenceEqual(path, StringComparer.Ordinal)))
+        {
+            throw new ArgumentException($"The property '{string.Join('.', path)}' is already set.", nameof(member));
+        }
+
+        _list.Add(new PropertyChange(path, value));
+        return this;
+    }
+}

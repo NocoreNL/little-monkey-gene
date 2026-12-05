@@ -226,6 +226,14 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG009_reports_a_delete_step_on_a_base_type()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public class Audit : IBeforeDelete<ITenantOwned> { public ValueTask<HookResult> BeforeDelete(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG009:Audit"]);
+    }
+
+    [Fact]
     public async Task LMG009_step_on_a_base_entity_that_has_derived_sets()
     {
         var diagnostics = await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Animal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
@@ -554,6 +562,36 @@ public class AnalyzerTests
         var diagnostics = await Analyze(Model, Chain("api.For(user).InsertAsync(new Product())"));
 
         diagnostics.Should().Equal(["LMG017:api.For(user).InsertAsync(new Product())"]);
+    }
+
+    [Fact]
+    public async Task LMG017_reports_a_missing_value_on_UpdateAsync()
+    {
+        const string update = "api.For(user).UpdateAsync<Product>(1, c => c.Set(p => p.Name, \"x\"))";
+
+        var diagnostics = await Analyze(Model, Chain(update));
+
+        diagnostics.Should().Equal([$"LMG017:{update}"]);
+    }
+
+    [Theory]
+    [InlineData("api.For(user).ReplaceAsync(new Product())")]
+    [InlineData("api.For(user).DeleteAsync<Product>(1)")]
+    [InlineData("api.For(user).Query<Product>().WithConcurrencyTokens().ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().Where(p => p.Id > 0).WithConcurrencyTokens().FirstOrDefaultAsync()")]
+    public async Task LMG017_reports_a_missing_value_on_the_other_writes_and_versioned_reads(string chain)
+    {
+        var diagnostics = await Analyze(Model, Chain(chain));
+
+        diagnostics.Should().Equal([$"LMG017:{chain}"]);
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_versioned_read_with_tenant()
+    {
+        var diagnostics = await Analyze(Model, Chain("api.For(user).With(new Tenant(1)).Query<Product>().WithConcurrencyTokens().ToListAsync()"));
+
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]

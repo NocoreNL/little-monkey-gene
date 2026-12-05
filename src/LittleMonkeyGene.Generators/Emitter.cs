@@ -203,7 +203,9 @@ internal static class Emitter
                 return $".DerivedAsyncFilter<{implementation.Argument}, {hook.Type}>()";
             case HookKind.Authorize when direct:
                 return $".Authorize<{hook.Type}>()";
-            case HookKind.BeforeInsert or HookKind.Validate or HookKind.AroundInsert or HookKind.AfterInsert or HookKind.AfterInsertCommitted when direct:
+            case HookKind.BeforeInsert or HookKind.Validate or HookKind.AroundInsert or HookKind.AfterInsert or HookKind.AfterInsertCommitted
+                or HookKind.BeforeUpdate or HookKind.AroundUpdate or HookKind.AfterUpdate or HookKind.AfterUpdateCommitted
+                or HookKind.BeforeDelete or HookKind.AroundDelete or HookKind.AfterDelete or HookKind.AfterDeleteCommitted when direct:
                 return $".{implementation.Kind}<{hook.Type}>({order})";
             default:
                 return null;

@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Metadata;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -18,6 +20,11 @@ public sealed class ApiModel
     {
         _bySet = entities.ToDictionary(e => e.SetName, StringComparer.Ordinal);
         _byType = _bySet.Values.ToDictionary(e => e.EntityType);
+        foreach (var entity in _bySet.Values)
+        {
+            entity.Model = this;
+        }
+
         _navigations = navigations.ToDictionary(n => (n.ParentType, n.Name));
 
         // Per value type, the classes run in order of full type name, so the order does not depend on registration.
@@ -28,6 +35,13 @@ public sealed class ApiModel
     }
 
     internal IReadOnlyCollection<EntityBinding> Entities => _bySet.Values;
+
+    /// <summary>
+    /// Gets or sets the Entity Framework Core model of the database context the hook table serves, read once by the
+    /// first in-process runner that needs it outside an operation and then shared by every runner, request runners
+    /// included, for the application's lifetime; <see langword="null"/> until then.
+    /// </summary>
+    internal IModel? EntityModel { get; set; }
 
     internal IReadOnlyCollection<NavigationBinding> Navigations => _navigations.Values;
 
@@ -74,19 +88,20 @@ public sealed class ApiModel
     }
 
     /// <summary>
-    /// Refuses an item to be inserted as <paramref name="declared"/> when its runtime type, or a type between the two,
-    /// has an entity registration of its own: the insert would run only the hooks of <paramref name="declared"/>.
+    /// Refuses an item to be written as <paramref name="declared"/> when its runtime type, or a type between the two,
+    /// has an entity registration of its own: the write would run only the hooks of <paramref name="declared"/>.
     /// The hooks of a type are chosen by its static type, and the runtime type cannot be turned into one without
-    /// generic instantiation at run time, so the caller must insert the item as its own type.
+    /// generic instantiation at run time, so the caller must write the item as its own type.
     /// </summary>
-    /// <param name="declared">The entity type the item is inserted as.</param>
+    /// <param name="declared">The entity type the item is written as.</param>
     /// <param name="item">The item.</param>
+    /// <param name="operation">The write, as a verb in the message, such as <c>insert</c>.</param>
     /// <exception cref="ArgumentException">A more derived type of the item has an entity registration.</exception>
-    internal void RequireInsertedAsOwnType(Type declared, object item)
+    internal void RequireOwnType(Type declared, object item, string operation)
     {
         if (!declared.IsInstanceOfType(item))
         {
-            // Not a declared item at all; the insert reports that as a problem of its own.
+            // Not a declared item at all; the write reports that as a problem of its own.
             return;
         }
 
@@ -96,7 +111,7 @@ public sealed class ApiModel
             {
                 throw new ArgumentException(
                     $"The item is a {item.GetType().Name}, and {type.Name} has an entity registration and hooks of its own; "
-                    + $"insert it as {type.Name}, not as {declared.Name}.",
+                    + $"{operation} it as {type.Name}, not as {declared.Name}.",
                     nameof(item));
             }
         }

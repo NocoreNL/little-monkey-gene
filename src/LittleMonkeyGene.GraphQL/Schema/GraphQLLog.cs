@@ -21,7 +21,4 @@ internal static partial class GraphQLLog
 
     [LoggerMessage(EventId = 205, Level = LogLevel.Information, Message = "GraphQL schema: nested lists limited in the database: {Limited} (provider {Provider}, LimitNestedCollectionsInDatabase {Option})")]
     internal static partial void NestedListLimit(ILogger logger, bool limited, string provider, string option);
-
-    [LoggerMessage(EventId = 204, Level = LogLevel.Information, Message = "GraphQL field {Path}: the database refused the write as a conflict")]
-    internal static partial void WriteConflict(ILogger logger, Exception exception, string path);
 }

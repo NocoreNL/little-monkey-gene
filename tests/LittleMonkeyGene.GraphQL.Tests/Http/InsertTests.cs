@@ -165,7 +165,7 @@ public abstract class InsertTests : HostScenarios
             cancellationToken: Ct);
 
         response.ErrorCodes.Should().Equal("CONFLICT");
-        response.ErrorList[0].GetProperty("message").GetString().Should().Be("The item conflicts with an existing one.");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.");
         response.ErrorList[0].ToString().Should().NotContainAny("UNIQUE", "StockLevels", "SQLite");
         response.Data.GetProperty("createStockLevel").ValueKind.Should().Be(JsonValueKind.Null);
     }

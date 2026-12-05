@@ -56,3 +56,46 @@ public readonly struct ApiResult<T>
         return new(false, default!, problem);
     }
 }
+
+/// <summary>
+/// The outcome of one in-process operation that has no value, such as a delete: either a success, or the
+/// <see cref="LittleMonkeyGene.Problem"/> that stopped the operation. An uninitialised result is not a success.
+/// </summary>
+public readonly struct ApiResult
+{
+    private readonly bool _isSuccess;
+
+    private ApiResult(bool isSuccess, Problem? problem)
+    {
+        _isSuccess = isSuccess;
+        Problem = problem;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the operation succeeded.
+    /// </summary>
+    public bool IsSuccess => _isSuccess;
+
+    /// <summary>
+    /// Gets the problem that stopped the operation, or <see langword="null"/> when it succeeded or the result was
+    /// never initialised.
+    /// </summary>
+    public Problem? Problem { get; }
+
+    /// <summary>
+    /// Creates a successful result.
+    /// </summary>
+    /// <returns>The result.</returns>
+    internal static ApiResult Success() => new(true, null);
+
+    /// <summary>
+    /// Creates the result of an operation that was stopped.
+    /// </summary>
+    /// <param name="problem">Why the operation was stopped.</param>
+    /// <returns>The result.</returns>
+    internal static ApiResult Failure(Problem problem)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        return new(false, problem);
+    }
+}

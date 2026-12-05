@@ -32,6 +32,49 @@ internal interface IApiCaller
         where T : class;
 
     /// <summary>
+    /// Updates one entity through the update hooks. Adapters start every update here.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
+    /// <param name="changes">Sets the properties to change.</param>
+    /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The updated entity with its concurrency token, or the problem that stopped the update.</returns>
+    Task<ApiResult<Versioned<T>>> UpdateAsync<T>(object key, Action<Changes<T>> changes, ConcurrencyToken? expected, CancellationToken cancellationToken)
+        where T : class;
+
+    /// <summary>
+    /// Replaces one entity through the update hooks. Adapters start every replace here.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="item">The item that holds the key and the new values.</param>
+    /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The replaced entity with its concurrency token, or the problem that stopped the replace.</returns>
+    Task<ApiResult<Versioned<T>>> ReplaceAsync<T>(T item, ConcurrencyToken? expected, CancellationToken cancellationToken)
+        where T : class;
+
+    /// <summary>
+    /// Deletes one entity through the delete hooks. Adapters start every delete here.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
+    /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>A success, or the problem that stopped the delete.</returns>
+    Task<ApiResult> DeleteAsync<T>(object key, ConcurrencyToken? expected, CancellationToken cancellationToken)
+        where T : class;
+
+    /// <summary>
+    /// Gives the concurrency token of an entity from its own properties, without touching the database.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set the token is for; its concurrency tokens make the token.</typeparam>
+    /// <param name="entity">The entity.</param>
+    /// <returns>The token.</returns>
+    ConcurrencyToken ConcurrencyTokenOf<T>(T entity)
+        where T : class;
+
+    /// <summary>
     /// Runs one operation in a new scope, as described on <see cref="OperationRunner{TContext}"/>.
     /// </summary>
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>

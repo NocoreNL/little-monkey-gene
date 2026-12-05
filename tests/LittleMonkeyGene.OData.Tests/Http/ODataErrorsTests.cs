@@ -13,6 +13,7 @@ public sealed class ODataErrorsTests
     [InlineData(ProblemKind.NotFound, 404)]
     [InlineData(ProblemKind.Invalid, 400)]
     [InlineData(ProblemKind.Conflict, 409)]
+    [InlineData(ProblemKind.PreconditionFailed, 412)]
     public async Task Problem_kind_sets_the_status(ProblemKind kind, int status)
     {
         var http = Context(authenticated: true);
@@ -22,6 +23,17 @@ public sealed class ODataErrorsTests
         http.Response.StatusCode.Should().Be(status);
         using var json = Body(http);
         json.RootElement.GetProperty("error").GetProperty("message").GetString().Should().Be("No.");
+    }
+
+    [Fact]
+    public async Task Precondition_failed_has_its_code()
+    {
+        var http = Context(authenticated: true);
+
+        await ODataErrors.WriteProblemAsync(http, new Problem(ProblemKind.PreconditionFailed, "Changed."));
+
+        using var json = Body(http);
+        json.RootElement.GetProperty("error").GetProperty("code").GetString().Should().Be("PreconditionFailed");
     }
 
     [Fact]

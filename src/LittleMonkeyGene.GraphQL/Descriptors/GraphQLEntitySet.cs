@@ -156,6 +156,5 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// <param name="item">The entity, of <see cref="ClrType"/>.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The inserted entity with its database-generated values, or the problem that stopped the insert.</returns>
-    /// <exception cref="Microsoft.EntityFrameworkCore.DbUpdateException">The database refused the insert.</exception>
     internal abstract Task<ApiResult<object>> InsertAsync(IApiCaller caller, object item, CancellationToken cancellationToken);
 }

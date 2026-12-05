@@ -31,6 +31,14 @@ internal static class KnownNames
             case "IAroundInsert": kind = HookKind.AroundInsert; return true;
             case "IAfterInsert": kind = HookKind.AfterInsert; return true;
             case "IAfterInsertCommitted": kind = HookKind.AfterInsertCommitted; return true;
+            case "IBeforeUpdate": kind = HookKind.BeforeUpdate; return true;
+            case "IAroundUpdate": kind = HookKind.AroundUpdate; return true;
+            case "IAfterUpdate": kind = HookKind.AfterUpdate; return true;
+            case "IAfterUpdateCommitted": kind = HookKind.AfterUpdateCommitted; return true;
+            case "IBeforeDelete": kind = HookKind.BeforeDelete; return true;
+            case "IAroundDelete": kind = HookKind.AroundDelete; return true;
+            case "IAfterDelete": kind = HookKind.AfterDelete; return true;
+            case "IAfterDeleteCommitted": kind = HookKind.AfterDeleteCommitted; return true;
             default: kind = default; return false;
         }
     }
