@@ -325,6 +325,7 @@ public sealed class EdmModelFactoryTests
         Terms("Memo", "Stamped").Should().Equal("Org.OData.Core.V1.Immutable");
         Terms("Memo", "Text").Should().BeEmpty();
         Terms("Memo", "Id").Should().Equal("Org.OData.Core.V1.Computed");
+        Terms("Branch", "Region").Should().BeEmpty("a client cannot provide a value for a property without a setter, database default or not");
         var memos = schema.FindSet(typeof(Memo))!;
         schema.IsComputed(memos, "Priority").Should().BeFalse("an insert takes a value for a database default");
         schema.IsComputed(memos, "Stamped").Should().BeFalse("an insert takes a value generated only on update");

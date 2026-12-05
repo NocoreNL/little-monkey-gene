@@ -159,26 +159,30 @@ internal sealed class EdmModelFactory
     /// <c>Core.Immutable</c>: a property with a database default, which an insert takes and generates when the body
     /// gives none, and which updates ignore, since the core refuses to change it. <c>Core.Immutable</c>: a property
     /// the database generates on update only, which an insert takes and updates ignore. A property without a setter is
-    /// marked read-only with <c>Core.Permissions</c> <c>Read</c>; inserts and updates ignore its value.
+    /// marked read-only with <c>Core.Permissions</c> <c>Read</c> only (and <c>Core.Computed</c> if it is computed), since
+    /// the other two say a client may provide a value; inserts and updates ignore its value.
     /// </summary>
     private void AnnotateWrites(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
     {
         var generated = property.Property.ValueGenerated;
+
+        // ComputedDefaultValue and Immutable say a client may provide a value, which it cannot without a setter.
+        var writable = property.Descriptor.CanWrite;
         if (ODataSchema.IsComputed(property))
         {
             AnnotateTag(edmProperty, CoreVocabularyModel.ComputedTerm);
         }
-        else if (generated == ValueGenerated.OnAdd)
+        else if (writable && generated == ValueGenerated.OnAdd)
         {
             AnnotateTag(edmProperty, ComputedDefaultValue);
             AnnotateTag(edmProperty, CoreVocabularyModel.ImmutableTerm);
         }
-        else if (generated != ValueGenerated.Never)
+        else if (writable && generated != ValueGenerated.Never)
         {
             AnnotateTag(edmProperty, CoreVocabularyModel.ImmutableTerm);
         }
 
-        if (!property.Descriptor.CanWrite)
+        if (!writable)
         {
             var permission = (IEdmEnumType)CoreVocabularyModel.PermissionsTerm.Type.Definition;
             var read = permission.Members.Single(m => string.Equals(m.Name, "Read", StringComparison.Ordinal));

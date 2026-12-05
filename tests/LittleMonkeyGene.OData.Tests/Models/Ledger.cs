@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleMonkeyGene.OData.Tests.Models;
 
 /// <summary>
-/// A branch; its <c>Region</c> has no public setter, so OData exposes it as read-only.
+/// A branch; its <c>Region</c> has no public setter, so OData exposes it as read-only, though it has a database default.
 /// </summary>
 public class Branch
 {
@@ -102,6 +102,7 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
             account.Property(a => a.Version).IsConcurrencyToken();
             account.HasMany(a => a.Postings).WithOne(p => p.Account).HasForeignKey(p => p.AccountId);
         });
+        modelBuilder.Entity<Branch>().Property(b => b.Region).HasDefaultValue("North");
         modelBuilder.Entity<Branch>().HasMany(b => b.Accounts).WithOne().HasForeignKey(a => a.BranchId)
             .OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
