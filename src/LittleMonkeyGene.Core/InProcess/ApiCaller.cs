@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
 
@@ -27,9 +26,6 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
 
     /// <inheritdoc/>
     ApiModel IApiCaller.Model => _runner.Model;
-
-    /// <inheritdoc/>
-    IModel IApiCaller.EntityModel => _runner.EntityModel;
 
     /// <summary>
     /// Adds a value that caller context classes turn into scoped state, such as the current tenant. Only the value
@@ -223,7 +219,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// <summary>
     /// Gives the concurrency token of an entity from its own properties, without touching the database, for an entity
     /// the caller holds, such as one read without <see cref="ApiQuery{T}.WithConcurrencyTokens"/>. The token is what
-    /// the entity's properties hold now, not necessarily what the database holds.
+    /// the entity's properties hold now, not necessarily what the database holds. The first call in the application
+    /// may create a database context, in a scope of its own, to read the Entity Framework Core model, which is then
+    /// kept for the application's lifetime; no caller context class is applied to that scope.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="entity">The entity.</param>

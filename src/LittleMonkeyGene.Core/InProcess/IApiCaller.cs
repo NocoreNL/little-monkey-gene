@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
 
@@ -13,12 +12,6 @@ internal interface IApiCaller
     /// Gets the hook table, so that a query description can check its navigations when it is written.
     /// </summary>
     ApiModel Model { get; }
-
-    /// <summary>
-    /// Gets the Entity Framework Core model of the database context, so that a query description can find the
-    /// concurrency tokens of its entity type when it is written.
-    /// </summary>
-    IModel EntityModel { get; }
 
     /// <summary>
     /// Starts a query over the entity set of <typeparamref name="T"/>. Adapters start every query here.

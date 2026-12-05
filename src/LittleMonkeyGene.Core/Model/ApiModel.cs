@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Metadata;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -33,6 +35,13 @@ public sealed class ApiModel
     }
 
     internal IReadOnlyCollection<EntityBinding> Entities => _bySet.Values;
+
+    /// <summary>
+    /// Gets or sets the Entity Framework Core model of the database context the hook table serves, read once by the
+    /// first in-process runner that needs it outside an operation and then shared by every runner, request runners
+    /// included, for the application's lifetime; <see langword="null"/> until then.
+    /// </summary>
+    internal IModel? EntityModel { get; set; }
 
     internal IReadOnlyCollection<NavigationBinding> Navigations => _navigations.Values;
 

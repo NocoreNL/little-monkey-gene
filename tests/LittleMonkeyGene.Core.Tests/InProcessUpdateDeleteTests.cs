@@ -37,16 +37,7 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
         shop.AddInProcessApi<ShopContext>();
         _shopProvider = shop.BuildServiceProvider();
 
-        var ledger = new ServiceCollection();
-        ledger.AddScoped(_ => _ledger.NewContext());
-        ledger.AddSingleton(new ApiModelBuilder()
-            .Entity<Account>("Accounts", _ => { })
-            .Entity<SavingsAccount>("Savings", _ => { })
-            .Entity<Posting>("Postings", _ => { })
-            .Collection<Account, Posting>("Postings", a => a.Postings)
-            .Build());
-        ledger.AddInProcessApi<LedgerContext>();
-        _ledgerProvider = ledger.BuildServiceProvider();
+        _ledgerProvider = LedgerServices(_ => { }).BuildServiceProvider();
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -191,11 +182,60 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     }
 
     [Fact]
-    public void Reading_with_tokens_of_a_type_without_tokens_throws()
+    public async Task Reading_with_tokens_of_a_type_without_tokens_throws_at_the_terminal_call()
     {
-        var read = () => Shop(1).Query<Product>().WithConcurrencyTokens();
+        var query = Shop(1).Query<Product>().WithConcurrencyTokens();
 
-        read.Should().Throw<ArgumentException>().WithMessage("*Product*");
+        await query.Invoking(q => q.ToListAsync(Ct)).Should().ThrowAsync<ArgumentException>().WithMessage("*Product*");
+    }
+
+    [Fact]
+    public async Task Reading_with_tokens_keeps_filtered_rows_hidden()
+    {
+        await using var provider = LedgerServices(a => a.Filter<HideSecondAccount>()).BuildServiceProvider();
+
+        var result = await provider.GetRequiredService<IApi<LedgerContext>>().For(User)
+            .Query<Account>().OrderBy(a => a.Id).WithConcurrencyTokens().ToListAsync(Ct);
+
+        result.Value.Select(v => v.Item.Id).Should().Equal(1, 3, 4);
+        result.Value[0].Token.Should().Be(First);
+    }
+
+    [Fact]
+    public async Task Replace_with_a_stale_token_is_precondition_failed()
+    {
+        var result = await Ledger().ReplaceAsync(
+            new Account { Id = 1, Name = "Replaced", BranchId = 1, Address = new Ledger.Address { City = "Amsterdam" } },
+            ConcurrencyToken.From([Guid.Empty]),
+            Ct);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.PreconditionFailed);
+        (await StoredAccount(1)).Name.Should().Be("First");
+    }
+
+    [Fact]
+    public async Task Delete_with_a_stale_token_is_precondition_failed()
+    {
+        var result = await Ledger().DeleteAsync<Account>(1, ConcurrencyToken.From([Guid.Empty]), Ct);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.PreconditionFailed);
+        (await StoredAccount(1)).Name.Should().Be("First");
+    }
+
+    [Fact]
+    public async Task Request_callers_share_the_model_read_for_tokens()
+    {
+        var model = _ledgerProvider.GetRequiredService<ApiModel>();
+        Ledger().ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
+        var read = model.EntityModel;
+        await using var scope = _ledgerProvider.CreateAsyncScope();
+
+        var token = RequestCallers.Create<LedgerContext>(scope.ServiceProvider, model, User, [], null)
+            .ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
+
+        token.Should().Be(First);
+        read.Should().NotBeNull();
+        model.EntityModel.Should().BeSameAs(read);
     }
 
     [Fact]
@@ -234,6 +274,27 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
 
     private static NewExpression Create<T>(Expression<Func<T>> create) => (NewExpression)create.Body;
 
+    private ServiceCollection LedgerServices(Action<EntityBuilder<Account>> account)
+    {
+        var ledger = new ServiceCollection();
+        ledger.AddScoped(_ => _ledger.NewContext());
+        ledger.AddScoped<HideSecondAccount>();
+        ledger.AddSingleton(new ApiModelBuilder()
+            .Entity<Account>("Accounts", account)
+            .Entity<SavingsAccount>("Savings", _ => { })
+            .Entity<Posting>("Postings", _ => { })
+            .Collection<Account, Posting>("Postings", a => a.Postings)
+            .Build());
+        ledger.AddInProcessApi<LedgerContext>();
+        return ledger;
+    }
+
+    private async Task<Account> StoredAccount(int id)
+    {
+        await using var context = _ledger.NewContext();
+        return await context.Accounts.AsNoTracking().SingleAsync(a => a.Id == id, Ct);
+    }
+
     private ApiCaller<ShopContext> Shop(int tenant)
         => _shopProvider.GetRequiredService<IApi<ShopContext>>().For(User).With(new ShopTenant(tenant));
 
@@ -246,6 +307,11 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     }
 
     private sealed record ShopTenant(int Id);
+
+    private sealed class HideSecondAccount : IFilter<Account>
+    {
+        public Expression<Func<Account, bool>> Filter(ReadContext context) => a => a.Id != 2;
+    }
 
     private sealed class MutableTenant : ICurrentTenant
     {

@@ -26,7 +26,6 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     private readonly IServiceProvider? _requestServices;
     private readonly ApiModel _model;
     private readonly ILogger? _logger;
-    private IModel? _entityModel;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OperationRunner{TContext}"/> class that creates a new scope for each operation.
@@ -66,11 +65,12 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
 
     /// <summary>
     /// Gets the Entity Framework Core model of <typeparamref name="TContext"/>, for what needs the model outside an
-    /// operation, such as the concurrency tokens of an entity type. Read once, from a database context created in a
-    /// new scope of its own and disposed at once; no caller context class is applied to that scope, so the context
-    /// must not need the caller's state to be created. A request's own context is never created this way.
+    /// operation, such as the concurrency tokens of an entity. Read once per application and kept on the
+    /// <see cref="ApiModel"/>, which every runner of the context shares: the first read creates a database context in
+    /// a new scope of its own and disposes it at once. No caller context class is applied to that scope, so the
+    /// context must not need the caller's state to be created. A request's own context is never created this way.
     /// </summary>
-    internal IModel EntityModel => _entityModel ??= ReadEntityModel();
+    internal IModel EntityModel => _model.EntityModel ??= ReadEntityModel();
 
     /// <summary>
     /// Runs one operation.

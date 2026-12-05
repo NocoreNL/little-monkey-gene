@@ -221,20 +221,11 @@ public sealed class ApiQuery<T>
 
     /// <summary>
     /// Reads each row together with its concurrency token, which a later update, replace or delete can expect. The
-    /// token values are read in the database beside each row, so shadow tokens are read too.
+    /// token values are read in the database beside each row, so shadow tokens are read too. Nothing is checked here:
+    /// an entity type without concurrency tokens is refused by the terminal call.
     /// </summary>
     /// <returns>A description of the same rows, each with its token.</returns>
-    /// <exception cref="ArgumentException"><typeparamref name="T"/> has no concurrency tokens.</exception>
-    public VersionedQuery<T> WithConcurrencyTokens()
-    {
-        var type = EntityModelIndex.For(_caller.EntityModel).FindEntityType(typeof(T));
-        if (type is null || ConcurrencyTokens.Of(type).Count == 0)
-        {
-            throw new ArgumentException($"{typeof(T).Name} has no concurrency token, so there is none to read.");
-        }
-
-        return new VersionedQuery<T>(this);
-    }
+    public VersionedQuery<T> WithConcurrencyTokens() => new(this);
 
     /// <summary>
     /// Shapes the rows into new entities that carry only what a selection names, with the filters of every entity

@@ -29,6 +29,7 @@ public sealed class VersionedQuery<T>
     /// A required caller context class was not applied, a value passed with <c>With</c> has no caller context class, or
     /// the query picks rows (<c>FirstOrDefaultAsync</c>, <c>Skip</c>, <c>Take</c>) of an entity type without a primary key.
     /// </exception>
+    /// <exception cref="ArgumentException"><typeparamref name="T"/> has no concurrency tokens.</exception>
     public Task<ApiResult<IReadOnlyList<Versioned<T>>>> ToListAsync(CancellationToken cancellationToken = default)
         => _query.RunShapedAsync<Row, IReadOnlyList<Versioned<T>>>(
             first: false,
@@ -47,6 +48,7 @@ public sealed class VersionedQuery<T>
     /// A required caller context class was not applied, a value passed with <c>With</c> has no caller context class, or
     /// the entity type has no primary key.
     /// </exception>
+    /// <exception cref="ArgumentException"><typeparamref name="T"/> has no concurrency tokens.</exception>
     public Task<ApiResult<Versioned<T>?>> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
         => _query.RunShapedAsync<Row, Versioned<T>?>(
             first: true,
@@ -58,9 +60,14 @@ public sealed class VersionedQuery<T>
     // entity, which may leave the tokens out.
     private static IQueryable<Row> WithTokens(IQueryable<T> rows, Expression<Func<T, T>>? projection, OperationScope scope)
     {
-        var type = EntityModelIndex.For(scope.DbContext.Model).FindEntityType(typeof(T))
-            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of the database context.");
-        var reader = ConcurrencyTokens.Reader<T>(ConcurrencyTokens.Of(type));
+        var type = EntityModelIndex.For(scope.DbContext.Model).FindEntityType(typeof(T));
+        var tokens = type is null ? [] : ConcurrencyTokens.Of(type);
+        if (tokens.Count == 0)
+        {
+            throw new ArgumentException($"{typeof(T).Name} has no concurrency token, so there is none to read.");
+        }
+
+        var reader = ConcurrencyTokens.Reader<T>(tokens);
         var entity = RowTemplate.Parameters[0];
         var construction = (NewExpression)RowTemplate.Body;
         var item = projection is null ? entity : ParameterReplacer.Inline(projection, entity);
