@@ -157,4 +157,23 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The inserted entity with its database-generated values, or the problem that stopped the insert.</returns>
     internal abstract Task<ApiResult<object>> InsertAsync(IApiCaller caller, object item, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes the entity with a key as one operation of the caller, so that the delete hooks, the filters and the
+    /// core's transaction apply.
+    /// </summary>
+    /// <param name="caller">The request's caller.</param>
+    /// <param name="key">
+    /// The key properties, from the schema model, in the order of <see cref="GraphQLSchemaModel.Entity.Keys"/>, with
+    /// their values as Hot Chocolate or <see cref="InputLiterals.Read"/> gives them.
+    /// </param>
+    /// <param name="expected">The concurrency token the caller read the entity with, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>A success, or the problem that stopped the delete.</returns>
+    /// <exception cref="GraphQLBadRequestException">A value does not fit its key property.</exception>
+    internal abstract Task<ApiResult> DeleteAsync(
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        ConcurrencyToken? expected,
+        CancellationToken cancellationToken);
 }

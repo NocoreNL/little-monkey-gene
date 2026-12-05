@@ -382,7 +382,7 @@ public abstract class InsertTests : HostScenarios
 
         response.ErrorList.Should().BeEmpty();
         response.Data.GetProperty("mutation").GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("name").GetString())
-            .Should().Equal("createCategory", "createProduct", "createStockLevel", "createSupplier");
+            .Should().Equal("createCategory", "deleteCategory", "createProduct", "deleteProduct", "createStockLevel", "deleteStockLevel", "createSupplier", "deleteSupplier");
         var inputs = response.Data.GetProperty("input").GetProperty("inputFields").EnumerateArray()
             .ToDictionary(f => f.GetProperty("name").GetString()!, f => f.GetProperty("type"));
         inputs.Keys.Should().NotContain("id").And.Contain(["name", "price", "status", "tenantId", "categoryId"]);

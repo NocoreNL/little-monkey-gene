@@ -82,6 +82,9 @@ internal sealed class GraphQLSchemaBuilder
                 ReserveTypeName(entity.InsertPayloadTypeName, $"the insert payload type of entity type {entity.TypeName}");
                 CheckPayloadFields(entity);
             }
+
+            ReserveTypeName(entity.DeleteInputTypeName, $"the delete input type of entity type {entity.TypeName}");
+            ReserveTypeName(entity.DeletePayloadTypeName, $"the delete payload type of entity type {entity.TypeName}");
         }
 
         // The operation filter input types are named after the scalars and enums the properties have.
@@ -90,7 +93,7 @@ internal sealed class GraphQLSchemaBuilder
             ReserveTypeName(GraphQLNames.OperationFilter(typeName), $"the operation filter input type of {typeName}");
         }
 
-        CheckRootFields(entities.Select(e => e.Entity));
+        CheckRootFields([.. entities.Select(e => e.Entity)]);
         var byExposed = entities.ToDictionary(e => e.Exposed, e => e.Entity);
         foreach (var (entity, exposedEntity) in entities)
         {
@@ -118,6 +121,29 @@ internal sealed class GraphQLSchemaBuilder
         {
             throw new InvalidOperationException(
                 $"The key property '{key.Name}' of entity type {entity.TypeName} has the field name '{key.FieldName}', which {entity.InsertPayloadTypeName} gives the new {entity.TypeName}; rename the property or the type.");
+        }
+    }
+
+    private static void CheckRootFields(IReadOnlyList<Entity> entities)
+    {
+        // The query fields and the mutation fields are fields of two types, so each type's are checked on their own.
+        CheckFields(entities, e => [e.ListField, e.LookupField], "root field");
+        CheckFields(entities, e => e.CanInsert ? [e.InsertField, e.DeleteField] : [e.DeleteField], "mutation field");
+    }
+
+    private static void CheckFields(IReadOnlyList<Entity> entities, Func<Entity, string[]> fieldsOf, string what)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entity in entities)
+        {
+            foreach (var field in fieldsOf(entity))
+            {
+                if (!fields.TryAdd(field, entity.Set.Name))
+                {
+                    throw new InvalidOperationException(
+                        $"The {what} '{field}' of entity set '{fields[field]}' and the {what} '{field}' of entity set '{entity.Set.Name}' have the same name; rename a set or an entity type.");
+                }
+            }
         }
     }
 
@@ -238,22 +264,6 @@ internal sealed class GraphQLSchemaBuilder
         {
             throw new InvalidOperationException(
                 $"The GraphQL schema names {what} {name}, which another type of the schema already has; rename the entity set or the type.");
-        }
-    }
-
-    private void CheckRootFields(IEnumerable<Entity> entities)
-    {
-        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var entity in entities)
-        {
-            foreach (var field in new[] { entity.ListField, entity.LookupField })
-            {
-                if (!fields.TryAdd(field, entity.Set.Name))
-                {
-                    throw new InvalidOperationException(
-                        $"The root field '{field}' of entity set '{fields[field]}' and the root field '{field}' of entity set '{entity.Set.Name}' have the same name; rename a set or an entity type.");
-                }
-            }
         }
     }
 

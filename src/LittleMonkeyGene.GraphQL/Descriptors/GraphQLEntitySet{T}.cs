@@ -198,6 +198,29 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
         return result.IsSuccess ? ApiResult<object>.Success(result.Value) : ApiResult<object>.Failure(result.Problem!);
     }
 
+    /// <inheritdoc/>
+    internal override Task<ApiResult> DeleteAsync(
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        ConcurrencyToken? expected,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(key);
+
+        // Each part exactly of its key property's type, in key order: one value, or an array for a composite key.
+        var parts = new object[key.Count];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var (property, value) = key[i];
+            parts[i] = (property as GraphQLProperty<T> ?? throw new ArgumentException($"'{property.Name}' is not a property of {typeof(T).Name}.", nameof(key)))
+                .ClrValue(value)
+                ?? throw new GraphQLBadRequestException($"The key property '{property.Name}' of {typeof(T).Name} cannot be null.");
+        }
+
+        return caller.DeleteAsync<T>(parts.Length == 1 ? parts[0] : parts, expected, cancellationToken);
+    }
+
     private static ApiQuery<T> Filtered(IApiCaller caller, LambdaExpression? predicate)
     {
         var query = caller.Query<T>();

@@ -18,7 +18,30 @@ public class Account
 
     public Guid Version { get; set; }
 
+    public int? BranchId { get; set; }
+
     public List<Posting> Postings { get; set; } = [];
+}
+
+/// <summary>
+/// A savings account, stored in the accounts' table, with a set of its own: a write through the accounts' set is
+/// refused for it.
+/// </summary>
+public class SavingsAccount : Account
+{
+    public int Rate { get; set; }
+}
+
+/// <summary>
+/// A branch; its accounts refer to it, and the database refuses to delete a branch that still has accounts.
+/// </summary>
+public class Branch
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public List<Account> Accounts { get; set; } = [];
 }
 
 /// <summary>
@@ -67,6 +90,10 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
 
     public DbSet<Memo> Memos => Set<Memo>();
 
+    public DbSet<SavingsAccount> SavingsAccounts => Set<SavingsAccount>();
+
+    public DbSet<Branch> Branches => Set<Branch>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Account>(account =>
@@ -74,6 +101,8 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
             account.Property(a => a.Version).IsConcurrencyToken();
             account.HasMany(a => a.Postings).WithOne(p => p.Account).HasForeignKey(p => p.AccountId);
         });
+        modelBuilder.Entity<Branch>()
+            .HasMany(b => b.Accounts).WithOne().HasForeignKey(a => a.BranchId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<LineItem>().HasKey(nameof(LineItem.OrderNo), nameof(LineItem.LineNo));
     }
@@ -129,6 +158,7 @@ internal static class LedgerGraphQL
                 new GraphQLProperty<Account, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
                 new GraphQLProperty<Account, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
                 new GraphQLProperty<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new GraphQLProperty<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
             ],
             [new GraphQLCollection<Account, Posting>("Postings", e => e.Postings, e => e.Postings)]),
         new GraphQLEntitySet<Posting>(
@@ -160,6 +190,29 @@ internal static class LedgerGraphQL
                 new GraphQLProperty<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
             ],
             []),
+        new GraphQLEntitySet<SavingsAccount>(
+            "SavingsAccounts",
+            () => new SavingsAccount(),
+            () => new SavingsAccount(),
+            [
+                new GraphQLProperty<SavingsAccount, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<SavingsAccount, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new GraphQLProperty<SavingsAccount, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
+                new GraphQLProperty<SavingsAccount, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
+                new GraphQLProperty<SavingsAccount, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new GraphQLProperty<SavingsAccount, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new GraphQLProperty<SavingsAccount, int>("Rate", e => e.Rate, e => e.Rate, (e, v) => e.Rate = v),
+            ],
+            [new GraphQLCollection<SavingsAccount, Posting>("Postings", e => e.Postings, e => e.Postings)]),
+        new GraphQLEntitySet<Branch>(
+            "Branches",
+            () => new Branch(),
+            () => new Branch(),
+            [
+                new GraphQLProperty<Branch, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Branch, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            [new GraphQLCollection<Branch, Account>("Accounts", e => e.Accounts, e => e.Accounts)]),
     ];
 }
 
@@ -172,7 +225,8 @@ internal static class LedgerSeed
 
     public static void Add(LedgerContext context)
     {
-        var first = new Account { Id = 1, Name = "First", Note = "n", Version = FirstVersion, Balance = 10 };
+        context.Branches.Add(new Branch { Id = 1, Name = "Main" });
+        var first = new Account { Id = 1, Name = "First", Note = "n", Version = FirstVersion, Balance = 10, BranchId = 1 };
         var hidden = new Account { Id = 2, Name = "Hidden", Version = Guid.NewGuid() };
         context.Accounts.AddRange(first, hidden);
         var one = new Posting { Id = 1, AccountId = 1, Amount = 5 };

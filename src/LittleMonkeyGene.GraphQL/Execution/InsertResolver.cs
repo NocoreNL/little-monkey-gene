@@ -23,7 +23,7 @@ internal static class InsertResolver
     /// <summary>
     /// The argument of an insert mutation that holds the new entity's values.
     /// </summary>
-    internal const string Input = "input";
+    internal const string Input = MutationInputs.Argument;
 
     /// <summary>
     /// Gives the resolver of an insert mutation, which answers an <see cref="InsertPayload"/>. Everything that can be
@@ -100,11 +100,7 @@ internal static class InsertResolver
     /// </summary>
     private static List<(IGraphQLProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, IValueNode input)
     {
-        if (input is not ObjectValueNode fields)
-        {
-            throw new GraphQLBadRequestException($"The argument '{Input}' must be an object of {entity.InsertInputTypeName}.");
-        }
-
+        var fields = MutationInputs.Object(entity, input, entity.InsertInputTypeName);
         var values = new List<(IGraphQLProperty, object?)>();
         foreach (var field in fields.Fields)
         {

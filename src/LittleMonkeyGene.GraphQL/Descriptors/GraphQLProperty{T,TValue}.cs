@@ -107,6 +107,9 @@ internal sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
         _set(item, Convert(value));
     }
 
+    /// <inheritdoc/>
+    internal override object? ClrValue(object? value) => Convert(value);
+
     private TValue Convert(object? value)
         => GraphQLValueConverter.TryConvert(value, out TValue result)
             ? result

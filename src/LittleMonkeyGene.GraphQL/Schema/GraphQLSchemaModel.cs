@@ -168,6 +168,9 @@ internal sealed class GraphQLSchemaModel
             InsertField = "create" + TypeName;
             InsertInputTypeName = "Create" + TypeName + "Input";
             InsertPayloadTypeName = "Create" + TypeName + "Payload";
+            DeleteField = "delete" + TypeName;
+            DeleteInputTypeName = "Delete" + TypeName + "Input";
+            DeletePayloadTypeName = "Delete" + TypeName + "Payload";
             Keys = keys;
             Scalars = scalars;
             InsertInputs = insertInputs;
@@ -250,6 +253,24 @@ internal sealed class GraphQLSchemaModel
         /// entity's key fields and the entity itself, under <see cref="LookupField"/>.
         /// </summary>
         internal string InsertPayloadTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the delete mutation, <c>delete</c> followed by the type's name (<c>deleteProduct</c>); every
+        /// entity type has one, as every entity type has a key.
+        /// </summary>
+        internal string DeleteField { get; }
+
+        /// <summary>
+        /// Gets the name of the input type of the delete mutation (<c>DeleteProductInput</c>), which holds the key
+        /// fields and, when the entity type has concurrency, the <c>concurrencyToken</c> field.
+        /// </summary>
+        internal string DeleteInputTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the payload type of the delete mutation (<c>DeleteProductPayload</c>), which holds the
+        /// deleted entity's key fields.
+        /// </summary>
+        internal string DeletePayloadTypeName { get; }
 
         /// <summary>
         /// Gets the key properties, in the order of the EF Core key; each is an argument of the lookup field.

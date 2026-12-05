@@ -67,7 +67,10 @@ public sealed class LedgerHost : IAsyncDisposable
             .Entity<Posting>("Postings", p => p.BeforeUpdate<PostingStamp>())
             .Entity<LineItem>("LineItems", _ => { })
             .Entity<Memo>("Memos", _ => { })
+            .Entity<SavingsAccount>("SavingsAccounts", _ => { })
+            .Entity<Branch>("Branches", _ => { })
             .Collection<Account, Posting>("Postings", a => a.Postings)
+            .Collection<Branch, Account>("Accounts", b => b.Accounts)
             .Reference<Posting, Account>("Account", p => p.Account);
         model?.Invoke(apiModel);
         builder.Services.AddSingleton(apiModel.Build());
