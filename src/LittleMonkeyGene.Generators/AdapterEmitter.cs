@@ -21,9 +21,7 @@ internal static class AdapterEmitter
     /// </summary>
     internal const string GraphQLMarker = "LittleMonkeyGene.GraphQLApiServiceCollectionExtensions";
 
-    private const string Services = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
     private const string Builder = "global::HotChocolate.Execution.Configuration.IRequestExecutorBuilder";
-    private const string Lmg = "global::LittleMonkeyGene";
 
     /// <summary>
     /// Returns the name of the file that holds the OData registration of a context.
@@ -51,10 +49,10 @@ internal static class AdapterEmitter
                         /// </summary>
                         /// <param name="services">The service collection to add to.</param>
                         /// <returns>The same service collection.</returns>
-                        public static {{Services}} Add{{context.ContextName}}OData(this {{Services}} services)
+                        public static {{SourceText.Services}} Add{{context.ContextName}}OData(this {{SourceText.Services}} services)
                         {
                             {{SourceText.ApiRegistration(context.Namespace, context.ContextName)}}(services);
-                            return {{Lmg}}.ODataServiceCollectionExtensions.AddOData<{{context.ContextFullName}}>(services);
+                            return {{SourceText.Core}}.ODataServiceCollectionExtensions.AddOData<{{context.ContextFullName}}>(services);
                         }
                     }
 
@@ -93,10 +91,10 @@ internal static class AdapterEmitter
                         /// <param name="services">The service collection to add to.</param>
                         /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
                         /// <returns>The builder of the context's schema, for adding the host's own types and options.</returns>
-                        public static {{Builder}} Add{{context.ContextName}}GraphQL(this {{Services}} services, global::System.Action<{{Lmg}}.GraphQLOptions>? configure = null)
+                        public static {{Builder}} Add{{context.ContextName}}GraphQL(this {{SourceText.Services}} services, global::System.Action<{{SourceText.Core}}.GraphQLOptions>? configure = null)
                         {
                             {{SourceText.ApiRegistration(context.Namespace, context.ContextName)}}(services);
-                            return {{Lmg}}.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<{{context.ContextFullName}}>(services, configure);
+                            return {{SourceText.Core}}.GraphQLApiServiceCollectionExtensions.AddGraphQLApi<{{context.ContextFullName}}>(services, configure);
                         }
                     }
 

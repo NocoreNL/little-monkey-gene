@@ -11,8 +11,6 @@ namespace LittleMonkeyGene.Generators;
 /// </summary>
 internal static class TableEmitter
 {
-    private const string TryAdd = "global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions";
-    private const string Lmg = "global::LittleMonkeyGene";
     private const string Indent = "            ";
     private const string EntityIndent = "                ";
 
@@ -25,9 +23,9 @@ internal static class TableEmitter
     {
         // TryAdd keeps the first table when the API is registered twice, as every adapter's registration does. The sets
         // are built on first use, so a second registration costs one delegate.
-        source.Append(Indent).Append(TryAdd).Append(".TryAddSingleton(\n")
+        source.Append(Indent).Append(SourceText.TryAdd).Append(".TryAddSingleton(\n")
             .Append(Indent).Append("    services,\n")
-            .Append(Indent).Append("    new ").Append(Lmg).Append(".EntityTable<").Append(table.ContextFullName).Append(">(static () =>\n")
+            .Append(Indent).Append("    new ").Append(SourceText.Core).Append(".EntityTable<").Append(table.ContextFullName).Append(">(static () =>\n")
             .Append(Indent).Append("    [\n");
         foreach (var entity in table.Entities)
         {
@@ -47,16 +45,16 @@ internal static class TableEmitter
         var properties = entity.Properties.Select(p =>
         {
             var member = "e." + SourceText.Identifier(p.Name);
-            return $"new {Lmg}.PropertyEntry<{entity.TypeFullName}, {p.TypeFullName}>({SymbolDisplay.FormatLiteral(p.Name, quote: true)}, static e => {member}, static e => {member}, "
+            return $"new {SourceText.Core}.PropertyEntry<{entity.TypeFullName}, {p.TypeFullName}>({SymbolDisplay.FormatLiteral(p.Name, quote: true)}, static e => {member}, static e => {member}, "
                 + (p.CanWrite ? $"static (e, v) => {member} = v" : "null") + ")";
         });
         var navigations = entity.Navigations.Select(n =>
         {
             var member = "e." + SourceText.Identifier(n.Name);
-            return $"new {Lmg}.{(n.IsCollection ? "CollectionEntry" : "ReferenceEntry")}<{entity.TypeFullName}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => {member}, static e => {member})";
+            return $"new {SourceText.Core}.{(n.IsCollection ? "CollectionEntry" : "ReferenceEntry")}<{entity.TypeFullName}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => {member}, static e => {member})";
         });
 
-        source.Append(EntityIndent).Append("new ").Append(Lmg).Append(".EntitySetEntry<").Append(entity.TypeFullName).Append(">(\n")
+        source.Append(EntityIndent).Append("new ").Append(SourceText.Core).Append(".EntitySetEntry<").Append(entity.TypeFullName).Append(">(\n")
             .Append(EntityIndent).Append("    ").Append(SymbolDisplay.FormatLiteral(entity.SetName, quote: true)).Append(",\n")
             .Append(EntityIndent).Append("    ").Append(create).Append('\n');
         AppendList(source, properties);
