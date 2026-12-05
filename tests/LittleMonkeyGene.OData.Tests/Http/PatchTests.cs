@@ -179,6 +179,17 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Ignored_values_are_not_read_on_update()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Id":"one","Version":null,"Balance":21}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Balance.Should().Be(21);
+    }
+
+    [Fact]
     public async Task Generated_and_read_only_properties_in_body_are_ignored()
     {
         await using var host = await LedgerHost.StartAsync();

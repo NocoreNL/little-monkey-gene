@@ -78,6 +78,22 @@ public sealed class InsertTests
     }
 
     [Fact]
+    public async Task Ignored_values_are_not_read_on_insert()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        // A fresh client-side object often carries null or a placeholder for what the server sets.
+        var response = await host.Client.PostAsync(
+            "/odata/Accounts",
+            Body("""{"Id":null,"Name":"Fresh","Balance":1,"Version":"not a guid"}"""),
+            Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var account = await host.InScopeAsync(c => c.Accounts.AsNoTracking().SingleAsync(a => a.Name == "Fresh", Ct));
+        account.Id.Should().BePositive();
+    }
+
+    [Fact]
     public async Task Read_only_and_generated_properties_are_ignored_on_insert()
     {
         await using var host = await LedgerHost.StartAsync();

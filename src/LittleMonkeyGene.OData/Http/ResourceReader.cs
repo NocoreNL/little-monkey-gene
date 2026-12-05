@@ -182,10 +182,11 @@ internal static class ResourceReader
                 throw ODataRequestException.BadRequest($"The property '{name}' is not a property of {set.Name}.");
             }
 
-            var value = descriptor.ClrValue(Value(name, property.Value, edmProperty.Type));
+            // An ignored value is not read at all, so a null or a value of another shape does not refuse the body
+            // (OData 4.01 §11.4.2, §11.4.3: the service MUST ignore it).
             if (!IsIgnored(schema, set, edmType, descriptor, update))
             {
-                values.Add((descriptor, value));
+                values.Add((descriptor, descriptor.ClrValue(Value(name, property.Value, edmProperty.Type))));
             }
         }
 
