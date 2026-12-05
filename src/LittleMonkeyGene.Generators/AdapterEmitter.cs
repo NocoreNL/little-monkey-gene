@@ -46,7 +46,7 @@ internal static class AdapterEmitter
                     {{Access(context)}} static partial class {{context.ContextName}}OData
                     {
                         /// <summary>
-                        /// Registers the OData adapter for <see cref="{{context.ContextFullName}}"/> with the generated descriptor table,
+                        /// Registers the OData adapter for <see cref="{{context.ContextFullName}}"/> with the descriptor table that <c>{{SourceText.ApiMethodName(context.ContextName)}}</c> registers,
                         /// and the API it serves (<c>{{SourceText.ApiMethodName(context.ContextName)}}</c>, which this calls).
                         /// </summary>
                         /// <param name="services">The service collection to add to.</param>
@@ -81,7 +81,7 @@ internal static class AdapterEmitter
                     {{Access(context)}} static partial class {{context.ContextName}}GraphQL
                     {
                         /// <summary>
-                        /// Registers the GraphQL adapter for <see cref="{{context.ContextFullName}}"/> with the generated descriptor table, as a
+                        /// Registers the GraphQL adapter for <see cref="{{context.ContextFullName}}"/> with the descriptor table that <c>{{SourceText.ApiMethodName(context.ContextName)}}</c> registers, as a
                         /// Hot Chocolate schema named after the context; serve it with <c>MapGraphQLApi</c>. Registers the API it serves too
                         /// (<c>{{SourceText.ApiMethodName(context.ContextName)}}</c>, which this calls).
                         /// </summary>

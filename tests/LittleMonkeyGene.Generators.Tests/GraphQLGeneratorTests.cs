@@ -65,7 +65,7 @@ public class GraphQLGeneratorTests
                 public static partial class ShopContextGraphQL
                 {
                     /// <summary>
-                    /// Registers the GraphQL adapter for <see cref="global::Shop.ShopContext"/> with the generated descriptor table, as a
+                    /// Registers the GraphQL adapter for <see cref="global::Shop.ShopContext"/> with the descriptor table that <c>AddShopContextApi</c> registers, as a
                     /// Hot Chocolate schema named after the context; serve it with <c>MapGraphQLApi</c>. Registers the API it serves too
                     /// (<c>AddShopContextApi</c>, which this calls).
                     /// </summary>

@@ -78,7 +78,7 @@ public class ODataGeneratorTests
         var run = RunODataDiagnosingDocumentation(Model);
         run.Problems.Should().BeEmpty();
         ODataSource(run).Should().Contain(
-            "/// Registers the OData adapter for <see cref=\"global::Shop.ShopContext\"/> with the generated descriptor table,");
+            "/// Registers the OData adapter for <see cref=\"global::Shop.ShopContext\"/> with the descriptor table that <c>AddShopContextApi</c> registers,");
     }
 
     [Fact]
