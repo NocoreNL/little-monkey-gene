@@ -160,6 +160,22 @@ public sealed class PutTests
     }
 
     [Fact]
+    public async Task Put_with_return_minimal_is_204_with_the_preference_applied()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/odata/Accounts(1)")
+        {
+            Content = new StringContent("""{"Name":"N","Balance":1}""", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.TryAddWithoutValidation("Prefer", "return=minimal").Should().BeTrue();
+
+        var response = await host.Client.SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        response.Headers.GetValues("Preference-Applied").Should().Equal("return=minimal");
+    }
+
+    [Fact]
     public async Task Put_with_the_key_in_the_body()
     {
         await using var host = await LedgerHost.StartAsync();

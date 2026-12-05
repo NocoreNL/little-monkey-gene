@@ -15,14 +15,17 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class UpdateHandler
 {
+    private const string PreferenceAppliedHeader = "Preference-Applied";
+    private const string ReturnMinimal = "return=minimal";
     private const string ReturnRepresentation = "return=representation";
 
     /// <summary>
-    /// Updates the entity the request's path addresses and writes the response: <c>204</c> with its new ETag,
-    /// <c>200</c> with the entity for <c>Prefer: return=representation</c> (<c>204</c> when the caller can no longer
-    /// see it or reading it back fails, which is logged), or the problem that stopped the update, which includes a key
-    /// no visible entity has as <c>404</c> (<c>412</c> with <c>If-Match: *</c>), a stale ETag as <c>412</c> and a
-    /// conflict with the database as <c>409</c>.
+    /// Updates the entity the request's path addresses and writes the response: <c>204</c> with its new ETag (and
+    /// <c>Preference-Applied: return=minimal</c> for <c>Prefer: return=minimal</c>), <c>200</c> with the entity for
+    /// <c>Prefer: return=representation</c> (<c>204</c> when the caller can no longer see it or reading it back fails,
+    /// which is logged), or the problem that stopped the update, which includes a key no visible entity has as
+    /// <c>404</c> (<c>412</c> with <c>If-Match: *</c>), a stale ETag as <c>412</c> and a conflict with the database as
+    /// <c>409</c>.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path is an entity set and a key.</param>
@@ -111,8 +114,14 @@ internal static class UpdateHandler
         }
 
         Headers(http.Response);
-        if (new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent != true)
+        var returnContent = new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent;
+        if (returnContent != true)
         {
+            if (returnContent == false)
+            {
+                http.Response.Headers[PreferenceAppliedHeader] = ReturnMinimal;
+            }
+
             http.Response.StatusCode = StatusCodes.Status204NoContent;
             return;
         }

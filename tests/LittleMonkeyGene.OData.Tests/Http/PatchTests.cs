@@ -154,6 +154,20 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Return_minimal_is_204_with_the_preference_applied()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var minimal = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""", prefer: "return=minimal");
+        var plain = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":30}""");
+
+        minimal.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        minimal.Headers.GetValues("Preference-Applied").Should().Equal("return=minimal");
+        plain.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        plain.Headers.Contains("Preference-Applied").Should().BeFalse("no preference was asked for");
+    }
+
+    [Fact]
     public async Task Representation_of_a_row_the_caller_no_longer_sees_is_204()
     {
         await using var host = await LedgerHost.StartAsync();
