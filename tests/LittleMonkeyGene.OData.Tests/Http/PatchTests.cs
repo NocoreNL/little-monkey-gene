@@ -124,17 +124,18 @@ public sealed class PatchTests
     }
 
     [Fact]
-    public async Task Key_in_body_must_match_the_url()
+    public async Task Key_in_body_is_ignored()
     {
         await using var host = await LedgerHost.StartAsync();
 
         var same = await PatchAsync(host, "/odata/Accounts(1)", """{"Id":1,"Balance":3}""");
         var other = await PatchAsync(host, "/odata/Accounts(1)", """{"Id":5,"Balance":4}""");
 
+        // OData 4.01 §11.4.3: a key in an update's body is ignored, even one that differs from the URL's.
         same.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        other.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(other)).Message.Should().Be("The key property 'Id' in the body does not match the key in the URL.");
-        (await AccountAsync(host, 1)).Balance.Should().Be(3);
+        other.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Balance.Should().Be(4);
+        (await host.InScopeAsync(c => c.Accounts.AnyAsync(a => a.Id == 5, Ct))).Should().BeFalse();
     }
 
     [Fact]
@@ -143,17 +144,54 @@ public sealed class PatchTests
         await using var host = await LedgerHost.StartAsync();
         var read = await host.Client.GetAsync("/odata/Accounts(1)", Ct);
         var body = JsonNode.Parse(await read.Content.ReadAsStringAsync(Ct))!.AsObject();
-        body.Should().ContainKeys("@odata.context", "@odata.etag", "Id");
-
-        // The concurrency token travels in If-Match; a body that gives it is refused (Token_in_body_is_400).
-        body.Remove("Version");
+        body.Should().ContainKeys("@odata.context", "@odata.etag", "Id", "Version");
         body["Balance"] = 42;
 
         var response = await PatchAsync(host, "/odata/Accounts(1)", body.ToJsonString(), ifMatch: read.Headers.ETag!.ToString());
 
-        // The reader accepts the control annotations of a read and ignores them; If-Match alone is the check.
+        // The body of a read goes back as it is: its key, its token and its control annotations are ignored, and
+        // If-Match alone is the check.
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await AccountAsync(host, 1)).Balance.Should().Be(42);
+        var account = await AccountAsync(host, 1);
+        account.Balance.Should().Be(42);
+        account.Name.Should().Be("First");
+        account.Version.Should().NotBe(Models.LedgerSeed.FirstVersion, "the update hook stamps a new token");
+        response.Headers.ETag!.ToString().Should().NotBe(read.Headers.ETag!.ToString());
+    }
+
+    [Fact]
+    public async Task Stale_token_in_body_is_ignored_and_if_match_decides()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var etag = await ETagOfAsync(host, "/odata/Accounts(1)");
+
+        var response = await PatchAsync(
+            host,
+            "/odata/Accounts(1)",
+            """{"Version":"33333333-3333-3333-3333-333333333333","Balance":20}""",
+            ifMatch: etag);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var account = await AccountAsync(host, 1);
+        account.Balance.Should().Be(20);
+        account.Version.Should().NotBe(new Guid("33333333-3333-3333-3333-333333333333"))
+            .And.NotBe(Models.LedgerSeed.FirstVersion);
+    }
+
+    [Fact]
+    public async Task Generated_and_read_only_properties_in_body_are_ignored()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var memo = await PatchAsync(host, "/odata/Memos(1)", """{"Revision":5,"Text":"changed"}""");
+        var branch = await PatchAsync(host, "/odata/Branches(1)", """{"Region":"South","Name":"Renamed"}""");
+
+        memo.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        branch.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await host.InScopeAsync(c => c.Memos.AsNoTracking().SingleAsync(m => m.Id == 1, Ct))).Text.Should().Be("changed");
+        var saved = await host.InScopeAsync(c => c.Branches.AsNoTracking().SingleAsync(b => b.Id == 1, Ct));
+        saved.Name.Should().Be("Renamed");
+        saved.Region.Should().Be("North");
     }
 
     [Fact]
@@ -165,18 +203,6 @@ public sealed class PatchTests
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await ErrorOf(response)).Message.Should().EndWith("(deep updates and @odata.bind are not supported).");
-    }
-
-    [Fact]
-    public async Task Token_in_body_is_400()
-    {
-        await using var host = await LedgerHost.StartAsync();
-
-        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Version":"33333333-3333-3333-3333-333333333333"}""");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Be("The property 'Version' is a concurrency token; send its ETag in If-Match instead.");
-        (await AccountAsync(host, 1)).Version.Should().Be(Models.LedgerSeed.FirstVersion);
     }
 
     [Fact]
@@ -263,26 +289,16 @@ public sealed class PatchTests
     public async Task Patch_cannot_archive_a_supplier()
     {
         await using var shop = await ShopFactory.StartAsync();
-        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('O''Brien')") { Content = Body("""{"Archived":true}""") };
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('A%2FB')") { Content = Body("""{"Archived":true}""") };
 
         var response = await shop.Client().SendAsync(request, Ct);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Be("The property 'Archived' cannot be written.");
+        // Archived has no public setter, so it is read-only, and OData 4.01 §11.4.3 has its value ignored.
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await using var scope = shop.Services.CreateAsyncScope();
         var supplier = await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.AsNoTracking()
-            .SingleAsync(s => s.Code == "O'Brien", Ct);
+            .SingleAsync(s => s.Code == "A/B", Ct);
         supplier.Archived.Should().BeFalse();
-    }
-
-    [Fact]
-    public void Body_key_may_repeat_a_binary_url_key()
-    {
-        UpdateHandler.KeyEquals(new byte[] { 1, 2, 3 }, new byte[] { 1, 2, 3 }).Should().BeTrue();
-        UpdateHandler.KeyEquals(new byte[] { 1, 2, 3 }, new byte[] { 1, 2, 4 }).Should().BeFalse();
-        UpdateHandler.KeyEquals(1, 1).Should().BeTrue();
-        UpdateHandler.KeyEquals("a", "b").Should().BeFalse();
-        UpdateHandler.KeyEquals(null, null).Should().BeTrue();
     }
 
     [Fact]

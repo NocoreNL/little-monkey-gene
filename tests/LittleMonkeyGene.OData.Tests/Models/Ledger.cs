@@ -3,11 +3,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.OData.Tests.Models;
 
+/// <summary>
+/// A branch; its <c>Region</c> has no public setter, so OData exposes it as read-only.
+/// </summary>
 public class Branch
 {
     public int Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    public string Region { get; private set; } = "North";
 
     public List<Account> Accounts { get; set; } = [];
 }
@@ -190,6 +195,7 @@ internal static class LedgerOData
             [
                 new ODataProperty<Branch, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
                 new ODataProperty<Branch, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new ODataProperty<Branch, string>("Region", e => e.Region, e => e.Region, null),
             ],
             [
                 new ODataCollection<Branch, Account>("Accounts", e => e.Accounts),

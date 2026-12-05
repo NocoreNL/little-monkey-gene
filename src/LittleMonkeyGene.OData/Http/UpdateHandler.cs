@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -79,30 +78,7 @@ internal static class UpdateHandler
         var schema = request.Schema;
         var clrKey = schema.KeyOf(set, key);
         var values = await ResourceReader.ReadValuesAsync(http, schema, set, edmSet, request.Options.MaxBodySize, update: true).ConfigureAwait(false);
-        var changes = new List<(string Name, object? Value)>();
-        foreach (var (property, value, isKey) in values)
-        {
-            if (isKey)
-            {
-                // A key in the body may repeat the URL's, as the body of a read does; it cannot change it.
-                var part = key.Keys.FirstOrDefault(k => string.Equals(k.Key, property.Name, StringComparison.Ordinal));
-                if (!KeyEquals(property.ClrValue(part.Value), value))
-                {
-                    throw ODataRequestException.BadRequest($"The key property '{property.Name}' in the body does not match the key in the URL.");
-                }
-
-                continue;
-            }
-
-            if (schema.IsConcurrencyToken(set, property.Name))
-            {
-                throw ODataRequestException.BadRequest(
-                    $"The property '{property.Name}' is a concurrency token; send its ETag in If-Match instead.");
-            }
-
-            changes.Add((property.Name, value));
-        }
-
+        var changes = values.Select(v => (v.Property.Name, v.Value)).ToList();
         if (replace)
         {
             AddDefaults(schema, set, edmSet, key, changes);
@@ -185,17 +161,9 @@ internal static class UpdateHandler
     }
 
     /// <summary>
-    /// Compares a key value in the body with the one in the URL; a binary key is compared byte by byte.
-    /// </summary>
-    /// <param name="url">The value in the URL, converted to the property's CLR type.</param>
-    /// <param name="body">The value in the body, converted to the property's CLR type.</param>
-    /// <returns>Whether the two values are equal.</returns>
-    internal static bool KeyEquals(object? url, object? body) => StructuralComparisons.StructuralEqualityComparer.Equals(url, body);
-
-    /// <summary>
     /// Adds, for a <c>PUT</c>, every exposed property the body left out that the core may change: <see langword="null"/>
-    /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys, generated properties, concurrency
-    /// tokens and properties without a setter keep their values, as do those OData does not expose.
+    /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys, computed properties (generated ones and
+    /// concurrency tokens) and properties without a setter keep their values, as do those OData does not expose.
     /// </summary>
     private static void AddDefaults<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntitySet edmSet, KeySegment key, List<(string Name, object? Value)> changes)
         where T : class
@@ -207,8 +175,7 @@ internal static class UpdateHandler
             if (given.Contains(name)
                 || !property.CanWrite
                 || key.Keys.Any(k => string.Equals(k.Key, name, StringComparison.Ordinal))
-                || schema.IsGenerated(set, name)
-                || schema.IsConcurrencyToken(set, name))
+                || schema.IsComputed(set, name))
             {
                 continue;
             }

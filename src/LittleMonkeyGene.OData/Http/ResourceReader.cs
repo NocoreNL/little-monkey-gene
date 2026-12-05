@@ -10,9 +10,11 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Reads the body of an insert or an update, an OData JSON resource, with the asynchronous reader: into a new entity
 /// with the descriptors' typed setters, or into a list of values converted to their CLR types. Only scalar properties of
-/// the EDM model may be given, and none whose value the database sets; navigations, nested resources and
-/// <c>@odata.bind</c> are refused (deep insert and deep update are out of scope). Control annotations such as
-/// <c>@odata.context</c> and <c>@odata.etag</c> are accepted and ignored, so that the body of a read can be sent back.
+/// the EDM model may be given; navigations, nested resources and <c>@odata.bind</c> are refused (deep insert and deep
+/// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a computed property (a concurrency
+/// token, or a property the database generates or computes, a generated key included), of a read-only property (one
+/// without a setter) and, in an update, of a key is checked like any other and then ignored. Control annotations such as
+/// <c>@odata.context</c> and <c>@odata.etag</c> are ignored too, so that the body of a read can be sent back as it is.
 /// </summary>
 internal static class ResourceReader
 {
@@ -42,7 +44,7 @@ internal static class ResourceReader
     {
         var values = await ReadValuesAsync(http, schema, set, edmSet, maxBodySize, update: false).ConfigureAwait(false);
         var item = (set.Create ?? throw set.CannotCreate())();
-        foreach (var (property, value, _) in values)
+        foreach (var (property, value) in values)
         {
             property.Set(item, value);
         }
@@ -51,8 +53,8 @@ internal static class ResourceReader
     }
 
     /// <summary>
-    /// Reads the properties the request body gives, in body order, each checked and converted to the CLR type of its
-    /// property.
+    /// Reads the properties the request body gives that the write takes, in body order, each checked and converted to
+    /// the CLR type of its property. The values the service ignores are checked too, but left out.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="http">The request.</param>
@@ -61,16 +63,16 @@ internal static class ResourceReader
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
     /// <param name="update">
-    /// Whether the body is an update's: a key property is then accepted although the database sets it on insert, and
-    /// comes back marked as a key, for the caller to compare with the URL's key.
+    /// Whether the body is an update's, whose key values are ignored, since the URL names the entity; an insert takes
+    /// the value of a key the database does not generate.
     /// </param>
-    /// <returns>Each property with its value, and whether it is part of the key (only for an update).</returns>
+    /// <returns>Each property the write takes with its value.</returns>
     /// <exception cref="ODataRequestException">
     /// The body is not OData JSON, is larger than <paramref name="maxBodySize"/>, or is malformed or gives a value that
-    /// is not allowed: a property the set does not expose, one the database sets, one without a setter, a navigation,
-    /// <see langword="null"/> for a type that is not nullable, or a value that does not fit; the message names it.
+    /// is not allowed: a property the set does not expose, a navigation, <see langword="null"/> for a type that is not
+    /// nullable, or a value that does not fit; the message names it.
     /// </exception>
-    internal static async Task<IReadOnlyList<(ODataProperty<T> Property, object? Value, bool IsKey)>> ReadValuesAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+    internal static async Task<IReadOnlyList<(ODataProperty<T> Property, object? Value)>> ReadValuesAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         HttpContext http,
         ODataSchema schema,
         ODataEntitySet<T> set,
@@ -162,7 +164,7 @@ internal static class ResourceReader
         return resource ?? throw ODataRequestException.BadRequest("The body holds no resource.");
     }
 
-    private static List<(ODataProperty<T> Property, object? Value, bool IsKey)> Values<T>(
+    private static List<(ODataProperty<T> Property, object? Value)> Values<T>(
         ODataSchema schema,
         ODataEntitySet<T> set,
         IEdmEntityType edmType,
@@ -170,7 +172,7 @@ internal static class ResourceReader
         bool update)
         where T : class
     {
-        var values = new List<(ODataProperty<T> Property, object? Value, bool IsKey)>();
+        var values = new List<(ODataProperty<T> Property, object? Value)>();
         foreach (var property in resource.Properties.OfType<ODataProperty>())
         {
             var name = property.Name;
@@ -180,24 +182,25 @@ internal static class ResourceReader
                 throw ODataRequestException.BadRequest($"The property '{name}' is not a property of {set.Name}.");
             }
 
-            // EF Core marks every single integer or Guid key as generated on add, so an update's body may repeat its key.
-            var isKey = update && edmType.Key().Any(k => string.Equals(k.Name, name, StringComparison.Ordinal));
-            if (!isKey && schema.IsSetByServer(set, name))
+            var value = descriptor.ClrValue(Value(name, property.Value, edmProperty.Type));
+            if (!IsIgnored(schema, set, edmType, descriptor, update))
             {
-                throw ODataRequestException.BadRequest($"The property '{name}' is set by the server; the body must not give it a value.");
+                values.Add((descriptor, value));
             }
-
-            // A key is only compared, never written, so it may lack a setter.
-            if (!isKey && !descriptor.CanWrite)
-            {
-                throw ODataRequestException.BadRequest($"The property '{name}' cannot be written.");
-            }
-
-            values.Add((descriptor, descriptor.ClrValue(Value(name, property.Value, edmProperty.Type)), isKey));
         }
 
         return values;
     }
+
+    /// <summary>
+    /// Decides whether the service ignores a property's value in a body: a computed or read-only property (OData 4.01
+    /// §11.4.2, §11.4.3), and in an update a key, which the URL gives.
+    /// </summary>
+    private static bool IsIgnored<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType edmType, ODataProperty<T> property, bool update)
+        where T : class
+        => !property.CanWrite
+            || schema.IsComputed(set, property.Name)
+            || (update && edmType.Key().Any(k => string.Equals(k.Name, property.Name, StringComparison.Ordinal)));
 
     private static object? Value(string name, object? value, IEdmTypeReference type)
     {

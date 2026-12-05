@@ -96,7 +96,7 @@ internal sealed class EdmModelFactory
                 var type = _types.Reference(property.Property.ClrType, property.Property.IsNullable)!;
                 var edmProperty = edmType.AddStructuralProperty(property.Property.Name, type);
                 structural[property.Property.Name] = edmProperty;
-                AnnotateComputed(edmProperty, property);
+                AnnotateReadOnly(edmProperty, property);
             }
 
             edmType.AddKeys(entity.Keys.Select(k => structural[k.Property.Name]));
@@ -147,19 +147,28 @@ internal sealed class EdmModelFactory
     }
 
     /// <summary>
-    /// Marks a property clients must not send in a body with <c>Core.Computed</c>: a concurrency token, or one the
-    /// database generates or computes. A key is left unmarked, though EF Core marks a single integer or Guid key as
-    /// generated, because a body may repeat the key it addresses.
+    /// Marks a property whose value the service sets with <c>Core.Computed</c>: a concurrency token, or one the database
+    /// generates or computes, a generated key included. A property without a setter is marked read-only with
+    /// <c>Core.Permissions</c> <c>Read</c>. A body may give either; the service ignores the value (OData 4.01 §11.4.2,
+    /// §11.4.3).
     /// </summary>
-    private void AnnotateComputed(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
+    private void AnnotateReadOnly(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
     {
-        if (property.IsKey
-            || !(property.IsSetByServer || property.Property.IsConcurrencyToken || property.Property.ValueGenerated != ValueGenerated.Never))
+        if (ODataSchema.IsComputed(property))
         {
-            return;
+            Annotate(new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.ComputedTerm, new EdmBooleanConstant(true)));
         }
 
-        var annotation = new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.ComputedTerm, new EdmBooleanConstant(true));
+        if (!property.Descriptor.CanWrite)
+        {
+            var permission = (IEdmEnumType)CoreVocabularyModel.PermissionsTerm.Type.Definition;
+            var read = permission.Members.Single(m => string.Equals(m.Name, "Read", StringComparison.Ordinal));
+            Annotate(new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.PermissionsTerm, new EdmEnumMemberExpression(read)));
+        }
+    }
+
+    private void Annotate(EdmVocabularyAnnotation annotation)
+    {
         annotation.SetSerializationLocation(_edm, EdmVocabularyAnnotationSerializationLocation.Inline);
         _edm.SetVocabularyAnnotation(annotation);
     }

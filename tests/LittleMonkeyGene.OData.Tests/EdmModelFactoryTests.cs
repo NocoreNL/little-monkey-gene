@@ -60,16 +60,16 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
-    public void Generated_keys_are_set_by_the_server()
+    public void Generated_keys_are_computed()
     {
         var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
         var stock = Build(ModelOf.Build<StockContext>(), StockOData.Sets);
 
         var products = shop.FindSet(typeof(Product))!;
-        shop.IsSetByServer(products, "Id").Should().BeTrue();
-        shop.IsSetByServer(products, "Name").Should().BeFalse();
+        shop.IsComputed(products, "Id").Should().BeTrue();
+        shop.IsComputed(products, "Name").Should().BeFalse();
         var levels = stock.FindSet(typeof(StockLevel))!;
-        stock.IsSetByServer(levels, "ProductId").Should().BeFalse("a composite key is not generated");
+        stock.IsComputed(levels, "ProductId").Should().BeFalse("a composite key is not generated");
     }
 
     [Fact]
@@ -277,8 +277,8 @@ public sealed class EdmModelFactoryTests
         Concurrency("Memos").Should().BeNull();
         var accounts = schema.FindSet(typeof(Account))!;
         schema.HasConcurrency(accounts).Should().BeTrue();
-        schema.IsConcurrencyToken(accounts, "Version").Should().BeTrue();
-        schema.IsConcurrencyToken(accounts, "Name").Should().BeFalse();
+        schema.IsComputed(accounts, "Version").Should().BeTrue();
+        schema.IsComputed(accounts, "Name").Should().BeFalse();
         schema.HasConcurrency(schema.FindSet(typeof(Memo))!).Should().BeFalse();
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
@@ -300,7 +300,29 @@ public sealed class EdmModelFactoryTests
         Computed("Memo", "Revision").Should().BeTrue("the database generates it");
         Computed("Account", "Name").Should().BeFalse();
         Computed("Memo", "Text").Should().BeFalse();
-        Computed("Account", "Id").Should().BeFalse("a key is not annotated, though EF Core marks it as generated");
+        Computed("Account", "Id").Should().BeTrue("EF Core marks a single integer key as generated");
+        Computed("LineItem", "OrderNo").Should().BeFalse("the client gives a composite key");
+        Computed("Branch", "Region").Should().BeFalse("it has no setter, but the database does not set it");
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Properties_without_a_setter_are_read_only()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        IEnumerable<string> Permissions(string type, string property)
+            => csdl.Descendants(edm + "EntityType").Single(e => (string?)e.Attribute("Name") == type)
+                .Elements(edm + "Property").Single(p => (string?)p.Attribute("Name") == property)
+                .Elements(edm + "Annotation")
+                .Where(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.Permissions")
+                .Select(a => (string?)a.Attribute("EnumMember") ?? a.Element(edm + "EnumMember")?.Value ?? string.Empty);
+
+        Permissions("Branch", "Region").Should().Equal("Org.OData.Core.V1.Permission/Read");
+        Permissions("Branch", "Name").Should().BeEmpty();
+        Permissions("Account", "Version").Should().BeEmpty("a token has a setter; it is computed, not read-only");
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
 

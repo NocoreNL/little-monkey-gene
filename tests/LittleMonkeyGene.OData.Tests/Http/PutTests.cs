@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
@@ -83,14 +84,52 @@ public sealed class PutTests
     }
 
     [Fact]
-    public async Task Put_key_mismatch_is_400()
+    public async Task Put_key_in_the_body_is_ignored()
     {
         await using var host = await LedgerHost.StartAsync();
 
         var response = await PutAsync(host, "/odata/Accounts(1)", """{"Id":2,"Name":"N","Balance":1}""");
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await MessageOf(response)).Should().Be("The key property 'Id' in the body does not match the key in the URL.");
+        // OData 4.01 §11.4.3: a key in an update's body is ignored, even one that differs from the URL's.
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Name.Should().Be("N");
+        (await host.InScopeAsync(c => c.Accounts.AsNoTracking().SingleAsync(a => a.Id == 2, Ct))).Name.Should().Be("Hidden");
+    }
+
+    [Fact]
+    public async Task Put_of_a_read_body_sent_back_verbatim()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var read = await host.Client.GetAsync("/odata/Accounts(1)", Ct);
+        var body = JsonNode.Parse(await read.Content.ReadAsStringAsync(Ct))!.AsObject();
+        body.Should().ContainKeys("@odata.context", "@odata.etag", "Id", "Version");
+        body["Name"] = "Replaced";
+        body["Balance"] = 7;
+
+        var response = await PutAsync(host, "/odata/Accounts(1)", body.ToJsonString(), read.Headers.ETag!.ToString());
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var account = await AccountAsync(host, 1);
+        account.Name.Should().Be("Replaced");
+        account.Balance.Should().Be(7);
+        account.BranchId.Should().Be(1);
+        account.Version.Should().NotBe(Models.LedgerSeed.FirstVersion, "the update hook stamps a new token");
+    }
+
+    [Fact]
+    public async Task Put_ignores_and_keeps_read_only_and_generated_properties()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var branch = await PutAsync(host, "/odata/Branches(1)", """{"Name":"Renamed","Region":"South"}""");
+        var memo = await PutAsync(host, "/odata/Memos(1)", """{"Text":"replaced","Revision":9}""");
+
+        branch.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        memo.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var saved = await host.InScopeAsync(c => c.Branches.AsNoTracking().SingleAsync(b => b.Id == 1, Ct));
+        saved.Name.Should().Be("Renamed");
+        saved.Region.Should().Be("North");
+        (await host.InScopeAsync(c => c.Memos.AsNoTracking().SingleAsync(m => m.Id == 1, Ct))).Text.Should().Be("replaced");
     }
 
     [Fact]

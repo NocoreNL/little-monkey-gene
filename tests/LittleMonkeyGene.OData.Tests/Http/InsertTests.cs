@@ -47,15 +47,58 @@ public sealed class InsertTests
     }
 
     [Fact]
-    public async Task Generated_key_is_refused()
+    public async Task Generated_key_is_ignored()
     {
         await using var shop = await ShopFactory.StartAsync();
 
         var response = await shop.Client().PostAsync("/odata/Products", Body("""{"Id":42,"Name":"Chisel","Price":5,"CategoryId":1}"""), Ct);
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ErrorOf(response)).Message.Should().Contain("'Id'");
-        (await SingleProductAsync(shop, "Chisel")).Should().BeNull();
+        // OData 4.01 §11.4.2: a computed property, a generated key included, is ignored on insert.
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var row = await SingleProductAsync(shop, "Chisel");
+        row.Should().NotBeNull();
+        row!.Id.Should().NotBe(42);
+    }
+
+    [Fact]
+    public async Task Generated_key_and_token_in_the_body_are_ignored()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await host.Client.PostAsync(
+            "/odata/Accounts",
+            Body("""{"Id":42,"Name":"New","Balance":1,"Version":"33333333-3333-3333-3333-333333333333"}"""),
+            Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var account = await host.InScopeAsync(c => c.Accounts.AsNoTracking().SingleAsync(a => a.Name == "New", Ct));
+        account.Id.Should().NotBe(42, "the database chose the id");
+        account.Version.Should().NotBe(new Guid("33333333-3333-3333-3333-333333333333"));
+        response.Headers.Location!.ToString().Should().EndWith($"/odata/Accounts({account.Id})");
+    }
+
+    [Fact]
+    public async Task Read_only_and_generated_properties_are_ignored_on_insert()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var branch = await host.Client.PostAsync("/odata/Branches", Body("""{"Name":"East","Region":"South"}"""), Ct);
+        var memo = await host.Client.PostAsync("/odata/Memos", Body("""{"Text":"new","Revision":9}"""), Ct);
+
+        branch.StatusCode.Should().Be(HttpStatusCode.Created);
+        memo.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await host.InScopeAsync(c => c.Branches.AsNoTracking().SingleAsync(b => b.Name == "East", Ct))).Region.Should().Be("North");
+    }
+
+    [Fact]
+    public async Task Client_supplied_key_is_taken()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await host.Client.PostAsync("/odata/LineItems", Body("""{"OrderNo":7,"LineNo":3,"Text":"7-3"}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await host.InScopeAsync(c => c.LineItems.AsNoTracking().AnyAsync(l => l.OrderNo == 7 && l.LineNo == 3, Ct))).Should().BeTrue();
     }
 
     [Fact]

@@ -46,6 +46,18 @@ internal sealed class ODataSchema
     internal IReadOnlyList<string> Warnings { get; }
 
     /// <summary>
+    /// Decides whether an exposed property is computed by the service: a concurrency token, or a property the database
+    /// generates on add or on update, or computes.
+    /// </summary>
+    /// <param name="property">An exposed property.</param>
+    /// <returns>Whether the property is computed.</returns>
+    internal static bool IsComputed(ExposedProperty<IPropertyDescriptor> property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return property.IsSetByServer || property.Property.IsConcurrencyToken || property.Property.ValueGenerated != ValueGenerated.Never;
+    }
+
+    /// <summary>
     /// Finds the descriptor of an EDM entity set.
     /// </summary>
     /// <param name="set">The EDM entity set.</param>
@@ -137,29 +149,18 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
-    /// Decides whether the database sets a property's value on insert, so that a client may not give one: the EF Core
-    /// model marks it as generated on add, or gives it computed SQL.
+    /// Decides whether a property of a set is computed by the service, which <c>$metadata</c> marks with
+    /// <c>Core.Computed</c>: a concurrency token, or a property the database generates on add or on update (a generated
+    /// key included) or computes. OData 4.01 §11.4.2 and §11.4.3 have a client omit it, and the service ignore a value
+    /// the body gives it.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="property">The name of the property.</param>
-    /// <returns>Whether the property is set by the database.</returns>
-    internal bool IsSetByServer(ODataEntitySet set, string property)
+    /// <returns>Whether the property is computed; <see langword="false"/> if the set is not in this schema.</returns>
+    internal bool IsComputed(ODataEntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return Entity(set)?.Properties.Any(p => p.IsSetByServer && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
-    }
-
-    /// <summary>
-    /// Decides whether the database generates a property's value on add or on update (the EF Core model's
-    /// <c>ValueGenerated</c> is not <c>Never</c>), which the core refuses to change.
-    /// </summary>
-    /// <param name="set">An entity set of this schema.</param>
-    /// <param name="property">The name of the property.</param>
-    /// <returns>Whether the property is generated; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool IsGenerated(ODataEntitySet set, string property)
-    {
-        ArgumentNullException.ThrowIfNull(property);
-        return Entity(set)?.Properties.Any(p => p.Property.ValueGenerated != ValueGenerated.Never && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
+        return Entity(set)?.Properties.Any(p => IsComputed(p) && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
     }
 
     /// <summary>
@@ -170,18 +171,6 @@ internal sealed class ODataSchema
     /// <returns>Whether the set has a concurrency token; <see langword="false"/> if the set is not in this schema.</returns>
     internal bool HasConcurrency(ODataEntitySet set)
         => Entity(set) is { } entity && ConcurrencyTokens.Of(entity.EntityType).Count > 0;
-
-    /// <summary>
-    /// Decides whether a property of a set is one of its concurrency tokens in the EF Core model.
-    /// </summary>
-    /// <param name="set">An entity set of this schema.</param>
-    /// <param name="property">The name of the property.</param>
-    /// <returns>Whether the property is a concurrency token; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool IsConcurrencyToken(ODataEntitySet set, string property)
-    {
-        ArgumentNullException.ThrowIfNull(property);
-        return Entity(set)?.EntityType.FindProperty(property) is { IsConcurrencyToken: true };
-    }
 
     /// <summary>
     /// Gives a parsed key as the core takes it: each part converted to the CLR type of its property, in the order of
