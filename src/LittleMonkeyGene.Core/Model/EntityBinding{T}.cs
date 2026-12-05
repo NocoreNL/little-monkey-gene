@@ -145,7 +145,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         OperationScope scope,
         ILogger? logger,
         CancellationToken ct)
-        => WriteRunner.RunAsync(new UpdateOperation<T>(this, key, changes), scope, logger, ct);
+        => WriteRunner.RunAsync(new UpdateOperation<T>(this, key, changes, expected), scope, logger, ct);
 
     internal override Task<WriteResult> ReplaceAsync(
         object item,
@@ -154,7 +154,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         ILogger? logger,
         CancellationToken ct)
         => item is T entity
-            ? WriteRunner.RunAsync(new ReplaceOperation<T>(this, entity), scope, logger, ct)
+            ? WriteRunner.RunAsync(new ReplaceOperation<T>(this, entity, expected), scope, logger, ct)
             : Task.FromResult(new WriteResult(new Problem(ProblemKind.Invalid, $"An item for '{SetName}' must be a {typeof(T).Name}."), null));
 
     internal override Task<WriteResult> DeleteAsync(
@@ -163,7 +163,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         OperationScope scope,
         ILogger? logger,
         CancellationToken ct)
-        => WriteRunner.RunAsync(new DeleteOperation<T>(this, key), scope, logger, ct);
+        => WriteRunner.RunAsync(new DeleteOperation<T>(this, key, expected), scope, logger, ct);
 
     /// <summary>
     /// Starts a query at the entity set without tracking: the context may already track entities this operation's

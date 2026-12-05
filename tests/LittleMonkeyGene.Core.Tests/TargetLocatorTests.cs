@@ -154,7 +154,7 @@ public sealed class TargetLocatorTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         var binding = (EntityBinding<T>)model.FindEntity(setName)!;
-        return await TargetLocator<T>.LocateAsync(binding, key, [], Operation.Update, operation, model, Ct);
+        return await TargetLocator<T>.LocateAsync(binding, key, null, [], Operation.Update, operation, model, Ct);
     }
 
     private sealed class OperationRecorder

@@ -24,8 +24,9 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
     /// </summary>
     /// <param name="binding">The hooks of the entity type.</param>
     /// <param name="item">The item that holds the key and the new values.</param>
-    internal ReplaceOperation(EntityBinding<T> binding, T item)
-        : base(binding)
+    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    internal ReplaceOperation(EntityBinding<T> binding, T item, ConcurrencyToken? expected)
+        : base(binding, expected)
     {
         _item = item;
     }

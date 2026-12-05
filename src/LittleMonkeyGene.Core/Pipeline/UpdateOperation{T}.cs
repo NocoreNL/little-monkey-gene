@@ -15,8 +15,9 @@ internal sealed class UpdateOperation<[DynamicallyAccessedMembers(Trimming.Entit
     /// <param name="binding">The hooks of the entity type.</param>
     /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
     /// <param name="changes">The properties to set, each with its new value.</param>
-    internal UpdateOperation(EntityBinding<T> binding, object key, IReadOnlyList<PropertyChange> changes)
-        : base(binding)
+    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    internal UpdateOperation(EntityBinding<T> binding, object key, IReadOnlyList<PropertyChange> changes, ConcurrencyToken? expected)
+        : base(binding, expected)
     {
         Key = key;
         Changes = changes;

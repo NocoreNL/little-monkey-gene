@@ -54,12 +54,18 @@ internal abstract class EntityBinding
     /// </summary>
     /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
     /// <param name="changes">The properties to set, each with its new value.</param>
-    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    /// <param name="expected">
+    /// The concurrency token the caller read the entity with, if any: the write is refused with
+    /// <see cref="ProblemKind.PreconditionFailed"/>, before any hook runs, when the entity no longer has it.
+    /// </param>
     /// <param name="scope">The scope of the operation.</param>
     /// <param name="logger">Where failures are logged, if anywhere.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The updated entity and its concurrency token, or why the update was stopped.</returns>
-    /// <exception cref="ArgumentException">The key does not match the entity's key in arity or type.</exception>
+    /// <exception cref="ArgumentException">
+    /// The key does not match the entity's key in arity or type, or a token is expected of an entity type without
+    /// concurrency tokens.
+    /// </exception>
     internal abstract Task<WriteResult> UpdateAsync(
         object key,
         IReadOnlyList<PropertyChange> changes,
@@ -74,11 +80,15 @@ internal abstract class EntityBinding
     /// properties keep the values the database holds. The item itself is only read, never tracked.
     /// </summary>
     /// <param name="item">The item that holds the key and the new values.</param>
-    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    /// <param name="expected">
+    /// The concurrency token the caller read the entity with, if any: the write is refused with
+    /// <see cref="ProblemKind.PreconditionFailed"/>, before any hook runs, when the entity no longer has it.
+    /// </param>
     /// <param name="scope">The scope of the operation.</param>
     /// <param name="logger">Where failures are logged, if anywhere.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The replaced entity and its concurrency token, or why the replace was stopped.</returns>
+    /// <exception cref="ArgumentException">A token is expected of an entity type without concurrency tokens.</exception>
     internal abstract Task<WriteResult> ReplaceAsync(
         object item,
         ConcurrencyToken? expected,
@@ -91,12 +101,18 @@ internal abstract class EntityBinding
     /// result's item is the entity as it was found, and its token is always <see langword="null"/>.
     /// </summary>
     /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
-    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    /// <param name="expected">
+    /// The concurrency token the caller read the entity with, if any: the write is refused with
+    /// <see cref="ProblemKind.PreconditionFailed"/>, before any hook runs, when the entity no longer has it.
+    /// </param>
     /// <param name="scope">The scope of the operation.</param>
     /// <param name="logger">Where failures are logged, if anywhere.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The deleted entity, or why the delete was stopped.</returns>
-    /// <exception cref="ArgumentException">The key does not match the entity's key in arity or type.</exception>
+    /// <exception cref="ArgumentException">
+    /// The key does not match the entity's key in arity or type, or a token is expected of an entity type without
+    /// concurrency tokens.
+    /// </exception>
     internal abstract Task<WriteResult> DeleteAsync(
         object key,
         ConcurrencyToken? expected,

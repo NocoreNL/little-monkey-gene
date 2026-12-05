@@ -22,13 +22,20 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
     /// Initializes a new instance of the <see cref="ChangeOperation{T}"/> class.
     /// </summary>
     /// <param name="binding">The hooks of the entity type.</param>
-    private protected ChangeOperation(EntityBinding<T> binding)
+    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    private protected ChangeOperation(EntityBinding<T> binding, ConcurrencyToken? expected)
         : base(binding, Operation.Update)
     {
+        Expected = expected;
     }
 
     /// <inheritdoc/>
     internal override bool Validates => true;
+
+    /// <summary>
+    /// Gets the concurrency token the caller read the entity with, if any.
+    /// </summary>
+    private protected ConcurrencyToken? Expected { get; }
 
     /// <summary>
     /// Gets the key value of the entity; for a composite key an <see cref="object"/> array in key order. Read after
@@ -93,7 +100,7 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
     internal override async Task<(Problem? Problem, T? Target)> LocateAsync(WriteContext<T> context, OperationScope scope, CancellationToken ct)
     {
         var (missing, target) = await TargetLocator<T>
-            .LocateAsync(Binding, Key, [], Operation.Update, scope, Binding.Model, ct)
+            .LocateAsync(Binding, Key, Expected, [], Operation.Update, scope, Binding.Model, ct)
             .ConfigureAwait(false);
         if (target is null || CreatesOwnedValues)
         {

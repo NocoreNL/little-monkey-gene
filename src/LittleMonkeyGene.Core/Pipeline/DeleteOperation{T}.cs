@@ -13,16 +13,19 @@ internal sealed class DeleteOperation<[DynamicallyAccessedMembers(Trimming.Entit
     where T : class
 {
     private readonly object _key;
+    private readonly ConcurrencyToken? _expected;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DeleteOperation{T}"/> class.
     /// </summary>
     /// <param name="binding">The hooks of the entity type.</param>
     /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
-    internal DeleteOperation(EntityBinding<T> binding, object key)
+    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    internal DeleteOperation(EntityBinding<T> binding, object key, ConcurrencyToken? expected)
         : base(binding, Operation.Delete)
     {
         _key = key;
+        _expected = expected;
     }
 
     /// <inheritdoc/>
@@ -31,7 +34,7 @@ internal sealed class DeleteOperation<[DynamicallyAccessedMembers(Trimming.Entit
 
     /// <inheritdoc/>
     internal override Task<(Problem? Problem, T? Target)> LocateAsync(WriteContext<T> context, OperationScope scope, CancellationToken ct)
-        => TargetLocator<T>.LocateAsync(Binding, _key, [], Operation.Delete, scope, Binding.Model, ct);
+        => TargetLocator<T>.LocateAsync(Binding, _key, _expected, [], Operation.Delete, scope, Binding.Model, ct);
 
     /// <inheritdoc/>
     internal override ValueTask<HookResult> BeforeAsync(T target, WriteContext<T> context, IServiceProvider services)

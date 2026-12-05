@@ -7,7 +7,8 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Finds the entity an update, replace or delete is about: by its key, through the filters that apply where the write
-/// takes place, and tracked, so that the write changes the loaded entity.
+/// takes place, and tracked, so that the write changes the loaded entity. When the caller gives the concurrency token
+/// it read the entity with, the entity found must still have it.
 /// </summary>
 /// <typeparam name="T">The entity type of the set the write goes through.</typeparam>
 internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
@@ -15,24 +16,34 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
 {
     /// <summary>
     /// Validates the key, then loads the tracked target through the root filters, which see
-    /// <see cref="ReadContext.Operation"/> set to the write's operation.
+    /// <see cref="ReadContext.Operation"/> set to the write's operation, and compares its concurrency token with the
+    /// expected one. Called before the write changes the target or runs a hook.
     /// </summary>
     /// <param name="binding">The hooks of the entity type.</param>
     /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
+    /// <param name="expected">
+    /// The concurrency token the caller read the entity with, or <see langword="null"/> to compare none; Entity
+    /// Framework still checks at save that the tokens are those it loaded.
+    /// </param>
     /// <param name="path">The place of the write for the filters; empty at the root.</param>
     /// <param name="operation">The write's operation.</param>
     /// <param name="scope">The operation's services, database context and caller.</param>
     /// <param name="model">The API model, to tell whether a derived entity has a set of its own.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
-    /// The target; or a <see cref="ProblemKind.NotFound"/> problem when no visible entity has the key, or an
+    /// The target; or a <see cref="ProblemKind.NotFound"/> problem when no visible entity has the key, an
     /// <see cref="ProblemKind.Invalid"/> one when the entity is of a type derived from <typeparamref name="T"/> that has,
-    /// or derives from a type that has, a set of its own.
+    /// or derives from a type that has, a set of its own, or a <see cref="ProblemKind.PreconditionFailed"/> one when its
+    /// concurrency token is not the expected one.
     /// </returns>
-    /// <exception cref="ArgumentException">The key does not match the entity's key in arity or type.</exception>
+    /// <exception cref="ArgumentException">
+    /// The key does not match the entity's key in arity or type, or a token is expected of an entity type that has no
+    /// concurrency tokens.
+    /// </exception>
     internal static async Task<(Problem? Problem, T? Target)> LocateAsync(
         EntityBinding<T> binding,
         object key,
+        ConcurrencyToken? expected,
         IReadOnlyList<NavigationHop> path,
         Operation operation,
         OperationScope scope,
@@ -46,6 +57,12 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         var type = db.Model.FindEntityType(typeof(T))
             ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
         var values = KeyValues(key, type, binding.SetName);
+        if (expected is not null && type.GetDerivedTypesInclusive().All(t => ConcurrencyTokens.Of(t).Count == 0))
+        {
+            throw new ArgumentException(
+                $"The entities of '{binding.SetName}' have no concurrency token, so a write to them cannot expect one.",
+                nameof(expected));
+        }
 
         // A tracking query: the write changes the entity it loads. The filters come first, as in a read.
         var filters = await binding.CollectFiltersAsync(path, operation, scope, ct).ConfigureAwait(false);
@@ -69,6 +86,11 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
                         $"The entity with key {FormatKey(key)} is a {actual.Name}; change it through the set of {actual.Name}."),
                     null);
             }
+        }
+
+        if (expected is not null && !expected.Equals(WriteRunner.TokenOf(db, target)))
+        {
+            return (WriteRunner.ChangedSinceRead, null);
         }
 
         return (null, target);
