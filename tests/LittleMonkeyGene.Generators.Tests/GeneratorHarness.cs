@@ -171,6 +171,15 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
+    /// Runs the Core generator with both adapter packages referenced, so that it emits both registrations.
+    /// </summary>
+    internal static GeneratorRun RunWithBothAdapters(params string[] sources)
+        => Run(
+            [new ApiGenerator()],
+            null,
+            Compile(sources).AddReferences(MetadataReference.CreateFromFile(ODataAssembly), MetadataReference.CreateFromFile(GraphQLAssembly)));
+
+    /// <summary>
     /// Runs the generator with documentation comments of the generated files diagnosed, the way a consumer that
     /// generates documentation sees them.
     /// </summary>

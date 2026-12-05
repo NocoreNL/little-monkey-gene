@@ -86,7 +86,7 @@ public static class GraphQLApiServiceCollectionExtensions
                 // which call is missing rather than which service.
                 var table = sp.GetService<EntityTable<TContext>>()
                     ?? throw new InvalidOperationException(
-                        $"No descriptor table is registered for {typeof(TContext).Name}. Call the generated Add{typeof(TContext).Name}Api() (or Add{typeof(TContext).Name}GraphQL()) first.");
+                        $"No descriptor table is registered for {typeof(TContext).Name}. Call the generated Add{GeneratedNames.Of(typeof(TContext))}Api() (or Add{GeneratedNames.Of(typeof(TContext))}GraphQL()) first.");
                 return () => GraphQLDescriptorBuilder.Build(table.Sets);
             },
             configure);

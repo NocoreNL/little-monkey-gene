@@ -12,6 +12,23 @@ namespace LittleMonkeyGene.Generators.Tests;
 public class GraphQLGeneratorTests
 {
     [Fact]
+    public void Adapter_registrations_stay_cached_when_a_hook_is_edited()
+    {
+        var first = RunWithBothAdapters(Model, "namespace Shop { public sealed class NotNew : IFilter<Category> { public Expression<Func<Category, bool>> Filter(ReadContext context) => c => c.Name != \"a\"; } }");
+        first.Generated.Should().Contain(g => g.Contains("AddShopContextOData", StringComparison.Ordinal));
+        first.Generated.Should().Contain(g => g.Contains("AddShopContextGraphQL", StringComparison.Ordinal));
+
+        var (generated, reasons) = Rerun(first, 1, text => text.Replace("c.Name != \"a\"", "c.Name != \"b\"", StringComparison.Ordinal));
+
+        generated.Should().Contain(g => g.Contains("AddShopContextOData", StringComparison.Ordinal));
+        generated.Should().Contain(g => g.Contains("AddShopContextGraphQL", StringComparison.Ordinal));
+        reasons.Should().NotBeEmpty();
+        reasons.Should().OnlyContain(
+            reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
+            "an edit to a hook body must not re-run the Core, OData or GraphQL emission");
+    }
+
+    [Fact]
     public void Emits_no_GraphQL_registration_without_the_GraphQL_assembly()
     {
         var run = RunGraphQL(withPackage: false, diagnoseDocumentation: false, Model);

@@ -8,7 +8,7 @@
     <PackageVersion Include="HotChocolate.AspNetCore" Version="16.7.8" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <!--
-      The generators ship inside the packages as analyzers, so this is the oldest compiler they load in (an older one
+      The generator ships inside the LittleMonkeyGene.Core package as an analyzer, so this is the oldest compiler they load in (an older one
       gives CS9057 and the generators do not run). 5.12.0 is the Roslyn of SDK 11.0.100 (sdk/11.0.100/Roslyn/bincore/
       csc.deps.json), the first SDK that can build for net11.0, which LittleMonkeyGene.Core, .OData and .GraphQL target; every
       consumer therefore has it or later. Do not raise it beyond the Roslyn of the oldest supported SDK; lower it only
