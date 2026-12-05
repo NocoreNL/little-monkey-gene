@@ -158,9 +158,10 @@ internal static class GraphQLTypeFactory
     /// <summary>
     /// Resolves the <c>concurrencyToken</c> field of an entity type with concurrency: the token the projection read
     /// beside the entity and attached to it, which <see cref="SelectionBuilder"/> asks for at every level whose
-    /// selection names the field. An entity object that a field added by the host returns from outside the projection
-    /// has no token attached; its <c>concurrencyToken</c> is then an <c>INTERNAL</c> error on the field, as a missing
-    /// token is a fault of the server, not of the request.
+    /// selection names the field. The token is the one read when the entity object was projected: an entity object that
+    /// a field added by the host caches and serves again carries the token from that read, however old. An entity
+    /// object materialized outside a projection has no token attached; its <c>concurrencyToken</c> is then an
+    /// <c>INTERNAL</c> error on the field, as a missing token is a fault of the server, not of the request.
     /// </summary>
     private static object? ConcurrencyToken(IResolverContext context)
         => TokenTable.Find(context.Parent<object>())?.ToString()
