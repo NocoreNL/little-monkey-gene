@@ -12,35 +12,83 @@ namespace LittleMonkeyGene;
 public static class ODataServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers what the OData endpoints of <typeparamref name="TContext"/> share. The EDM model is built once, when
-    /// the host starts, from a <typeparamref name="TContext"/> resolved in a fresh scope with no caller context
-    /// applied, so a context that reads request state when it is created must allow that state to be missing. A
-    /// descriptor table that does not match the EF Core model, such as a key property without a descriptor, makes the
-    /// host fail to start. When the host starts, the API model is also checked against the EF Core model, and an
+    /// Registers what the OData endpoints of <typeparamref name="TContext"/> share, with the entity sets of the
+    /// context's entity table, which the generated <c>Add{Context}Api</c> registers. The generated
+    /// <c>Add{Context}OData</c> calls both. The EDM model is built once, when the host starts, from a
+    /// <typeparamref name="TContext"/> resolved in a fresh scope with no caller context applied, so a context that
+    /// reads request state when it is created must allow that state to be missing. A descriptor table that does not
+    /// match the EF Core model, such as a key property without a descriptor, makes the host fail to start. When the
+    /// host starts, the API model is also checked against the EF Core model, and an
     /// <see cref="ApiModelValidationException"/> listing every fault stops the host. The <see cref="ApiModel"/>, the
     /// database context and the hooks are registered by the application. A second call for the same context is ignored.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Gives the entity set descriptors, normally the generated table; called once.</param>
     /// <returns>The same services, for chaining.</returns>
+    /// <remarks>
+    /// Without the entity table the host fails to start with an <see cref="InvalidOperationException"/> that names
+    /// the missing <c>Add{Context}Api</c>.
+    /// </remarks>
     public static IServiceCollection AddOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        this IServiceCollection services)
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return AddODataCore<TContext>(services, static sp =>
+        {
+            // Checked before anything else the service needs, so that a host that skipped Add{Context}Api learns
+            // which call is missing rather than which service.
+            var table = sp.GetService<EntityTable<TContext>>()
+                ?? throw new InvalidOperationException(
+                    $"No descriptor table is registered for {typeof(TContext).Name}. Call the generated Add{typeof(TContext).Name}Api() (or Add{typeof(TContext).Name}OData()) first.");
+            return () => ODataDescriptorBuilder.Build(table.Sets);
+        });
+    }
+
+    /// <summary>
+    /// Registers what the OData endpoints of <typeparamref name="TContext"/> share, with entity sets built by hand
+    /// rather than from the entity table, for the adapter's tests.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <param name="services">The services of the application.</param>
+    /// <param name="sets">Gives the entity set descriptors; called once.</param>
+    /// <returns>The same services, for chaining.</returns>
+    internal static IServiceCollection AddOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IServiceCollection services,
         Func<IReadOnlyList<ODataEntitySet>> sets)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(sets);
+        return AddODataCore<TContext>(services, _ => sets);
+    }
+
+    /// <summary>
+    /// Registers the service and its start-up check once per context.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <param name="services">The services of the application.</param>
+    /// <param name="sets">Reads from the application's services where the entity set descriptors come from.</param>
+    /// <returns>The same services, for chaining.</returns>
+    private static IServiceCollection AddODataCore<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        IServiceCollection services,
+        Func<IServiceProvider, Func<IReadOnlyList<ODataEntitySet>>> sets)
+        where TContext : DbContext
+    {
         if (services.Any(d => d.ServiceType == typeof(ODataService<TContext>)))
         {
             return services;
         }
 
-        services.AddSingleton(sp => new ODataService<TContext>(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            sp.GetRequiredService<ApiModel>(),
-            sp.GetRequiredService<ILoggerFactory>(),
-            sets));
+        services.AddSingleton(sp =>
+        {
+            var built = sets(sp);
+            return new ODataService<TContext>(
+                sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<ApiModel>(),
+                sp.GetRequiredService<ILoggerFactory>(),
+                built);
+        });
         services.AddSingleton<IHostedService>(sp => new ODataSchemaStartup<TContext>(sp.GetRequiredService<ODataService<TContext>>()));
         return services;
     }

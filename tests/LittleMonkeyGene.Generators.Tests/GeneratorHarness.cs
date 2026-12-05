@@ -118,7 +118,7 @@ internal static class GeneratorHarness
 
     // The OData and GraphQL packages are referenced by the test project but not by the harness's compilations, so
     // that a compilation without them can be tested; RunOData and RunGraphQL add them.
-    private static readonly string ODataAssembly = typeof(ODataEntitySet).Assembly.Location;
+    private static readonly string ODataAssembly = typeof(ODataServiceCollectionExtensions).Assembly.Location;
     private static readonly string GraphQLAssembly = typeof(GraphQLEntitySet).Assembly.Location;
 
     private static readonly ImmutableArray<MetadataReference> References =
@@ -141,13 +141,14 @@ internal static class GeneratorHarness
         => Run(null, sources);
 
     /// <summary>
-    /// Runs the OData generator, with or without the OData package referenced.
+    /// Runs the Core generator, with or without the OData package referenced; with it, the Core generator also emits
+    /// the OData registration.
     /// </summary>
     internal static GeneratorRun RunOData(bool withPackage, params string[] sources)
         => RunOData(withPackage, null, sources);
 
     /// <summary>
-    /// Runs the OData generator with the OData package referenced and documentation comments of the generated files
+    /// Runs the Core generator with the OData package referenced and documentation comments of the generated files
     /// diagnosed.
     /// </summary>
     internal static GeneratorRun RunODataDiagnosingDocumentation(params string[] sources)
@@ -282,7 +283,7 @@ internal static class GeneratorHarness
             compilation = compilation.AddReferences(MetadataReference.CreateFromFile(ODataAssembly));
         }
 
-        return Run([new OData.Generators.ODataGenerator()], parseOptions, WithApiGenerated(compilation, parseOptions));
+        return Run([new ApiGenerator()], parseOptions, compilation);
     }
 
     /// <summary>

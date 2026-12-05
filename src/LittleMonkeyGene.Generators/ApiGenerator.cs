@@ -7,8 +7,9 @@ namespace LittleMonkeyGene.Generators;
 
 /// <summary>
 /// Emits, for every database context marked with <c>[ApiContext]</c>, the code that registers the project's hook
-/// classes, fills the hook table and registers the neutral entity table the adapters build their descriptors from. The
-/// emitted code names every type directly, so nothing is discovered at run time.
+/// classes, fills the hook table and registers the neutral entity table the adapters build their descriptors from; and,
+/// for each adapter the compilation references, the adapter's registration method. The emitted code names every type
+/// directly, so nothing is discovered at run time.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ApiGenerator : IIncrementalGenerator
@@ -45,6 +46,21 @@ public sealed class ApiGenerator : IIncrementalGenerator
             static (output, input) => output.AddSource(
                 $"{(input.Left.Left.Context.Namespace is null ? string.Empty : input.Left.Left.Context.Namespace + ".")}{SourceText.ApiClassName(input.Left.Left.Context.Name)}.g.cs",
                 Emitter.Emit(input.Left.Left.Context, input.Left.Left.Table, input.Left.Right, input.Right)));
+
+        // The adapters' registration methods depend on the table and the adapters present only, so that an edit to a
+        // hook leaves them cached.
+        var adapters = context.CompilationProvider
+            .Select(static (compilation, _) => new AdapterPresence(
+                compilation.GetTypeByMetadataName(AdapterEmitter.ODataMarker) is not null));
+        context.RegisterSourceOutput(
+            contexts.Select(static (marked, _) => marked.Table).Combine(adapters),
+            static (output, input) =>
+            {
+                if (input.Right.OData)
+                {
+                    output.AddSource(AdapterEmitter.ODataHintName(input.Left), AdapterEmitter.EmitOData(input.Left));
+                }
+            });
     }
 
     /// <summary>

@@ -25,8 +25,12 @@ case "$kind" in
   odata)
     require_file 'lib/net11.0/LittleMonkeyGene.OData.dll'
     require_file 'lib/net11.0/LittleMonkeyGene.OData.xml'
-    require_file 'analyzers/dotnet/cs/LittleMonkeyGene.OData.Generators.dll'
-    generator='LittleMonkeyGene\.OData\.Generators\.dll'
+    # The Core generator emits AddXOData; the package brings it through its Core dependency and ships no analyzer.
+    if grep -q '^analyzers/' <<<"$listing"; then
+      echo "the OData package must have no analyzers/ entry" >&2
+      failed=1
+    fi
+    generator=''
     ;;
   graphql)
     require_file 'lib/net11.0/LittleMonkeyGene.GraphQL.dll'
@@ -43,7 +47,7 @@ case "$kind" in
 esac
 require_file 'README.md'
 
-if grep -Eq "^lib/.*${generator}\$" <<<"$listing"; then
+if [[ -n "$generator" ]] && grep -Eq "^lib/.*${generator}\$" <<<"$listing"; then
   echo "generator must not be under lib/" >&2
   failed=1
 fi

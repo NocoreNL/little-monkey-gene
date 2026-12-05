@@ -30,7 +30,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     private readonly ODataService<TContext> _service;
     private readonly string _prefix;
-    private readonly Action<ODataCallerValues<TContext>>? _values;
+    private readonly Action<HttpContext, CallerValues<TContext>>? _values;
     private readonly ODataOptions _options;
 
     /// <summary>
@@ -43,7 +43,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     internal ODataRequestHandler(
         ODataService<TContext> service,
         string prefix,
-        Action<ODataCallerValues<TContext>>? values,
+        Action<HttpContext, CallerValues<TContext>>? values,
         ODataOptions options)
     {
         _service = service;
@@ -278,10 +278,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     private ApiCaller<TContext> Caller(HttpContext http)
     {
-        // The user is taken before the host's callback runs, so the callback cannot change it through Http.User.
+        // The user is taken before the host's callback runs, so the callback cannot change it through HttpContext.User.
         var user = http.User;
-        var values = new ODataCallerValues<TContext>(http);
-        _values?.Invoke(values);
+        var values = new CallerValues<TContext>();
+        _values?.Invoke(http, values);
         return RequestCallers.Create<TContext>(http.RequestServices, _service.Model, user, values.Values, _service.PipelineLogger);
     }
 }

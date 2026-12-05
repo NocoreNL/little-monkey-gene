@@ -16,9 +16,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <!-- The adapters and their generators, for the tests of what AddShopContextOData and AddShopContextGraphQL register. -->
+    <!-- The adapters and the GraphQL generator, for the tests of what AddShopContextOData and AddShopContextGraphQL register. -->
     <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
-    <ProjectReference Include="..\..\src\LittleMonkeyGene.OData.Generators\LittleMonkeyGene.OData.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL.Generators\LittleMonkeyGene.GraphQL.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

@@ -21,19 +21,20 @@ public static class ODataEndpointRouteBuilderExtensions
     /// <param name="endpoints">The endpoints of the application.</param>
     /// <param name="prefix">The literal route prefix, such as <c>odata</c>.</param>
     /// <param name="values">
-    /// Adds, per request, the values for the caller context classes, such as the tenant; the user is always
-    /// <see cref="Microsoft.AspNetCore.Http.HttpContext.User"/>. A required class without a value makes every data
+    /// Adds, per request, the values for the caller context classes, such as the tenant, taken from the request it is
+    /// given; the user is always <see cref="HttpContext.User"/>. A required class without a value makes every data
     /// request fail with <c>500</c>.
     /// </param>
     /// <param name="configure">Changes the limits and defaults.</param>
     /// <returns>The route group, so that the host can add authorization, rate limiting or CORS to the whole service.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <see cref="ODataServiceCollectionExtensions.AddOData{TContext}"/> was not called.
+    /// <see cref="ODataServiceCollectionExtensions.AddOData{TContext}(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/>
+    /// was not called, or the generated <c>Add{Context}Api</c> was not.
     /// </exception>
     public static RouteGroupBuilder MapOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IEndpointRouteBuilder endpoints,
         string prefix,
-        Action<ODataCallerValues<TContext>>? values = null,
+        Action<HttpContext, CallerValues<TContext>>? values = null,
         Action<ODataOptions>? configure = null)
         where TContext : DbContext
     {

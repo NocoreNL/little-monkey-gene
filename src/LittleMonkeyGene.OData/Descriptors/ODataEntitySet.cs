@@ -4,9 +4,10 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// An entity set the OData adapter exposes: its name and the typed access to the entity's properties and
-/// navigations. The generated code builds one per <c>DbSet</c>; the EF Core model decides which of them are used.
+/// navigations. <see cref="ODataDescriptorBuilder"/> builds one per set of the context's entity table; the EF Core
+/// model decides which of them are used.
 /// </summary>
-public abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>
+internal abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>
 {
     private protected ODataEntitySet(string name)
     {

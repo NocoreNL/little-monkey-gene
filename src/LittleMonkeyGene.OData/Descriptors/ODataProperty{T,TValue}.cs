@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
 /// <typeparam name="TValue">The type of the property's value.</typeparam>
-public sealed class ODataProperty<T, TValue> : ODataProperty<T>
+internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
     where T : class
 {
     private readonly Expression<Func<T, TValue>> _template;
@@ -22,7 +22,7 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
     /// <param name="template">The property read as an expression, such as <c>p =&gt; p.Price</c>.</param>
     /// <param name="get">Reads the property.</param>
     /// <param name="set">Writes the property, or <see langword="null"/> if it has no setter.</param>
-    public ODataProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
+    internal ODataProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);

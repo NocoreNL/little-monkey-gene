@@ -5,7 +5,7 @@ using Microsoft.OData.Edm;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Builds the EDM model from EF Core's <see cref="IModel"/> and the generated entity set descriptors. Core's
+/// Builds the EDM model from EF Core's <see cref="IModel"/> and the entity set descriptors. Core's
 /// <see cref="ExposedModelBuilder"/> decides what is exposed, leaving out with a warning whatever has no descriptor or,
 /// by <see cref="ODataExposureRules"/>, no EDM type; this class maps what it keeps to EDM types, sets and bindings.
 /// </summary>

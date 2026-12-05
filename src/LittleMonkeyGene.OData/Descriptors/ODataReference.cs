@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
 /// <typeparam name="TChild">The entity type the navigation leads to.</typeparam>
-public sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild> : ODataNavigation<TParent>
+internal sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild> : ODataNavigation<TParent>
     where TParent : class
     where TChild : class
 {
@@ -17,7 +17,7 @@ public sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimming
     /// </summary>
     /// <param name="name">The name of the navigation.</param>
     /// <param name="template">The navigation as an expression, such as <c>p =&gt; p.Category</c>.</param>
-    public ODataReference(string name, Expression<Func<TParent, TChild?>> template)
+    internal ODataReference(string name, Expression<Func<TParent, TChild?>> template)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);

@@ -6,7 +6,7 @@ namespace LittleMonkeyGene;
 /// A navigation of an entity type the OData adapter exposes.
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-public abstract class ODataNavigation<TParent> : INavigationDescriptor
+internal abstract class ODataNavigation<TParent> : INavigationDescriptor
     where TParent : class
 {
     private protected ODataNavigation(string name)

@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// instead of reflection.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
-public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : ODataEntitySet
+internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : ODataEntitySet
     where T : class
 {
     private readonly Dictionary<string, ODataProperty<T>> _properties;
@@ -25,7 +25,7 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// <param name="properties">The descriptors of the entity's scalar and owned-reference properties.</param>
     /// <param name="navigations">The descriptors of the entity's navigations.</param>
     /// <exception cref="ArgumentException">Two descriptors share a name.</exception>
-    public ODataEntitySet(
+    internal ODataEntitySet(
         string name,
         Func<T>? create,
         IReadOnlyList<ODataProperty<T>> properties,

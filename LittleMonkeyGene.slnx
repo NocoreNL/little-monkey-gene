@@ -4,7 +4,6 @@
     <Project Path="src/LittleMonkeyGene.Generators/LittleMonkeyGene.Generators.csproj" />
     <Project Path="src/LittleMonkeyGene.GraphQL.Generators/LittleMonkeyGene.GraphQL.Generators.csproj" />
     <Project Path="src/LittleMonkeyGene.GraphQL/LittleMonkeyGene.GraphQL.csproj" />
-    <Project Path="src/LittleMonkeyGene.OData.Generators/LittleMonkeyGene.OData.Generators.csproj" />
     <Project Path="src/LittleMonkeyGene.OData/LittleMonkeyGene.OData.csproj" />
   </Folder>
   <Folder Name="/samples/">
