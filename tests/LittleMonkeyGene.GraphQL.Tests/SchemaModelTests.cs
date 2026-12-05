@@ -254,6 +254,15 @@ public sealed class SchemaModelTests
     }
 
     [Fact]
+    public void DateTime_key_fails_suggesting_DateTimeOffset()
+    {
+        var act = () => Build(ModelOf.Build<TimedMeetingContext>(), MeetingGraphQL.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage(
+            "The key of entity type Meeting includes property 'At', which has type DateTime, which the GraphQL schema does not support (use DateTimeOffset), so the entity cannot be looked up or projected.");
+    }
+
+    [Fact]
     public void Root_field_collision_fails_naming_both_sets()
     {
         var act = () => Build(ModelOf.Build<CrowdContext>(), CrowdGraphQL.Sets);

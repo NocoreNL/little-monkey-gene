@@ -80,3 +80,17 @@ public class MeetingContext(DbContextOptions<MeetingContext> options) : DbContex
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.Entity<Meeting>().Property(m => m.Link).HasConversion(u => u.ToString(), s => new Uri(s));
 }
+
+/// <summary>
+/// <see cref="Meeting"/> keyed by its <see cref="DateTime"/>, which the GraphQL schema does not support.
+/// </summary>
+public class TimedMeetingContext(DbContextOptions<TimedMeetingContext> options) : DbContext(options)
+{
+    public DbSet<Meeting> Meetings => Set<Meeting>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Meeting>().HasKey(m => m.At);
+        modelBuilder.Entity<Meeting>().Property(m => m.Link).HasConversion(u => u.ToString(), s => new Uri(s));
+    }
+}
