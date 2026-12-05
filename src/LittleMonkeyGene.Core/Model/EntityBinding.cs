@@ -14,6 +14,16 @@ internal abstract class EntityBinding
 
     internal abstract Type EntityType { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether any update hook is registered for the entity.
+    /// </summary>
+    internal abstract bool HasUpdateHooks { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether any delete hook is registered for the entity.
+    /// </summary>
+    internal abstract bool HasDeleteHooks { get; }
+
     internal abstract IEnumerable<(Type HookType, Type FilteredType, ScopeDefinition Scope)> FilterScopes { get; }
 
     internal abstract ValueTask<Problem?> AuthorizeAsync(Operation operation, OperationScope scope, CancellationToken cancellationToken);

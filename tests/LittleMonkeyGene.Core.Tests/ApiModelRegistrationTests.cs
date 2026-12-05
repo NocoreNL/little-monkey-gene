@@ -53,5 +53,71 @@ public sealed class ApiModelRegistrationTests
         provider.GetRequiredService<ApiModel>().Should().BeSameAs(own);
     }
 
+    [Fact]
+    public void Update_and_delete_hooks_are_registered_in_order()
+    {
+        var model = new ApiModelBuilder().Entity<Product>("Products", p => p
+            .BeforeUpdate<UpdateB>(order: 1)
+            .BeforeUpdate<UpdateA>(order: 0)
+            .AroundUpdate<UpdateA>()
+            .AfterUpdate<UpdateA>()
+            .AfterUpdateCommitted<UpdateA>()
+            .BeforeDelete<DeleteA>()
+            .AroundDelete<DeleteA>()
+            .AfterDelete<DeleteA>()
+            .AfterDeleteCommitted<DeleteA>()).Build();
+
+        var binding = (EntityBinding<Product>)model.FindEntity("Products")!;
+
+        binding.BeforeUpdate.Entries.Select(e => e.HookType).Should().Equal(typeof(UpdateA), typeof(UpdateB));
+        binding.AroundUpdate.Count.Should().Be(1);
+        binding.AfterUpdate.Count.Should().Be(1);
+        binding.AfterUpdateCommitted.Count.Should().Be(1);
+        binding.BeforeDelete.Count.Should().Be(1);
+        binding.AroundDelete.Count.Should().Be(1);
+        binding.AfterDelete.Count.Should().Be(1);
+        binding.AfterDeleteCommitted.Count.Should().Be(1);
+        binding.HasUpdateHooks.Should().BeTrue();
+        binding.HasDeleteHooks.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_binding_without_update_or_delete_hooks_reports_none()
+    {
+        var model = new ApiModelBuilder().Entity<Product>("Products", p => p.AfterDelete<DeleteA>()).Build();
+
+        var binding = model.FindEntity("Products")!;
+
+        binding.HasUpdateHooks.Should().BeFalse();
+        binding.HasDeleteHooks.Should().BeTrue();
+    }
+
     private static ApiModel Empty() => new ApiModelBuilder().Build();
+
+    private sealed class UpdateA : IBeforeUpdate<Product>, IAroundUpdate<Product>, IAfterUpdate<Product>, IAfterUpdateCommitted<Product>
+    {
+        public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context) => ValueTask.FromResult(HookResult.Continue);
+
+        public ValueTask<HookResult> AroundUpdate(Product item, WriteContext<Product> context, WriteStep next) => next();
+
+        public ValueTask<HookResult> AfterUpdate(Product item, WriteContext<Product> context) => ValueTask.FromResult(HookResult.Continue);
+
+        public ValueTask AfterUpdateCommitted(Product item, WriteContext<Product> context) => ValueTask.CompletedTask;
+    }
+
+    private sealed class UpdateB : IBeforeUpdate<Product>
+    {
+        public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context) => ValueTask.FromResult(HookResult.Continue);
+    }
+
+    private sealed class DeleteA : IBeforeDelete<Product>, IAroundDelete<Product>, IAfterDelete<Product>, IAfterDeleteCommitted<Product>
+    {
+        public ValueTask<HookResult> BeforeDelete(Product item, WriteContext<Product> context) => ValueTask.FromResult(HookResult.Continue);
+
+        public ValueTask<HookResult> AroundDelete(Product item, WriteContext<Product> context, WriteStep next) => next();
+
+        public ValueTask<HookResult> AfterDelete(Product item, WriteContext<Product> context) => ValueTask.FromResult(HookResult.Continue);
+
+        public ValueTask AfterDeleteCommitted(Product item, WriteContext<Product> context) => ValueTask.CompletedTask;
+    }
 }

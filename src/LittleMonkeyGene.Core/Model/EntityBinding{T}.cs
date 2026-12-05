@@ -28,7 +28,29 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     internal OrderedHooks<IAfterInsertCommitted<T>> AfterInsertCommitted { get; } = new();
 
+    internal OrderedHooks<IBeforeUpdate<T>> BeforeUpdate { get; } = new();
+
+    internal OrderedHooks<IAroundUpdate<T>> AroundUpdate { get; } = new();
+
+    internal OrderedHooks<IAfterUpdate<T>> AfterUpdate { get; } = new();
+
+    internal OrderedHooks<IAfterUpdateCommitted<T>> AfterUpdateCommitted { get; } = new();
+
+    internal OrderedHooks<IBeforeDelete<T>> BeforeDelete { get; } = new();
+
+    internal OrderedHooks<IAroundDelete<T>> AroundDelete { get; } = new();
+
+    internal OrderedHooks<IAfterDelete<T>> AfterDelete { get; } = new();
+
+    internal OrderedHooks<IAfterDeleteCommitted<T>> AfterDeleteCommitted { get; } = new();
+
     internal override string SetName { get; } = setName;
+
+    internal override bool HasUpdateHooks
+        => BeforeUpdate.Count + AroundUpdate.Count + AfterUpdate.Count + AfterUpdateCommitted.Count > 0;
+
+    internal override bool HasDeleteHooks
+        => BeforeDelete.Count + AroundDelete.Count + AfterDelete.Count + AfterDeleteCommitted.Count > 0;
 
     internal override Type EntityType => typeof(T);
 
