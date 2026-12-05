@@ -12,6 +12,8 @@ public sealed class Recorder
     public List<string> Events { get; } = [];
 
     public List<IReadOnlyList<NavigationHop>> Paths { get; } = [];
+
+    public List<Operation> Operations { get; } = [];
 }
 
 public sealed class TenantFilter(ICurrentTenant tenant) : IFilter<ITenantOwned>

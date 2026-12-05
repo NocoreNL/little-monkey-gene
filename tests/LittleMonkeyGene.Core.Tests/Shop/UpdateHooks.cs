@@ -132,3 +132,12 @@ public sealed class DenyUpdate : IAuthorize<Product>
             ? HookResult.Reject(ProblemKind.Forbidden, "No updates")
             : HookResult.Continue;
 }
+
+public sealed class OperationRecordingBefore(Recorder recorder) : IBeforeUpdate<Product>
+{
+    public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context)
+    {
+        recorder.Operations.Add(context.Operation);
+        return HookResult.Continue;
+    }
+}

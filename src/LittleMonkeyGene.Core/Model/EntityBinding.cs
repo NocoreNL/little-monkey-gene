@@ -68,6 +68,24 @@ internal abstract class EntityBinding
         ILogger? logger,
         CancellationToken ct);
 
+    /// <summary>
+    /// Replaces the entity with the item's key through the update hooks: every property a caller may set gets the
+    /// item's value; keys, generated values, concurrency tokens, shadow properties, owned collections and complex
+    /// properties keep the values the database holds. The item itself is only read, never tracked.
+    /// </summary>
+    /// <param name="item">The item that holds the key and the new values.</param>
+    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    /// <param name="scope">The scope of the operation.</param>
+    /// <param name="logger">Where failures are logged, if anywhere.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The replaced entity and its concurrency token, or why the replace was stopped.</returns>
+    internal abstract Task<WriteResult> ReplaceAsync(
+        object item,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct);
+
     internal abstract IQueryable Query(DbContext dbContext);
 
     internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);

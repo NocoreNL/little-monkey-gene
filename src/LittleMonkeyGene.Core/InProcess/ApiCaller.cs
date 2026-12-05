@@ -89,7 +89,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         where T : class
     {
         ArgumentNullException.ThrowIfNull(item);
-        _runner.Model.RequireInsertedAsOwnType(typeof(T), item);
+        _runner.Model.RequireOwnType(typeof(T), item, "insert");
         var result = await _runner.RunAsync(
             _user,
             _values,

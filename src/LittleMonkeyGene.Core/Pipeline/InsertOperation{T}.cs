@@ -32,11 +32,7 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
 
     /// <inheritdoc/>
     internal override Problem? Check(DbContext db)
-        => FindRelatedEntity(db, _entity) is { } navigation
-            ? new Problem(
-                ProblemKind.Invalid,
-                $"An item for '{Binding.SetName}' must not carry related entities; set the foreign key instead (navigation '{navigation}').")
-            : null;
+        => RelatedEntities.Refuse(db.Entry(_entity).Metadata, _entity, Binding.SetName);
 
     /// <inheritdoc/>
     internal override Task<(Problem? Problem, T? Target)> LocateAsync(WriteContext<T> context, OperationScope scope, CancellationToken ct)
@@ -89,53 +85,4 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
     /// <inheritdoc/>
     internal override Task CommittedAsync(T target, WriteContext<T> context, IServiceProvider services, ILogger? logger)
         => RunCommittedAsync(Binding.AfterInsertCommitted, services, hook => hook.AfterInsertCommitted(target, context), logger);
-
-    /// <summary>
-    /// Finds the first navigation of an item that carries a related entity which is not owned: a reference with a
-    /// value, or a collection with an element. An insert writes one item; a graph would let the related entities
-    /// bypass their own hooks. Owned entities are part of the item, so the same check applies to their navigations:
-    /// those of an owned reference's value and of every element of an owned collection, at any depth. Reading the
-    /// entry does not track the item.
-    /// </summary>
-    /// <param name="db">The database context of the operation.</param>
-    /// <param name="entity">The item to insert.</param>
-    /// <returns>The path of the navigation, such as <c>Contact.Mailing</c>, or <see langword="null"/> when the item carries no related entity.</returns>
-    private static string? FindRelatedEntity(DbContext db, T entity)
-        => FindRelatedEntity(db.Entry(entity).Metadata, entity, prefix: string.Empty);
-
-    private static string? FindRelatedEntity(IEntityType entityType, object value, string prefix)
-    {
-        foreach (var navigation in entityType.GetNavigations().Concat<INavigationBase>(entityType.GetSkipNavigations()))
-        {
-            var current = navigation.GetGetter().GetClrValue(value);
-            if (current is null)
-            {
-                continue;
-            }
-
-            var path = prefix + navigation.Name;
-            IEnumerable<object> targets = navigation.IsCollection && current is System.Collections.IEnumerable elements
-                ? elements.Cast<object>()
-                : [current];
-            if (!navigation.TargetEntityType.IsOwned())
-            {
-                if (targets.Any())
-                {
-                    return path;
-                }
-
-                continue;
-            }
-
-            foreach (var target in targets)
-            {
-                if (FindRelatedEntity(navigation.TargetEntityType, target, path + ".") is { } found)
-                {
-                    return found;
-                }
-            }
-        }
-
-        return null;
-    }
 }

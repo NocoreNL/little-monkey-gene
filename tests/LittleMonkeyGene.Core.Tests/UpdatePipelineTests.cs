@@ -235,6 +235,31 @@ public sealed class UpdatePipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Changing_an_empty_path_is_invalid()
+    {
+        var result = await Update(_ => { }, Hammer, [new PropertyChange([], 11.0)]);
+
+        result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "'' of 'Products' cannot be changed: it names no member."));
+    }
+
+    [Fact]
+    public async Task Value_of_another_type_is_invalid()
+    {
+        var result = await Update(_ => { }, Hammer, [new PropertyChange(["Price"], "eleven")]);
+
+        result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "'Price' of 'Products' cannot be changed: it takes a Double, not a String."));
+        StoredPrice(Hammer).Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Null_for_a_value_type_is_invalid()
+    {
+        var result = await Update(_ => { }, Hammer, [new PropertyChange(["Price"], null)]);
+
+        result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "'Price' of 'Products' cannot be changed: it takes a Double, not null."));
+    }
+
+    [Fact]
     public async Task Check_runs_before_authorization()
     {
         var result = await Update(p => p.Authorize<DenyUpdate>(), Hammer, c => c.Set(p => p.Id, 7));
