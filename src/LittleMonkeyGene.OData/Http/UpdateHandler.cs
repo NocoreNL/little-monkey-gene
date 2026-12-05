@@ -45,16 +45,11 @@ internal static class UpdateHandler
             throw new InvalidOperationException($"The path '{request.Http.Request.Path}' does not address an entity by key.");
         }
 
-        if (replace)
-        {
-            throw new NotSupportedException("Replacing an entity is not supported yet.");
-        }
-
         ODataQueryOptions.RefuseAll(request.Http.Request, request.Http.Request.Method);
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
-        return set.AcceptAsync(new Updater<TContext>(request, segment.EntitySet, key, expected));
+        return set.AcceptAsync(new Updater<TContext>(request, segment.EntitySet, key, expected, replace));
     }
 
     /// <summary>
@@ -67,13 +62,15 @@ internal static class UpdateHandler
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <param name="key">The key, as parsed.</param>
     /// <param name="expected">The concurrency token from <c>If-Match</c>, or <see langword="null"/> for no check.</param>
+    /// <param name="replace">Whether the exposed properties the body leaves out are reset to their defaults.</param>
     /// <returns>A task that completes when the response is written.</returns>
     internal static async Task UpdateAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest<TContext> request,
         ODataEntitySet<T> set,
         IEdmEntitySet edmSet,
         KeySegment key,
-        ConcurrencyToken? expected)
+        ConcurrencyToken? expected,
+        bool replace)
         where TContext : DbContext
         where T : class
     {
@@ -103,6 +100,11 @@ internal static class UpdateHandler
             }
 
             changes.Add((property.Name, value));
+        }
+
+        if (replace)
+        {
+            AddDefaults(schema, set, edmSet, key, changes);
         }
 
         var result = await request.Caller.UpdateAsync<T>(
@@ -182,17 +184,54 @@ internal static class UpdateHandler
     }
 
     /// <summary>
+    /// Adds, for a <c>PUT</c>, every exposed property the body left out that the core may change: <see langword="null"/>
+    /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys, generated properties, concurrency
+    /// tokens and properties without a setter keep their values, as do those OData does not expose.
+    /// </summary>
+    private static void AddDefaults<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntitySet edmSet, KeySegment key, List<(string Name, object? Value)> changes)
+        where T : class
+    {
+        var given = changes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var property in schema.ExposedProperties(set))
+        {
+            var name = property.Name;
+            if (given.Contains(name)
+                || !property.CanWrite
+                || key.Keys.Any(k => string.Equals(k.Key, name, StringComparison.Ordinal))
+                || schema.IsGenerated(set, name)
+                || schema.IsConcurrencyToken(set, name))
+            {
+                continue;
+            }
+
+            if (edmSet.EntityType.FindProperty(name) is { Type.IsNullable: true })
+            {
+                changes.Add((name, null));
+            }
+            else if (property.IsValueType)
+            {
+                changes.Add((name, property.DefaultValue));
+            }
+            else
+            {
+                throw ODataRequestException.BadRequest($"The property '{name}' cannot be left out of a PUT: it has no default.");
+            }
+        }
+    }
+
+    /// <summary>
     /// Updates at the set's entity type.
     /// </summary>
     private sealed class Updater<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
         IEdmEntitySet edmSet,
         KeySegment key,
-        ConcurrencyToken? expected) : IODataSetVisitor
+        ConcurrencyToken? expected,
+        bool replace) : IODataSetVisitor
         where TContext : DbContext
     {
         public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
             where T : class
-            => UpdateAsync(request, set, edmSet, key, expected);
+            => UpdateAsync(request, set, edmSet, key, expected, replace);
     }
 }

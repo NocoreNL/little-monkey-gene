@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -146,6 +147,19 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(property);
         return Entity(set)?.Properties.Any(p => p.IsSetByServer && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
+    }
+
+    /// <summary>
+    /// Decides whether the database generates a property's value on add or on update (the EF Core model's
+    /// <c>ValueGenerated</c> is not <c>Never</c>), which the core refuses to change.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <returns>Whether the property is generated; <see langword="false"/> if the set is not in this schema.</returns>
+    internal bool IsGenerated(ODataEntitySet set, string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return Entity(set)?.Properties.Any(p => p.Property.ValueGenerated != ValueGenerated.Never && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
     }
 
     /// <summary>

@@ -149,7 +149,7 @@ public sealed class SkeletonTests
     [Theory]
     [InlineData("/odata", "GET")]
     [InlineData("/odata/$metadata", "GET")]
-    [InlineData("/odata/Products(1)", "GET", "PATCH", "DELETE")]
+    [InlineData("/odata/Products(1)", "GET", "PATCH", "PUT", "DELETE")]
     [InlineData("/odata/Products/$count", "GET")]
     [InlineData("/odata/Categories(1)/Products", "GET")]
     [InlineData("/odata/Products(1)/Category", "GET")]

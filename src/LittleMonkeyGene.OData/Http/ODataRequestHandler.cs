@@ -24,7 +24,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     // The methods an entity set and an entity by key accept, as the Allow header of a 405 lists them.
     private const string SetMethods = "GET, POST";
-    private const string KeyMethods = "GET, PATCH, DELETE";
+    private const string KeyMethods = "GET, PATCH, PUT, DELETE";
 
     // The syntactic parser spends about eight recursion steps per level of parentheses, function call or lambda.
     private const int RecursionStepsPerLevel = 8;
@@ -215,6 +215,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
                 throw ODataRequestException.MethodNotAllowed(SetMethods, $"The entity set '{set.Identifier}' supports {SetMethods} only.");
             case [EntitySetSegment, KeySegment] when HttpMethods.IsPatch(method):
                 await UpdateHandler.UpdateAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger), replace: false).ConfigureAwait(false);
+                return;
+            case [EntitySetSegment, KeySegment] when HttpMethods.IsPut(method):
+                await UpdateHandler.UpdateAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger), replace: true).ConfigureAwait(false);
                 return;
             case [EntitySetSegment, KeySegment] when HttpMethods.IsDelete(method):
                 await DeleteHandler.DeleteAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger)).ConfigureAwait(false);

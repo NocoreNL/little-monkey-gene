@@ -36,6 +36,12 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
     internal override Type ValueType => typeof(TValue);
 
     /// <inheritdoc/>
+    internal override bool IsValueType => typeof(TValue).IsValueType;
+
+    /// <inheritdoc/>
+    internal override object? DefaultValue => default(TValue);
+
+    /// <inheritdoc/>
     internal override bool CanWrite => _set is not null;
 
     /// <inheritdoc/>

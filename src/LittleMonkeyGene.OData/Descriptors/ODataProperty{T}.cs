@@ -35,6 +35,17 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
     internal abstract Type ValueType { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the property's CLR type is a value type, which has no null.
+    /// </summary>
+    internal abstract bool IsValueType { get; }
+
+    /// <summary>
+    /// Gets <see langword="default"/> of the property's CLR type, boxed: what a <c>PUT</c> gives a value-type property
+    /// its body leaves out.
+    /// </summary>
+    internal abstract object? DefaultValue { get; }
+
+    /// <summary>
     /// Gets a value indicating whether the property has a setter.
     /// </summary>
     internal abstract bool CanWrite { get; }

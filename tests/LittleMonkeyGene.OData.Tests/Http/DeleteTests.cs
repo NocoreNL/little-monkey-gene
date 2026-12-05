@@ -204,7 +204,7 @@ public sealed class DeleteTests
         var response = await SendAsync(host, HttpMethod.Post, "/odata/Memos(1)");
 
         response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
-        response.Content.Headers.Allow.Should().Equal("GET", "PATCH", "DELETE");
+        response.Content.Headers.Allow.Should().Equal("GET", "PATCH", "PUT", "DELETE");
     }
 
     [Fact]
