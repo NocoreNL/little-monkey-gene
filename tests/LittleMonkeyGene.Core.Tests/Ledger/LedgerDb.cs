@@ -1,0 +1,98 @@
+using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene.Core.Tests.Ledger;
+
+/// <summary>
+/// A seeded SQLite in-memory ledger database that lives as long as this object: concurrency tokens (a CLR one on
+/// accounts, a shadow one on postings), a composite key, an owned type, TPH inheritance, a cascading and a
+/// restricting relationship.
+/// </summary>
+public sealed class LedgerDb : IDisposable
+{
+    public static readonly Guid FirstVersion = new("00000000-0000-0000-0000-000000000001");
+
+    public static readonly Guid SecondVersion = new("00000000-0000-0000-0000-000000000002");
+
+    public static readonly Guid SaverVersion = new("00000000-0000-0000-0000-000000000003");
+
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly Action<string>? _log;
+
+    private LedgerDb(Action<string>? log)
+    {
+        _log = log;
+        _connection.Open();
+    }
+
+    public static LedgerDb CreateSeeded(Action<string>? log = null)
+    {
+        var db = new LedgerDb(log);
+        using var context = db.NewContext(logged: false, retrying: false);
+        context.Database.EnsureCreated();
+        var main = new Branch { Id = 1, Name = "Main" };
+        main.Accounts.Add(new Account
+        {
+            Id = 1,
+            Name = "First",
+            Balance = 100,
+            Version = FirstVersion,
+            Address = new Address { City = "Amsterdam" },
+            Postings = [new Posting { Id = 1, Amount = 60 }, new Posting { Id = 2, Amount = 40 }],
+        });
+        main.Accounts.Add(new Account
+        {
+            Id = 2,
+            Name = "Second",
+            Balance = 25,
+            Version = SecondVersion,
+            Address = new Address { City = "Utrecht" },
+            Postings = [new Posting { Id = 3, Amount = 25 }],
+        });
+        main.Accounts.Add(new SavingsAccount
+        {
+            Id = 3,
+            Name = "Saver",
+            Balance = 1000,
+            Version = SaverVersion,
+            Rate = 0.02m,
+            Address = new Address { City = "Rotterdam" },
+        });
+        context.Branches.Add(main);
+        context.LineItems.AddRange(
+            new LineItem { OrderNo = 1, LineNo = 1, Text = "1-1" },
+            new LineItem { OrderNo = 1, LineNo = 2, Text = "1-2" },
+            new LineItem { OrderNo = 2, LineNo = 1, Text = "2-1" });
+        foreach (var posting in context.ChangeTracker.Entries<Posting>())
+        {
+            posting.Property("Stamp").CurrentValue = posting.Entity.Id * 100L;
+        }
+
+        context.SaveChanges();
+        return db;
+    }
+
+    public LedgerContext NewContext(bool retrying = false) => NewContext(logged: true, retrying);
+
+    public void Dispose() => _connection.Dispose();
+
+    private LedgerContext NewContext(bool logged, bool retrying)
+    {
+        var options = new DbContextOptionsBuilder<LedgerContext>().UseSqlite(
+            _connection,
+            sqlite =>
+            {
+                if (retrying)
+                {
+                    sqlite.ExecutionStrategy(dependencies => new RetryOnTransientTestException(dependencies));
+                }
+            });
+        if (logged && _log is not null)
+        {
+            options.LogTo(_log, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]);
+        }
+
+        return new LedgerContext(options.Options);
+    }
+}
