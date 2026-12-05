@@ -637,6 +637,211 @@ public partial class ApiGeneratorTests
         services.Should().ContainSingle(d => d.ServiceType == typeof(EntityTable<>).MakeGenericType(context));
     }
 
+    [Fact]
+    public void Navigations_are_not_properties()
+    {
+        var text = Run(Model).Single;
+        text.Should().NotContain("PropertyEntry<global::Shop.Product, global::Shop.Category>");
+        text.Should().NotContain("PropertyEntry<global::Shop.Category, global::System.Collections.Generic.List<global::Shop.Product>>");
+    }
+
+    [Fact]
+    public void Read_only_and_init_properties_get_no_setter()
+    {
+        var run = Run(Model.Replace(
+            "public bool Discontinued { get; set; }",
+            "public bool Discontinued { get; init; } public string Label => Name; public int Stock { get; private set; } public int Rank { get; internal set; }",
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        var block = TableEntityBlock(run.Single, "Products");
+        block.Should().Contain("PropertyEntry<global::Shop.Product, bool>(\"Discontinued\", static e => e.Discontinued, static e => e.Discontinued, null)");
+        block.Should().Contain("PropertyEntry<global::Shop.Product, string>(\"Label\", static e => e.Label, static e => e.Label, null)");
+        block.Should().Contain("PropertyEntry<global::Shop.Product, int>(\"Stock\", static e => e.Stock, static e => e.Stock, null)");
+        block.Should().Contain("PropertyEntry<global::Shop.Product, int>(\"Rank\", static e => e.Rank, static e => e.Rank, null)");
+        block.Should().Contain("PropertyEntry<global::Shop.Product, double>(\"Price\", static e => e.Price, static e => e.Price, static (e, v) => e.Price = v)");
+    }
+
+    [Fact]
+    public void Members_that_cannot_be_described_are_skipped()
+    {
+        var run = Run(Model.Replace(
+            "public bool Discontinued { get; set; }",
+            """
+            public bool Discontinued { get; set; }
+            public static int Shared { get; set; }
+            public int this[int i] => i;
+            internal int Hidden { get; set; }
+            public int WriteOnly { set { } }
+            public int Protected { protected get; set; }
+            public System.ReadOnlySpan<byte> Bytes => default;
+            private int store;
+            public ref int ByRef => ref store;
+            int ITenantOwned.TenantId => TenantId;
+            """,
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        var block = TableEntityBlock(run.Single, "Products");
+        block.Should().NotContainAny("\"Shared\"", "\"this[]\"", "\"Item\"", "\"Hidden\"", "\"WriteOnly\"", "\"Protected\"", "\"Bytes\"", "\"ByRef\"", "ITenantOwned");
+        block.Should().Contain("\"TenantId\"");
+    }
+
+    [Fact]
+    public void Properties_keep_declaration_order_with_inherited_ones_first()
+    {
+        var run = Run(Zoo);
+        run.Problems.Should().BeEmpty();
+        var block = TableEntityBlock(run.Single, "Dogs");
+        block.IndexOf("\"Id\"", StringComparison.Ordinal).Should().BeLessThan(block.IndexOf("\"Dangerous\"", StringComparison.Ordinal));
+        block.Should().Contain("PropertyEntry<global::Zoo.Dog, int>(\"Id\"");
+    }
+
+    [Fact]
+    public void Hidden_property_is_described_once_with_the_derived_type()
+    {
+        var run = Run(Zoo.Replace(
+            "public class Dog : Animal { public bool Dangerous { get; set; } }",
+            "public class Dog : Animal { public bool Dangerous { get; set; } public new long Id { get; set; } }",
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        var block = TableEntityBlock(run.Single, "Dogs");
+        block.Should().Contain("PropertyEntry<global::Zoo.Dog, long>(\"Id\"");
+        block.Split("(\"Id\"").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Non_public_hider_hides_the_public_member_it_hides()
+    {
+        var run = Run(Zoo
+            .Replace("public class Animal { public int Id { get; set; } }", "public class Animal { public int Id { get; set; } public string Name { get; set; } = \"\"; public Animal? Mother { get; set; } }", StringComparison.Ordinal)
+            .Replace("public class Dog : Animal { public bool Dangerous { get; set; } }", "public class Dog : Animal { public bool Dangerous { get; set; } internal new int Name { get; set; } internal new Dog? Mother { get; set; } }", StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        var animal = TableEntityBlock(run.Single, "Animals");
+        animal.Should().Contain("(\"Name\"").And.Contain("ReferenceEntry<global::Zoo.Animal, global::Zoo.Animal>(\"Mother\"");
+        var dog = TableEntityBlock(run.Single, "Dogs");
+        dog.Should().NotContain("\"Name\"").And.NotContain("\"Mother\"");
+    }
+
+    [Fact]
+    public void Tuple_typed_property_compiles()
+    {
+        var run = Run(Model.Replace(
+            "public bool Discontinued { get; set; }",
+            "public bool Discontinued { get; set; } public (int A, string B) Pair { get; set; }",
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        TableEntityBlock(run.Single, "Products").Should().Contain("PropertyEntry<global::Shop.Product, (int A, string B)>(\"Pair\"");
+    }
+
+    [Fact]
+    public void Obsolete_members_compile_without_warnings()
+    {
+        var run = Run(Model.Replace(
+            "public bool Discontinued { get; set; }",
+            "public bool Discontinued { get; set; } [System.Obsolete] public bool Older { get; set; } [System.Obsolete(\"gone\")] public int Old { get; set; } [System.Obsolete(\"gone\", true)] public int Gone { get; set; }",
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        TableEntityBlock(run.Single, "Products").Should().Contain("\"Old\"").And.Contain("\"Older\"").And.NotContain("\"Gone\"");
+    }
+
+    [Fact]
+    public void Entity_with_a_protected_constructor_or_required_members_cannot_be_created()
+    {
+        var run = Run(Model
+            .Replace("public class Category\n    {", "public class Category\n    {\n        protected Category() { }", StringComparison.Ordinal)
+            .Replace("public string Name { get; set; } = \"\";\n        public double", "public required string Name { get; set; }\n        public double", StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        TableEntityBlock(run.Single, "Categories").Should().Contain("null, // Not creatable: the type has no accessible parameterless constructor.");
+        TableEntityBlock(run.Single, "Products").Should().Contain("null, // Not creatable: the type has required members.");
+    }
+
+    [Fact]
+    public void Constructor_that_sets_required_members_can_create()
+    {
+        var run = Run(Model.Replace(
+            "public string Name { get; set; } = \"\";\n        public double",
+            "[System.Diagnostics.CodeAnalysis.SetsRequiredMembers] public Product() { Name = \"\"; }\n        public required string Name { get; set; }\n        public double",
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        TableEntityBlock(run.Single, "Products").Should().Contain("static () => new global::Shop.Product()").And.NotContain("Not creatable");
+    }
+
+    [Fact]
+    public void Abstract_entity_cannot_be_created()
+    {
+        var run = Run(Zoo.Replace("public class Animal", "public abstract class Animal", StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        TableEntityBlock(run.Single, "Animals").Should().Contain("null, // Not creatable: the type is abstract.");
+    }
+
+    [Fact]
+    public void Entity_property_added_in_another_tree_updates_the_table()
+    {
+        const string Entity = "namespace Shop { public class Widget { public int Id { get; set; } } }";
+        const string Context = "namespace Shop { [ApiContext] public class WidgetContext : DbContext { public WidgetContext(DbContextOptions<WidgetContext> options) : base(options) { } public DbSet<Widget> Widgets => Set<Widget>(); } }";
+        var first = Run(Entity, Context);
+        first.Single.Should().NotContain("\"Colour\"");
+
+        var (generated, _) = Rerun(first, 0, text => text.Replace("public int Id { get; set; }", "public int Id { get; set; } public string Colour { get; set; } = \"\";", StringComparison.Ordinal));
+
+        TableEntityBlock(generated.Should().ContainSingle().Subject, "Widgets").Should().Contain("PropertyEntry<global::Shop.Widget, string>(\"Colour\"");
+    }
+
+    [Fact]
+    public void Add_call_binds_to_the_generated_overload()
+    {
+        const string Host = " public static class Host { public static void Use(CallerValues<ShopContext> values) => values.Add(new Tenant(1)).Add(new Region(2)); } }";
+        var run = Run(Model, "namespace Shop { " + Tenant + " public sealed record Region(int Id); " + Caller("TenantContext", "Tenant") + Caller("RegionContext", "Region", optional: true) + Host);
+        run.Problems.Should().BeEmpty();
+        AddTargets(run).Should().Equal("Shop.ShopContextApi", "Shop.ShopContextApi");
+    }
+
+    [Fact]
+    public void Two_contexts_each_get_an_Add_without_ambiguity()
+    {
+        const string Other = """
+            namespace Shop
+            {
+                [ApiContext]
+                public class OtherContext : DbContext
+                {
+                    public DbSet<Category> Categories => Set<Category>();
+                }
+
+                public static class Host
+                {
+                    public static void Use(CallerValues<ShopContext> shop, CallerValues<OtherContext> other)
+                    {
+                        shop.Add(new Tenant(1));
+                        other.Add(new Tenant(2));
+                    }
+                }
+            }
+
+            """;
+        var run = Run(Model, Other, "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Generated.Should().HaveCount(2);
+        AddTargets(run).Should().Equal("Shop.ShopContextApi", "Shop.OtherContextApi");
+    }
+
+    /// <summary>
+    /// Lists, in source order, the classes declaring the methods that the <c>Add</c> calls in the test's own source bind to.
+    /// </summary>
+    private static string[] AddTargets(GeneratorRun run)
+    {
+        var compilation = run.Output;
+        return
+        [
+            .. compilation.SyntaxTrees
+                .Where(t => !t.FilePath.EndsWith(".g.cs", StringComparison.Ordinal))
+                .SelectMany(t => t.GetRoot(TestContext.Current.CancellationToken)
+                    .DescendantNodes()
+                    .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                    .Where(i => i.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Name.Identifier.Text: "Add" })
+                    .Select(i => compilation.GetSemanticModel(t).GetSymbolInfo(i, TestContext.Current.CancellationToken).Symbol!.ContainingType.ToDisplayString())),
+        ];
+    }
+
     private static string NestedInInternalClass(string model)
     {
         const string Start = "    [ApiContext]\n    public class ShopContext";
@@ -647,8 +852,8 @@ public partial class ApiGeneratorTests
             .Replace(End, End + "    }\n", StringComparison.Ordinal);
     }
 
-    private static string Caller(string name, string value, string access = "public")
-        => access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";
+    private static string Caller(string name, string value, string access = "public", bool optional = false)
+        => (optional ? "[OptionalCallerContext] " : string.Empty) + access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";
 
     [GeneratedRegex(@"TryAddScoped<global::Shop\.Both>")]
     private static partial Regex BothRegistration();
