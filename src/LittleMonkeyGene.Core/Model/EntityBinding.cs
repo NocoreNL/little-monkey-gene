@@ -86,6 +86,24 @@ internal abstract class EntityBinding
         ILogger? logger,
         CancellationToken ct);
 
+    /// <summary>
+    /// Deletes the entity with the key through the delete hooks. A wrapper may take over, as a soft delete does; the
+    /// result's item is the entity as it was found, and its token is always <see langword="null"/>.
+    /// </summary>
+    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
+    /// <param name="expected">The concurrency token the caller read the entity with, if any.</param>
+    /// <param name="scope">The scope of the operation.</param>
+    /// <param name="logger">Where failures are logged, if anywhere.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The deleted entity, or why the delete was stopped.</returns>
+    /// <exception cref="ArgumentException">The key does not match the entity's key in arity or type.</exception>
+    internal abstract Task<WriteResult> DeleteAsync(
+        object key,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct);
+
     internal abstract IQueryable Query(DbContext dbContext);
 
     internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);

@@ -157,6 +157,14 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             ? WriteRunner.RunAsync(new ReplaceOperation<T>(this, entity), scope, logger, ct)
             : Task.FromResult(new WriteResult(new Problem(ProblemKind.Invalid, $"An item for '{SetName}' must be a {typeof(T).Name}."), null));
 
+    internal override Task<WriteResult> DeleteAsync(
+        object key,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct)
+        => WriteRunner.RunAsync(new DeleteOperation<T>(this, key), scope, logger, ct);
+
     /// <summary>
     /// Starts a query at the entity set without tracking: the context may already track entities this operation's
     /// filters hide, and a tracking query would fix navigations up to them; nor should a read leave entities behind.

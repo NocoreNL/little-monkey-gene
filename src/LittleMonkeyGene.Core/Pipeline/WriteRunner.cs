@@ -107,8 +107,9 @@ internal static class WriteRunner
             return new WriteResult(problem, null);
         }
 
-        // The token as committed, before the after-commit hooks could change the entity.
-        var token = TokenOf(db, written!);
+        // The token as committed, before the after-commit hooks could change the entity. A deleted entity has none:
+        // it is no longer tracked.
+        var token = operation.Operation == Operation.Delete ? null : TokenOf(db, written!);
         await operation.CommittedAsync(written!, context, scope.Services, logger).ConfigureAwait(false);
         return new WriteResult(null, written, token);
     }
