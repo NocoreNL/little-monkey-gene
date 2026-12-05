@@ -8,11 +8,11 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class ConcurrencyTokens
 {
-    // new object?[] { ... }, created by the compiler in a C# expression template, so that its array type exists
-    // without dynamic code; Update gives it other elements.
-    private static readonly NewArrayExpression ArrayTemplate = (NewArrayExpression)ArrayLambda.Body;
+    // new TokenValues(value, next), created by the compiler in a C# expression template, so that the constructor is
+    // found without reflection; Update gives it other arguments. An array initializer would need dynamic code.
+    private static readonly NewExpression NodeTemplate = (NewExpression)NodeLambda.Body;
 
-    private static Expression<Func<object?[]>> ArrayLambda => () => new object?[] { null };
+    private static Expression<Func<object?, TokenValues?, TokenValues>> NodeLambda => (value, next) => new TokenValues(value, next);
 
     /// <summary>
     /// Gives the concurrency-token properties of an entity type, in model order, shadow properties included.
@@ -26,19 +26,24 @@ internal static class ConcurrencyTokens
     }
 
     /// <summary>
-    /// Builds <c>e =&gt; new object?[] { EF.Property&lt;object&gt;(e, "N1"), ... }</c>, which reads the given
-    /// tokens in the database, without generic instantiation at run time.
+    /// Builds <c>e =&gt; new TokenValues(EF.Property&lt;object&gt;(e, "N1"), new TokenValues(...))</c>, which reads the
+    /// given tokens in the database, without generic instantiation or dynamic code at run time.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="tokens">The token properties, as <see cref="Of"/> gives them.</param>
-    /// <returns>The reader; its array holds one value per token, in the order given.</returns>
-    internal static Expression<Func<T, object?[]>> Reader<T>(IReadOnlyList<IProperty> tokens)
+    /// <returns>The reader; its values hold one value per token, in the order given, and are <see langword="null"/>
+    /// when no tokens are given.</returns>
+    internal static Expression<Func<T, TokenValues?>> Reader<T>(IReadOnlyList<IProperty> tokens)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(tokens);
         var entity = Expression.Parameter(typeof(T), "e");
-        return Expression.Lambda<Func<T, object?[]>>(
-            ArrayTemplate.Update(tokens.Select(t => EfProperty.Call(entity, t.Name))),
-            entity);
+        Expression values = Expression.Constant(null, typeof(TokenValues));
+        for (var i = tokens.Count - 1; i >= 0; i--)
+        {
+            values = NodeTemplate.Update([EfProperty.Call(entity, tokens[i].Name), values]);
+        }
+
+        return Expression.Lambda<Func<T, TokenValues?>>(values, entity);
     }
 }

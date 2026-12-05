@@ -91,9 +91,10 @@ public sealed class EfTranslationTests : IDisposable
         var read = await context.Accounts.OrderBy(a => a.Id)
             .Select(ConcurrencyTokens.Reader<Account>(tokens))
             .ToListAsync(Ct);
+        var values = read.Select(r => r!.ToList());
 
         tokens.Select(t => t.Name).Should().Equal("Version");
-        read.Should().BeEquivalentTo(
+        values.Should().BeEquivalentTo(
             [new object?[] { LedgerDb.FirstVersion }, [LedgerDb.SecondVersion], [LedgerDb.SaverVersion], [LedgerDb.PremiumVersion]],
             o => o.WithStrictOrdering());
     }
@@ -107,9 +108,10 @@ public sealed class EfTranslationTests : IDisposable
         var read = await context.Postings.OrderBy(p => p.Id)
             .Select(ConcurrencyTokens.Reader<Posting>(tokens))
             .ToListAsync(Ct);
+        var values = read.Select(r => r!.ToList());
 
         tokens.Should().ContainSingle().Which.IsShadowProperty().Should().BeTrue();
-        read.Should().BeEquivalentTo(
+        values.Should().BeEquivalentTo(
             [new object?[] { 100L }, [200L], [300L]],
             o => o.WithStrictOrdering());
     }
@@ -129,7 +131,7 @@ public sealed class EfTranslationTests : IDisposable
         var read = await context.Postings.OrderBy(p => p.Id).Select(projection).ToListAsync(Ct);
 
         read.Select(r => r.Id).Should().Equal(1, 2, 3);
-        read.Select(r => r.Tokens.Single()).Should().Equal(100L, 200L, 300L);
+        read.Select(r => r.Tokens.ToList().Single()).Should().Equal(100L, 200L, 300L);
     }
 
     public void Dispose() => Db.Dispose();
@@ -137,5 +139,5 @@ public sealed class EfTranslationTests : IDisposable
     private static IReadOnlyList<IProperty> Key<T>(LedgerContext context)
         => context.Model.FindEntityType(typeof(T))!.FindPrimaryKey()!.Properties;
 
-    private sealed record PostingWithTokens(int Id, object?[] Tokens);
+    private sealed record PostingWithTokens(int Id, TokenValues Tokens);
 }

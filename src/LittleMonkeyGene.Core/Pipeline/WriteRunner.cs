@@ -198,7 +198,7 @@ internal static class WriteRunner
         var row = QueryOperators.Where(db.Set<T>().IgnoreQueryFilters(), KeyPredicate.For<T>(key.Properties, values));
         var read = await QueryOperators.FirstOrDefaultAsync(QueryOperators.Select(row, ConcurrencyTokens.Reader<T>(tokens)), ct)
             .ConfigureAwait(false);
-        return read is null ? null : ConcurrencyToken.From(read);
+        return read is null ? null : ConcurrencyToken.From(read.ToList());
     }
 
     private static async Task<(Problem? Problem, T? Target, ConcurrencyToken? Token)> RunUntilCommitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(

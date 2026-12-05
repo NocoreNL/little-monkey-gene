@@ -81,12 +81,12 @@ public sealed class VersionedQuery<T>
     /// </summary>
     /// <param name="Item">The entity, or its projection.</param>
     /// <param name="Tokens">The token values, in model order.</param>
-    private sealed record Row(T Item, object?[] Tokens)
+    private sealed record Row(T Item, TokenValues Tokens)
     {
         /// <summary>
         /// Gives the entity with its token.
         /// </summary>
         /// <returns>The entity with its token.</returns>
-        public Versioned<T> ToVersioned() => new(Item, ConcurrencyToken.From(Tokens));
+        public Versioned<T> ToVersioned() => new(Item, ConcurrencyToken.From(Tokens.ToList()));
     }
 }
