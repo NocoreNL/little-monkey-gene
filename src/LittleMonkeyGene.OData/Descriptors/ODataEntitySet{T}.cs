@@ -83,7 +83,7 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)
     {
         var descriptor = FindProperty(property)
-            ?? throw new ODataTranslationException($"$orderby: '{property}' is not a property of {typeof(T).Name}.");
+            ?? throw ODataRequestException.BadRequest($"$orderby: '{property}' is not a property of {typeof(T).Name}.");
         return descriptor.Order(query, path, descending, then);
     }
 
@@ -98,8 +98,8 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// Makes the exception that refuses an insert into a set whose entities cannot be created.
     /// </summary>
     /// <returns>The exception, which the request handler turns into <c>400 Bad Request</c>.</returns>
-    internal ODataTranslationException CannotCreate()
-        => new($"Entity set '{Name}' cannot be created over OData: {typeof(T).Name} has no constructor without parameters that the generated code can call.");
+    internal ODataRequestException CannotCreate()
+        => ODataRequestException.BadRequest($"Entity set '{Name}' cannot be created over OData: {typeof(T).Name} has no constructor without parameters that the generated code can call.");
 
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)
     {

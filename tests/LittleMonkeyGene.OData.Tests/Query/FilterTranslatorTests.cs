@@ -237,7 +237,7 @@ public sealed class FilterTranslatorTests
     {
         var act = () => Translate(Products, filter);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage($"$filter: *{name}* is not supported*");
+        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *{name}* is not supported*");
     }
 
     [Theory]
@@ -251,7 +251,7 @@ public sealed class FilterTranslatorTests
     {
         var act = () => Translate(Products, filter);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage($"$filter: *{name}* is not supported*");
+        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *{name}* is not supported*");
     }
 
     [Theory]
@@ -303,10 +303,10 @@ public sealed class FilterTranslatorTests
         var any = () => FilterTranslator.Translate(Parse(Schema.Model, Categories.Name, "Products/any()"), Categories, unregistered);
         var all = () => FilterTranslator.Translate(Parse(Schema.Model, Categories.Name, "Products/all(p: p/Price gt 1)"), Categories, unregistered);
 
-        property.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Text' of Notes");
-        reference.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Category' of Products");
-        any.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Products' of Categories");
-        all.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Products' of Categories");
+        property.Should().Throw<ODataRequestException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Text' of Notes");
+        reference.Should().Throw<ODataRequestException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Category' of Products");
+        any.Should().Throw<ODataRequestException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Products' of Categories");
+        all.Should().Throw<ODataRequestException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Products' of Categories");
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public sealed class FilterTranslatorTests
     {
         var act = () => Translate(Products, "null eq null");
 
-        act.Should().Throw<ODataTranslationException>().WithMessage("$filter: *");
+        act.Should().Throw<ODataRequestException>().WithMessage("$filter: *");
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public sealed class FilterTranslatorTests
     {
         var act = () => Translate(Products, "Discontinued gt false");
 
-        act.Should().Throw<ODataTranslationException>().WithMessage("$filter: *Boolean*");
+        act.Should().Throw<ODataRequestException>().WithMessage("$filter: *Boolean*");
     }
 
     [Fact]
@@ -330,7 +330,7 @@ public sealed class FilterTranslatorTests
     {
         var act = () => Translate(Products, "Token gt 6f9619ff-8b86-d011-b42d-00c04fc964ff");
 
-        act.Should().Throw<ODataTranslationException>().WithMessage("$filter: *Guid*");
+        act.Should().Throw<ODataRequestException>().WithMessage("$filter: *Guid*");
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public sealed class FilterTranslatorTests
         var over = () => FilterTranslator.Translate(Parse("Products", filter), Products, Schema, 48);
 
         within.Should().NotThrow();
-        over.Should().Throw<ODataTranslationException>().WithMessage("$filter: *48 nodes*");
+        over.Should().Throw<ODataRequestException>().WithMessage("$filter: *48 nodes*");
     }
 
     [Theory]
@@ -363,7 +363,7 @@ public sealed class FilterTranslatorTests
         var over = () => translate(nodes - 1);
 
         within.Should().NotThrow();
-        over.Should().Throw<ODataTranslationException>();
+        over.Should().Throw<ODataRequestException>();
     }
 
     [Fact]
@@ -376,7 +376,7 @@ public sealed class FilterTranslatorTests
         var over = () => FilterTranslator.Translate(Parse("Products", filter), Products, Schema, 200, 4);
 
         within.Should().NotThrow();
-        over.Should().Throw<ODataTranslationException>().WithMessage("$filter: *more than 4 navigations*");
+        over.Should().Throw<ODataRequestException>().WithMessage("$filter: *more than 4 navigations*");
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public sealed class FilterTranslatorTests
 
         var act = () => Translate(Products, filter);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage($"$filter: *more than {limit} navigations*");
+        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *more than {limit} navigations*");
     }
 
     [Fact]
@@ -400,7 +400,7 @@ public sealed class FilterTranslatorTests
 
         var act = () => Translate(Products, filter);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage($"$filter: *{new ODataOptions().MaxFilterNodeCount} nodes*");
+        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *{new ODataOptions().MaxFilterNodeCount} nodes*");
     }
 
     [Theory]
@@ -423,7 +423,7 @@ public sealed class FilterTranslatorTests
     {
         var act = () => ODataLiterals.ForPrimitive(value, EdmCoreModel.Instance.GetPrimitive(kind, isNullable: false));
 
-        act.Should().Throw<ODataTranslationException>();
+        act.Should().Throw<ODataRequestException>();
     }
 
     private static void ShouldTranslateOrRefuse(string filter)
@@ -443,7 +443,7 @@ public sealed class FilterTranslatorTests
         {
             _ = InMemory(FilterTranslator.Translate(parsed, Products, Schema));
         }
-        catch (ODataTranslationException)
+        catch (ODataRequestException)
         {
             // Refused with a message for the client: a 400.
         }

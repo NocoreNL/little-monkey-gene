@@ -9,7 +9,7 @@ namespace LittleMonkeyGene;
 /// Translates a parsed <c>$filter</c> into a predicate made only of shapes the guard rewriter accepts: property and
 /// navigation reads from the descriptors' templates, literals as closure reads that become SQL parameters,
 /// <see cref="string"/> methods, <c>Enumerable.Any</c> and <c>Enumerable.All</c> with nested lambdas, and conversions
-/// without methods. Every construct it does not support is refused with an <see cref="ODataTranslationException"/>
+/// without methods. Every construct it does not support is refused with an <see cref="ODataRequestException"/>
 /// that names it.
 /// </summary>
 internal static class FilterTranslator
@@ -22,7 +22,7 @@ internal static class FilterTranslator
     /// <param name="set">The entity set the filter applies to.</param>
     /// <param name="schema">The schema the filter was parsed against.</param>
     /// <returns>The predicate.</returns>
-    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema)
         where T : class
         => Translate(filter, set, schema, new ODataOptions().MaxFilterNodeCount);
@@ -36,7 +36,7 @@ internal static class FilterTranslator
     /// <param name="schema">The schema the filter was parsed against.</param>
     /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
     /// <returns>The predicate.</returns>
-    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema, int maxNodeCount)
         where T : class
         => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigationCount);
@@ -51,7 +51,7 @@ internal static class FilterTranslator
     /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
     /// <param name="maxNavigationCount">The most navigations (single-valued, and <c>any</c> or <c>all</c> over a collection) the filter may have.</param>
     /// <returns>The predicate.</returns>
-    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(
         FilterClause filter,
         ODataEntitySet<T> set,
@@ -76,7 +76,7 @@ internal static class FilterTranslator
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
 
-    private static ODataTranslationException Unsupported(string what) => new($"$filter: {what} is not supported.");
+    private static ODataRequestException Unsupported(string what) => ODataRequestException.BadRequest($"$filter: {what} is not supported.");
 
     private static bool CannotBeNull(Type type) => type.IsValueType && Nullable.GetUnderlyingType(type) is null;
 
@@ -215,7 +215,7 @@ internal static class FilterTranslator
         {
             if (++_nodes > maxNodeCount)
             {
-                throw new ODataTranslationException($"$filter: the expression has more than {maxNodeCount} nodes.");
+                throw ODataRequestException.BadRequest($"$filter: the expression has more than {maxNodeCount} nodes.");
             }
         }
 
@@ -224,7 +224,7 @@ internal static class FilterTranslator
             // Each navigation is a join in SQL; a long chain stays under the node limit but over a provider's join limit.
             if (++_navigations > maxNavigationCount)
             {
-                throw new ODataTranslationException($"$filter: the expression has more than {maxNavigationCount} navigations.");
+                throw ODataRequestException.BadRequest($"$filter: the expression has more than {maxNavigationCount} navigations.");
             }
         }
 

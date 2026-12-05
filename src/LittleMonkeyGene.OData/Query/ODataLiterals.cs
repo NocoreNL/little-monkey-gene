@@ -16,7 +16,7 @@ internal static class ODataLiterals
     /// <param name="value">The value, as the OData parser gives it.</param>
     /// <param name="type">The EDM type of the literal.</param>
     /// <returns>A member read on a closure constant.</returns>
-    /// <exception cref="ODataTranslationException">The type is not supported, or the value does not fit it.</exception>
+    /// <exception cref="ODataRequestException">The type is not supported, or the value does not fit it.</exception>
     internal static Expression ForPrimitive(object? value, IEdmPrimitiveTypeReference type)
     {
         ArgumentNullException.ThrowIfNull(type);
@@ -38,7 +38,7 @@ internal static class ODataLiterals
             EdmPrimitiveTypeKind.Date => nullable ? Typed<DateOnly?>(value, type) : Typed<DateOnly>(value, type),
             EdmPrimitiveTypeKind.TimeOfDay => nullable ? Typed<TimeOnly?>(value, type) : Typed<TimeOnly>(value, type),
             EdmPrimitiveTypeKind.Duration => nullable ? Typed<TimeSpan?>(value, type) : Typed<TimeSpan>(value, type),
-            _ => throw new ODataTranslationException($"$filter: literals of type {type.FullName()} are not supported."),
+            _ => throw ODataRequestException.BadRequest($"$filter: literals of type {type.FullName()} are not supported."),
         };
     }
 
@@ -47,7 +47,7 @@ internal static class ODataLiterals
     /// </summary>
     /// <param name="type">The EDM type.</param>
     /// <returns>The CLR type.</returns>
-    /// <exception cref="ODataTranslationException">The type is not supported.</exception>
+    /// <exception cref="ODataRequestException">The type is not supported.</exception>
     internal static Type ClrType(IEdmPrimitiveTypeReference type)
     {
         ArgumentNullException.ThrowIfNull(type);
@@ -60,5 +60,5 @@ internal static class ODataLiterals
     private static Expression Typed<TValue>(object? value, IEdmPrimitiveTypeReference type)
         => ValueConverter.TryConvert(value, out TValue result)
             ? Literals.Of(result)
-            : throw new ODataTranslationException($"$filter: the value '{value}' is not a valid {type.FullName()}.");
+            : throw ODataRequestException.BadRequest($"$filter: the value '{value}' is not a valid {type.FullName()}.");
 }

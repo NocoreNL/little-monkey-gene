@@ -58,6 +58,6 @@ public sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimming
         return visitor.VisitReferenceAsync(this);
     }
 
-    private ODataTranslationException NotACollection()
-        => new($"$filter: the navigation '{Name}' leads to a single entity, not a collection.");
+    private ODataRequestException NotACollection()
+        => ODataRequestException.BadRequest($"$filter: the navigation '{Name}' leads to a single entity, not a collection.");
 }

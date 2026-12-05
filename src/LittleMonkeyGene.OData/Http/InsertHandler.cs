@@ -27,22 +27,22 @@ internal static class InsertHandler
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path is an entity set.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataTranslationException">The path, a query option or the body is not supported.</exception>
-    /// <exception cref="UnsupportedBodyException">The body is not OData JSON.</exception>
+    /// <exception cref="ODataRequestException">The path, a query option or the body is not supported.</exception>
+    /// <exception cref="ODataRequestException">The body is not OData JSON.</exception>
     internal static Task InsertAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(ODataRequest<TContext> request)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Path is not [EntitySetSegment segment])
         {
-            throw new ODataTranslationException($"The path '{request.Http.Request.Path}' is not supported for POST; only an entity set accepts inserts.");
+            throw ODataRequestException.BadRequest($"The path '{request.Http.Request.Path}' is not supported for POST; only an entity set accepts inserts.");
         }
 
         foreach (var name in request.Http.Request.Query.Keys)
         {
             if (name.StartsWith('$'))
             {
-                throw new ODataTranslationException($"The query option '{name}' is not supported on POST.");
+                throw ODataRequestException.BadRequest($"The query option '{name}' is not supported on POST.");
             }
         }
 

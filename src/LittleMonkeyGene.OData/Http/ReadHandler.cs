@@ -3,9 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.OData;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -25,7 +23,7 @@ internal static class ReadHandler
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path ends in an entity set, a key or a navigation.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataTranslationException">The path or a query option is not supported.</exception>
+    /// <exception cref="ODataRequestException">The path or a query option is not supported.</exception>
     internal static Task ReadAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(ODataRequest<TContext> request)
         where TContext : DbContext
     {
@@ -38,16 +36,16 @@ internal static class ReadHandler
             [EntitySetSegment] => false,
             [EntitySetSegment, KeySegment] => true,
             [EntitySetSegment, KeySegment, NavigationPropertySegment navigation] => !navigation.NavigationProperty.Type.IsCollection(),
-            _ => throw new ODataTranslationException(
+            _ => throw ODataRequestException.BadRequest(
                 $"The path '{request.Http.Request.Path}' is not supported; an entity set, an entity by key, or a navigation of an entity by key can be read."),
         };
         if (countOnly && single)
         {
-            throw new ODataTranslationException("$count applies to collections only.");
+            throw ODataRequestException.BadRequest("$count applies to collections only.");
         }
 
-        CheckOptions(request.Http.Request, single, countOnly);
-        Window.From(request);
+        ODataQueryOptions.Check(request.Http.Request, single, countOnly);
+        ODataWindow.From(request);
         var set = request.Schema.FindSet(((EntitySetSegment)segments[0]).EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segments[0].Identifier}' has no descriptor.");
         return set.AcceptAsync(new Reader<TContext>(request, segments, countOnly));
@@ -71,7 +69,7 @@ internal static class ReadHandler
         where TContext : DbContext
         where T : class
     {
-        var properties = Selection(request, set, edmSet.EntityType);
+        var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
         var filtered = Filter(request, set, request.Caller.Query<T>());
         var ordered = OrderBy(request, set, filtered);
         await WriteCollectionAsync(request, edmSet, properties, filtered, ordered, countOnly).ConfigureAwait(false);
@@ -95,7 +93,7 @@ internal static class ReadHandler
         where TContext : DbContext
         where T : class
     {
-        var properties = Selection(request, set, edmSet.EntityType);
+        var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
         var result = await request.Caller.Query<T>().Where(KeyPredicate(request.Schema, set, key)).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
@@ -103,7 +101,7 @@ internal static class ReadHandler
         }
         else if (result.Value is { } item)
         {
-            await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, ParsedUri(request), edmSet, properties, item).ConfigureAwait(false);
+            await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, request.ParsedUri(), edmSet, properties, item).ConfigureAwait(false);
         }
         else
         {
@@ -154,54 +152,12 @@ internal static class ReadHandler
         where T : class
     {
         // One equality per key part, each literal a parameter, as in $filter.
-        var parts = new List<(IPropertyDescriptor Property, object? Value)>();
-        foreach (var (name, value) in key.Keys)
-        {
-            var property = schema.Property(set, name)
-                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
-            parts.Add((property, value));
-        }
+        var parts = key.Keys.Select(k => (
+            Property: schema.Property(set, k.Key) ?? throw new InvalidOperationException($"The key property '{k.Key}' of '{set.Name}' has no descriptor."),
+            Value: (object?)k.Value)).ToList();
 
         return global::LittleMonkeyGene.KeyPredicate.Of<T>(parts);
     }
-
-    private static void CheckOptions(HttpRequest request, bool single, bool countOnly)
-    {
-        // ODataLib matches system option names case-insensitively ($FILTER filters), so they are matched the same way
-        // here, so that none is silently ignored and none the parser applies is refused.
-        foreach (var name in request.Query.Keys)
-        {
-            switch (name.ToLowerInvariant())
-            {
-                case "$filter" when !single:
-                    break;
-                case "$select" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
-                    throw new ODataTranslationException($"The query option '{name}' does not apply to $count.");
-                case "$select":
-                    break;
-                case "$filter" or "$orderby" or "$top" or "$skip" or "$count" when single:
-                    throw new ODataTranslationException($"The query option '{name}' applies to collections only.");
-                case "$orderby" or "$top" or "$skip" or "$count":
-                    break;
-                default:
-                    if (name.StartsWith('$'))
-                    {
-                        throw new ODataTranslationException($"The query option '{name}' is not supported.");
-                    }
-
-                    break;
-            }
-        }
-    }
-
-    private static ODataUri ParsedUri<TContext>(ODataRequest<TContext> request)
-        where TContext : DbContext
-        => new()
-        {
-            ServiceRoot = request.Parser.ServiceRoot,
-            Path = request.Path,
-            SelectAndExpand = request.Parser.ParseSelectAndExpand(),
-        };
 
     private static Task NotFoundAsync(HttpContext http, ODataEntitySet set)
         => ODataErrors.WriteAsync(http, StatusCodes.Status404NotFound, "NotFound", $"No visible entity of '{set.Name}' has that key.");
@@ -216,17 +172,9 @@ internal static class ReadHandler
     private static ApiQuery<T> OrderBy<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
         where TContext : DbContext
         where T : class
-    {
-        // The core ends every ordering that picks rows with the entity key, so the key is not added here.
-        var then = false;
-        for (var clause = request.Parser.ParseOrderBy(); clause is not null; clause = clause.ThenBy)
-        {
-            query = Order(request.Schema, set, query, clause, then);
-            then = true;
-        }
-
-        return query;
-    }
+        => request.Parser.ParseOrderBy() is { } clause
+            ? OrderByTranslator.Apply(request.Schema, set, query, clause)
+            : query;
 
     /// <summary>
     /// Writes a collection: the count alone for <c>$count</c>, otherwise a page of rows with <c>@odata.count</c> when
@@ -243,7 +191,7 @@ internal static class ReadHandler
         where TContext : DbContext
         where T : class
     {
-        var window = Window.From(request);
+        var window = ODataWindow.From(request);
         long? count = null;
         if (countOnly || window.Count)
         {
@@ -286,7 +234,7 @@ internal static class ReadHandler
         await ResourceWriter.WriteFeedAsync(
             request.Http,
             request.Schema,
-            ParsedUri(request),
+            request.ParsedUri(),
             edmSet,
             properties,
             rows.Count > size ? [.. rows.Take(size)] : rows,
@@ -294,119 +242,10 @@ internal static class ReadHandler
             next).ConfigureAwait(false);
     }
 
-    private static ApiQuery<T> Order<T>(ODataSchema schema, ODataEntitySet<T> set, ApiQuery<T> query, OrderByClause clause, bool then)
-        where T : class
-    {
-        var descending = clause.Direction == OrderByDirection.Descending;
-        switch (clause.Expression)
-        {
-            case SingleValuePropertyAccessNode { Source: ResourceRangeVariableReferenceNode } property:
-                return Sortable(schema, set, property.Property.Name).Order(query, Identity<T>(), property.Property.Name, descending, then);
-            case SingleValuePropertyAccessNode { Source: SingleNavigationNode { Source: ResourceRangeVariableReferenceNode } navigation } property
-                when schema.Navigation(set, navigation.NavigationProperty.Name) is ODataNavigation<T> { ReferencePath: { } path } reference
-                    && schema.FindSet(reference.TargetType) is { } target:
-                return Sortable(schema, target, property.Property.Name).Order(query, path, property.Property.Name, descending, then);
-            default:
-                throw new ODataTranslationException(
-                    "$orderby: only a property, or a property of a single-valued navigation, is supported.");
-        }
-    }
-
-    private static ODataEntitySet Sortable(ODataSchema schema, ODataEntitySet set, string property)
-        => schema.IsExposed(set, property)
-            ? set
-            : throw new ODataTranslationException($"$orderby: the member '{property}' of {set.Name} is not supported.");
-
-    private static Expression<Func<T, T>> Identity<T>()
-        where T : class
-        => e => e;
-
-    private static IReadOnlyList<ODataProperty<T>> Selection<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, IEdmEntityType type)
-        where TContext : DbContext
-        where T : class
-    {
-        var exposed = request.Schema.ExposedProperties(set);
-        var clause = request.Parser.ParseSelectAndExpand();
-        if (clause is null || clause.AllSelected)
-        {
-            return exposed;
-        }
-
-        // The key is always written, whatever is selected.
-        var names = new HashSet<string>(type.Key().Select(k => k.Name), StringComparer.Ordinal);
-        foreach (var item in clause.SelectedItems)
-        {
-            switch (item)
-            {
-                case WildcardSelectItem:
-                    return exposed;
-                case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: PropertySegment property } }:
-                    names.Add(property.Property.Name);
-                    break;
-                case PathSelectItem path:
-                    throw new ODataTranslationException(
-                        $"$select: '{path.SelectedPath.FirstSegment.Identifier}' is not supported; only properties can be selected.");
-                default:
-                    throw new ODataTranslationException($"$select: {item.GetType().Name} is not supported.");
-            }
-        }
-
-        return [.. exposed.Where(p => names.Contains(p.Name))];
-    }
-
     private static ODataEntitySet<TChild> ChildSet<TChild>(ODataSchema schema)
         where TChild : class
         => schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
             ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
-
-    /// <summary>
-    /// The paging options of a request: <c>$top</c>, <c>$skip</c> and <c>$count</c>, each checked to fit an int.
-    /// </summary>
-    private readonly record struct Window(int Skip, int? Top, bool Count)
-    {
-        internal static Window From<TContext>(ODataRequest<TContext> request)
-            where TContext : DbContext
-            => new(
-                Fit(request.Parser.ParseSkip(), "$skip") ?? 0,
-                Fit(request.Parser.ParseTop(), "$top"),
-                request.Parser.ParseCount() == true);
-
-        internal int PageSize(int serverPageSize) => Math.Min(Top ?? serverPageSize, serverPageSize);
-
-        /// <summary>
-        /// Makes the link to the page after one of the given size: absolute, from the request's own base, keeping the
-        /// options that shape the result, skipping what has been served and carrying the client's remaining <c>$top</c>.
-        /// </summary>
-        internal Uri NextLink(HttpRequest request, int size)
-        {
-            // The request's query collection matches names case-insensitively, as ODataLib does, so $FILTER is kept
-            // too; it is written back under its canonical name.
-            var query = new List<KeyValuePair<string, string?>>();
-            foreach (var name in new[] { "$filter", "$orderby", "$select", "$count" })
-            {
-                if (request.Query.TryGetValue(name, out var values))
-                {
-                    query.Add(new(name, values.ToString()));
-                }
-            }
-
-            query.Add(new("$skip", checked(Skip + size).ToString(CultureInfo.InvariantCulture)));
-            if (Top is { } top)
-            {
-                query.Add(new("$top", (top - size).ToString(CultureInfo.InvariantCulture)));
-            }
-
-            return new Uri(UriHelper.BuildAbsolute(request.Scheme, request.Host, request.PathBase, request.Path, QueryString.Create(query)));
-        }
-
-        private static int? Fit(long? value, string option)
-            => value switch
-            {
-                null => null,
-                <= int.MaxValue => (int)value,
-                _ => throw new ODataTranslationException($"The query option '{option}' must not be greater than {int.MaxValue}."),
-            };
-    }
 
     /// <summary>
     /// Reads at the set's entity type what the path addresses.
@@ -443,7 +282,7 @@ internal static class ReadHandler
         public async Task VisitReferenceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
             where TChild : class
         {
-            var properties = Selection(request, ChildSet<TChild>(request.Schema), edmSet.EntityType);
+            var properties = ODataQueryOptions.Selection(request, ChildSet<TChild>(request.Schema), edmSet.EntityType);
             if (!await ParentIsVisibleAsync().ConfigureAwait(false))
             {
                 return;
@@ -456,7 +295,7 @@ internal static class ReadHandler
             }
             else if (result.Value is { } item)
             {
-                await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, ParsedUri(request), edmSet, properties, item).ConfigureAwait(false);
+                await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, request.ParsedUri(), edmSet, properties, item).ConfigureAwait(false);
             }
             else
             {
@@ -470,7 +309,7 @@ internal static class ReadHandler
             where TChild : class
         {
             var children = ChildSet<TChild>(request.Schema);
-            var properties = Selection(request, children, edmSet.EntityType);
+            var properties = ODataQueryOptions.Selection(request, children, edmSet.EntityType);
             var filtered = Filter(request, children, parents.SelectMany(collection.Template));
             var ordered = OrderBy(request, children, filtered);
             if (!await ParentIsVisibleAsync().ConfigureAwait(false))

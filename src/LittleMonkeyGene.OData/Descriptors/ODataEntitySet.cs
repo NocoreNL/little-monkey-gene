@@ -54,7 +54,7 @@ public abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescriptor,
     /// <param name="descending">Whether the ordering is descending.</param>
     /// <param name="then">Whether the ordering follows another one.</param>
     /// <returns>The ordered query.</returns>
-    /// <exception cref="ODataTranslationException">The property has no descriptor.</exception>
+    /// <exception cref="ODataRequestException">The property has no descriptor.</exception>
     internal abstract ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)
         where TRoot : class;
 

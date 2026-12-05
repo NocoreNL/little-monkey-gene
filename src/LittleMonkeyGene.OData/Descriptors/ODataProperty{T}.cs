@@ -49,7 +49,7 @@ public abstract class ODataProperty<T> : IPropertyDescriptor
     /// </summary>
     /// <param name="value">The value, as the OData parser gives it.</param>
     /// <returns>An expression of type <see cref="ValueType"/>.</returns>
-    /// <exception cref="ODataTranslationException">The value does not fit the property.</exception>
+    /// <exception cref="ODataRequestException">The value does not fit the property.</exception>
     internal abstract Expression Literal(object? value);
 
     /// <summary>
@@ -78,6 +78,6 @@ public abstract class ODataProperty<T> : IPropertyDescriptor
     /// <param name="item">The item.</param>
     /// <param name="value">The value, as the OData reader gives it.</param>
     /// <exception cref="InvalidOperationException">The property has no setter.</exception>
-    /// <exception cref="ODataTranslationException">The value does not fit the property.</exception>
+    /// <exception cref="ODataRequestException">The value does not fit the property.</exception>
     internal abstract void Set(T item, object? value);
 }

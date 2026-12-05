@@ -64,25 +64,13 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         {
             await DispatchAsync(http).ConfigureAwait(false);
         }
-        catch (ODataTranslationException e)
+        catch (ODataRequestException e)
         {
-            await WriteErrorAsync(http, StatusCodes.Status400BadRequest, "BadRequest", e.Message).ConfigureAwait(false);
+            await WriteErrorAsync(http, e.StatusCode, e.Code, e.Message, e.Allow).ConfigureAwait(false);
         }
         catch (ODataBadRequestException e)
         {
             await WriteErrorAsync(http, StatusCodes.Status400BadRequest, "BadRequest", e.Message).ConfigureAwait(false);
-        }
-        catch (MethodNotAllowedException e)
-        {
-            await WriteErrorAsync(http, StatusCodes.Status405MethodNotAllowed, "MethodNotAllowed", e.Message, e.Allow).ConfigureAwait(false);
-        }
-        catch (UnsupportedBodyException e)
-        {
-            await WriteErrorAsync(http, StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", e.Message).ConfigureAwait(false);
-        }
-        catch (PayloadTooLargeException e)
-        {
-            await WriteErrorAsync(http, StatusCodes.Status413PayloadTooLarge, "PayloadTooLarge", e.Message).ConfigureAwait(false);
         }
         catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
@@ -141,14 +129,14 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
-    private static ODataTranslationException Unsupported(ODataPathSegment segment)
-        => new($"The path segment '{segment.Identifier}' is not supported.");
+    private static ODataRequestException Unsupported(ODataPathSegment segment)
+        => ODataRequestException.BadRequest($"The path segment '{segment.Identifier}' is not supported.");
 
     private static void RequireGet(HttpContext http, string what)
     {
         if (!HttpMethods.IsGet(http.Request.Method))
         {
-            throw new MethodNotAllowedException(HttpMethods.Get, $"{what} supports GET only.");
+            throw ODataRequestException.MethodNotAllowed(HttpMethods.Get, $"{what} supports GET only.");
         }
     }
 
@@ -167,7 +155,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     {
         if (path.Count == 0)
         {
-            throw new ODataTranslationException("The path addresses nothing.");
+            throw ODataRequestException.BadRequest("The path addresses nothing.");
         }
 
         var last = path.LastSegment;
@@ -191,7 +179,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         var target = http.Request.GetEncodedPathAndQuery();
         if (target.Length > _options.MaxUrlLength)
         {
-            throw new ODataTranslationException($"The URL is longer than {_options.MaxUrlLength} characters.");
+            throw ODataRequestException.BadRequest($"The URL is longer than {_options.MaxUrlLength} characters.");
         }
 
         var schema = await _service.GetSchemaAsync().ConfigureAwait(false);
@@ -245,7 +233,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
         catch (ODataException e) when (e is not ODataUnrecognizedPathException)
         {
-            throw new ODataTranslationException(e.Message, e);
+            throw ODataRequestException.BadRequest(e.Message, e);
         }
     }
 
@@ -274,7 +262,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
                 }
                 catch (ODataException) when (ParsesWithoutLimit(schema, filter))
                 {
-                    throw new ODataTranslationException($"The $filter is nested deeper than {_options.MaxFilterDepth} levels.");
+                    throw ODataRequestException.BadRequest($"The $filter is nested deeper than {_options.MaxFilterDepth} levels.");
                 }
             }
         }

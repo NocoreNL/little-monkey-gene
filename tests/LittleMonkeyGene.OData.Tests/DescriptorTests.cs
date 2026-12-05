@@ -91,7 +91,7 @@ public sealed class DescriptorTests
     {
         var act = () => Property(property).Literal(value);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage($"*{property}*");
+        act.Should().Throw<ODataRequestException>().WithMessage($"*{property}*");
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class DescriptorTests
 
         Expression.Lambda<Func<Size>>(size.Literal(1L)).Compile()().Should().Be(Size.Large);
         var act = () => size.Literal(257L);
-        act.Should().Throw<ODataTranslationException>().WithMessage("*Size*");
+        act.Should().Throw<ODataRequestException>().WithMessage("*Size*");
     }
 
     [Theory]
@@ -152,7 +152,7 @@ public sealed class DescriptorTests
 
         var act = () => finish.Literal(value);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage("*Finish*");
+        act.Should().Throw<ODataRequestException>().WithMessage("*Finish*");
     }
 
     [Theory]
@@ -165,7 +165,7 @@ public sealed class DescriptorTests
     {
         var act = () => Property("Status").Literal(value);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage("*Status*");
+        act.Should().Throw<ODataRequestException>().WithMessage("*Status*");
     }
 
     [Theory]
@@ -179,7 +179,7 @@ public sealed class DescriptorTests
 
         var act = () => count.Literal(value);
 
-        act.Should().Throw<ODataTranslationException>().WithMessage("*Count*");
+        act.Should().Throw<ODataRequestException>().WithMessage("*Count*");
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class DescriptorTests
 
         Expression.Lambda<Func<float>>(weight.Literal(2.5)).Compile()().Should().Be(2.5f);
         var act = () => weight.Literal(1e300);
-        act.Should().Throw<ODataTranslationException>().WithMessage("*Weight*");
+        act.Should().Throw<ODataRequestException>().WithMessage("*Weight*");
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class DescriptorTests
     {
         var act = () => Property("Stock").Literal("many");
 
-        act.Should().Throw<ODataTranslationException>().WithMessage("*Stock*Int32 (nullable)*");
+        act.Should().Throw<ODataRequestException>().WithMessage("*Stock*Int32 (nullable)*");
     }
 
     [Fact]
