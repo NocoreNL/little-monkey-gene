@@ -32,7 +32,7 @@ public class ChangesTests
 
         var again = () => changes.Set(p => p.Price, 2.0);
 
-        again.Should().Throw<ArgumentException>().WithMessage("*Price*");
+        again.Should().Throw<ArgumentException>().WithMessage("*Price*").Which.ParamName.Should().Be("member");
     }
 
     [Fact]

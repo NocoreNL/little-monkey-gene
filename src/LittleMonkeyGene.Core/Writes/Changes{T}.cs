@@ -45,7 +45,7 @@ public sealed class Changes<T>
         }
 
         path.Reverse();
-        return Add(path, value);
+        return Append(path, value, nameof(member));
     }
 
     /// <summary>
@@ -64,9 +64,22 @@ public sealed class Changes<T>
             throw new ArgumentException("A change must name a property.", nameof(path));
         }
 
+        return Append(path, value, nameof(path));
+    }
+
+    /// <summary>
+    /// Adds a change unless its property is already set.
+    /// </summary>
+    /// <param name="path">The property's path, not empty.</param>
+    /// <param name="value">The new value.</param>
+    /// <param name="parameterName">The name of the public caller's parameter that names the property, for the exception.</param>
+    /// <returns>These changes.</returns>
+    /// <exception cref="ArgumentException">The property is already set.</exception>
+    private Changes<T> Append(IReadOnlyList<string> path, object? value, string parameterName)
+    {
         if (_list.Exists(c => c.Path.SequenceEqual(path, StringComparer.Ordinal)))
         {
-            throw new ArgumentException($"The property '{string.Join('.', path)}' is already set.", nameof(path));
+            throw new ArgumentException($"The property '{string.Join('.', path)}' is already set.", parameterName);
         }
 
         _list.Add(new PropertyChange(path, value));
