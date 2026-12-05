@@ -13,7 +13,7 @@ internal static class DeleteHandler
 {
     /// <summary>
     /// Deletes the entity the request's path addresses and writes the response: <c>204</c>, or the problem that stopped
-    /// the delete, which includes a key no visible entity has as <c>404</c>, whatever <c>If-Match</c> says, a stale
+    /// the delete, which includes a key no visible entity has as <c>404</c> (<c>412</c> with <c>If-Match: *</c>), a stale
     /// ETag as <c>412</c> and a conflict with the database as <c>409</c>.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
@@ -44,21 +44,21 @@ internal static class DeleteHandler
     /// <param name="request">The request.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="key">The key, as parsed.</param>
-    /// <param name="expected">The concurrency token from <c>If-Match</c>, or <see langword="null"/> for no check.</param>
+    /// <param name="expected">The precondition <c>If-Match</c> sets.</param>
     /// <returns>A task that completes when the response is written.</returns>
     internal static async Task DeleteAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest<TContext> request,
         ODataEntitySet<T> set,
         KeySegment key,
-        ConcurrencyToken? expected)
+        IfMatch expected)
         where TContext : DbContext
         where T : class
     {
         var http = request.Http;
-        var result = await request.Caller.DeleteAsync<T>(request.Schema.KeyOf(set, key), expected, http.RequestAborted).ConfigureAwait(false);
+        var result = await request.Caller.DeleteAsync<T>(request.Schema.KeyOf(set, key), expected.Token, http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
-            await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
+            await ODataErrors.WriteProblemAsync(http, expected.Answer(problem)).ConfigureAwait(false);
             return;
         }
 
@@ -72,7 +72,7 @@ internal static class DeleteHandler
     private sealed class Deleter<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
         KeySegment key,
-        ConcurrencyToken? expected) : IODataSetVisitor
+        IfMatch expected) : IODataSetVisitor
         where TContext : DbContext
     {
         public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)

@@ -107,6 +107,36 @@ public sealed class DeleteTests
     }
 
     [Fact]
+    public async Task If_match_star_on_a_hidden_or_missing_row_is_412_alike()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        // RFC 9110 §13.1.1: If-Match: * is false when the target has no current representation.
+        var hidden = await SendAsync(host, HttpMethod.Delete, "/odata/Accounts(2)", ifMatch: "*");
+        var missing = await SendAsync(host, HttpMethod.Delete, "/odata/Accounts(99)", ifMatch: "*");
+
+        hidden.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        missing.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await ErrorOf(missing)).Should().Be(("PreconditionFailed", "There is no Accounts with key 99."));
+        var hiddenBody = await hidden.Content.ReadAsStringAsync(Ct);
+        var missingBody = await missing.Content.ReadAsStringAsync(Ct);
+        hiddenBody.Should().Contain("There is no Accounts with key 2.");
+        hiddenBody.Replace("key 2.", "key 99.", StringComparison.Ordinal).Should().Be(missingBody);
+        (await AccountExistsAsync(host, 2)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task If_match_star_on_a_missing_row_of_a_set_without_etags_is_412()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await SendAsync(host, HttpMethod.Delete, "/odata/Memos(99)", ifMatch: "*");
+
+        response.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await ErrorOf(response)).Should().Be(("PreconditionFailed", "There is no Memos with key 99."));
+    }
+
+    [Fact]
     public async Task Composite_key_in_any_order_deletes_the_same_row()
     {
         await using var host = await LedgerHost.StartAsync();

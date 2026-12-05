@@ -149,6 +149,17 @@ public sealed class PutTests
     }
 
     [Fact]
+    public async Task Put_with_if_match_star_on_a_missing_row_is_412()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PutAsync(host, "/odata/Accounts(99)", """{"Name":"N","Balance":1}""", ifMatch: "*");
+
+        response.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await MessageOf(response)).Should().Be("There is no Accounts with key 99.");
+    }
+
+    [Fact]
     public async Task Put_with_the_key_in_the_body()
     {
         await using var host = await LedgerHost.StartAsync();

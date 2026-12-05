@@ -99,6 +99,47 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task If_match_star_updates_an_existing_row()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""", ifMatch: "*");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Balance.Should().Be(20);
+    }
+
+    [Fact]
+    public async Task If_match_star_on_a_hidden_or_missing_row_is_412_alike()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var hidden = await PatchAsync(host, "/odata/Accounts(2)", """{"Balance":20}""", ifMatch: "*");
+        var missing = await PatchAsync(host, "/odata/Accounts(99)", """{"Balance":20}""", ifMatch: "*");
+
+        hidden.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        missing.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await ErrorOf(missing)).Should().Be(("PreconditionFailed", "There is no Accounts with key 99."));
+        var hiddenBody = await hidden.Content.ReadAsStringAsync(Ct);
+        var missingBody = await missing.Content.ReadAsStringAsync(Ct);
+        hiddenBody.Should().Contain("There is no Accounts with key 2.");
+        hiddenBody.Replace("key 2.", "key 99.", StringComparison.Ordinal).Should().Be(missingBody);
+        (await AccountAsync(host, 2)).Balance.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Specific_etag_on_a_missing_row_stays_404()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var etag = await ETagOfAsync(host, "/odata/Accounts(1)");
+
+        var response = await PatchAsync(host, "/odata/Accounts(99)", """{"Balance":20}""", ifMatch: etag);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Should().Be(("NotFound", "There is no Accounts with key 99."));
+    }
+
+    [Fact]
     public async Task Return_representation_answers_200_with_the_entity()
     {
         await using var host = await LedgerHost.StartAsync();

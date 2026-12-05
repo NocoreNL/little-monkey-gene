@@ -21,8 +21,8 @@ internal static class UpdateHandler
     /// Updates the entity the request's path addresses and writes the response: <c>204</c> with its new ETag,
     /// <c>200</c> with the entity for <c>Prefer: return=representation</c> (<c>204</c> when the caller can no longer
     /// see it or reading it back fails, which is logged), or the problem that stopped the update, which includes a key
-    /// no visible entity has as <c>404</c>, whatever <c>If-Match</c> says, a stale ETag as <c>412</c> and a conflict with
-    /// the database as <c>409</c>.
+    /// no visible entity has as <c>404</c> (<c>412</c> with <c>If-Match: *</c>), a stale ETag as <c>412</c> and a
+    /// conflict with the database as <c>409</c>.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path is an entity set and a key.</param>
@@ -60,7 +60,7 @@ internal static class UpdateHandler
     /// <param name="set">The set's descriptor.</param>
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <param name="key">The key, as parsed.</param>
-    /// <param name="expected">The concurrency token from <c>If-Match</c>, or <see langword="null"/> for no check.</param>
+    /// <param name="expected">The precondition <c>If-Match</c> sets.</param>
     /// <param name="replace">Whether the exposed properties the body leaves out are reset to their defaults.</param>
     /// <returns>A task that completes when the response is written.</returns>
     internal static async Task UpdateAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
@@ -68,7 +68,7 @@ internal static class UpdateHandler
         ODataEntitySet<T> set,
         IEdmEntitySet edmSet,
         KeySegment key,
-        ConcurrencyToken? expected,
+        IfMatch expected,
         bool replace)
         where TContext : DbContext
         where T : class
@@ -92,11 +92,11 @@ internal static class UpdateHandler
                     c.Add([name], value);
                 }
             },
-            expected,
+            expected.Token,
             http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
-            await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
+            await ODataErrors.WriteProblemAsync(http, expected.Answer(problem)).ConfigureAwait(false);
             return;
         }
 
@@ -177,7 +177,7 @@ internal static class UpdateHandler
         ODataRequest<TContext> request,
         IEdmEntitySet edmSet,
         KeySegment key,
-        ConcurrencyToken? expected,
+        IfMatch expected,
         bool replace) : IODataSetVisitor
         where TContext : DbContext
     {
