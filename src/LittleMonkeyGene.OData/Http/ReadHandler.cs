@@ -96,7 +96,7 @@ internal static class ReadHandler
         where T : class
     {
         var properties = Selection(request, set, edmSet.EntityType);
-        var result = await request.Caller.Query<T>().Where(KeyPredicate(set, key)).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        var result = await request.Caller.Query<T>().Where(KeyPredicate(request.Schema, set, key)).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
@@ -134,12 +134,11 @@ internal static class ReadHandler
         where TParent : class
     {
         var name = segment.NavigationProperty.Name;
-        var navigation = request.Schema.IsExposed(set, name) && set.FindNavigation(name) is { } found
-            ? found
-            : throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
+        var navigation = request.Schema.Navigation(set, name) as ODataNavigation<TParent>
+            ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
         var edmSet = segment.NavigationSource as IEdmEntitySetBase
             ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
-        var parents = request.Caller.Query<TParent>().Where(KeyPredicate(set, key));
+        var parents = request.Caller.Query<TParent>().Where(KeyPredicate(request.Schema, set, key));
         return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, parents, edmSet, countOnly));
     }
 
@@ -147,17 +146,18 @@ internal static class ReadHandler
     /// Makes the predicate that picks the entity with a key: one equality per key part, each value a parameter.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="schema">The schema the key was parsed against.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="key">The key.</param>
     /// <returns>The predicate.</returns>
-    internal static Expression<Func<T, bool>> KeyPredicate<T>(ODataEntitySet<T> set, KeySegment key)
+    internal static Expression<Func<T, bool>> KeyPredicate<T>(ODataSchema schema, ODataEntitySet<T> set, KeySegment key)
         where T : class
     {
         // One equality per key part, each literal a parameter, as in $filter.
         var parts = new List<(IPropertyDescriptor Property, object? Value)>();
         foreach (var (name, value) in key.Keys)
         {
-            var property = set.FindProperty(name)
+            var property = schema.Property(set, name)
                 ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
             parts.Add((property, value));
         }
@@ -303,8 +303,7 @@ internal static class ReadHandler
             case SingleValuePropertyAccessNode { Source: ResourceRangeVariableReferenceNode } property:
                 return Sortable(schema, set, property.Property.Name).Order(query, Identity<T>(), property.Property.Name, descending, then);
             case SingleValuePropertyAccessNode { Source: SingleNavigationNode { Source: ResourceRangeVariableReferenceNode } navigation } property
-                when schema.IsExposed(set, navigation.NavigationProperty.Name)
-                    && set.FindNavigation(navigation.NavigationProperty.Name) is { ReferencePath: { } path } reference
+                when schema.Navigation(set, navigation.NavigationProperty.Name) is ODataNavigation<T> { ReferencePath: { } path } reference
                     && schema.FindSet(reference.TargetType) is { } target:
                 return Sortable(schema, target, property.Property.Name).Order(query, path, property.Property.Name, descending, then);
             default:

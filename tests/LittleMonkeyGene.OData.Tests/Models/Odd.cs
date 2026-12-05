@@ -84,6 +84,21 @@ public class LinkContext(DbContextOptions<LinkContext> options) : DbContext(opti
         => modelBuilder.Entity<Link>().Property(l => l.Target).HasConversion(u => u.ToString(), s => new Uri(s));
 }
 
+/// <summary>
+/// <see cref="Link.Target"/>, which has no EDM type, is the key.
+/// </summary>
+public class LinkKeyContext(DbContextOptions<LinkKeyContext> options) : DbContext(options)
+{
+    public DbSet<Link> Links => Set<Link>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+        => modelBuilder.Entity<Link>(link =>
+        {
+            link.Property(l => l.Target).HasConversion(u => u.ToString(), s => new Uri(s));
+            link.HasKey(l => l.Target);
+        });
+}
+
 public class Widget
 {
     public string Code { get; set; } = string.Empty;

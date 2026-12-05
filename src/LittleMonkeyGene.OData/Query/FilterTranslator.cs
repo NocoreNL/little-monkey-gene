@@ -322,7 +322,7 @@ internal static class FilterTranslator
 
                 if (constant.Value is not null || !CannotBeNull(value.Type))
                 {
-                    return property.Set.Literal(property.Name, constant.Value);
+                    return property.Descriptor.Literal(constant.Value);
                 }
 
                 if (propertyNode.Source is SingleNavigationNode && kind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual)
@@ -385,19 +385,21 @@ internal static class FilterTranslator
             }
         }
 
-        private (Expression Access, Expression Instance, ODataEntitySet Set, string Name) Property(SingleValuePropertyAccessNode node)
+        private (Expression Access, Expression Instance, IPropertyDescriptor Descriptor) Property(SingleValuePropertyAccessNode node)
         {
             var instance = Value(node.Source);
             var name = node.Property.Name;
-            return (Member(instance, name), instance, SetOf(instance), name);
+            var set = SetOf(instance);
+            var descriptor = schema.Property(set, name) ?? throw Unsupported($"the member '{name}' of {set.Name}");
+            return (descriptor.Access(instance), instance, descriptor);
         }
 
         private Expression Member(Expression instance, string name)
         {
             var set = SetOf(instance);
-            return schema.IsExposed(set, name) && set.Access(instance, name) is { } access
-                ? access
-                : throw Unsupported($"the member '{name}' of {set.Name}");
+            return schema.Property(set, name)?.Access(instance)
+                ?? schema.Navigation(set, name)?.Access(instance)
+                ?? throw Unsupported($"the member '{name}' of {set.Name}");
         }
 
         private ODataEntitySet SetOf(Expression instance)
@@ -439,18 +441,15 @@ internal static class FilterTranslator
             var instance = Value(source.Source);
             var name = source.NavigationProperty.Name;
             var set = SetOf(instance);
-            if (!schema.IsExposed(set, name))
-            {
-                throw Unsupported($"the member '{name}' of {set.Name}");
-            }
-
+            var navigation = schema.Navigation(set, name) ?? throw Unsupported($"the member '{name}' of {set.Name}");
+            var collection = navigation.Access(instance);
             if (node.CurrentRangeVariable is not { } variable)
             {
-                return all ? throw Unsupported("all without a lambda") : set.Any(instance, name, body: null);
+                return all ? throw Unsupported("all without a lambda") : navigation.Any(collection, body: null);
             }
 
             Expression Body(ParameterExpression element) => Bound(variable.Name, element, node.Body);
-            return all ? set.All(instance, name, Body) : set.Any(instance, name, Body);
+            return all ? navigation.All(collection, Body) : navigation.Any(collection, Body);
         }
     }
 }

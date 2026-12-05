@@ -119,7 +119,7 @@ internal static class InsertHandler
         ApiResult<T?> reread;
         try
         {
-            reread = await request.Caller.Query<T>().Where(ReadHandler.KeyPredicate(set, key))
+            reread = await request.Caller.Query<T>().Where(ReadHandler.KeyPredicate(request.Schema, set, key))
                 .FirstOrDefaultAsync(http.RequestAborted).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)

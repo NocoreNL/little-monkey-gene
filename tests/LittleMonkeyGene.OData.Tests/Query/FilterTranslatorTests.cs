@@ -288,19 +288,25 @@ public sealed class FilterTranslatorTests
     }
 
     [Fact]
-    public void Quantifier_over_a_reference_or_an_unknown_member_is_refused()
+    public void Unexposed_members_are_refused()
     {
-        var instance = Expression.Parameter(typeof(Product), "p");
+        // Each filter is parsed against a model that has the member, and translated against a schema that leaves it
+        // out: Note.Text is ignored by EF, and no navigation of the shop is registered in the API model.
+        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
+        var mapped = EdmModelFactory.Build(ModelOf.Build<ShadowContext>(), NoteOData.Sets, NullLogger.Instance);
+        var ignored = EdmModelFactory.Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets, NullLogger.Instance);
+        var unregistered = EdmModelFactory.Build(
+            ModelOf.Build<ShopContext>(), ShopOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models", (_, _, _, _) => false);
 
-        var any = () => Products.Any(instance, "Category", body: null);
-        var all = () => Products.All(instance, "Category", element => element);
-        var unknown = () => Products.Any(instance, "Nope", body: null);
-        var literal = () => Products.Literal("Nope", 1);
+        var property = () => FilterTranslator.Translate(Parse(mapped.Model, notes.Name, "Text eq 'a'"), notes, ignored);
+        var reference = () => FilterTranslator.Translate(Parse(Schema.Model, Products.Name, "Category/Name eq 'Tools'"), Products, unregistered);
+        var any = () => FilterTranslator.Translate(Parse(Schema.Model, Categories.Name, "Products/any()"), Categories, unregistered);
+        var all = () => FilterTranslator.Translate(Parse(Schema.Model, Categories.Name, "Products/all(p: p/Price gt 1)"), Categories, unregistered);
 
-        any.Should().Throw<ODataTranslationException>().WithMessage("$filter: *Category*not a collection*");
-        all.Should().Throw<ODataTranslationException>().WithMessage("$filter: *Category*not a collection*");
-        unknown.Should().Throw<ODataTranslationException>().WithMessage("$filter: 'Nope'*");
-        literal.Should().Throw<ODataTranslationException>().WithMessage("$filter: 'Nope'*");
+        property.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Text' of Notes");
+        reference.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Category' of Products");
+        any.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Products' of Categories");
+        all.Should().Throw<ODataTranslationException>().WithMessage("$filter: the member '*' of *").Which.Message.Should().Contain("'Products' of Categories");
     }
 
     [Fact]
@@ -472,9 +478,11 @@ public sealed class FilterTranslatorTests
         _ => 0,
     };
 
-    private static FilterClause Parse(string set, string filter)
+    private static FilterClause Parse(string set, string filter) => Parse(Schema.Model, set, filter);
+
+    private static FilterClause Parse(IEdmModel model, string set, string filter)
     {
         var root = new Uri("http://host/");
-        return new ODataUriParser(Schema.Model, root, new Uri(root, $"{set}?$filter={Uri.EscapeDataString(filter)}")).ParseFilter();
+        return new ODataUriParser(model, root, new Uri(root, $"{set}?$filter={Uri.EscapeDataString(filter)}")).ParseFilter();
     }
 }

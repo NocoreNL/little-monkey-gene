@@ -122,8 +122,7 @@ internal static class ResourceReader
         foreach (var property in resource.Properties.OfType<ODataProperty>())
         {
             var name = property.Name;
-            if (!schema.IsExposed(set, name)
-                || set.FindProperty(name) is not { } descriptor
+            if (schema.Property(set, name) is not ODataProperty<T> descriptor
                 || edmType.FindProperty(name) is not IEdmStructuralProperty edmProperty)
             {
                 throw new ODataTranslationException($"The property '{name}' is not a property of {set.Name}.");

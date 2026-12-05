@@ -80,44 +80,6 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     internal override INavigationDescriptor? Navigation(string name) => FindNavigation(name);
 
     /// <inheritdoc/>
-    internal override bool TryGetPropertyType(string name, [NotNullWhen(true)] out Type? valueType)
-    {
-        valueType = FindProperty(name)?.ValueType;
-        return valueType is not null;
-    }
-
-    /// <inheritdoc/>
-    internal override bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection)
-    {
-        var navigation = FindNavigation(name);
-        targetType = navigation?.TargetType;
-        isCollection = navigation?.IsCollection ?? false;
-        return targetType is not null;
-    }
-
-    /// <inheritdoc/>
-    internal override Expression? Access(Expression instance, string member)
-        => FindProperty(member)?.Access(instance) ?? FindNavigation(member)?.Access(instance);
-
-    /// <inheritdoc/>
-    internal override Expression Literal(string property, object? value)
-        => (FindProperty(property) ?? throw NoDescriptor(property)).Literal(value);
-
-    /// <inheritdoc/>
-    internal override Expression Any(Expression instance, string navigation, Func<ParameterExpression, Expression>? body)
-    {
-        var descriptor = FindNavigation(navigation) ?? throw NoDescriptor(navigation);
-        return descriptor.Any(descriptor.Access(instance), body);
-    }
-
-    /// <inheritdoc/>
-    internal override Expression All(Expression instance, string navigation, Func<ParameterExpression, Expression> body)
-    {
-        var descriptor = FindNavigation(navigation) ?? throw NoDescriptor(navigation);
-        return descriptor.All(descriptor.Access(instance), body);
-    }
-
-    /// <inheritdoc/>
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)
     {
         var descriptor = FindProperty(property)
@@ -138,9 +100,6 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// <returns>The exception, which the request handler turns into <c>400 Bad Request</c>.</returns>
     internal ODataTranslationException CannotCreate()
         => new($"Entity set '{Name}' cannot be created over OData: {typeof(T).Name} has no constructor without parameters that the generated code can call.");
-
-    private static ODataTranslationException NoDescriptor(string member)
-        => new($"$filter: '{member}' is not a member of {typeof(T).Name}.");
 
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)
     {
