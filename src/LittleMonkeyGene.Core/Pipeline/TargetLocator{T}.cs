@@ -26,7 +26,8 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// The target; or a <see cref="ProblemKind.NotFound"/> problem when no visible entity has the key, or an
-    /// <see cref="ProblemKind.Invalid"/> one when the entity is of a derived type with a set of its own.
+    /// <see cref="ProblemKind.Invalid"/> one when the entity is of a type derived from <typeparamref name="T"/> that has,
+    /// or derives from a type that has, a set of its own.
     /// </returns>
     /// <exception cref="ArgumentException">The key does not match the entity's key in arity or type.</exception>
     internal static async Task<(Problem? Problem, T? Target)> LocateAsync(
@@ -56,14 +57,18 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
             return (NotFound(binding.SetName, key), null);
         }
 
-        var actual = target.GetType();
-        if (actual != typeof(T) && model.FindEntity(actual) is not null)
+        // Only the hooks of T would run: a type between the entity's own type and T with a set of its own has hooks
+        // the write would bypass. The nearest such type is the set to write through.
+        for (var actual = target.GetType(); actual is not null && actual != typeof(T); actual = actual.BaseType)
         {
-            return (
-                new Problem(
-                    ProblemKind.Invalid,
-                    $"The entity with key {FormatKey(key)} is a {actual.Name}; change it through the set of {actual.Name}."),
-                null);
+            if (model.FindEntity(actual) is not null)
+            {
+                return (
+                    new Problem(
+                        ProblemKind.Invalid,
+                        $"The entity with key {FormatKey(key)} is a {actual.Name}; change it through the set of {actual.Name}."),
+                    null);
+            }
         }
 
         return (null, target);

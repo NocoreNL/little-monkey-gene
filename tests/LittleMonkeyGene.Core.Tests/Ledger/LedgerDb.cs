@@ -6,7 +6,7 @@ namespace LittleMonkeyGene.Core.Tests.Ledger;
 
 /// <summary>
 /// A seeded SQLite in-memory ledger database that lives as long as this object: concurrency tokens (a CLR one on
-/// accounts, a shadow one on postings), a composite key, an owned type, TPH inheritance, a cascading and a
+/// accounts, a shadow one on postings), a composite key, an owned type, TPH inheritance two levels deep, a cascading and a
 /// restricting relationship.
 /// </summary>
 public sealed class LedgerDb : IDisposable
@@ -16,6 +16,8 @@ public sealed class LedgerDb : IDisposable
     public static readonly Guid SecondVersion = new("00000000-0000-0000-0000-000000000002");
 
     public static readonly Guid SaverVersion = new("00000000-0000-0000-0000-000000000003");
+
+    public static readonly Guid PremiumVersion = new("00000000-0000-0000-0000-000000000004");
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly Action<string>? _log;
@@ -58,6 +60,16 @@ public sealed class LedgerDb : IDisposable
             Version = SaverVersion,
             Rate = 0.02m,
             Address = new Address { City = "Rotterdam" },
+        });
+        main.Accounts.Add(new PremiumSavingsAccount
+        {
+            Id = 4,
+            Name = "Premium",
+            Balance = 5000,
+            Version = PremiumVersion,
+            Rate = 0.03m,
+            Bonus = 50,
+            Address = new Address { City = "Den Haag" },
         });
         context.Branches.Add(main);
         context.LineItems.AddRange(

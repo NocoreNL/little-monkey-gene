@@ -138,6 +138,15 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return WriteRunner.RunAsync(new InsertOperation<T>(this, entity), scope, logger, cancellationToken);
     }
 
+    internal override Task<WriteResult> UpdateAsync(
+        object key,
+        IReadOnlyList<PropertyChange> changes,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ILogger? logger,
+        CancellationToken ct)
+        => WriteRunner.RunAsync(new UpdateOperation<T>(this, key, changes), scope, logger, ct);
+
     /// <summary>
     /// Starts a query at the entity set without tracking: the context may already track entities this operation's
     /// filters hide, and a tracking query would fix navigations up to them; nor should a read leave entities behind.

@@ -107,8 +107,23 @@ internal static class WriteRunner
             return new WriteResult(problem, null);
         }
 
+        // The token as committed, before the after-commit hooks could change the entity.
+        var token = TokenOf(db, written!);
         await operation.CommittedAsync(written!, context, scope.Services, logger).ConfigureAwait(false);
-        return new WriteResult(null, written);
+        return new WriteResult(null, written, token);
+    }
+
+    /// <summary>
+    /// Reads the concurrency token of a written entity from its entry, shadow tokens included.
+    /// </summary>
+    /// <param name="db">The database context of the operation.</param>
+    /// <param name="entity">The written entity.</param>
+    /// <returns>The token, or <see langword="null"/> when the entity type has no concurrency tokens.</returns>
+    private static ConcurrencyToken? TokenOf(DbContext db, object entity)
+    {
+        var entry = db.Entry(entity);
+        var tokens = ConcurrencyTokens.Of(entry.Metadata);
+        return tokens.Count == 0 ? null : ConcurrencyToken.From([.. tokens.Select(t => entry.Property(t).CurrentValue)]);
     }
 
     private static Problem SaveFailed(DbUpdateException exception, string setName, ILogger? logger)

@@ -35,6 +35,14 @@ public class SavingsAccount : Account
     public decimal Rate { get; set; }
 }
 
+/// <summary>
+/// A derived type of <see cref="SavingsAccount"/> without a set of its own in the API models of the tests.
+/// </summary>
+public class PremiumSavingsAccount : SavingsAccount
+{
+    public decimal Bonus { get; set; }
+}
+
 public class Address
 {
     public string City { get; set; } = string.Empty;
@@ -84,6 +92,7 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
             account.HasOne(a => a.Branch).WithMany(b => b.Accounts).HasForeignKey(a => a.BranchId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<PremiumSavingsAccount>();
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<LineItem>().HasKey(l => new { l.OrderNo, l.LineNo });
     }

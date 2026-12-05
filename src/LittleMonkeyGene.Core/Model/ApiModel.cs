@@ -18,6 +18,11 @@ public sealed class ApiModel
     {
         _bySet = entities.ToDictionary(e => e.SetName, StringComparer.Ordinal);
         _byType = _bySet.Values.ToDictionary(e => e.EntityType);
+        foreach (var entity in _bySet.Values)
+        {
+            entity.Model = this;
+        }
+
         _navigations = navigations.ToDictionary(n => (n.ParentType, n.Name));
 
         // Per value type, the classes run in order of full type name, so the order does not depend on registration.

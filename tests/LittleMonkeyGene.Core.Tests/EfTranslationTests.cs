@@ -94,7 +94,7 @@ public sealed class EfTranslationTests : IDisposable
 
         tokens.Select(t => t.Name).Should().Equal("Version");
         read.Should().BeEquivalentTo(
-            [new object?[] { LedgerDb.FirstVersion }, [LedgerDb.SecondVersion], [LedgerDb.SaverVersion]],
+            [new object?[] { LedgerDb.FirstVersion }, [LedgerDb.SecondVersion], [LedgerDb.SaverVersion], [LedgerDb.PremiumVersion]],
             o => o.WithStrictOrdering());
     }
 

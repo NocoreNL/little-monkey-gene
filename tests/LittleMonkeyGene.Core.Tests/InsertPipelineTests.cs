@@ -252,6 +252,30 @@ public sealed class InsertPipelineTests : IDisposable
         logger.Entries.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Insert_result_carries_the_token()
+    {
+        using var ledger = Ledger.LedgerDb.CreateSeeded();
+        var model = new ApiModelBuilder().Entity<Ledger.Posting>("Postings", _ => { }).Build();
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        await using var context = ledger.NewContext();
+        var operation = new OperationScope(provider, context, new ClaimsPrincipal());
+        var posting = new Ledger.Posting { Id = 10, AccountId = 1, Amount = 5 };
+        context.Entry(posting).Property("Stamp").CurrentValue = 42L;
+
+        var result = await model.FindEntity(typeof(Ledger.Posting))!.InsertAsync(posting, operation, null, TestContext.Current.CancellationToken);
+
+        result.Problem.Should().BeNull();
+        result.Token.Should().Be(ConcurrencyToken.From([42L]));
+    }
+
+    [Fact]
+    public async Task Insert_result_has_no_token_without_tokens()
+    {
+        var result = await Insert(_ => { });
+        result.Token.Should().BeNull();
+    }
+
     private string[] Stored()
     {
         using var context = _db.NewContext();

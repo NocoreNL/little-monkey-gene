@@ -110,6 +110,30 @@ public sealed class TargetLocatorTests : IDisposable
             "The entity with key 3 is a SavingsAccount; change it through the set of SavingsAccount."));
     }
 
+    [Fact]
+    public async Task Subtype_of_a_derived_type_with_its_own_set_is_invalid()
+    {
+        await using var context = _db.NewContext();
+
+        var (problem, target) = await Locate<Account>(context, "Accounts", 4);
+
+        target.Should().BeNull();
+        problem.Should().Be(new Problem(
+            ProblemKind.Invalid,
+            "The entity with key 4 is a SavingsAccount; change it through the set of SavingsAccount."));
+    }
+
+    [Fact]
+    public async Task Subtype_without_a_set_of_its_own_locates_through_its_base_set()
+    {
+        await using var context = _db.NewContext();
+
+        var (problem, target) = await Locate<SavingsAccount>(context, "Savings", 4);
+
+        problem.Should().BeNull();
+        target.Should().BeOfType<PremiumSavingsAccount>();
+    }
+
     private async Task<(Problem? Problem, T? Target)> Locate<T>(
         LedgerContext context,
         string setName,
