@@ -23,6 +23,21 @@ public sealed class DeleteTests
     }
 
     [Fact]
+    public async Task Delete_ignores_a_body()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/odata/Memos(1)")
+        {
+            Content = new StringContent("""{"Text":"ignored"}""", System.Text.Encoding.UTF8, "application/json"),
+        };
+
+        var response = await host.Client.SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await host.InScopeAsync(c => c.Memos.AnyAsync(m => m.Id == 1, Ct))).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Delete_with_current_etag_succeeds()
     {
         await using var host = await LedgerHost.StartAsync();
@@ -189,7 +204,7 @@ public sealed class DeleteTests
         var response = await SendAsync(host, HttpMethod.Post, "/odata/Memos(1)");
 
         response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
-        response.Content.Headers.Allow.Should().Equal("GET", "DELETE");
+        response.Content.Headers.Allow.Should().Equal("GET", "PATCH", "DELETE");
     }
 
     [Fact]

@@ -1,0 +1,306 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LittleMonkeyGene.Samples.Shop;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.OData.Tests.Http;
+
+public sealed class PatchTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Patch_changes_the_given_properties_only()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
+        var account = await AccountAsync(host, 1);
+        account.Balance.Should().Be(20);
+        account.Name.Should().Be("First");
+        account.Version.Should().NotBe(Models.LedgerSeed.FirstVersion);
+    }
+
+    [Fact]
+    public async Task Patch_sends_the_new_etag()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var etag = response.Headers.ETag!.ToString();
+        etag.Should().Be(await ETagOfAsync(host, "/odata/Accounts(1)"));
+    }
+
+    [Fact]
+    public async Task Etag_from_a_patch_response_is_accepted_by_the_next()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var first = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""", ifMatch: await ETagOfAsync(host, "/odata/Accounts(1)"));
+        var second = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":30}""", ifMatch: first.Headers.ETag!.ToString());
+
+        first.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        second.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Balance.Should().Be(30);
+    }
+
+    [Fact]
+    public async Task Etag_from_a_feed_is_accepted_by_patch()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var feed = await host.Client.GetAsync("/odata/Accounts", Ct);
+        using var json = await Json(feed);
+        var etag = json.RootElement.GetProperty("value").EnumerateArray()
+            .Single(e => e.GetProperty("Id").GetInt32() == 1)
+            .GetProperty("@odata.etag").GetString()!;
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""", ifMatch: etag);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Balance.Should().Be(20);
+    }
+
+    [Fact]
+    public async Task Stale_etag_is_412_and_changes_nothing()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var etag = await ETagOfAsync(host, "/odata/Accounts(1)");
+        await host.InScopeAsync(c => c.Accounts.Where(a => a.Id == 1)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Version, Guid.NewGuid()), Ct));
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""", ifMatch: etag);
+
+        response.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await ErrorOf(response)).Code.Should().Be("PreconditionFailed");
+        (await AccountAsync(host, 1)).Balance.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Shadow_token_patch_checks_the_stamp()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var etag = await ETagOfAsync(host, "/odata/Postings(1)");
+
+        var first = await PatchAsync(host, "/odata/Postings(1)", """{"Amount":6}""", ifMatch: etag);
+        var again = await PatchAsync(host, "/odata/Postings(1)", """{"Amount":8}""", ifMatch: etag);
+
+        first.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        again.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await host.InScopeAsync(c => c.Postings.Where(p => p.Id == 1).Select(p => p.Amount).SingleAsync(Ct))).Should().Be(6);
+    }
+
+    [Fact]
+    public async Task Return_representation_answers_200_with_the_entity()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Balance":20}""", prefer: "return=representation");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.GetValues("Preference-Applied").Should().Equal("return=representation");
+        using var json = await Json(response);
+        json.RootElement.GetProperty("Balance").GetInt32().Should().Be(20);
+        json.RootElement.GetProperty("@odata.etag").GetString().Should().Be(response.Headers.ETag!.ToString());
+    }
+
+    [Fact]
+    public async Task Representation_of_a_row_the_caller_no_longer_sees_is_204()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Name":"Hidden"}""", prefer: "return=representation");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Name.Should().Be("Hidden");
+    }
+
+    [Fact]
+    public async Task Key_in_body_must_match_the_url()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var same = await PatchAsync(host, "/odata/Accounts(1)", """{"Id":1,"Balance":3}""");
+        var other = await PatchAsync(host, "/odata/Accounts(1)", """{"Id":5,"Balance":4}""");
+
+        same.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        other.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(other)).Message.Should().Be("The key property 'Id' in the body does not match the key in the URL.");
+        (await AccountAsync(host, 1)).Balance.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Round_trip_of_a_read_is_accepted()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var read = await host.Client.GetAsync("/odata/Accounts(1)", Ct);
+        var body = JsonNode.Parse(await read.Content.ReadAsStringAsync(Ct))!.AsObject();
+        body.Should().ContainKeys("@odata.context", "@odata.etag", "Id");
+
+        // The concurrency token travels in If-Match; a body that gives it is refused (Token_in_body_is_400).
+        body.Remove("Version");
+        body["Balance"] = 42;
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", body.ToJsonString(), ifMatch: read.Headers.ETag!.ToString());
+
+        // The reader accepts the control annotations of a read and ignores them; If-Match alone is the check.
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await AccountAsync(host, 1)).Balance.Should().Be(42);
+    }
+
+    [Fact]
+    public async Task Odata_bind_in_body_is_400()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Postings(1)", """{"Account@odata.bind":"Accounts(1)"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().EndWith("(deep updates and @odata.bind are not supported).");
+    }
+
+    [Fact]
+    public async Task Token_in_body_is_400()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Version":"33333333-3333-3333-3333-333333333333"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The property 'Version' is a concurrency token; send its ETag in If-Match instead.");
+        (await AccountAsync(host, 1)).Version.Should().Be(Models.LedgerSeed.FirstVersion);
+    }
+
+    [Fact]
+    public async Task Empty_body_touches_the_row()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", "{}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var account = await AccountAsync(host, 1);
+        account.Version.Should().NotBe(Models.LedgerSeed.FirstVersion);
+        account.Name.Should().Be("First");
+        account.Balance.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Null_for_non_nullable_is_400()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Name":null}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The property 'Name' cannot be null.");
+    }
+
+    [Fact]
+    public async Task Navigation_in_body_is_400()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Accounts(1)", """{"Postings":[]}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be(
+            "The body gives 'Postings', which is a navigation or nested resource; set the foreign key instead (deep updates and @odata.bind are not supported).");
+    }
+
+    [Fact]
+    public async Task Missing_content_type_is_415()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Accounts(1)")
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes("""{"Balance":20}""")),
+        };
+
+        var response = await host.Client.SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnsupportedMediaType);
+        (await AccountAsync(host, 1)).Balance.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Validation_hook_rejects_the_update()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Products(1)") { Content = Body("""{"Price":-1}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The price cannot be negative.");
+        (await ProductPriceAsync(shop, 1)).Should().Be(10.0);
+    }
+
+    [Fact]
+    public async Task Patch_of_another_tenants_product_is_404()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        // Product 3 belongs to tenant 2.
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Products(3)") { Content = Body("""{"Price":1}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("There is no Products with key 3.");
+        (await ProductPriceAsync(shop, 3)).Should().Be(30.0);
+    }
+
+    private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
+
+    private static async Task<HttpResponseMessage> PatchAsync(LedgerHost host, string url, string json, string? ifMatch = null, string? prefer = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Patch, url) { Content = Body(json) };
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch).Should().BeTrue();
+        }
+
+        if (prefer is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Prefer", prefer).Should().BeTrue();
+        }
+
+        return await host.Client.SendAsync(request, Ct);
+    }
+
+    private static async Task<string> ETagOfAsync(LedgerHost host, string url)
+    {
+        var response = await host.Client.GetAsync(url, Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return response.Headers.ETag!.ToString();
+    }
+
+    private static Task<Models.Account> AccountAsync(LedgerHost host, int id)
+        => host.InScopeAsync(c => c.Accounts.AsNoTracking().SingleAsync(a => a.Id == id, Ct));
+
+    private static async Task<double> ProductPriceAsync(ShopFactory shop, int id)
+    {
+        await using var scope = shop.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        return await context.Products.AsNoTracking().Where(p => p.Id == id).Select(p => p.Price).SingleAsync(Ct);
+    }
+
+    private static async Task<JsonDocument> Json(HttpResponseMessage response)
+        => JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+
+    private static async Task<(string? Code, string? Message)> ErrorOf(HttpResponseMessage response)
+    {
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        using var json = await Json(response);
+        var error = json.RootElement.GetProperty("error");
+        return (error.GetProperty("code").GetString(), error.GetProperty("message").GetString());
+    }
+}

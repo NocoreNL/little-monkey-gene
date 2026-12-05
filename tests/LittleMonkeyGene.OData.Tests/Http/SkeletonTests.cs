@@ -149,11 +149,11 @@ public sealed class SkeletonTests
     [Theory]
     [InlineData("/odata", "GET")]
     [InlineData("/odata/$metadata", "GET")]
-    [InlineData("/odata/Products(1)", "GET", "DELETE")]
+    [InlineData("/odata/Products(1)", "GET", "PATCH", "DELETE")]
     [InlineData("/odata/Products/$count", "GET")]
     [InlineData("/odata/Categories(1)/Products", "GET")]
     [InlineData("/odata/Products(1)/Category", "GET")]
-    public async Task Post_outside_an_entity_set_is_405_allowing_get(string url, params string[] allow)
+    public async Task Post_outside_an_entity_set_is_405_allowing_the_methods_of_the_path(string url, params string[] allow)
     {
         await using var host = await ODataTestHost.StartAsync(
             model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category));
