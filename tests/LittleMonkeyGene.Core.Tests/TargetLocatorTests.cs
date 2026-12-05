@@ -107,7 +107,7 @@ public sealed class TargetLocatorTests : IDisposable
         target.Should().BeNull();
         problem.Should().Be(new Problem(
             ProblemKind.Invalid,
-            "The entity with key 3 is a SavingsAccount; change it through the set of SavingsAccount."));
+            "The entity with key 3 is a SavingsAccount; change it through the set of Savings."));
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class TargetLocatorTests : IDisposable
         target.Should().BeNull();
         problem.Should().Be(new Problem(
             ProblemKind.Invalid,
-            "The entity with key 4 is a SavingsAccount; change it through the set of SavingsAccount."));
+            "The entity with key 4 is a SavingsAccount; change it through the set of Savings."));
     }
 
     [Fact]

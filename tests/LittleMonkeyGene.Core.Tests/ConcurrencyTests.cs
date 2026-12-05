@@ -119,9 +119,30 @@ public sealed class ConcurrencyTests : IDisposable
     }
 
     [Fact]
-    public async Task Concurrent_change_between_load_and_save_is_precondition_failed()
+    public async Task Token_from_an_update_is_the_stored_one_when_the_store_changes_the_value()
     {
-        var result = await Run(p => p.BeforeUpdate<ConcurrentWriter>(), (b, s) => b.UpdateAsync(1, Rename("Renamed"), First, s, null, Ct));
+        var model = new ApiModelBuilder().Entity<Journal>("Journals", j => j.BeforeUpdate<StampJournal>()).Build();
+        var expected = ConcurrencyToken.From([LedgerDb.JournalStamp]);
+        var changes = new Changes<Journal>().Set(j => j.Text, "Once").List;
+
+        var first = await RunLedger(typeof(Journal), model, (b, s) => b.UpdateAsync(1, changes, expected, s, null, Ct));
+        var second = await RunLedger(typeof(Journal), model, (b, s) => b.UpdateAsync(1, changes, first.Token, s, null, Ct));
+
+        first.Problem.Should().BeNull();
+        second.Problem.Should().BeNull();
+        await using var context = _ledger.NewContext();
+        var stored = await context.Journals.AsNoTracking().SingleAsync(j => j.Id == 1, Ct);
+        second.Token.Should().Be(ConcurrencyToken.From([stored.Stamp]));
+    }
+
+    [Fact]
+    public async Task Concurrent_change_between_load_and_save_is_precondition_failed_and_not_retried()
+    {
+        var model = new ApiModelBuilder().Entity<Account>("Accounts", p => p.BeforeUpdate<ConcurrentWriter>()).Build();
+
+        // The context retries transient failures; a concurrency failure at save is not one.
+        var result = await RunLedger(
+            typeof(Account), model, (b, s) => b.UpdateAsync(1, Rename("Renamed"), First, s, null, Ct), retrying: true);
 
         result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         _recorder.Events.Should().Equal(["concurrent"]);
@@ -179,7 +200,11 @@ public sealed class ConcurrencyTests : IDisposable
     private Task<WriteResult> RunPosting(Func<EntityBinding, OperationScope, Task<WriteResult>> write)
         => RunLedger(typeof(Posting), new ApiModelBuilder().Entity<Posting>("Postings", p => p.BeforeUpdate<RenewPosting>()).Build(), write);
 
-    private async Task<WriteResult> RunLedger(Type type, ApiModel model, Func<EntityBinding, OperationScope, Task<WriteResult>> write)
+    private async Task<WriteResult> RunLedger(
+        Type type,
+        ApiModel model,
+        Func<EntityBinding, OperationScope, Task<WriteResult>> write,
+        bool retrying = false)
     {
         var services = new ServiceCollection()
             .AddSingleton(_recorder)
@@ -187,10 +212,11 @@ public sealed class ConcurrencyTests : IDisposable
             .AddScoped<RenewAccount>()
             .AddScoped<RenewPosting>()
             .AddScoped<ConcurrentWriter>()
-            .AddScoped<SoftDeleteAccount>();
+            .AddScoped<SoftDeleteAccount>()
+            .AddScoped<StampJournal>();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        await using var context = _ledger.NewContext();
+        await using var context = _ledger.NewContext(retrying);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         return await write(model.FindEntity(type)!, operation);
     }
@@ -208,6 +234,18 @@ public sealed class ConcurrencyTests : IDisposable
         {
             recorder.Events.Add("before");
             item.Version = Guid.NewGuid();
+            return HookResult.Continue;
+        }
+    }
+
+    /// <summary>
+    /// Stamps a journal entry with the current time, in UTC, as its concurrency token.
+    /// </summary>
+    private sealed class StampJournal : IBeforeUpdate<Journal>
+    {
+        public ValueTask<HookResult> BeforeUpdate(Journal item, WriteContext<Journal> context)
+        {
+            item.Stamp = DateTime.UtcNow;
             return HookResult.Continue;
         }
     }

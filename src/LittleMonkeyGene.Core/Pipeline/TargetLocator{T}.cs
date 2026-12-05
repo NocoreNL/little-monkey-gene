@@ -23,7 +23,9 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
     /// <param name="expected">
     /// The concurrency token the caller read the entity with, or <see langword="null"/> to compare none; Entity
-    /// Framework still checks at save that the tokens are those it loaded.
+    /// Framework still checks at save that the tokens are those it loaded. The token holds the values of the
+    /// concurrency tokens of <typeparamref name="T"/>, declared on it or its base types, as a read through the set gives
+    /// them, whatever the entity's own type.
     /// </param>
     /// <param name="path">The place of the write for the filters; empty at the root.</param>
     /// <param name="operation">The write's operation.</param>
@@ -38,7 +40,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     /// </returns>
     /// <exception cref="ArgumentException">
     /// The key does not match the entity's key in arity or type, or a token is expected of an entity type that has no
-    /// concurrency tokens.
+    /// concurrency tokens of its own or of its base types.
     /// </exception>
     internal static async Task<(Problem? Problem, T? Target)> LocateAsync(
         EntityBinding<T> binding,
@@ -57,7 +59,8 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         var type = db.Model.FindEntityType(typeof(T))
             ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
         var values = KeyValues(key, type, binding.SetName);
-        if (expected is not null && type.GetDerivedTypesInclusive().All(t => ConcurrencyTokens.Of(t).Count == 0))
+        var tokens = ConcurrencyTokens.Of(type);
+        if (expected is not null && tokens.Count == 0)
         {
             throw new ArgumentException(
                 $"The entities of '{binding.SetName}' have no concurrency token, so a write to them cannot expect one.",
@@ -78,19 +81,24 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         // the write would bypass. The nearest such type is the set to write through.
         for (var actual = target.GetType(); actual is not null && actual != typeof(T); actual = actual.BaseType)
         {
-            if (model.FindEntity(actual) is not null)
+            if (model.FindEntity(actual) is { } own)
             {
                 return (
                     new Problem(
                         ProblemKind.Invalid,
-                        $"The entity with key {FormatKey(key)} is a {actual.Name}; change it through the set of {actual.Name}."),
+                        $"The entity with key {FormatKey(key)} is a {actual.Name}; change it through the set of {own.SetName}."),
                     null);
             }
         }
 
-        if (expected is not null && !expected.Equals(WriteRunner.TokenOf(db, target)))
+        // The tokens are those of T, as a read through the set gives them, whatever the entity's own type.
+        if (expected is not null)
         {
-            return (WriteRunner.ChangedSinceRead, null);
+            var entry = db.Entry(target);
+            if (!expected.Equals(ConcurrencyToken.From([.. tokens.Select(t => entry.Property(t).CurrentValue)])))
+            {
+                return (WriteRunner.ChangedSinceRead, null);
+            }
         }
 
         return (null, target);

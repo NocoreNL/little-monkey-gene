@@ -223,22 +223,28 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// may create a database context, in a scope of its own, to read the Entity Framework Core model, which is then
     /// kept for the application's lifetime; no caller context class is applied to that scope.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
+    /// <typeparam name="T">
+    /// The entity type of the set the token is for. The token holds the concurrency tokens of <typeparamref name="T"/>,
+    /// declared on it or its base types, as a read and a write through that set give them, whatever the entity's own
+    /// type.
+    /// </typeparam>
     /// <param name="entity">The entity.</param>
     /// <returns>The token.</returns>
     /// <exception cref="ArgumentException">
-    /// The entity's type is not an entity type of the database context, or has no concurrency tokens.
+    /// <typeparamref name="T"/> is not an entity type of the database context, or has no concurrency tokens.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// A concurrency token of the entity's type is a shadow property, which the entity does not carry; read the entity
+    /// A concurrency token of <typeparamref name="T"/> is a shadow property, which the entity does not carry; read the entity
     /// with <see cref="ApiQuery{T}.WithConcurrencyTokens"/> instead.
     /// </exception>
     public ConcurrencyToken ConcurrencyTokenOf<T>(T entity)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(entity);
-        var type = EntityModelIndex.For(_runner.EntityModel).FindEntityType(entity.GetType())
-            ?? throw new ArgumentException($"{entity.GetType().Name} is not an entity type of {typeof(TContext).Name}.", nameof(entity));
+
+        // The tokens of T, the set's type, as a read through its set gives them, whatever the entity's own type.
+        var type = EntityModelIndex.For(_runner.EntityModel).FindEntityType(typeof(T))
+            ?? throw new ArgumentException($"{typeof(T).Name} is not an entity type of {typeof(TContext).Name}.", nameof(entity));
         var tokens = ConcurrencyTokens.Of(type);
         if (tokens.Count == 0)
         {

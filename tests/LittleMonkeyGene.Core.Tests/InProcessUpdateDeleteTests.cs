@@ -202,6 +202,39 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     }
 
     [Fact]
+    public async Task Tokens_of_a_derived_row_are_those_of_the_set_it_is_written_through()
+    {
+        // The premium account's own token, Revision, is not one of SavingsAccount's.
+        var read = (await Ledger().Query<SavingsAccount>().Where(s => s.Id == 4).WithConcurrencyTokens().FirstOrDefaultAsync(Ct)).Value!;
+        var held = Ledger().ConcurrencyTokenOf<SavingsAccount>(read.Item);
+
+        var updated = await Ledger().UpdateAsync<SavingsAccount>(4, c => c.Set(s => s.Rate, 0.04m), read.Token, Ct);
+        var reread = (await Ledger().Query<SavingsAccount>().Where(s => s.Id == 4).WithConcurrencyTokens().FirstOrDefaultAsync(Ct)).Value!;
+        var deleted = await Ledger().DeleteAsync<SavingsAccount>(4, updated.Value.Token, Ct);
+
+        held.Should().Be(read.Token);
+        updated.Problem.Should().BeNull();
+        updated.Value.Token.Should().Be(reread.Token);
+        deleted.Problem.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Hidden_row_with_a_stale_token_is_not_found()
+    {
+        await using var provider = LedgerServices(a => a.Filter<HideSecondAccount>()).BuildServiceProvider();
+        var caller = provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+        var stale = ConcurrencyToken.From([Guid.Empty]);
+
+        var updated = await caller.UpdateAsync<Account>(2, c => c.Set(a => a.Name, "Renamed"), stale, Ct);
+        var deleted = await caller.DeleteAsync<Account>(2, stale, Ct);
+
+        var notFound = new Problem(ProblemKind.NotFound, "There is no Accounts with key 2.");
+        updated.Problem.Should().Be(notFound);
+        deleted.Problem.Should().Be(notFound);
+        (await StoredAccount(2)).Name.Should().Be("Second");
+    }
+
+    [Fact]
     public async Task Replace_with_a_stale_token_is_precondition_failed()
     {
         var result = await Ledger().ReplaceAsync(

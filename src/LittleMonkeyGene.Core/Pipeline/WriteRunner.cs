@@ -70,27 +70,27 @@ internal static class WriteRunner
         var tracked = db.ChangeTracker.Entries().Select(e => (Entry: e, Values: e.CurrentValues.Clone())).ToList();
 
         // The execution strategy may run this more than once, so everything before the commit must be repeatable.
-        (Problem? Problem, T? Target) outcome;
+        (Problem? Problem, T? Target, ConcurrencyToken? Token) outcome;
         try
         {
             outcome = await db.Database.CreateExecutionStrategy().ExecuteAsync(
-                async Task<(Problem? Problem, T? Target)> (attemptCt) =>
+                async Task<(Problem? Problem, T? Target, ConcurrencyToken? Token)> (attemptCt) =>
                 {
                     var transaction = await db.Database.BeginTransactionAsync(attemptCt).ConfigureAwait(false);
                     await using (transaction.ConfigureAwait(false))
                     {
                         try
                         {
-                            var (rejected, target) = await RunUntilCommitAsync(operation, context, scope, attemptCt).ConfigureAwait(false);
+                            var (rejected, target, token) = await RunUntilCommitAsync(operation, context, scope, attemptCt).ConfigureAwait(false);
                             if (rejected is null)
                             {
                                 await transaction.CommitAsync(attemptCt).ConfigureAwait(false);
-                                return (null, target);
+                                return (null, target, token);
                             }
 
                             await transaction.RollbackAsync(attemptCt).ConfigureAwait(false);
                             Restore(db, tracked);
-                            return (rejected, default(T));
+                            return (rejected, default(T), null);
                         }
                         catch
                         {
@@ -108,30 +108,14 @@ internal static class WriteRunner
             return new WriteResult(SaveFailed(e, operation.Binding.SetName, logger), null);
         }
 
-        var (problem, written) = outcome;
+        var (problem, written, writtenToken) = outcome;
         if (problem is not null)
         {
             return new WriteResult(problem, null);
         }
 
-        // The token as committed, before the after-commit hooks could change the entity. A deleted entity has none:
-        // it is no longer tracked.
-        var token = operation.Operation == Operation.Delete ? null : TokenOf(db, written!);
         await operation.CommittedAsync(written!, context, scope.Services, logger).ConfigureAwait(false);
-        return new WriteResult(null, written, token);
-    }
-
-    /// <summary>
-    /// Reads the concurrency token of a tracked entity from its entry, shadow tokens included.
-    /// </summary>
-    /// <param name="db">The database context that tracks the entity.</param>
-    /// <param name="entity">The entity.</param>
-    /// <returns>The token, or <see langword="null"/> when the entity type has no concurrency tokens.</returns>
-    internal static ConcurrencyToken? TokenOf(DbContext db, object entity)
-    {
-        var entry = db.Entry(entity);
-        var tokens = ConcurrencyTokens.Of(entry.Metadata);
-        return tokens.Count == 0 ? null : ConcurrencyToken.From([.. tokens.Select(t => entry.Property(t).CurrentValue)]);
+        return new WriteResult(null, written, writtenToken);
     }
 
     private static Problem SaveFailed(DbUpdateException exception, string setName, ILogger? logger)
@@ -180,7 +164,44 @@ internal static class WriteRunner
         }
     }
 
-    private static async Task<(Problem? Problem, T? Target)> RunUntilCommitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+    /// <summary>
+    /// Reads the concurrency token of a written entity in the database, inside the write's transaction, so that it is
+    /// the token a read gives: the store may keep a value otherwise than the entity holds it (a <see cref="DateTime"/>
+    /// without its kind, a decimal with less precision), and a row version is generated there. The tokens are those
+    /// of <typeparamref name="T"/>, the set's type, whatever the entity's own type.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set the write goes through.</typeparam>
+    /// <param name="db">The database context that tracks the entity.</param>
+    /// <param name="entity">The written entity.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>
+    /// The token, or <see langword="null"/> when <typeparamref name="T"/> has no concurrency tokens or no key, or the
+    /// row is gone.
+    /// </returns>
+    private static async Task<ConcurrencyToken?> ReadTokenAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        DbContext db,
+        T entity,
+        CancellationToken ct)
+        where T : class
+    {
+        var type = db.Model.FindEntityType(typeof(T))
+            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
+        var tokens = ConcurrencyTokens.Of(type);
+        if (tokens.Count == 0 || type.FindPrimaryKey() is not { } key)
+        {
+            return null;
+        }
+
+        // The query filters of the model do not apply: the row was just written, whatever a filter would show.
+        var entry = db.Entry(entity);
+        var values = key.Properties.Select(p => entry.Property(p).CurrentValue!).ToList();
+        var row = QueryOperators.Where(db.Set<T>().IgnoreQueryFilters(), KeyPredicate.For<T>(key.Properties, values));
+        var read = await QueryOperators.FirstOrDefaultAsync(QueryOperators.Select(row, ConcurrencyTokens.Reader<T>(tokens)), ct)
+            .ConfigureAwait(false);
+        return read is null ? null : ConcurrencyToken.From(read);
+    }
+
+    private static async Task<(Problem? Problem, T? Target, ConcurrencyToken? Token)> RunUntilCommitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         WriteOperation<T> operation,
         WriteContext<T> context,
         OperationScope scope,
@@ -193,7 +214,7 @@ internal static class WriteRunner
         var (missing, located) = await operation.LocateAsync(context, scope, ct).ConfigureAwait(false);
         if (located is not { } target)
         {
-            return (missing ?? throw new InvalidOperationException($"The write to '{operation.Binding.SetName}' found neither a target nor a problem."), null);
+            return (missing ?? throw new InvalidOperationException($"The write to '{operation.Binding.SetName}' found neither a target nor a problem."), null, null);
         }
 
         operation.Apply(target, context);
@@ -201,7 +222,7 @@ internal static class WriteRunner
         var before = await operation.BeforeAsync(target, context, services).ConfigureAwait(false);
         if (before.IsRejected)
         {
-            return (before.Problem, null);
+            return (before.Problem, null, null);
         }
 
         if (operation.Validates)
@@ -209,7 +230,7 @@ internal static class WriteRunner
             var validated = await operation.ValidateAsync(target, context, services).ConfigureAwait(false);
             if (validated.IsRejected)
             {
-                return (validated.Problem, null);
+                return (validated.Problem, null, null);
             }
         }
 
@@ -227,7 +248,7 @@ internal static class WriteRunner
         var staged = await step().ConfigureAwait(false);
         if (staged.IsRejected)
         {
-            return (staged.Problem, null);
+            return (staged.Problem, null, null);
         }
 
         if (!reached)
@@ -240,7 +261,7 @@ internal static class WriteRunner
         var after = await operation.AfterAsync(target, context, services).ConfigureAwait(false);
         if (after.IsRejected)
         {
-            return (after.Problem, null);
+            return (after.Problem, null, null);
         }
 
         // After-steps may stage further changes; they are saved in the same transaction and run no hooks.
@@ -249,6 +270,8 @@ internal static class WriteRunner
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
-        return (null, target);
+        // The token as committed, before the after-commit hooks could change the entity. A deleted entity has none.
+        var token = operation.Operation == Operation.Delete ? null : await ReadTokenAsync(db, target, ct).ConfigureAwait(false);
+        return (null, target, token);
     }
 }

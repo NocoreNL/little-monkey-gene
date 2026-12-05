@@ -36,11 +36,14 @@ public class SavingsAccount : Account
 }
 
 /// <summary>
-/// A derived type of <see cref="SavingsAccount"/> without a set of its own in the API models of the tests.
+/// A derived type of <see cref="SavingsAccount"/> without a set of its own in the API models of the tests, with a
+/// concurrency token of its own, <c>Revision</c>, which the tokens of its base types leave out.
 /// </summary>
 public class PremiumSavingsAccount : SavingsAccount
 {
     public decimal Bonus { get; set; }
+
+    public int Revision { get; set; }
 }
 
 public class Address
@@ -58,6 +61,19 @@ public class Posting
     public int AccountId { get; set; }
 
     public decimal Amount { get; set; }
+}
+
+/// <summary>
+/// A journal entry whose concurrency token is a <see cref="DateTime"/> the application sets, which the store keeps
+/// without its <see cref="DateTimeKind"/>.
+/// </summary>
+public class Journal
+{
+    public int Id { get; set; }
+
+    public string Text { get; set; } = string.Empty;
+
+    public DateTime Stamp { get; set; }
 }
 
 public class LineItem
@@ -81,6 +97,8 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
 
     public DbSet<Branch> Branches => Set<Branch>();
 
+    public DbSet<Journal> Journals => Set<Journal>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Account>(account =>
@@ -92,8 +110,9 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
             account.HasOne(a => a.Branch).WithMany(b => b.Accounts).HasForeignKey(a => a.BranchId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
-        modelBuilder.Entity<PremiumSavingsAccount>();
+        modelBuilder.Entity<PremiumSavingsAccount>().Property(p => p.Revision).IsConcurrencyToken();
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
+        modelBuilder.Entity<Journal>().Property(j => j.Stamp).IsConcurrencyToken();
         modelBuilder.Entity<LineItem>().HasKey(l => new { l.OrderNo, l.LineNo });
     }
 }

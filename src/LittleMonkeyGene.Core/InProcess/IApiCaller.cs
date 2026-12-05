@@ -68,7 +68,7 @@ internal interface IApiCaller
     /// <summary>
     /// Gives the concurrency token of an entity from its own properties, without touching the database.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
+    /// <typeparam name="T">The entity type of the set the token is for; its concurrency tokens make the token.</typeparam>
     /// <param name="entity">The entity.</param>
     /// <returns>The token.</returns>
     ConcurrencyToken ConcurrencyTokenOf<T>(T entity)
