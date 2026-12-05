@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -74,7 +73,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         var target = await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
         if (target is null)
         {
-            return (NotFound(binding.SetName, key), null);
+            return (KeyText.NotFound(binding.SetName, key), null);
         }
 
         // Only the hooks of T would run: a type between the entity's own type and T with a set of its own has hooks
@@ -86,7 +85,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
                 return (
                     new Problem(
                         ProblemKind.Invalid,
-                        $"The entity with key {FormatKey(key)} is a {actual.Name}; change it through the set of {own.SetName}."),
+                        $"The entity with key {KeyText.Format(key)} is a {actual.Name}; change it through the set of {own.SetName}."),
                     null);
             }
         }
@@ -136,31 +135,6 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
 
         return values!;
     }
-
-    /// <summary>
-    /// Gives the problem of a key that no visible entity has. A missing entity and one the filters hide give the same
-    /// problem, so that a caller cannot tell them apart.
-    /// </summary>
-    /// <param name="setName">The name of the set.</param>
-    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
-    /// <returns>A <see cref="ProblemKind.NotFound"/> problem.</returns>
-    internal static Problem NotFound(string setName, object key)
-        => new(ProblemKind.NotFound, $"There is no {setName} with key {FormatKey(key)}.");
-
-    /// <summary>
-    /// Formats a key for a message: a single value as it is, the parts of a composite key as (v1, v2). Invariant, so
-    /// that a message does not depend on the server's culture.
-    /// </summary>
-    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
-    /// <returns>The formatted key.</returns>
-    internal static string FormatKey(object key)
-        => key is object?[] parts
-            ? parts.Length == 1
-                ? FormatValue(parts[0])
-                : $"({string.Join(", ", parts.Select(FormatValue))})"
-            : FormatValue(key);
-
-    private static string FormatValue(object? value) => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
 
     private static ArgumentException WrongKey(string setName, IReadOnlyList<IProperty> properties)
     {

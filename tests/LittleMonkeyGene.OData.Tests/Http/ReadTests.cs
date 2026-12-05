@@ -41,7 +41,25 @@ public sealed class ReadTests
         }
 
         otherTenant.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await ErrorOf(otherTenant)).Code.Should().Be("NotFound");
+        var error = await ErrorOf(otherTenant);
+        error.Code.Should().Be("NotFound");
+        error.Message.Should().Be("There is no Products with key 3.");
+    }
+
+    [Fact]
+    public async Task Missing_composite_and_string_keys_name_the_key()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var composite = await client.GetAsync("/odata/StockLevels(ProductId=1,Warehouse='Nowhere')", Ct);
+        var reordered = await client.GetAsync("/odata/StockLevels(Warehouse='Nowhere',ProductId=1)", Ct);
+        var text = await client.GetAsync("/odata/Suppliers('Nobody')", Ct);
+
+        composite.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(composite)).Message.Should().Be("There is no StockLevels with key (1, Nowhere).");
+        (await ErrorOf(reordered)).Message.Should().Be("There is no StockLevels with key (1, Nowhere).");
+        (await ErrorOf(text)).Message.Should().Be("There is no Suppliers with key Nobody.");
     }
 
     [Fact]
@@ -122,6 +140,7 @@ public sealed class ReadTests
         }
 
         missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(missing)).Message.Should().Be("There is no Categories with key 99.");
     }
 
     [Fact]
@@ -153,6 +172,7 @@ public sealed class ReadTests
         }
 
         hiddenParent.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(hiddenParent)).Message.Should().Be("There is no Products with key 3.");
     }
 
     [Fact]

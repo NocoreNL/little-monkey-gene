@@ -51,7 +51,7 @@ public sealed class TargetLocatorTests : IDisposable
 
     [Fact]
     public void Composite_missing_key_names_every_part()
-        => TargetLocator<LineItem>.NotFound("LineItems", new object[] { 3, 1 }).Message
+        => KeyText.NotFound("LineItems", new object[] { 3, 1 }).Message
             .Should().Be("There is no LineItems with key (3, 1).");
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class TargetLocatorTests : IDisposable
         await using var context = _db.NewContext();
 
         var (hidden, target) = await Locate<Account>(context, "Accounts", 2, a => a.Filter<HideSecondAccount>());
-        var missing = TargetLocator<Account>.NotFound("Accounts", 2);
+        var missing = KeyText.NotFound("Accounts", 2);
 
         target.Should().BeNull();
         hidden.Should().Be(missing);

@@ -109,7 +109,7 @@ internal static class ReadHandler
         }
         else
         {
-            await NotFoundAsync(request.Http, set).ConfigureAwait(false);
+            await NotFoundAsync(request, set, key).ConfigureAwait(false);
         }
     }
 
@@ -141,7 +141,7 @@ internal static class ReadHandler
         var edmSet = segment.NavigationSource as IEdmEntitySetBase
             ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
         var parents = request.Caller.Query<TParent>().Where(ByKey(request.Schema, set, key));
-        return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, parents, edmSet, countOnly));
+        return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, key, parents, edmSet, countOnly));
     }
 
     /// <summary>
@@ -167,8 +167,14 @@ internal static class ReadHandler
         return KeyPredicate.Of<T>(parts);
     }
 
-    private static Task NotFoundAsync(HttpContext http, ODataEntitySet set)
-        => ODataErrors.WriteAsync(http, StatusCodes.Status404NotFound, "NotFound", $"No visible entity of '{set.Name}' has that key.");
+    /// <summary>
+    /// Answers a key that no visible entity has with <c>404</c> and the message a write by key gives, the key formatted
+    /// as the core formats it.
+    /// </summary>
+    private static Task NotFoundAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, KeySegment key)
+        where TContext : DbContext
+        where T : class
+        => ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(set.Name, request.Schema.KeyOf(set, key)));
 
     private static ApiQuery<T> Filter<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
         where TContext : DbContext
@@ -283,6 +289,7 @@ internal static class ReadHandler
     private sealed class NavigationReader<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, TParent>(
         ODataRequest<TContext> request,
         ODataEntitySet<TParent> set,
+        KeySegment key,
         ApiQuery<TParent> parents,
         IEdmEntitySetBase edmSet,
         bool countOnly) : IODataNavigationVisitor<TParent>
@@ -345,7 +352,7 @@ internal static class ReadHandler
 
             if (!result.Value)
             {
-                await NotFoundAsync(request.Http, set).ConfigureAwait(false);
+                await NotFoundAsync(request, set, key).ConfigureAwait(false);
                 return false;
             }
 
