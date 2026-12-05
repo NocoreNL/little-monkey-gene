@@ -16,15 +16,21 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
         Name = name;
     }
 
+    /// <inheritdoc/>
+    string IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.Name => Name;
+
+    /// <inheritdoc/>
+    Type IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.ClrType => ClrType;
+
     /// <summary>
     /// Gets the name of the entity set, from which the GraphQL list field is named.
     /// </summary>
-    public string Name { get; }
+    internal string Name { get; }
 
     /// <summary>
     /// Gets the CLR type of the set's entities.
     /// </summary>
-    public abstract Type ClrType { get; }
+    internal abstract Type ClrType { get; }
 
     /// <summary>
     /// Gets the call of the entity type's parameterless constructor, from which projections build entities; without

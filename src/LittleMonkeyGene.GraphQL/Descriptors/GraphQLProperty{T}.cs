@@ -15,26 +15,35 @@ internal abstract class GraphQLProperty<T> : IGraphQLProperty
         Name = name;
     }
 
-    /// <summary>
-    /// Gets the name of the property, as the EF Core model names it.
-    /// </summary>
-    public string Name { get; }
+    /// <inheritdoc/>
+    string IPropertyDescriptor.Name => Name;
 
-    /// <summary>
-    /// Gets the CLR type of the property's value.
-    /// </summary>
-    public abstract Type ValueType { get; }
+    /// <inheritdoc/>
+    Type IPropertyDescriptor.ValueType => ValueType;
 
-    /// <summary>
-    /// Gets a value indicating whether the property has a setter the descriptor can call, which inserts need.
-    /// </summary>
-    public abstract bool CanWrite { get; }
+    /// <inheritdoc/>
+    bool IPropertyDescriptor.CanWrite => CanWrite;
 
     /// <inheritdoc/>
     LambdaExpression IGraphQLProperty.Template => Template;
 
     /// <inheritdoc/>
     bool IGraphQLProperty.CanProject => CanProject;
+
+    /// <summary>
+    /// Gets the name of the property, as the EF Core model names it.
+    /// </summary>
+    internal string Name { get; }
+
+    /// <summary>
+    /// Gets the CLR type of the property's value.
+    /// </summary>
+    internal abstract Type ValueType { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the property has a setter the descriptor can call, which inserts need.
+    /// </summary>
+    internal abstract bool CanWrite { get; }
 
     /// <summary>
     /// Gets the property read as an expression, <c>e =&gt; e.Property</c>, which projections bind.

@@ -25,10 +25,10 @@ internal sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimmi
     }
 
     /// <inheritdoc/>
-    public override Type TargetType => typeof(TChild);
+    internal override Type TargetType => typeof(TChild);
 
     /// <inheritdoc/>
-    public override bool IsCollection => false;
+    internal override bool IsCollection => false;
 
     /// <summary>
     /// Gets the navigation as an expression.

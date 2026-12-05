@@ -16,23 +16,32 @@ internal abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
         Name = name;
     }
 
+    /// <inheritdoc/>
+    string INavigationDescriptor.Name => Name;
+
+    /// <inheritdoc/>
+    Type INavigationDescriptor.TargetType => TargetType;
+
+    /// <inheritdoc/>
+    bool INavigationDescriptor.IsCollection => IsCollection;
+
+    /// <inheritdoc/>
+    bool IGraphQLNavigation.CanProject => CanProject;
+
     /// <summary>
     /// Gets the name of the navigation, as the EF Core model names it.
     /// </summary>
-    public string Name { get; }
+    internal string Name { get; }
 
     /// <summary>
     /// Gets the entity type the navigation leads to.
     /// </summary>
-    public abstract Type TargetType { get; }
+    internal abstract Type TargetType { get; }
 
     /// <summary>
     /// Gets a value indicating whether the navigation leads to a collection rather than a single entity.
     /// </summary>
-    public abstract bool IsCollection { get; }
-
-    /// <inheritdoc/>
-    bool IGraphQLNavigation.CanProject => CanProject;
+    internal abstract bool IsCollection { get; }
 
     /// <summary>
     /// Gets a value indicating whether a projection can set the navigation: its template reads a property with a

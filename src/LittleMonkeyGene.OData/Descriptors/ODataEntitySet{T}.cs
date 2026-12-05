@@ -42,7 +42,7 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
-    public override Type ClrType => typeof(T);
+    internal override Type ClrType => typeof(T);
 
     /// <summary>
     /// Gets the factory of new, empty entities, or <see langword="null"/> if entities cannot be created over OData.

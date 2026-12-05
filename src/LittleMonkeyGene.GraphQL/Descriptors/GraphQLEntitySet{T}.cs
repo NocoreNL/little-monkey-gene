@@ -60,7 +60,7 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
     }
 
     /// <inheritdoc/>
-    public override Type ClrType => typeof(T);
+    internal override Type ClrType => typeof(T);
 
     /// <inheritdoc/>
     internal override NewExpression? CreateExpression { get; }

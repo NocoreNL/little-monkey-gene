@@ -15,20 +15,29 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
         Name = name;
     }
 
+    /// <inheritdoc/>
+    string IPropertyDescriptor.Name => Name;
+
+    /// <inheritdoc/>
+    Type IPropertyDescriptor.ValueType => ValueType;
+
+    /// <inheritdoc/>
+    bool IPropertyDescriptor.CanWrite => CanWrite;
+
     /// <summary>
     /// Gets the name of the property.
     /// </summary>
-    public string Name { get; }
+    internal string Name { get; }
 
     /// <summary>
     /// Gets the CLR type of the property's value.
     /// </summary>
-    public abstract Type ValueType { get; }
+    internal abstract Type ValueType { get; }
 
     /// <summary>
     /// Gets a value indicating whether the property has a setter.
     /// </summary>
-    public abstract bool CanWrite { get; }
+    internal abstract bool CanWrite { get; }
 
     /// <inheritdoc/>
     Expression IPropertyDescriptor.Access(Expression instance) => Access(instance);

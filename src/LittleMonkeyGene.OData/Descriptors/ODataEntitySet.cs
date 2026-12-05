@@ -15,15 +15,21 @@ internal abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescripto
         Name = name;
     }
 
+    /// <inheritdoc/>
+    string IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>.Name => Name;
+
+    /// <inheritdoc/>
+    Type IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>.ClrType => ClrType;
+
     /// <summary>
     /// Gets the name of the entity set, as it appears in URLs.
     /// </summary>
-    public string Name { get; }
+    internal string Name { get; }
 
     /// <summary>
     /// Gets the CLR type of the set's entities.
     /// </summary>
-    public abstract Type ClrType { get; }
+    internal abstract Type ClrType { get; }
 
     /// <inheritdoc/>
     IPropertyDescriptor? IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>.Property(string name) => Property(name);

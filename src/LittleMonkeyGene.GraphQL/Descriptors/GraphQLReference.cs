@@ -31,10 +31,10 @@ internal sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trim
     }
 
     /// <inheritdoc/>
-    public override Type TargetType => typeof(TChild);
+    internal override Type TargetType => typeof(TChild);
 
     /// <inheritdoc/>
-    public override bool IsCollection => false;
+    internal override bool IsCollection => false;
 
     /// <inheritdoc/>
     internal override bool CanProject { get; }

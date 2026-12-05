@@ -36,7 +36,7 @@ internal static class ODataDescriptorBuilder
         internal static readonly SetBuilder Instance = new();
 
         /// <inheritdoc/>
-        public ODataEntitySet Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySetEntry<T> entry)
+        ODataEntitySet IEntitySetEntryVisitor<ODataEntitySet>.Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySetEntry<T> entry)
             where T : class
         {
             var properties = new ODataProperty<T>[entry.Properties.Count];
@@ -69,7 +69,7 @@ internal static class ODataDescriptorBuilder
         internal static readonly PropertyBuilder<T> Instance = new();
 
         /// <inheritdoc/>
-        public ODataProperty<T> Visit<TValue>(PropertyEntry<T, TValue> entry)
+        ODataProperty<T> IPropertyEntryVisitor<T, ODataProperty<T>>.Visit<TValue>(PropertyEntry<T, TValue> entry)
             => new ODataProperty<T, TValue>(entry.Name, entry.Template, entry.Get, entry.Set);
     }
 
@@ -86,12 +86,12 @@ internal static class ODataDescriptorBuilder
         internal static readonly NavigationBuilder<T> Instance = new();
 
         /// <inheritdoc/>
-        public ODataNavigation<T> VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ReferenceEntry<T, TChild> entry)
+        ODataNavigation<T> INavigationEntryVisitor<T, ODataNavigation<T>>.VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ReferenceEntry<T, TChild> entry)
             where TChild : class
             => new ODataReference<T, TChild>(entry.Name, entry.Template);
 
         /// <inheritdoc/>
-        public ODataNavigation<T> VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(CollectionEntry<T, TChild> entry)
+        ODataNavigation<T> INavigationEntryVisitor<T, ODataNavigation<T>>.VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(CollectionEntry<T, TChild> entry)
             where TChild : class
             => new ODataCollection<T, TChild>(entry.Name, entry.Template);
     }

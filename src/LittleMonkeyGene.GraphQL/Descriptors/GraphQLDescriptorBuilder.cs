@@ -36,7 +36,7 @@ internal static class GraphQLDescriptorBuilder
         internal static readonly SetBuilder Instance = new();
 
         /// <inheritdoc/>
-        public GraphQLEntitySet Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySetEntry<T> entry)
+        GraphQLEntitySet IEntitySetEntryVisitor<GraphQLEntitySet>.Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySetEntry<T> entry)
             where T : class
         {
             var properties = new GraphQLProperty<T>[entry.Properties.Count];
@@ -70,7 +70,7 @@ internal static class GraphQLDescriptorBuilder
         internal static readonly PropertyBuilder<T> Instance = new();
 
         /// <inheritdoc/>
-        public GraphQLProperty<T> Visit<TValue>(PropertyEntry<T, TValue> entry)
+        GraphQLProperty<T> IPropertyEntryVisitor<T, GraphQLProperty<T>>.Visit<TValue>(PropertyEntry<T, TValue> entry)
             => new GraphQLProperty<T, TValue>(entry.Name, entry.Template, entry.Get, entry.Set);
     }
 
@@ -88,12 +88,12 @@ internal static class GraphQLDescriptorBuilder
         internal static readonly NavigationBuilder<T> Instance = new();
 
         /// <inheritdoc/>
-        public GraphQLNavigation<T> VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ReferenceEntry<T, TChild> entry)
+        GraphQLNavigation<T> INavigationEntryVisitor<T, GraphQLNavigation<T>>.VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ReferenceEntry<T, TChild> entry)
             where TChild : class
             => new GraphQLReference<T, TChild>(entry.Name, entry.Template, entry.Get);
 
         /// <inheritdoc/>
-        public GraphQLNavigation<T> VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(CollectionEntry<T, TChild> entry)
+        GraphQLNavigation<T> INavigationEntryVisitor<T, GraphQLNavigation<T>>.VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(CollectionEntry<T, TChild> entry)
             where TChild : class
             => new GraphQLCollection<T, TChild>(entry.Name, entry.Template, entry.Get);
     }

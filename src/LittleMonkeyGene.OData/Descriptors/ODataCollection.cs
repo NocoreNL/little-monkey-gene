@@ -25,10 +25,10 @@ internal sealed class ODataCollection<TParent, [DynamicallyAccessedMembers(Trimm
     }
 
     /// <inheritdoc/>
-    public override Type TargetType => typeof(TChild);
+    internal override Type TargetType => typeof(TChild);
 
     /// <inheritdoc/>
-    public override bool IsCollection => true;
+    internal override bool IsCollection => true;
 
     /// <summary>
     /// Gets the navigation as an expression.

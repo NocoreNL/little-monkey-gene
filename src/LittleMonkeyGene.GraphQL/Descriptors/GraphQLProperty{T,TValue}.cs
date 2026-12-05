@@ -52,10 +52,10 @@ internal sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     }
 
     /// <inheritdoc/>
-    public override Type ValueType => typeof(TValue);
+    internal override Type ValueType => typeof(TValue);
 
     /// <inheritdoc/>
-    public override bool CanWrite => _set is not null;
+    internal override bool CanWrite => _set is not null;
 
     /// <inheritdoc/>
     internal override LambdaExpression Template => _template;
