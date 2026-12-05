@@ -47,6 +47,36 @@ public sealed class FailingProductFilter : IFilter<Product>
 }
 
 /// <summary>
+/// Remembers, for the whole application, that an update of a product has committed.
+/// </summary>
+public sealed class ProductUpdateCommitted
+{
+    public bool Committed { get; set; }
+}
+
+/// <summary>
+/// Marks <see cref="ProductUpdateCommitted"/> after every committed update of a product.
+/// </summary>
+public sealed class MarkProductUpdateCommitted(ProductUpdateCommitted committed) : IAfterUpdateCommitted<Product>
+{
+    public ValueTask AfterUpdateCommitted(Product item, WriteContext<Product> context)
+    {
+        committed.Committed = true;
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Fails every read of products once an update of one has committed: the update finds its product, and only the read
+/// back after the commit fails, standing in for a database or hook fault that happens after the commit.
+/// </summary>
+public sealed class FailingAfterUpdateProductFilter(ProductUpdateCommitted committed) : IFilter<Product>
+{
+    public System.Linq.Expressions.Expression<Func<Product, bool>> Filter(ReadContext context)
+        => committed.Committed ? throw new InvalidOperationException("The read failed.") : p => true;
+}
+
+/// <summary>
 /// Fails after every committed insert of a product, standing in for a side effect (a message, a mail) that fails.
 /// </summary>
 public sealed class ThrowingAfterCommit : IAfterInsertCommitted<Product>
@@ -141,6 +171,9 @@ public sealed class ODataTestHost : IAsyncDisposable
         builder.Services.AddScoped<HiddenCategoryFilter>();
         builder.Services.AddScoped<FailingProductFilter>();
         builder.Services.AddScoped<ThrowingAfterCommit>();
+        builder.Services.AddSingleton<ProductUpdateCommitted>();
+        builder.Services.AddScoped<MarkProductUpdateCommitted>();
+        builder.Services.AddScoped<FailingAfterUpdateProductFilter>();
         builder.Services.AddOData<ShopContext>(() => sets ?? ShopOData.Sets);
         if (requireAuthorization)
         {

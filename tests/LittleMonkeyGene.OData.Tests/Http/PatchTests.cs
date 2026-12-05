@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
 
@@ -256,6 +257,38 @@ public sealed class PatchTests
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await ErrorOf(response)).Message.Should().Be("There is no Products with key 3.");
         (await ProductPriceAsync(shop, 3)).Should().Be(30.0);
+    }
+
+    [Fact]
+    public async Task Failed_read_back_after_an_update_is_204_and_logged()
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            products: p => p.AfterUpdateCommitted<MarkProductUpdateCommitted>().Filter<FailingAfterUpdateProductFilter>());
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<Models.ShopContext>();
+            context.Categories.Add(new Models.Category { Id = 1, Name = "Tools" });
+            context.Products.Add(new Models.Product { Id = 1, Name = "Chisel", Price = 5, CategoryId = 1 });
+            await context.SaveChangesAsync(Ct);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Products(1)") { Content = Body("""{"Price":6}""") };
+        request.Headers.TryAddWithoutValidation("Prefer", "return=representation").Should().BeTrue();
+
+        var response = await host.Client.SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        response.Headers.Contains("Preference-Applied").Should().BeFalse();
+        (await response.Content.ReadAsByteArrayAsync(Ct)).Should().BeEmpty();
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<Models.ShopContext>();
+            (await context.Products.AsNoTracking().SingleAsync(p => p.Id == 1, Ct)).Price.Should().Be(6);
+        }
+
+        host.Logs.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Exception is InvalidOperationException
+            && e.Message.Contains("update of Products", StringComparison.Ordinal));
+        host.Logs.Entries.Should().NotContain(e => e.Level >= LogLevel.Error);
     }
 
     private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
