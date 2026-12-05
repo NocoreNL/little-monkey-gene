@@ -225,7 +225,7 @@ public sealed class InsertPipelineTests : IDisposable
         result.Problem.Message.Should().Be("The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.");
         Stored().Should().BeEmpty();
         var entry = logger.Entries.Should().ContainSingle().Subject;
-        entry.Level.Should().Be(Microsoft.Extensions.Logging.LogLevel.Error);
+        entry.Level.Should().Be(Microsoft.Extensions.Logging.LogLevel.Warning);
         entry.Exception.Should().BeAssignableTo<DbUpdateException>();
     }
 

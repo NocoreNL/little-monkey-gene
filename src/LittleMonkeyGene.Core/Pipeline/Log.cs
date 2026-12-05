@@ -20,7 +20,7 @@ internal static partial class Log
 
     [LoggerMessage(
         EventId = 2,
-        Level = LogLevel.Error,
+        Level = LogLevel.Warning,
         Message = "Saving the write to {Entity} failed in the database; it was rolled back and answered as a problem.")]
     internal static partial void SaveFailed(ILogger logger, Exception exception, string entity);
 }

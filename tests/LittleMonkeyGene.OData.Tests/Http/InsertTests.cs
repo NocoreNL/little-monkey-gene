@@ -231,7 +231,7 @@ public sealed class InsertTests
         var response = await client.PostAsync("/odata/Suppliers", Body("""{"Code":"A/B","Name":"x"}"""), Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        logs.Should().Contain(e => e.Level == LogLevel.Error && e.Exception is DbUpdateException);
+        logs.Should().Contain(e => e.Level == LogLevel.Warning && e.Exception is DbUpdateException);
     }
 
     [Fact]
