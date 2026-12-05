@@ -75,7 +75,7 @@ internal static class ReadResolvers
             IReadOnlyList<object> nodes = [];
             var result = await OperationGate.RunAsync(
                 state,
-                () => LoadWithinCapAsync(state, entity, selection, options, take, async () =>
+                () => state.Entities.LoadAsync(take, answered => CheckEntityCount(entity, selection, answered, int.MaxValue), options.MaxEntitiesPerField, async () =>
                 {
                     var loaded = await entity.Set.ListAsync(
                         caller,
@@ -171,7 +171,7 @@ internal static class ReadResolvers
         var options = schema.Options;
         var result = await OperationGate.RunAsync(
             state,
-            () => LoadWithinCapAsync(state, entity, selection, options, 1, async () =>
+            () => state.Entities.LoadAsync(1, answered => CheckEntityCount(entity, selection, answered, int.MaxValue), options.MaxEntitiesPerField, async () =>
             {
                 var found = await entity.Set.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
                 IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
@@ -259,66 +259,12 @@ internal static class ReadResolvers
     }
 
     /// <summary>
-    /// Runs a field's load within the request's cap: reserves <paramref name="wanted"/> entities of it (or what is
-    /// left) before the load, refusing the field when nothing is left. After a successful load it charges everything
-    /// the field loaded (the answered entities and the look-ahead row of a page, with their nested entities) against
-    /// the reservation, giving back what it did not use, and only then checks what the field answers against the
-    /// field's cap: a field refused by its own cap is charged what it loaded all the same. A field whose load does not
-    /// fit what is left of the request's cap exhausts it, so that every later root field of the request is refused
-    /// before it loads. Only a failed load (a problem, or an exception before the charge) gives the reservation back.
+    /// Gives the refusal of a root field that loads more entities than <paramref name="max"/>.
     /// </summary>
-    /// <typeparam name="TResult">The type of the load's result.</typeparam>
-    /// <param name="state">The request's state.</param>
-    /// <param name="entity">The field's entity type.</param>
-    /// <param name="selection">What the field loads of each entity.</param>
-    /// <param name="options">The schema's options.</param>
-    /// <param name="wanted">The entities to reserve: one more than a page, or one.</param>
-    /// <param name="load">
-    /// Loads, giving the result, the entities the field answers (none when it failed) and those it loaded beyond them
-    /// (the look-ahead row of a page).
-    /// </param>
-    /// <returns>The load's result.</returns>
-    /// <exception cref="GraphQLBadRequestException">A cap was reached.</exception>
-    private static async Task<TResult> LoadWithinCapAsync<TResult>(
-        GraphQLRequestState state,
-        GraphQLSchemaModel.Entity entity,
-        EntitySelection selection,
-        GraphQLOptions options,
-        int wanted,
-        Func<Task<(TResult Result, IReadOnlyList<object> Answered, IReadOnlyList<object> Extra)>> load)
-    {
-        var reserved = state.Reserve(wanted, options.MaxEntitiesPerRequest);
-        var charged = false;
-        try
-        {
-            var (result, answered, extra) = await load().ConfigureAwait(false);
-            if (answered.Count + extra.Count > 0)
-            {
-                // Everything the field loaded counts against the request's cap, even when the field is then refused by
-                // its own cap, which applies to what it answers.
-                var answeredCount = CheckEntityCount(entity, selection, answered, int.MaxValue);
-                var count = answeredCount + CheckEntityCount(entity, selection, extra, int.MaxValue);
-
-                // Charge settles the reservation, or, when the load does not fit, exhausts the request's cap: either
-                // way the reservation is used up and is not given back.
-                charged = true;
-                state.Charge(reserved, count, options.MaxEntitiesPerRequest);
-                if (answeredCount > options.MaxEntitiesPerField)
-                {
-                    throw FieldCapExceeded(options.MaxEntitiesPerField);
-                }
-            }
-
-            return result;
-        }
-        finally
-        {
-            if (!charged)
-            {
-                state.Release(reserved);
-            }
-        }
-    }
+    /// <param name="max">The field's cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
+    /// <returns>The exception to throw.</returns>
+    internal static GraphQLBadRequestException FieldCapExceeded(int max)
+        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");
 
     /// <summary>
     /// Gives the most elements the database reads of each nested list, per parent, when the schema limits nested lists
@@ -331,9 +277,6 @@ internal static class ReadResolvers
         => schema.LimitsNestedCollectionsInDatabase
             ? (schema.Options.MaxEntitiesPerField == int.MaxValue ? int.MaxValue : schema.Options.MaxEntitiesPerField + 1)
             : null;
-
-    private static GraphQLBadRequestException FieldCapExceeded(int max)
-        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");
 
     private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
     {

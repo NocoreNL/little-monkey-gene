@@ -33,28 +33,23 @@ internal sealed class GraphQLRequestState
     private readonly IApiCaller? _caller;
     private readonly IError? _failure;
 
-    // The entities the request's fields have reserved or answered; root fields run in parallel, so it changes
-    // atomically.
-    private int _entities;
-
     // The adapter's root fields the request has started, changed atomically for the same reason.
     private int _rootFields;
-
-    // Set once a field's load did not fit what was left of the cap: no later field may reserve.
-    private volatile bool _exhausted;
 
     private GraphQLRequestState(
         ClaimsPrincipal user,
         IApiCaller? caller,
         IError? failure,
         SemaphoreSlim? operationLock,
-        bool sharesContext)
+        bool sharesContext,
+        int maxEntities)
     {
         User = user;
         _caller = caller;
         _failure = failure;
         OperationLock = operationLock;
         SharesContext = sharesContext;
+        Entities = new EntityBudget(maxEntities);
     }
 
     /// <summary>
@@ -76,6 +71,11 @@ internal sealed class GraphQLRequestState
     /// they do when no <see cref="IDbContextFactory{TContext}"/> is registered.
     /// </summary>
     internal bool SharesContext { get; }
+
+    /// <summary>
+    /// Gets the entities the request's fields may still load, against <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.
+    /// </summary>
+    internal EntityBudget Entities { get; }
 
     /// <summary>
     /// Gives the state of the request a resolver runs in.
@@ -164,88 +164,6 @@ internal sealed class GraphQLRequestState
         }
     }
 
-    /// <summary>
-    /// Reserves entities of the request's cap before a field loads: <paramref name="wanted"/>, or what is left of the
-    /// cap when less is left. Safe for fields that run in parallel. The reservation is settled with
-    /// <see cref="Charge"/> or given back with <see cref="Release"/>. Once a load has not fit (see <see cref="Charge"/>)
-    /// nothing more can be reserved.
-    /// </summary>
-    /// <param name="wanted">The entities the field means to load at its top level: one more than a page, or one.</param>
-    /// <param name="max">The request's cap, <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.</param>
-    /// <returns>The entities reserved, at least one.</returns>
-    /// <exception cref="GraphQLBadRequestException">Nothing is left of the request's cap.</exception>
-    internal int Reserve(int wanted, int max)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wanted);
-        if (_exhausted)
-        {
-            throw new GraphQLBadRequestException(RequestCapMessage(max));
-        }
-
-        var current = Volatile.Read(ref _entities);
-        while (true)
-        {
-            var reserved = Math.Min(wanted, max - current);
-            if (reserved <= 0)
-            {
-                throw new GraphQLBadRequestException(RequestCapMessage(max));
-            }
-
-            var seen = Interlocked.CompareExchange(ref _entities, current + reserved, current);
-            if (seen == current)
-            {
-                return reserved;
-            }
-
-            current = seen;
-        }
-    }
-
-    /// <summary>
-    /// Settles a reservation with the entities the field loaded, at every level: gives back what it reserved and did
-    /// not use, or takes the difference from what is left of the cap. When the difference does not fit, the field is
-    /// refused and the request's cap is exhausted: the reservation is kept and no later field of the request can
-    /// reserve, so one field may load past the cap, but none after it loads at all. Either way the reservation is
-    /// used up; it must not be given back with <see cref="Release"/>. Safe for fields that run in parallel.
-    /// </summary>
-    /// <param name="reserved">The entities <see cref="Reserve"/> gave the field.</param>
-    /// <param name="count">The entities the field loaded, at every level.</param>
-    /// <param name="max">The request's cap, <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.</param>
-    /// <exception cref="GraphQLBadRequestException">The entities do not fit what is left of the cap.</exception>
-    internal void Charge(int reserved, int count, int max)
-    {
-        if (count <= reserved)
-        {
-            Interlocked.Add(ref _entities, count - reserved);
-            return;
-        }
-
-        var extra = count - reserved;
-        var current = Volatile.Read(ref _entities);
-        while (true)
-        {
-            if (extra > max - current)
-            {
-                _exhausted = true;
-                throw new GraphQLBadRequestException(RequestCapMessage(max));
-            }
-
-            var seen = Interlocked.CompareExchange(ref _entities, current + extra, current);
-            if (seen == current)
-            {
-                return;
-            }
-
-            current = seen;
-        }
-    }
-
-    /// <summary>
-    /// Gives back a reservation that was not charged: the field failed before it was charged.
-    /// </summary>
-    /// <param name="reserved">The entities <see cref="Reserve"/> gave the field.</param>
-    internal void Release(int reserved) => Interlocked.Add(ref _entities, -reserved);
-
     private static async Task<GraphQLRequestState> CreateAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         GraphQLService<TContext> service,
         HttpContext http,
@@ -290,12 +208,8 @@ internal sealed class GraphQLRequestState
         var slots = sharesContext ? 1 : service.Options.MaxConcurrentOperations;
         var operationLock = new SemaphoreSlim(slots, slots);
         http.Response.RegisterForDispose(operationLock);
-        return new GraphQLRequestState(user, caller, null, operationLock, sharesContext);
+        return new GraphQLRequestState(user, caller, null, operationLock, sharesContext, service.Options.MaxEntitiesPerRequest);
     }
 
-    private static string RequestCapMessage(int max)
-        => $"The request loads more than {max} entities, the most one request may load; select fewer root fields or "
-            + $"nested lists, or ask for fewer with '{ReadResolvers.First}'.";
-
-    private static GraphQLRequestState Failed(ClaimsPrincipal user, IError error) => new(user, null, error, null, sharesContext: false);
+    private static GraphQLRequestState Failed(ClaimsPrincipal user, IError error) => new(user, null, error, null, sharesContext: false, maxEntities: 0);
 }
