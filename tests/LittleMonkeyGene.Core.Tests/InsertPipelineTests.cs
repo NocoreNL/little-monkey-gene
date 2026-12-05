@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.Core.Tests;
@@ -208,6 +209,34 @@ public sealed class InsertPipelineTests : IDisposable
     {
         await Insert(p => p.Authorize<ItemSettingAuthorizer>().BeforeInsert<ItemReadingBefore>());
         _recorder.Events.Should().Equal(["item:hello"]);
+    }
+
+    [Fact]
+    public async Task Duplicate_key_is_a_conflict()
+    {
+        var logger = new RecordingLogger();
+
+        var result = await Insert(
+            _ => { },
+            item: new Product { Id = 1, Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 },
+            logger: logger);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Conflict);
+        result.Problem.Message.Should().Be("The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.");
+        Stored().Should().BeEmpty();
+        var entry = logger.Entries.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(Microsoft.Extensions.Logging.LogLevel.Error);
+        entry.Exception.Should().BeAssignableTo<DbUpdateException>();
+    }
+
+    [Fact]
+    public async Task Concurrency_exception_at_save_is_precondition_failed()
+    {
+        var result = await Insert(p => p.AroundInsert<ThrowConcurrencyAround>());
+
+        result.Problem!.Kind.Should().Be(ProblemKind.PreconditionFailed);
+        result.Problem.Message.Should().Be("The entity was changed by someone else since it was read.");
+        Stored().Should().BeEmpty();
     }
 
     private string[] Stored()

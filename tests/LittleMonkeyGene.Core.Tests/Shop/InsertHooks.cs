@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace LittleMonkeyGene.Core.Tests.Shop;
 
 public sealed class RecBefore(Recorder recorder) : IBeforeInsert<Product>
@@ -260,5 +262,19 @@ public sealed class ItemReadingBefore(Recorder recorder) : IBeforeInsert<Product
     {
         recorder.Events.Add(context.Items.TryGetValue("greeting", out var value) ? $"item:{value}" : "item-missing");
         return HookResult.Continue;
+    }
+}
+
+public sealed class ThrowConcurrencyAround : IAroundInsert<Product>
+{
+    public ValueTask<HookResult> AroundInsert(Product item, WriteContext<Product> context, WriteStep next)
+    {
+        return Run();
+
+        async ValueTask<HookResult> Run()
+        {
+            await next();
+            throw new DbUpdateConcurrencyException("x");
+        }
     }
 }

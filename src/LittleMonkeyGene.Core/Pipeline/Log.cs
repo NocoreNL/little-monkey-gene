@@ -17,4 +17,10 @@ internal static partial class Log
         Level = LogLevel.Error,
         Message = "After-commit hook {Hook} failed for {Entity}. The write has committed and the response is unchanged.")]
     internal static partial void AfterCommitHookFailed(ILogger logger, Exception exception, string hook, string entity);
+
+    [LoggerMessage(
+        EventId = 2,
+        Level = LogLevel.Error,
+        Message = "Saving the write to {Entity} failed in the database; it was rolled back and answered as a problem.")]
+    internal static partial void SaveFailed(ILogger logger, Exception exception, string entity);
 }

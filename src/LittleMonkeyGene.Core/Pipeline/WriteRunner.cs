@@ -82,6 +82,13 @@ internal static class WriteRunner
                         Restore(db, tracked);
                         return (rejected, default(T));
                     }
+                    catch (DbUpdateException e)
+                    {
+                        // The transaction is rolled back when it is disposed; the database's text names tables and
+                        // constraints, so it stays in the log and the client gets a fixed message.
+                        Restore(db, tracked);
+                        return (SaveFailed(e, operation.Binding.SetName, logger), default(T));
+                    }
                     catch
                     {
                         Restore(db, tracked);
@@ -97,6 +104,18 @@ internal static class WriteRunner
 
         await operation.CommittedAsync(written!, context, scope.Services, logger).ConfigureAwait(false);
         return new WriteResult(null, written);
+    }
+
+    private static Problem SaveFailed(DbUpdateException exception, string setName, ILogger? logger)
+    {
+        if (logger is not null)
+        {
+            Log.SaveFailed(logger, exception, setName);
+        }
+
+        return exception is DbUpdateConcurrencyException
+            ? new Problem(ProblemKind.PreconditionFailed, "The entity was changed by someone else since it was read.")
+            : new Problem(ProblemKind.Conflict, "The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.");
     }
 
     private static (string Phrase, string Noun) Describe(Operation operation) => operation switch

@@ -21,8 +21,8 @@ internal static class InsertHandler
     /// <summary>
     /// Inserts into the entity set the request's path addresses and writes the response: <c>201</c> with the new
     /// entity, <c>201</c> without a body when the caller cannot see it or reading it back fails (logged),
-    /// <c>204</c> for <c>Prefer: return=minimal</c>, or the problem that stopped the insert. A conflict with the
-    /// database is <c>409</c>, logged.
+    /// <c>204</c> for <c>Prefer: return=minimal</c>, or the problem that stopped the insert, which includes a
+    /// conflict with the database as <c>409</c>.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path is an entity set.</param>
@@ -74,24 +74,7 @@ internal static class InsertHandler
 
         var http = request.Http;
         var item = await ResourceReader.ReadAsync(http, request.Schema, set, edmSet, request.Options.MaxBodySize).ConfigureAwait(false);
-        ApiResult<T> result;
-        try
-        {
-            result = await request.Caller.InsertAsync(item, http.RequestAborted).ConfigureAwait(false);
-        }
-        catch (DbUpdateException e) when (e is not DbUpdateConcurrencyException)
-        {
-            // A duplicate key, another unique constraint or any other constraint the database enforces. Its detail
-            // names the schema, so it stays in the log.
-            ODataLog.InsertConflict(request.Logger, e, set.Name);
-            await ODataErrors.WriteAsync(
-                http,
-                StatusCodes.Status409Conflict,
-                "Conflict",
-                "The entity conflicts with data the database already holds, such as an entity with the same key.").ConfigureAwait(false);
-            return;
-        }
-
+        var result = await request.Caller.InsertAsync(item, http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
