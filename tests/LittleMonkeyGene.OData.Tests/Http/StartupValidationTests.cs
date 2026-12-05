@@ -83,6 +83,22 @@ public sealed class StartupValidationTests
     }
 
     [Fact]
+    public async Task AddOData_without_the_API_names_the_generated_method_of_a_nested_context()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDbContext<NestedDb>(o => o.UseSqlite("Data Source=:memory:"));
+        builder.Services.AddOData<NestedDb>();
+        await using var app = builder.Build();
+
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*AddStartupValidationTests_NestedDbApi()*");
+    }
+
+    [Fact]
     public async Task AddOData_builds_the_sets_from_the_entity_table()
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -180,5 +196,12 @@ public sealed class StartupValidationTests
         public DbSet<Category> Categories => Set<Category>();
 
         public DbSet<Product> Products => Set<Product>();
+    }
+
+    /// <summary>
+    /// A context nested in the test class, whose generated names carry the name of the class.
+    /// </summary>
+    public class NestedDb(DbContextOptions<NestedDb> options) : DbContext(options)
+    {
     }
 }
