@@ -109,8 +109,7 @@ public class ODataGeneratorTests
     public void Unrelated_edit_does_not_rerun_emission()
     {
         var first = RunOData(withPackage: true, Model);
-        var edited = first.Output
-            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(1))
+        var edited = first.Inputs
             .AddSyntaxTrees(CSharpSyntaxTree.ParseText("class Unrelated { }", cancellationToken: TestContext.Current.CancellationToken));
         var second = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
         var reasons = second.Results.Single().TrackedOutputSteps

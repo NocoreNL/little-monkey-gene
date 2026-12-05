@@ -227,13 +227,10 @@ internal static class GeneratorHarness
     /// </summary>
     internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
     {
-        // The output compilation holds the generated trees too; the edit applies to the input trees only.
-        var inputs = first.Output.SyntaxTrees.Take(first.Output.SyntaxTrees.Count() - first.Generated.Count).ToArray();
-        var old = inputs[tree];
+        var old = first.InputTrees[tree];
         var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
         text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
-        var edited = first.Output
-            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(inputs.Length))
+        var edited = first.Inputs
             .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
         var result = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
         return (

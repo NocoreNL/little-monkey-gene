@@ -254,10 +254,9 @@ public partial class ApiGeneratorTests
     public void Edit_to_a_hook_body_does_not_rerun_emission()
     {
         var first = Run(Model);
-        var tree = first.Output.SyntaxTrees.First();
+        var tree = first.InputTrees.Single();
         var text = tree.GetText(TestContext.Current.CancellationToken).ToString().Replace("p => !p.Discontinued", "p => p.Discontinued == false");
-        var edited = first.Output
-            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(1))
+        var edited = first.Inputs
             .ReplaceSyntaxTree(tree, CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken));
         var second = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
         var reasons = second.Results.Single().TrackedOutputSteps
@@ -324,8 +323,7 @@ public partial class ApiGeneratorTests
     public void Unrelated_edit_does_not_rerun_emission()
     {
         var first = Run(Model);
-        var edited = first.Output
-            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(1))
+        var edited = first.Inputs
             .AddSyntaxTrees(CSharpSyntaxTree.ParseText("class Unrelated { }", cancellationToken: TestContext.Current.CancellationToken));
         var second = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
         var reasons = second.Results.Single().TrackedOutputSteps
