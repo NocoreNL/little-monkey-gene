@@ -14,16 +14,6 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class FilterTranslator
 {
-    // Enum ordering compares the underlying values; these are the underlying types the EDM model accepts.
-    private static readonly Dictionary<Type, Type> NullableUnderlying = new()
-    {
-        [typeof(byte)] = typeof(byte?),
-        [typeof(sbyte)] = typeof(sbyte?),
-        [typeof(short)] = typeof(short?),
-        [typeof(int)] = typeof(int?),
-        [typeof(long)] = typeof(long?),
-    };
-
     /// <summary>
     /// Translates a filter, with the default limit on its number of nodes.
     /// </summary>
@@ -138,7 +128,7 @@ internal static class FilterTranslator
             return node;
         }
 
-        private static BinaryExpression Compare(BinaryOperatorKind kind, Expression left, Expression right)
+        private static Expression Compare(BinaryOperatorKind kind, Expression left, Expression right)
         {
             if (left.Type != right.Type)
             {
@@ -165,26 +155,21 @@ internal static class FilterTranslator
                 BinaryOperatorKind.LessThan => ExpressionType.LessThan,
                 _ => ExpressionType.LessThanOrEqual,
             };
-            if (expressionType is not (ExpressionType.Equal or ExpressionType.NotEqual))
+            if (expressionType is ExpressionType.Equal or ExpressionType.NotEqual)
             {
-                if (left.Type == typeof(string))
-                {
-                    // string has no ordering operators: string.Compare(a, b) > 0, which EF translates to a > b.
-                    return Expression.MakeBinary(expressionType, Expression.Call(QueryMethods.Compare, left, right), QueryMethods.Zero);
-                }
+                return Expression.MakeBinary(expressionType, left, right);
+            }
 
-                var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
-                if (underlying.IsEnum)
-                {
-                    var number = Enum.GetUnderlyingType(underlying);
-                    var target = underlying == left.Type ? number : NullableUnderlying[number];
-                    (left, right) = (Expression.Convert(left, target), Expression.Convert(right, target));
-                }
+            // Booleans and GUIDs have no ordering in OData; refused here although ValueComparison could order them.
+            var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
+            if (underlying == typeof(bool) || underlying == typeof(Guid))
+            {
+                throw Unsupported($"the operator {kind} on {TypeNames.Of(left.Type)}");
             }
 
             try
             {
-                return Expression.MakeBinary(expressionType, left, right);
+                return ValueComparison.Make(expressionType, left, right);
             }
             catch (InvalidOperationException)
             {
@@ -426,12 +411,12 @@ internal static class FilterTranslator
             var arguments = node.Parameters.ToList();
             return (node.Name, arguments.Count) switch
             {
-                ("contains", 2) => Expression.Call(Text(arguments[0]), QueryMethods.Contains, Text(arguments[1])),
-                ("startswith", 2) => Expression.Call(Text(arguments[0]), QueryMethods.StartsWith, Text(arguments[1])),
-                ("endswith", 2) => Expression.Call(Text(arguments[0]), QueryMethods.EndsWith, Text(arguments[1])),
-                ("tolower", 1) => Expression.Call(Text(arguments[0]), QueryMethods.ToLower),
-                ("toupper", 1) => Expression.Call(Text(arguments[0]), QueryMethods.ToUpper),
-                ("length", 1) => Expression.MakeMemberAccess(Text(arguments[0]), QueryMethods.Length),
+                ("contains", 2) => Expression.Call(Text(arguments[0]), StringMethods.Contains, Text(arguments[1])),
+                ("startswith", 2) => Expression.Call(Text(arguments[0]), StringMethods.StartsWith, Text(arguments[1])),
+                ("endswith", 2) => Expression.Call(Text(arguments[0]), StringMethods.EndsWith, Text(arguments[1])),
+                ("tolower", 1) => Expression.Call(Text(arguments[0]), StringMethods.ToLower),
+                ("toupper", 1) => Expression.Call(Text(arguments[0]), StringMethods.ToUpper),
+                ("length", 1) => Expression.MakeMemberAccess(Text(arguments[0]), StringMethods.Length),
                 _ => throw Unsupported($"the function '{node.Name}' with {arguments.Count} arguments"),
             };
         }

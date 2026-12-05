@@ -320,6 +320,14 @@ public sealed class FilterTranslatorTests
     }
 
     [Fact]
+    public void Ordering_on_guids_is_refused()
+    {
+        var act = () => Translate(Products, "Token gt 6f9619ff-8b86-d011-b42d-00c04fc964ff");
+
+        act.Should().Throw<ODataTranslationException>().WithMessage("$filter: *Guid*");
+    }
+
+    [Fact]
     public void Node_count_limit_is_enforced()
     {
         var filter = string.Join(" or ", Enumerable.Range(1, 10).Select(i => $"Id eq {i}"));

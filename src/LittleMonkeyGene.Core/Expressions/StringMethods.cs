@@ -4,10 +4,10 @@ using System.Reflection;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The members of <see cref="string"/> the <c>$filter</c> translator calls, closed by the compiler in C# expression
+/// The members of <see cref="string"/> the filter translators of both adapters call, closed by the compiler in C# expression
 /// templates rather than looked up by name.
 /// </summary>
-internal static class QueryMethods
+internal static class StringMethods
 {
     /// <summary>
     /// Gets <see cref="string.Contains(string)"/>.
