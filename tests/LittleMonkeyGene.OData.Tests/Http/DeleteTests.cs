@@ -240,6 +240,21 @@ public sealed class DeleteTests
         (await host.InScopeAsync(c => c.Postings.CountAsync(Ct))).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("PATCH", "/odata/Accounts(1)/Name")]
+    [InlineData("PUT", "/odata/Accounts(1)/Name")]
+    [InlineData("DELETE", "/odata/Accounts(1)/Name")]
+    public async Task Write_to_a_longer_path_without_a_navigation_is_400(string method, string url)
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await SendAsync(host, new HttpMethod(method), url);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("Only an entity set and a key accept PATCH, PUT and DELETE.");
+        (await host.InScopeAsync(c => c.Accounts.SingleAsync(a => a.Id == 1, Ct))).Name.Should().Be("First");
+    }
+
     [Fact]
     public async Task Delete_of_another_tenants_product_is_404()
     {

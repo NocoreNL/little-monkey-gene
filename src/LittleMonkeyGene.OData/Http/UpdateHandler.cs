@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -85,7 +86,7 @@ internal static class UpdateHandler
             {
                 // A key in the body may repeat the URL's, as the body of a read does; it cannot change it.
                 var part = key.Keys.FirstOrDefault(k => string.Equals(k.Key, property.Name, StringComparison.Ordinal));
-                if (!Equals(property.ClrValue(part.Value), value))
+                if (!KeyEquals(property.ClrValue(part.Value), value))
                 {
                     throw ODataRequestException.BadRequest($"The key property '{property.Name}' in the body does not match the key in the URL.");
                 }
@@ -182,6 +183,14 @@ internal static class UpdateHandler
             http.Response.StatusCode = StatusCodes.Status204NoContent;
         }
     }
+
+    /// <summary>
+    /// Compares a key value in the body with the one in the URL; a binary key is compared byte by byte.
+    /// </summary>
+    /// <param name="url">The value in the URL, converted to the property's CLR type.</param>
+    /// <param name="body">The value in the body, converted to the property's CLR type.</param>
+    /// <returns>Whether the two values are equal.</returns>
+    internal static bool KeyEquals(object? url, object? body) => StructuralComparisons.StructuralEqualityComparer.Equals(url, body);
 
     /// <summary>
     /// Adds, for a <c>PUT</c>, every exposed property the body left out that the core may change: <see langword="null"/>

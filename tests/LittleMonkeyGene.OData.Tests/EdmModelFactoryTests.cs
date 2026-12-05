@@ -283,6 +283,27 @@ public sealed class EdmModelFactoryTests
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
 
+    [Fact]
+    public void Tokens_and_generated_properties_are_computed()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        bool Computed(string type, string property)
+            => csdl.Descendants(edm + "EntityType").Single(e => (string?)e.Attribute("Name") == type)
+                .Elements(edm + "Property").Single(p => (string?)p.Attribute("Name") == property)
+                .Elements(edm + "Annotation")
+                .Any(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.Computed" && (string?)a.Attribute("Bool") == "true");
+
+        Computed("Account", "Version").Should().BeTrue("it is a concurrency token");
+        Computed("Memo", "Revision").Should().BeTrue("the database generates it");
+        Computed("Account", "Name").Should().BeFalse();
+        Computed("Memo", "Text").Should().BeFalse();
+        Computed("Account", "Id").Should().BeFalse("a key is not annotated, though EF Core marks it as generated");
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
     private static XDocument Csdl(IEdmModel model)
     {
         using var stream = new MemoryStream();

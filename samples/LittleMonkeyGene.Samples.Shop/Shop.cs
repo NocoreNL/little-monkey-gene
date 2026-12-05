@@ -127,10 +127,16 @@ public class Supplier
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the supplier is archived: deleted, kept in the database, and hidden from
-    /// every read (<see cref="SupplierArchive"/> and <see cref="ArchivedSupplierFilter"/>).
+    /// Gets a value indicating whether the supplier is archived: deleted, kept in the database, and hidden from every
+    /// read (<see cref="SupplierArchive"/> and <see cref="ArchivedSupplierFilter"/>). It has no public setter, so that
+    /// OData and GraphQL cannot write it: only a delete, through its hooks and authorizers, archives a supplier.
     /// </summary>
-    public bool Archived { get; set; }
+    public bool Archived { get; private set; }
+
+    /// <summary>
+    /// Archives the supplier, which <see cref="SupplierArchive"/> does instead of removing it.
+    /// </summary>
+    public void Archive() => Archived = true;
 }
 
 /// <summary>

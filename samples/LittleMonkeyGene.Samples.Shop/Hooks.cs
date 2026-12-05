@@ -229,7 +229,7 @@ public sealed class SupplierArchive : IAroundDelete<Supplier>
     public ValueTask<HookResult> AroundDelete(Supplier item, WriteContext<Supplier> context, WriteStep next)
     {
         ArgumentNullException.ThrowIfNull(item);
-        item.Archived = true;
+        item.Archive();
         return HookResult.Continue;
     }
 }

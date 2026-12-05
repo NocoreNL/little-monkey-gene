@@ -260,6 +260,32 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Patch_cannot_archive_a_supplier()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('O''Brien')") { Content = Body("""{"Archived":true}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The property 'Archived' cannot be written.");
+        await using var scope = shop.Services.CreateAsyncScope();
+        var supplier = await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.AsNoTracking()
+            .SingleAsync(s => s.Code == "O'Brien", Ct);
+        supplier.Archived.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Body_key_may_repeat_a_binary_url_key()
+    {
+        UpdateHandler.KeyEquals(new byte[] { 1, 2, 3 }, new byte[] { 1, 2, 3 }).Should().BeTrue();
+        UpdateHandler.KeyEquals(new byte[] { 1, 2, 3 }, new byte[] { 1, 2, 4 }).Should().BeFalse();
+        UpdateHandler.KeyEquals(1, 1).Should().BeTrue();
+        UpdateHandler.KeyEquals("a", "b").Should().BeFalse();
+        UpdateHandler.KeyEquals(null, null).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Failed_read_back_after_an_update_is_204_and_logged()
     {
         await using var host = await ODataTestHost.StartAsync(

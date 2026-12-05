@@ -178,6 +178,22 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
+    /// <summary>
+    /// Refuses a <c>PATCH</c>, <c>PUT</c> or <c>DELETE</c> of a path that goes on past an entity set and a key, before
+    /// its segments are checked, so that the answer gives the reason: a navigation after the key, or any other segment,
+    /// such as a property.
+    /// </summary>
+    private static void CheckWritePath(ODataPath path, string method)
+    {
+        var write = HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
+        if (write && path is [EntitySetSegment, KeySegment, var next, ..])
+        {
+            throw ODataRequestException.BadRequest(next is NavigationPropertySegment
+                ? "Writes through a navigation are not supported; address the entity through its own entity set."
+                : "Only an entity set and a key accept PATCH, PUT and DELETE.");
+        }
+    }
+
     private async Task DispatchAsync(HttpContext http)
     {
         var target = http.Request.GetEncodedPathAndQuery();
@@ -226,13 +242,6 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
                 throw ODataRequestException.MethodNotAllowed(KeyMethods, $"An entity of '{set.Identifier}' by key supports {KeyMethods} only.");
         }
 
-        // Any longer path that holds a key leads through a navigation, $count included, on purpose.
-        if (write && path.Any(s => s is KeySegment))
-        {
-            throw ODataRequestException.BadRequest(
-                "Writes through a navigation are not supported; address the entity through its own entity set.");
-        }
-
         RequireGet(http, $"The path '{path.LastSegment.Identifier}'");
         var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger);
         switch (path.LastSegment)
@@ -251,6 +260,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         try
         {
             var path = parser.ParsePath();
+            CheckWritePath(path, request.Method);
             CheckSegments(path);
             if (path.LastSegment is not MetadataSegment)
             {

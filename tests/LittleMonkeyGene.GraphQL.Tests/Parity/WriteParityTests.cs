@@ -214,7 +214,12 @@ public sealed class WriteParityTests
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
         foreach (var code in new[] { OData, GraphQL, InProcess, Archived })
         {
-            var supplier = new Supplier { Code = code, Name = OriginalName, Archived = code == Archived };
+            var supplier = new Supplier { Code = code, Name = OriginalName };
+            if (code == Archived)
+            {
+                supplier.Archive();
+            }
+
             context.Suppliers.Add(supplier);
             context.Entry(supplier).Property(SupplierVersionStamp.VersionProperty).CurrentValue = Guid.NewGuid();
         }

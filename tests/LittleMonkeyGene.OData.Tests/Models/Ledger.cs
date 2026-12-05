@@ -62,13 +62,15 @@ public class LineItem
 }
 
 /// <summary>
-/// A memo, without a concurrency token.
+/// A memo, without a concurrency token; the database sets its <c>Revision</c> on every insert and update.
 /// </summary>
 public class Memo
 {
     public int Id { get; set; }
 
     public string Text { get; set; } = string.Empty;
+
+    public int? Revision { get; set; }
 }
 
 public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
@@ -94,6 +96,7 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
             .OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<LineItem>().HasKey(nameof(LineItem.OrderNo), nameof(LineItem.LineNo));
+        modelBuilder.Entity<Memo>().Property(m => m.Revision).ValueGeneratedOnAddOrUpdate();
     }
 }
 
@@ -178,6 +181,7 @@ internal static class LedgerOData
             [
                 new ODataProperty<Memo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
                 new ODataProperty<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new ODataProperty<Memo, int?>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
             ],
             []),
         new ODataEntitySet<Branch>(

@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Csdl;
+using Microsoft.OData.Edm.Vocabularies;
+using Microsoft.OData.Edm.Vocabularies.V1;
 
 namespace LittleMonkeyGene;
 
@@ -92,7 +94,9 @@ internal sealed class EdmModelFactory
             {
                 // The rules refused every property without an EDM type, so each one has one here.
                 var type = _types.Reference(property.Property.ClrType, property.Property.IsNullable)!;
-                structural[property.Property.Name] = edmType.AddStructuralProperty(property.Property.Name, type);
+                var edmProperty = edmType.AddStructuralProperty(property.Property.Name, type);
+                structural[property.Property.Name] = edmProperty;
+                AnnotateComputed(edmProperty, property);
             }
 
             edmType.AddKeys(entity.Keys.Select(k => structural[k.Property.Name]));
@@ -140,6 +144,24 @@ internal sealed class EdmModelFactory
             ? [.. tokens.Select(t => structural[t.Name])]
             : [];
         _edm.SetOptimisticConcurrencyAnnotation(edmSet, properties, EdmVocabularyAnnotationSerializationLocation.Inline);
+    }
+
+    /// <summary>
+    /// Marks a property clients must not send in a body with <c>Core.Computed</c>: a concurrency token, or one the
+    /// database generates or computes. A key is left unmarked, though EF Core marks a single integer or Guid key as
+    /// generated, because a body may repeat the key it addresses.
+    /// </summary>
+    private void AnnotateComputed(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
+    {
+        if (property.IsKey
+            || !(property.IsSetByServer || property.Property.IsConcurrencyToken || property.Property.ValueGenerated != ValueGenerated.Never))
+        {
+            return;
+        }
+
+        var annotation = new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.ComputedTerm, new EdmBooleanConstant(true));
+        annotation.SetSerializationLocation(_edm, EdmVocabularyAnnotationSerializationLocation.Inline);
+        _edm.SetVocabularyAnnotation(annotation);
     }
 
     private string ReserveName(Type clrType)

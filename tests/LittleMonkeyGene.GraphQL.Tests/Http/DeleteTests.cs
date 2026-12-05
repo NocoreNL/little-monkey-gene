@@ -209,6 +209,29 @@ public sealed class DeleteTests
         read.Data.GetProperty("supplier").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [Fact]
+    public async Task Soft_delete_flag_is_no_input()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().QueryAsync(
+            """
+            {
+              update: __type(name: "UpdateSupplierInput") { inputFields { name } }
+              create: __type(name: "CreateSupplierInput") { inputFields { name } }
+            }
+            """,
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        foreach (var input in new[] { "update", "create" })
+        {
+            var fields = response.Data.GetProperty(input).GetProperty("inputFields").EnumerateArray()
+                .Select(f => f.GetProperty("name").GetString()).ToList();
+            fields.Should().Contain("code").And.Contain("name").And.NotContain("archived");
+        }
+    }
+
     private static async Task<string> AccountTokenAsync(LedgerHost host, int id)
     {
         var response = await host.QueryAsync($"{{ account(id: {id}) {{ concurrencyToken }} }}");

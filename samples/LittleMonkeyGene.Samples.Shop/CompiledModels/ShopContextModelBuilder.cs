@@ -16,7 +16,7 @@ namespace LittleMonkeyGene.Samples.Shop.CompiledModels;
 public partial class ShopContextModel
 {
     private ShopContextModel()
-        : base(skipDetectChanges: false, modelId: new Guid("30877ae9-d8a9-4285-8f46-d3df2088107e"), entityTypeCount: 4)
+        : base(skipDetectChanges: false, modelId: new Guid("df777094-d68e-4de0-867f-7bb49451f521"), entityTypeCount: 4)
     {
     }
 
