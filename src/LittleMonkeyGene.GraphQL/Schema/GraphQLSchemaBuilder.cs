@@ -220,7 +220,9 @@ internal sealed class GraphQLSchemaBuilder
             var scalar = BuildScalar(property);
             AddField(fields, entity, property.Property.Name, scalar.FieldName);
             scalars.Add(scalar);
-            if (property.Descriptor.CanWrite && !property.IsSetByServer)
+
+            // The database or a host hook supplies a concurrency token, so an insert takes none, as an update takes none.
+            if (property.Descriptor.CanWrite && !property.IsSetByServer && !tokens.Contains(scalar.Name))
             {
                 inserts.Add(scalar);
             }

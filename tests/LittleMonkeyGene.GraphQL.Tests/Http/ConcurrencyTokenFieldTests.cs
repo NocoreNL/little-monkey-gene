@@ -10,6 +10,22 @@ public sealed class ConcurrencyTokenFieldTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Concurrency_token_is_not_a_create_input_field()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await host.QueryAsync(
+            """{ create: __type(name: "CreateAccountInput") { inputFields { name } } update: __type(name: "UpdateAccountInput") { inputFields { name } } }""");
+
+        // The database or a host hook supplies a token, as it does on update.
+        response.ErrorList.Should().BeEmpty();
+        response.Data.GetProperty("create").GetProperty("inputFields").EnumerateArray().Select(f => f.GetProperty("name").GetString())
+            .Should().NotContain("version").And.Contain(["name", "balance"]);
+        response.Data.GetProperty("update").GetProperty("inputFields").EnumerateArray().Select(f => f.GetProperty("name").GetString())
+            .Should().NotContain("version");
+    }
+
+    [Fact]
     public async Task Lookup_gives_the_token()
     {
         await using var host = await LedgerHost.StartAsync();

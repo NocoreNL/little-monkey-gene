@@ -319,7 +319,8 @@ internal sealed class GraphQLSchemaModel
 
         /// <summary>
         /// Gets the properties an insert takes: those the descriptor can write that the database does not set itself
-        /// (not generated on add, not computed).
+        /// (not generated on add, not computed) and that are not concurrency tokens, which the database or a host hook
+        /// supplies.
         /// </summary>
         internal IReadOnlyList<Scalar> InsertInputs { get; }
 
