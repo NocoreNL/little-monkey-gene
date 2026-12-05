@@ -15,8 +15,6 @@ namespace LittleMonkeyGene;
 internal static class InsertHandler
 {
     private const string EntityIdHeader = "OData-EntityId";
-    private const string PreferenceAppliedHeader = "Preference-Applied";
-    private const string ReturnMinimal = "return=minimal";
 
     /// <summary>
     /// Inserts into the entity set the request's path addresses and writes the response: <c>201</c> with the new
@@ -89,7 +87,7 @@ internal static class InsertHandler
         Headers(http.Response);
         if (new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent == false)
         {
-            http.Response.Headers[PreferenceAppliedHeader] = ReturnMinimal;
+            ODataHeaders.SetPreferenceApplied(http.Response, ODataHeaders.ReturnMinimal);
             http.Response.StatusCode = StatusCodes.Status204NoContent;
             return;
         }

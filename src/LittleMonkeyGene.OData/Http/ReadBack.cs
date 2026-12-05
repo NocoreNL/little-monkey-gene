@@ -15,8 +15,6 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class ReadBack
 {
-    private const string PreferenceAppliedHeader = "Preference-Applied";
-
     /// <summary>
     /// Reads the entity with a key back and writes it, or falls back to a response without a body.
     /// </summary>
@@ -64,7 +62,7 @@ internal static class ReadBack
 
         if (answer.PreferenceApplied is { } preference)
         {
-            http.Response.Headers[PreferenceAppliedHeader] = preference;
+            ODataHeaders.SetPreferenceApplied(http.Response, preference);
         }
 
         try

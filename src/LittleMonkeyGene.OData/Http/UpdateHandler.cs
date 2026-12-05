@@ -15,10 +15,6 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class UpdateHandler
 {
-    private const string PreferenceAppliedHeader = "Preference-Applied";
-    private const string ReturnMinimal = "return=minimal";
-    private const string ReturnRepresentation = "return=representation";
-
     /// <summary>
     /// Updates the entity the request's path addresses and writes the response: <c>204</c> with its new ETag (and
     /// <c>Preference-Applied: return=minimal</c> for <c>Prefer: return=minimal</c>), <c>200</c> with the entity for
@@ -119,7 +115,7 @@ internal static class UpdateHandler
         {
             if (returnContent == false)
             {
-                http.Response.Headers[PreferenceAppliedHeader] = ReturnMinimal;
+                ODataHeaders.SetPreferenceApplied(http.Response, ODataHeaders.ReturnMinimal);
             }
 
             http.Response.StatusCode = StatusCodes.Status204NoContent;
@@ -140,7 +136,7 @@ internal static class UpdateHandler
                 StatusCodes.Status204NoContent,
                 Headers,
                 e => ODataLog.UpdateReadBackFailed(request.Logger, e, set.Name, uri.BuildUri(ODataUrlKeyDelimiter.Parentheses).AbsoluteUri),
-                ReturnRepresentation)).ConfigureAwait(false);
+                ODataHeaders.ReturnRepresentation)).ConfigureAwait(false);
     }
 
     /// <summary>
