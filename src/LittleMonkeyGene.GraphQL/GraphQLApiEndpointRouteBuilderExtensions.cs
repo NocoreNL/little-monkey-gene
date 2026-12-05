@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using HotChocolate.AspNetCore.Extensions;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,8 +23,8 @@ public static class GraphQLApiEndpointRouteBuilderExtensions
     /// <param name="endpoints">The endpoints of the application.</param>
     /// <param name="path">The literal path, such as <c>graphql</c>.</param>
     /// <param name="values">
-    /// Adds, per request, the values for the caller context classes, such as the tenant; the user is always
-    /// <see cref="Microsoft.AspNetCore.Http.HttpContext.User"/>. A <see cref="GraphQLBadRequestException"/> it throws
+    /// Adds, per request, the values for the caller context classes, such as the tenant, taken from the request it is
+    /// given; the user is always <see cref="HttpContext.User"/>. A <see cref="GraphQLBadRequestException"/> it throws
     /// fails every field that needs the caller with <c>INVALID_ARGUMENT</c> and the exception's message; any other
     /// exception is logged and fails them with <c>INTERNAL</c>. A required class without a value fails every data
     /// field with <c>INTERNAL</c>.
@@ -33,13 +34,13 @@ public static class GraphQLApiEndpointRouteBuilderExtensions
     /// Nitro tool on with <c>WithOptions</c>.
     /// </returns>
     /// <exception cref="InvalidOperationException">
-    /// <see cref="GraphQLApiServiceCollectionExtensions.AddGraphQLApi{TContext}"/> was not called, or the endpoint is
-    /// already mapped.
+    /// <see cref="GraphQLApiServiceCollectionExtensions.AddGraphQLApi{TContext}(IServiceCollection, Action{GraphQLOptions})"/>
+    /// was not called, the generated <c>Add{Context}Api</c> was not, or the endpoint is already mapped.
     /// </exception>
     public static GraphQLEndpointConventionBuilder MapGraphQLApi<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IEndpointRouteBuilder endpoints,
         string path,
-        Action<GraphQLCallerValues<TContext>>? values = null)
+        Action<HttpContext, CallerValues<TContext>>? values = null)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(endpoints);

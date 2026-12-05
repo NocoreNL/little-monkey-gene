@@ -45,9 +45,9 @@ app.UseAuthentication();
 // a sample or a test: take the tenant from something the server trusts, such as a claim of the authenticated user.
 // Tenant numbers are positive: 0 is what the hooks read as "no tenant given", so a client may not name it. A request
 // without the header fails closed, because TenantContext is a required caller context.
-app.MapOData<ShopContext>("odata", static values =>
+app.MapOData<ShopContext>("odata", static (http, values) =>
 {
-    if (values.Http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
+    if (http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
     {
         values.Add(new Tenant(
             int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
@@ -58,9 +58,9 @@ app.MapOData<ShopContext>("odata", static values =>
 
 // The GraphQL endpoint takes its caller exactly as the OData endpoint does. A rejected value fails every field that
 // needs the caller with INVALID_ARGUMENT.
-app.MapGraphQLApi<ShopContext>("graphql", static values =>
+app.MapGraphQLApi<ShopContext>("graphql", static (http, values) =>
 {
-    if (values.Http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
+    if (http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
     {
         values.Add(new Tenant(
             int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0

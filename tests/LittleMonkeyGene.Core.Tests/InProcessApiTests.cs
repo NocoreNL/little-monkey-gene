@@ -334,6 +334,13 @@ public sealed class InProcessApiTests : IDisposable
     }
 
     [Fact]
+    public void Sort_then_without_order_is_refused()
+    {
+        var call = () => Api().For(User).Query<Order>().Sort(o => o.Id, descending: false, then: true);
+        call.Should().Throw<InvalidOperationException>().WithMessage("*OrderBy*");
+    }
+
+    [Fact]
     public void Filtering_or_ordering_after_paging_throws()
     {
         var paged = Api().For(User).Query<Order>().Take(2);

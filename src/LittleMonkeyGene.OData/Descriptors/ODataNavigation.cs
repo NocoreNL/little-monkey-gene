@@ -6,7 +6,7 @@ namespace LittleMonkeyGene;
 /// A navigation of an entity type the OData adapter exposes.
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-public abstract class ODataNavigation<TParent>
+internal abstract class ODataNavigation<TParent> : INavigationDescriptor
     where TParent : class
 {
     private protected ODataNavigation(string name)
@@ -15,26 +15,44 @@ public abstract class ODataNavigation<TParent>
         Name = name;
     }
 
+    /// <inheritdoc/>
+    string INavigationDescriptor.Name => Name;
+
+    /// <inheritdoc/>
+    Type INavigationDescriptor.TargetType => TargetType;
+
+    /// <inheritdoc/>
+    bool INavigationDescriptor.IsCollection => IsCollection;
+
     /// <summary>
     /// Gets the name of the navigation.
     /// </summary>
-    public string Name { get; }
+    internal string Name { get; }
 
     /// <summary>
     /// Gets the entity type the navigation leads to.
     /// </summary>
-    public abstract Type TargetType { get; }
+    internal abstract Type TargetType { get; }
 
     /// <summary>
     /// Gets a value indicating whether the navigation leads to a collection rather than a single entity.
     /// </summary>
-    public abstract bool IsCollection { get; }
+    internal abstract bool IsCollection { get; }
 
     /// <summary>
     /// Gets the navigation as a lambda from the parent to the single entity it leads to; <see langword="null"/> for a
     /// collection.
     /// </summary>
     internal abstract LambdaExpression? ReferencePath { get; }
+
+    /// <inheritdoc/>
+    Expression INavigationDescriptor.Access(Expression instance) => Access(instance);
+
+    /// <inheritdoc/>
+    Expression INavigationDescriptor.Any(Expression source, Func<ParameterExpression, Expression>? body) => Any(source, body);
+
+    /// <inheritdoc/>
+    Expression INavigationDescriptor.All(Expression source, Func<ParameterExpression, Expression> body) => All(source, body);
 
     /// <summary>
     /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.
@@ -50,7 +68,7 @@ public abstract class ODataNavigation<TParent>
     /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
     /// <param name="body">Builds the predicate's body from its parameter, an element; <see langword="null"/> for none.</param>
     /// <returns>A <see cref="bool"/> expression.</returns>
-    /// <exception cref="ODataTranslationException">The navigation leads to a single entity.</exception>
+    /// <exception cref="ODataRequestException">The navigation leads to a single entity.</exception>
     internal abstract Expression Any(Expression source, Func<ParameterExpression, Expression>? body);
 
     /// <summary>
@@ -60,7 +78,7 @@ public abstract class ODataNavigation<TParent>
     /// <param name="source">The collection, as <see cref="Access"/> gives it.</param>
     /// <param name="body">Builds the predicate's body from its parameter, an element.</param>
     /// <returns>A <see cref="bool"/> expression.</returns>
-    /// <exception cref="ODataTranslationException">The navigation leads to a single entity.</exception>
+    /// <exception cref="ODataRequestException">The navigation leads to a single entity.</exception>
     internal abstract Expression All(Expression source, Func<ParameterExpression, Expression> body);
 
     /// <summary>

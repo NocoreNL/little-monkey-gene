@@ -9,21 +9,11 @@ namespace LittleMonkeyGene;
 /// Translates a parsed <c>$filter</c> into a predicate made only of shapes the guard rewriter accepts: property and
 /// navigation reads from the descriptors' templates, literals as closure reads that become SQL parameters,
 /// <see cref="string"/> methods, <c>Enumerable.Any</c> and <c>Enumerable.All</c> with nested lambdas, and conversions
-/// without methods. Every construct it does not support is refused with an <see cref="ODataTranslationException"/>
+/// without methods. Every construct it does not support is refused with an <see cref="ODataRequestException"/>
 /// that names it.
 /// </summary>
 internal static class FilterTranslator
 {
-    // Enum ordering compares the underlying values; these are the underlying types the EDM model accepts.
-    private static readonly Dictionary<Type, Type> NullableUnderlying = new()
-    {
-        [typeof(byte)] = typeof(byte?),
-        [typeof(sbyte)] = typeof(sbyte?),
-        [typeof(short)] = typeof(short?),
-        [typeof(int)] = typeof(int?),
-        [typeof(long)] = typeof(long?),
-    };
-
     /// <summary>
     /// Translates a filter, with the default limit on its number of nodes.
     /// </summary>
@@ -32,7 +22,7 @@ internal static class FilterTranslator
     /// <param name="set">The entity set the filter applies to.</param>
     /// <param name="schema">The schema the filter was parsed against.</param>
     /// <returns>The predicate.</returns>
-    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema)
         where T : class
         => Translate(filter, set, schema, new ODataOptions().MaxFilterNodeCount);
@@ -46,7 +36,7 @@ internal static class FilterTranslator
     /// <param name="schema">The schema the filter was parsed against.</param>
     /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
     /// <returns>The predicate.</returns>
-    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema, int maxNodeCount)
         where T : class
         => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigationCount);
@@ -61,7 +51,7 @@ internal static class FilterTranslator
     /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
     /// <param name="maxNavigationCount">The most navigations (single-valued, and <c>any</c> or <c>all</c> over a collection) the filter may have.</param>
     /// <returns>The predicate.</returns>
-    /// <exception cref="ODataTranslationException">The filter uses a construct that is not supported, or is too large.</exception>
+    /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(
         FilterClause filter,
         ODataEntitySet<T> set,
@@ -86,7 +76,7 @@ internal static class FilterTranslator
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
 
-    private static ODataTranslationException Unsupported(string what) => new($"$filter: {what} is not supported.");
+    private static ODataRequestException Unsupported(string what) => ODataRequestException.BadRequest($"$filter: {what} is not supported.");
 
     private static bool CannotBeNull(Type type) => type.IsValueType && Nullable.GetUnderlyingType(type) is null;
 
@@ -138,7 +128,7 @@ internal static class FilterTranslator
             return node;
         }
 
-        private static BinaryExpression Compare(BinaryOperatorKind kind, Expression left, Expression right)
+        private static Expression Compare(BinaryOperatorKind kind, Expression left, Expression right)
         {
             if (left.Type != right.Type)
             {
@@ -165,26 +155,21 @@ internal static class FilterTranslator
                 BinaryOperatorKind.LessThan => ExpressionType.LessThan,
                 _ => ExpressionType.LessThanOrEqual,
             };
-            if (expressionType is not (ExpressionType.Equal or ExpressionType.NotEqual))
+            if (expressionType is ExpressionType.Equal or ExpressionType.NotEqual)
             {
-                if (left.Type == typeof(string))
-                {
-                    // string has no ordering operators: string.Compare(a, b) > 0, which EF translates to a > b.
-                    return Expression.MakeBinary(expressionType, Expression.Call(QueryMethods.Compare, left, right), QueryMethods.Zero);
-                }
+                return Expression.MakeBinary(expressionType, left, right);
+            }
 
-                var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
-                if (underlying.IsEnum)
-                {
-                    var number = Enum.GetUnderlyingType(underlying);
-                    var target = underlying == left.Type ? number : NullableUnderlying[number];
-                    (left, right) = (Expression.Convert(left, target), Expression.Convert(right, target));
-                }
+            // Booleans and GUIDs have no ordering in OData; refused here although ValueComparison could order them.
+            var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
+            if (underlying == typeof(bool) || underlying == typeof(Guid))
+            {
+                throw Unsupported($"the operator {kind} on {TypeNames.Of(left.Type)}");
             }
 
             try
             {
-                return Expression.MakeBinary(expressionType, left, right);
+                return ValueComparison.Make(expressionType, left, right);
             }
             catch (InvalidOperationException)
             {
@@ -230,7 +215,7 @@ internal static class FilterTranslator
         {
             if (++_nodes > maxNodeCount)
             {
-                throw new ODataTranslationException($"$filter: the expression has more than {maxNodeCount} nodes.");
+                throw ODataRequestException.BadRequest($"$filter: the expression has more than {maxNodeCount} nodes.");
             }
         }
 
@@ -239,7 +224,7 @@ internal static class FilterTranslator
             // Each navigation is a join in SQL; a long chain stays under the node limit but over a provider's join limit.
             if (++_navigations > maxNavigationCount)
             {
-                throw new ODataTranslationException($"$filter: the expression has more than {maxNavigationCount} navigations.");
+                throw ODataRequestException.BadRequest($"$filter: the expression has more than {maxNavigationCount} navigations.");
             }
         }
 
@@ -337,7 +322,7 @@ internal static class FilterTranslator
 
                 if (constant.Value is not null || !CannotBeNull(value.Type))
                 {
-                    return property.Set.Literal(property.Name, constant.Value);
+                    return property.Descriptor.Literal(constant.Value);
                 }
 
                 if (propertyNode.Source is SingleNavigationNode && kind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual)
@@ -400,19 +385,21 @@ internal static class FilterTranslator
             }
         }
 
-        private (Expression Access, Expression Instance, ODataEntitySet Set, string Name) Property(SingleValuePropertyAccessNode node)
+        private (Expression Access, Expression Instance, IPropertyDescriptor Descriptor) Property(SingleValuePropertyAccessNode node)
         {
             var instance = Value(node.Source);
             var name = node.Property.Name;
-            return (Member(instance, name), instance, SetOf(instance), name);
+            var set = SetOf(instance);
+            var descriptor = schema.Property(set, name) ?? throw Unsupported($"the member '{name}' of {set.Name}");
+            return (descriptor.Access(instance), instance, descriptor);
         }
 
         private Expression Member(Expression instance, string name)
         {
             var set = SetOf(instance);
-            return schema.IsExposed(set, name) && set.Access(instance, name) is { } access
-                ? access
-                : throw Unsupported($"the member '{name}' of {set.Name}");
+            return schema.Property(set, name)?.Access(instance)
+                ?? schema.Navigation(set, name)?.Access(instance)
+                ?? throw Unsupported($"the member '{name}' of {set.Name}");
         }
 
         private ODataEntitySet SetOf(Expression instance)
@@ -426,12 +413,12 @@ internal static class FilterTranslator
             var arguments = node.Parameters.ToList();
             return (node.Name, arguments.Count) switch
             {
-                ("contains", 2) => Expression.Call(Text(arguments[0]), QueryMethods.Contains, Text(arguments[1])),
-                ("startswith", 2) => Expression.Call(Text(arguments[0]), QueryMethods.StartsWith, Text(arguments[1])),
-                ("endswith", 2) => Expression.Call(Text(arguments[0]), QueryMethods.EndsWith, Text(arguments[1])),
-                ("tolower", 1) => Expression.Call(Text(arguments[0]), QueryMethods.ToLower),
-                ("toupper", 1) => Expression.Call(Text(arguments[0]), QueryMethods.ToUpper),
-                ("length", 1) => Expression.MakeMemberAccess(Text(arguments[0]), QueryMethods.Length),
+                ("contains", 2) => Expression.Call(Text(arguments[0]), StringMethods.Contains, Text(arguments[1])),
+                ("startswith", 2) => Expression.Call(Text(arguments[0]), StringMethods.StartsWith, Text(arguments[1])),
+                ("endswith", 2) => Expression.Call(Text(arguments[0]), StringMethods.EndsWith, Text(arguments[1])),
+                ("tolower", 1) => Expression.Call(Text(arguments[0]), StringMethods.ToLower),
+                ("toupper", 1) => Expression.Call(Text(arguments[0]), StringMethods.ToUpper),
+                ("length", 1) => Expression.MakeMemberAccess(Text(arguments[0]), StringMethods.Length),
                 _ => throw Unsupported($"the function '{node.Name}' with {arguments.Count} arguments"),
             };
         }
@@ -454,18 +441,15 @@ internal static class FilterTranslator
             var instance = Value(source.Source);
             var name = source.NavigationProperty.Name;
             var set = SetOf(instance);
-            if (!schema.IsExposed(set, name))
-            {
-                throw Unsupported($"the member '{name}' of {set.Name}");
-            }
-
+            var navigation = schema.Navigation(set, name) ?? throw Unsupported($"the member '{name}' of {set.Name}");
+            var collection = navigation.Access(instance);
             if (node.CurrentRangeVariable is not { } variable)
             {
-                return all ? throw Unsupported("all without a lambda") : set.Any(instance, name, body: null);
+                return all ? throw Unsupported("all without a lambda") : navigation.Any(collection, body: null);
             }
 
             Expression Body(ParameterExpression element) => Bound(variable.Name, element, node.Body);
-            return all ? set.All(instance, name, Body) : set.Any(instance, name, Body);
+            return all ? navigation.All(collection, Body) : navigation.Any(collection, Body);
         }
     }
 }

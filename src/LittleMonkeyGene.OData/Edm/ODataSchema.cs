@@ -7,33 +7,28 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal sealed class ODataSchema
 {
+    private readonly ExposedModel<IPropertyDescriptor, INavigationDescriptor> _exposed;
     private readonly Dictionary<string, ODataEntitySet> _byName;
     private readonly Dictionary<Type, ODataEntitySet> _byType;
-    private readonly IReadOnlyDictionary<string, HashSet<string>> _exposed;
-    private readonly IReadOnlyDictionary<string, HashSet<string>> _setByServer;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataSchema"/> class.
     /// </summary>
     /// <param name="model">The EDM model.</param>
-    /// <param name="sets">The entity sets in the model.</param>
-    /// <param name="exposed">Per entity set name, the names of the properties and navigations in the model.</param>
-    /// <param name="setByServer">
-    /// Per entity set name, the names of the exposed properties whose value the database sets on insert: generated on
-    /// add (identity keys, row versions) or computed.
-    /// </param>
+    /// <param name="exposed">What the EDM model exposes of the EF Core model: the sets, properties and navigations.</param>
     /// <param name="warnings">What was left out of the model, and why.</param>
     internal ODataSchema(
         IEdmModel model,
-        IReadOnlyList<ODataEntitySet> sets,
-        IReadOnlyDictionary<string, HashSet<string>> exposed,
-        IReadOnlyDictionary<string, HashSet<string>> setByServer,
+        ExposedModel<IPropertyDescriptor, INavigationDescriptor> exposed,
         IReadOnlyList<string> warnings)
     {
         _exposed = exposed;
-        _setByServer = setByServer;
         Model = model;
         Warnings = warnings;
+
+        // The exposed model holds the sets the factory was given, which are all OData's own: the adapter passes only its
+        // own sets to the exposed-model pass, so the cast cannot fail.
+        var sets = exposed.Entities.Select(e => (ODataEntitySet)e.Set).ToList();
         _byName = sets.ToDictionary(s => s.Name, StringComparer.Ordinal);
         _byType = sets.ToDictionary(s => s.ClrType);
     }
@@ -71,6 +66,35 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
+    /// Finds the descriptor of a property of a set that is in the EDM model.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="name">The name of the property.</param>
+    /// <returns>
+    /// The descriptor, or <see langword="null"/> if the property is not in the model or the set is not in this schema.
+    /// </returns>
+    internal IPropertyDescriptor? Property(ODataEntitySet set, string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Entity(set)?.Property(name);
+    }
+
+    /// <summary>
+    /// Finds the descriptor of a navigation of a set that is in the EDM model.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="name">The name of the navigation.</param>
+    /// <returns>
+    /// The descriptor, or <see langword="null"/> if the navigation is not in the model or the set is not in this
+    /// schema.
+    /// </returns>
+    internal INavigationDescriptor? Navigation(ODataEntitySet set, string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Entity(set)?.Navigation(name);
+    }
+
+    /// <summary>
     /// Gives the property descriptors of a set that are in the EDM model, in descriptor order. Descriptors of
     /// properties EF ignores, of owned references and of properties without an EDM type are not; serialization,
     /// <c>$select</c> and inserts use only these.
@@ -82,7 +106,7 @@ internal sealed class ODataSchema
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
-        return [.. set.Properties.Where(p => IsExposed(set, p.Name))];
+        return Entity(set) is { } entity ? [.. set.Properties.Where(p => entity.Property(p.Name) is not null)] : [];
     }
 
     /// <summary>
@@ -95,7 +119,7 @@ internal sealed class ODataSchema
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
-        return [.. set.Navigations.Where(n => IsExposed(set, n.Name))];
+        return Entity(set) is { } entity ? [.. set.Navigations.Where(n => entity.Navigation(n.Name) is not null)] : [];
     }
 
     /// <summary>
@@ -106,9 +130,8 @@ internal sealed class ODataSchema
     /// <returns>Whether the member is in the model.</returns>
     internal bool IsExposed(ODataEntitySet set, string member)
     {
-        ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(member);
-        return FindSet(set.ClrType) == set && _exposed.TryGetValue(set.Name, out var members) && members.Contains(member);
+        return Entity(set) is { } entity && (entity.Property(member) is not null || entity.Navigation(member) is not null);
     }
 
     /// <summary>
@@ -120,8 +143,19 @@ internal sealed class ODataSchema
     /// <returns>Whether the property is set by the database.</returns>
     internal bool IsSetByServer(ODataEntitySet set, string property)
     {
-        ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(property);
-        return FindSet(set.ClrType) == set && _setByServer.TryGetValue(set.Name, out var members) && members.Contains(property);
+        return Entity(set)?.Properties.Any(p => p.IsSetByServer && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
+    }
+
+    /// <summary>
+    /// Finds the exposed entity of a set, which only the set this schema was built with has; another set of the same
+    /// entity type has none.
+    /// </summary>
+    /// <param name="set">An entity set.</param>
+    /// <returns>The exposed entity, or <see langword="null"/> if the set is not in this schema.</returns>
+    private ExposedEntity<IPropertyDescriptor, INavigationDescriptor>? Entity(ODataEntitySet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return FindSet(set.ClrType) == set ? _exposed.Find(set.ClrType) : null;
     }
 }

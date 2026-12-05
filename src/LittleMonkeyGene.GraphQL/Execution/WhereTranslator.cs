@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using System.Reflection;
 using HotChocolate.Language;
 using HotChocolate.Types;
 
@@ -340,21 +339,6 @@ internal static class WhereTranslator
     /// </summary>
     private static Expression Literal(GraphQLSchemaModel.Entity entity, GraphQLSchemaModel.Scalar scalar, IValueNode literal)
         => scalar.Descriptor.Literal(InputLiterals.Read(entity, scalar, literal));
-
-    /// <summary>
-    /// The members of <see cref="string"/> the translator calls, closed by the compiler in C# expression templates rather
-    /// than looked up by name.
-    /// </summary>
-    private static class StringMethods
-    {
-        internal static MethodInfo Contains { get; } = Method(s => s.Contains(string.Empty));
-
-        internal static MethodInfo StartsWith { get; } = Method(s => s.StartsWith(string.Empty));
-
-        internal static MethodInfo EndsWith { get; } = Method(s => s.EndsWith(string.Empty));
-
-        private static MethodInfo Method(Expression<Func<string, bool>> template) => ((MethodCallExpression)template.Body).Method;
-    }
 
     /// <summary>
     /// The first walk: counts levels, nodes and navigations, and refuses the argument at the first limit it passes.

@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// instead of reflection.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
-public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : ODataEntitySet
+internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : ODataEntitySet
     where T : class
 {
     private readonly Dictionary<string, ODataProperty<T>> _properties;
@@ -25,7 +25,7 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// <param name="properties">The descriptors of the entity's scalar and owned-reference properties.</param>
     /// <param name="navigations">The descriptors of the entity's navigations.</param>
     /// <exception cref="ArgumentException">Two descriptors share a name.</exception>
-    public ODataEntitySet(
+    internal ODataEntitySet(
         string name,
         Func<T>? create,
         IReadOnlyList<ODataProperty<T>> properties,
@@ -42,7 +42,7 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     }
 
     /// <inheritdoc/>
-    public override Type ClrType => typeof(T);
+    internal override Type ClrType => typeof(T);
 
     /// <summary>
     /// Gets the factory of new, empty entities, or <see langword="null"/> if entities cannot be created over OData.
@@ -74,48 +74,16 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     internal ODataNavigation<T>? FindNavigation(string name) => _navigations.GetValueOrDefault(name);
 
     /// <inheritdoc/>
-    internal override bool TryGetPropertyType(string name, [NotNullWhen(true)] out Type? valueType)
-    {
-        valueType = FindProperty(name)?.ValueType;
-        return valueType is not null;
-    }
+    internal override IPropertyDescriptor? Property(string name) => FindProperty(name);
 
     /// <inheritdoc/>
-    internal override bool TryGetNavigation(string name, [NotNullWhen(true)] out Type? targetType, out bool isCollection)
-    {
-        var navigation = FindNavigation(name);
-        targetType = navigation?.TargetType;
-        isCollection = navigation?.IsCollection ?? false;
-        return targetType is not null;
-    }
-
-    /// <inheritdoc/>
-    internal override Expression? Access(Expression instance, string member)
-        => FindProperty(member)?.Access(instance) ?? FindNavigation(member)?.Access(instance);
-
-    /// <inheritdoc/>
-    internal override Expression Literal(string property, object? value)
-        => (FindProperty(property) ?? throw NoDescriptor(property)).Literal(value);
-
-    /// <inheritdoc/>
-    internal override Expression Any(Expression instance, string navigation, Func<ParameterExpression, Expression>? body)
-    {
-        var descriptor = FindNavigation(navigation) ?? throw NoDescriptor(navigation);
-        return descriptor.Any(descriptor.Access(instance), body);
-    }
-
-    /// <inheritdoc/>
-    internal override Expression All(Expression instance, string navigation, Func<ParameterExpression, Expression> body)
-    {
-        var descriptor = FindNavigation(navigation) ?? throw NoDescriptor(navigation);
-        return descriptor.All(descriptor.Access(instance), body);
-    }
+    internal override INavigationDescriptor? Navigation(string name) => FindNavigation(name);
 
     /// <inheritdoc/>
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)
     {
         var descriptor = FindProperty(property)
-            ?? throw new ODataTranslationException($"$orderby: '{property}' is not a property of {typeof(T).Name}.");
+            ?? throw ODataRequestException.BadRequest($"$orderby: '{property}' is not a property of {typeof(T).Name}.");
         return descriptor.Order(query, path, descending, then);
     }
 
@@ -130,11 +98,8 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// Makes the exception that refuses an insert into a set whose entities cannot be created.
     /// </summary>
     /// <returns>The exception, which the request handler turns into <c>400 Bad Request</c>.</returns>
-    internal ODataTranslationException CannotCreate()
-        => new($"Entity set '{Name}' cannot be created over OData: {typeof(T).Name} has no constructor without parameters that the generated code can call.");
-
-    private static ODataTranslationException NoDescriptor(string member)
-        => new($"$filter: '{member}' is not a member of {typeof(T).Name}.");
+    internal ODataRequestException CannotCreate()
+        => ODataRequestException.BadRequest($"Entity set '{Name}' cannot be created over OData: {typeof(T).Name} has no constructor without parameters that the generated code can call.");
 
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)
     {

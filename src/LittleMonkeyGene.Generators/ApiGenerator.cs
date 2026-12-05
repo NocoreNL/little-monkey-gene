@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using LittleMonkeyGene.Generators.Tables;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -6,7 +7,9 @@ namespace LittleMonkeyGene.Generators;
 
 /// <summary>
 /// Emits, for every database context marked with <c>[ApiContext]</c>, the code that registers the project's hook
-/// classes and fills the hook table. The emitted code names every type directly, so nothing is discovered at run time.
+/// classes, fills the hook table and registers the neutral entity table the adapters build their descriptors from; and,
+/// for each adapter the compilation references, the adapter's registration method. The emitted code names every type
+/// directly, so nothing is discovered at run time.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ApiGenerator : IIncrementalGenerator
@@ -17,9 +20,9 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var contexts = context.SyntaxProvider.ForAttributeWithMetadataName(
             KnownNames.ApiContextAttribute,
             static (node, _) => node is ClassDeclarationSyntax,
-            static (attributed, _) => ReadContext((INamedTypeSymbol)attributed.TargetSymbol))
+            static (attributed, _) => ReadContext((INamedTypeSymbol)attributed.TargetSymbol, attributed.SemanticModel.Compilation))
             .Where(static marked => marked is not null)
-            .Select(static (marked, _) => marked!);
+            .Select(static (marked, _) => marked!.Value);
 
         // Hooks and caller context classes are found by the interfaces they implement, so every class or record with a
         // base list is inspected once, for both.
@@ -41,13 +44,38 @@ public sealed class ApiGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(
             contexts.Combine(hooks).Combine(callerContexts),
             static (output, input) => output.AddSource(
-                $"{(input.Left.Left.Namespace is null ? string.Empty : input.Left.Left.Namespace + ".")}{SourceText.ApiClassName(input.Left.Left.Name)}.g.cs",
-                Emitter.Emit(input.Left.Left, input.Left.Right, input.Right)));
+                $"{(input.Left.Left.Context.Namespace is null ? string.Empty : input.Left.Left.Context.Namespace + ".")}{SourceText.ApiClassName(input.Left.Left.Context.Name)}.g.cs",
+                Emitter.Emit(input.Left.Left.Context, input.Left.Left.Table, input.Left.Right, input.Right)));
+
+        // The adapters' registration methods depend on the table and the adapters present only, so that an edit to a
+        // hook leaves them cached.
+        var adapters = context.CompilationProvider
+            .Select(static (compilation, _) => new AdapterPresence(
+                compilation.GetTypeByMetadataName(AdapterEmitter.ODataMarker) is not null,
+                compilation.GetTypeByMetadataName(AdapterEmitter.GraphQLMarker) is not null));
+        context.RegisterSourceOutput(
+            contexts.Select(static (marked, _) => marked.Table).Combine(adapters),
+            static (output, input) =>
+            {
+                if (input.Right.OData)
+                {
+                    output.AddSource(AdapterEmitter.ODataHintName(input.Left), AdapterEmitter.EmitOData(input.Left));
+                }
+
+                if (input.Right.GraphQL)
+                {
+                    output.AddSource(AdapterEmitter.GraphQLHintName(input.Left), AdapterEmitter.EmitGraphQL(input.Left));
+                }
+            });
     }
 
-    private static ContextModel? ReadContext(INamedTypeSymbol context)
+    /// <summary>
+    /// Reads the hook-table model and the entity table of a context. Both are read in the one transform, so that the
+    /// pipeline step that holds them stays equatable and an edit elsewhere leaves it cached.
+    /// </summary>
+    private static (ContextModel Context, EntityTableModel Table)? ReadContext(INamedTypeSymbol context, Compilation compilation)
     {
-        if (!ModelReader.GetsGeneratedCode(context))
+        if (!ModelReader.GetsGeneratedCode(context) || EntityTableReader.Read(context, compilation) is not { } table)
         {
             return null;
         }
@@ -59,12 +87,13 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 new EquatableArray<string>(BaseTypes(s.Entity).ToImmutableArray()),
                 new EquatableArray<NavigationModel>(ModelReader.Navigations(s.Entity, entityTypes).ToImmutableArray())))
             .ToImmutableArray();
-        return new ContextModel(
+        var model = new ContextModel(
             context.ContainingNamespace.IsGlobalNamespace ? null : context.ContainingNamespace.ToDisplayString(),
             context.GeneratedBaseName(),
             context.FullName(),
             context.IsPublicEverywhere(),
             new EquatableArray<EntityModel>(entities));
+        return (model, table);
     }
 
     private static IEnumerable<string> BaseClasses(ITypeSymbol type)

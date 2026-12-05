@@ -1,9 +1,9 @@
 namespace LittleMonkeyGene.OData.Tests.Models;
 
 /// <summary>
-/// The descriptor table the OData generator would write for <see cref="ShopContext"/>.
+/// The descriptors <see cref="ODataDescriptorBuilder"/> would build from the entity table of <see cref="ShopContext"/>.
 /// </summary>
-public static class ShopOData
+internal static class ShopOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -28,6 +28,7 @@ public static class ShopOData
                 new ODataProperty<Product, int?>("Stock", e => e.Stock, e => e.Stock, (e, v) => e.Stock = v),
                 new ODataProperty<Product, bool>("Discontinued", e => e.Discontinued, e => e.Discontinued, (e, v) => e.Discontinued = v),
                 new ODataProperty<Product, float>("Rating", e => e.Rating, e => e.Rating, (e, v) => e.Rating = v),
+                new ODataProperty<Product, Guid>("Token", e => e.Token, e => e.Token, (e, v) => e.Token = v),
                 new ODataProperty<Product, DateTimeOffset>("Created", e => e.Created, e => e.Created, (e, v) => e.Created = v),
                 new ODataProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
             ],
@@ -56,7 +57,7 @@ public static class ShopOData
     ];
 }
 
-public static class StockOData
+internal static class StockOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -72,7 +73,7 @@ public static class StockOData
     ];
 }
 
-public static class SupplierOData
+internal static class SupplierOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -88,7 +89,7 @@ public static class SupplierOData
     ];
 }
 
-public static class NoteOData
+internal static class NoteOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -103,7 +104,7 @@ public static class NoteOData
     ];
 }
 
-public static class KeylessOData
+internal static class KeylessOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -118,7 +119,7 @@ public static class KeylessOData
     ];
 }
 
-public static class LinkOData
+internal static class LinkOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -136,7 +137,7 @@ public static class LinkOData
 /// <summary>
 /// The key property <see cref="Widget.Code"/> has no descriptor.
 /// </summary>
-public static class WidgetOData
+internal static class WidgetOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -150,7 +151,7 @@ public static class WidgetOData
     ];
 }
 
-public static class ZooOData
+internal static class ZooOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -165,7 +166,7 @@ public static class ZooOData
     ];
 }
 
-public static class ContainerOData
+internal static class ContainerOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [
@@ -177,7 +178,7 @@ public static class ContainerOData
     ];
 }
 
-public static class BoxOData
+internal static class BoxOData
 {
     public static IReadOnlyList<ODataEntitySet> Sets { get; } =
     [

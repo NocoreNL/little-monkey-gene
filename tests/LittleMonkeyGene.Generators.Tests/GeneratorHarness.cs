@@ -118,8 +118,8 @@ internal static class GeneratorHarness
 
     // The OData and GraphQL packages are referenced by the test project but not by the harness's compilations, so
     // that a compilation without them can be tested; RunOData and RunGraphQL add them.
-    private static readonly string ODataAssembly = typeof(ODataEntitySet).Assembly.Location;
-    private static readonly string GraphQLAssembly = typeof(GraphQLEntitySet).Assembly.Location;
+    private static readonly string ODataAssembly = typeof(ODataServiceCollectionExtensions).Assembly.Location;
+    private static readonly string GraphQLAssembly = typeof(GraphQLApiServiceCollectionExtensions).Assembly.Location;
 
     private static readonly ImmutableArray<MetadataReference> References =
     [
@@ -141,21 +141,22 @@ internal static class GeneratorHarness
         => Run(null, sources);
 
     /// <summary>
-    /// Runs the OData generator, with or without the OData package referenced.
+    /// Runs the Core generator, with or without the OData package referenced; with it, the Core generator also emits
+    /// the OData registration.
     /// </summary>
     internal static GeneratorRun RunOData(bool withPackage, params string[] sources)
         => RunOData(withPackage, null, sources);
 
     /// <summary>
-    /// Runs the OData generator with the OData package referenced and documentation comments of the generated files
+    /// Runs the Core generator with the OData package referenced and documentation comments of the generated files
     /// diagnosed.
     /// </summary>
     internal static GeneratorRun RunODataDiagnosingDocumentation(params string[] sources)
         => RunOData(true, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose), sources);
 
     /// <summary>
-    /// Runs the GraphQL generator, with or without the GraphQL package referenced; with documentation comments of the
-    /// generated files diagnosed if asked.
+    /// Runs the Core generator, with or without the GraphQL package referenced; with it, the Core generator also emits
+    /// the GraphQL registration. Documentation comments of the generated files are diagnosed if asked.
     /// </summary>
     internal static GeneratorRun RunGraphQL(bool withPackage, bool diagnoseDocumentation, params string[] sources)
     {
@@ -166,8 +167,17 @@ internal static class GeneratorHarness
         }
 
         var parseOptions = diagnoseDocumentation ? new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose) : null;
-        return Run([new GraphQL.Generators.GraphQLGenerator()], parseOptions, WithApiGenerated(compilation, parseOptions));
+        return Run([new ApiGenerator()], parseOptions, compilation);
     }
+
+    /// <summary>
+    /// Runs the Core generator with both adapter packages referenced, so that it emits both registrations.
+    /// </summary>
+    internal static GeneratorRun RunWithBothAdapters(params string[] sources)
+        => Run(
+            [new ApiGenerator()],
+            null,
+            Compile(sources).AddReferences(MetadataReference.CreateFromFile(ODataAssembly), MetadataReference.CreateFromFile(GraphQLAssembly)));
 
     /// <summary>
     /// Runs the generator with documentation comments of the generated files diagnosed, the way a consumer that
@@ -217,14 +227,10 @@ internal static class GeneratorHarness
     /// </summary>
     internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
     {
-        // The output compilation holds the generated trees too; the edit applies to the input trees only.
-        // After WithApiGenerated the Core generator's output is an input tree and is not regenerated on the edit, so a rerun test must not change what the Core generator emits.
-        var inputs = first.Output.SyntaxTrees.Take(first.Output.SyntaxTrees.Count() - first.Generated.Count).ToArray();
-        var old = inputs[tree];
+        var old = first.InputTrees[tree];
         var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
         text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
-        var edited = first.Output
-            .RemoveSyntaxTrees(first.Output.SyntaxTrees.Skip(inputs.Length))
+        var edited = first.Inputs
             .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
         var result = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
         return (
@@ -233,16 +239,45 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
-    /// Returns the statement that registers one entity set, so that a test can assert what is inside it.
+    /// Returns the statement that registers one entity set in the hook table, so that a test can assert what is inside
+    /// it. The marker names the hook table's lambda, because the entity table names the same sets.
     /// </summary>
     internal static string EntityBlock(string generated, string setName)
     {
-        var marker = $">(\"{setName}\",";
+        var marker = $">(\"{setName}\", static entity =>";
         var start = generated.IndexOf(marker, StringComparison.Ordinal);
         (start >= 0).Should().BeTrue($"No entity set '{setName}' in:\n{generated}");
         start = generated.LastIndexOf("builder.Entity<", start, StringComparison.Ordinal);
         var end = generated.IndexOf(");\n", start, StringComparison.Ordinal);
         return generated[start..end];
+    }
+
+    /// <summary>
+    /// Returns the entry of one entity set in the generated entity table, so that a test can assert what is inside it.
+    /// </summary>
+    internal static string TableEntityBlock(string generated, string setName)
+    {
+        var table = generated.IndexOf("EntityTable<", StringComparison.Ordinal);
+        (table >= 0).Should().BeTrue($"No entity table in:\n{generated}");
+        var marker = $">(\n                    \"{setName}\",\n";
+        var start = generated.IndexOf(marker, table, StringComparison.Ordinal);
+        (start >= 0).Should().BeTrue($"No entity set '{setName}' in the table of:\n{generated}");
+        start = generated.LastIndexOf("new global::LittleMonkeyGene.EntitySetEntry<", start, StringComparison.Ordinal);
+        var end = generated.IndexOf("]),\n", start, StringComparison.Ordinal);
+        return generated[start..end];
+    }
+
+    /// <summary>
+    /// Compiles the output of a run and loads it into a collectible load context of its own, so that a test can run
+    /// the generated code. The library's own assemblies resolve to those the test already loaded.
+    /// </summary>
+    internal static System.Reflection.Assembly Load(GeneratorRun run)
+    {
+        using var stream = new MemoryStream();
+        var emitted = run.Output.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+        emitted.Success.Should().BeTrue(string.Join("\n", emitted.Diagnostics));
+        stream.Position = 0;
+        return new System.Runtime.Loader.AssemblyLoadContext("Generated", isCollectible: true).LoadFromStream(stream);
     }
 
     private static GeneratorRun RunOData(bool withPackage, CSharpParseOptions? parseOptions, string[] sources)
@@ -253,20 +288,7 @@ internal static class GeneratorHarness
             compilation = compilation.AddReferences(MetadataReference.CreateFromFile(ODataAssembly));
         }
 
-        return Run([new OData.Generators.ODataGenerator()], parseOptions, WithApiGenerated(compilation, parseOptions));
-    }
-
-    /// <summary>
-    /// Adds the Core generator's output to a compilation. An adapter package brings the Core package, whose generator
-    /// runs beside the adapter's and writes the <c>Add{Context}Api</c> that the adapter's generated code calls. It runs
-    /// first, in a driver of its own, so that the adapter's run (its driver, <see cref="GeneratorRun.Generated"/>) holds
-    /// only the adapter's output while the compilation it reports problems for holds both.
-    /// </summary>
-    private static CSharpCompilation WithApiGenerated(CSharpCompilation compilation, CSharpParseOptions? parseOptions)
-    {
-        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()], parseOptions: parseOptions)
-            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _, TestContext.Current.CancellationToken);
-        return (CSharpCompilation)output;
+        return Run([new ApiGenerator()], parseOptions, compilation);
     }
 
     private static GeneratorRun Run(CSharpParseOptions? parseOptions, string[] sources)

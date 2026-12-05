@@ -1,0 +1,92 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.OData.Edm;
+using Microsoft.OData.UriParser;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Checks which system query options a read request may carry and works out which properties it selects. Both
+/// refuse what the adapter does not support before any operation runs.
+/// </summary>
+internal static class ODataQueryOptions
+{
+    /// <summary>
+    /// Refuses a query option the request's path does not take, or the adapter does not support.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="single">Whether the path addresses one entity.</param>
+    /// <param name="countOnly">Whether the path ends in <c>$count</c>.</param>
+    /// <exception cref="ODataRequestException">An option is refused.</exception>
+    internal static void Check(HttpRequest request, bool single, bool countOnly)
+    {
+        // ODataLib matches system option names case-insensitively ($FILTER filters), so they are matched the same way
+        // here, so that none is silently ignored and none the parser applies is refused.
+        foreach (var name in request.Query.Keys)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "$filter" when !single:
+                    break;
+                case "$select" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
+                    throw ODataRequestException.BadRequest($"The query option '{name}' does not apply to $count.");
+                case "$select":
+                    break;
+                case "$filter" or "$orderby" or "$top" or "$skip" or "$count" when single:
+                    throw ODataRequestException.BadRequest($"The query option '{name}' applies to collections only.");
+                case "$orderby" or "$top" or "$skip" or "$count":
+                    break;
+                default:
+                    if (name.StartsWith('$'))
+                    {
+                        throw ODataRequestException.BadRequest($"The query option '{name}' is not supported.");
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Works out which properties <c>$select</c> asks for; the key is always among them.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <typeparam name="T">The entity type of the set.</typeparam>
+    /// <param name="request">The request.</param>
+    /// <param name="set">The set's descriptor.</param>
+    /// <param name="type">The entity type in the EDM model.</param>
+    /// <returns>The properties to write.</returns>
+    /// <exception cref="ODataRequestException">The selection is not supported.</exception>
+    internal static IReadOnlyList<ODataProperty<T>> Selection<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, IEdmEntityType type)
+        where TContext : DbContext
+        where T : class
+    {
+        var exposed = request.Schema.ExposedProperties(set);
+        var clause = request.Parser.ParseSelectAndExpand();
+        if (clause is null || clause.AllSelected)
+        {
+            return exposed;
+        }
+
+        // The key is always written, whatever is selected.
+        var names = new HashSet<string>(type.Key().Select(k => k.Name), StringComparer.Ordinal);
+        foreach (var item in clause.SelectedItems)
+        {
+            switch (item)
+            {
+                case WildcardSelectItem:
+                    return exposed;
+                case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: PropertySegment property } }:
+                    names.Add(property.Property.Name);
+                    break;
+                case PathSelectItem path:
+                    throw ODataRequestException.BadRequest(
+                        $"$select: '{path.SelectedPath.FirstSegment.Identifier}' is not supported; only properties can be selected.");
+                default:
+                    throw ODataRequestException.BadRequest($"$select: {item.GetType().Name} is not supported.");
+            }
+        }
+
+        return [.. exposed.Where(p => names.Contains(p.Name))];
+    }
+}

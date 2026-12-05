@@ -1,9 +1,9 @@
 namespace LittleMonkeyGene.GraphQL.Tests.Models;
 
 /// <summary>
-/// The descriptor table the GraphQL generator would write for <see cref="ShopContext"/>.
+/// The descriptors the GraphQL adapter would build from the entity table of <see cref="ShopContext"/>.
 /// </summary>
-public static class ShopGraphQL
+internal static class ShopGraphQL
 {
     public static GraphQLEntitySet<Category> Categories { get; } = new(
         "Categories",
@@ -82,7 +82,7 @@ public static class ShopGraphQL
     ];
 }
 
-public static class SampleGraphQL
+internal static class SampleGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -114,7 +114,7 @@ public static class SampleGraphQL
     ];
 }
 
-public static class MeetingGraphQL
+internal static class MeetingGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -133,7 +133,7 @@ public static class MeetingGraphQL
     ];
 }
 
-public static class NoteGraphQL
+internal static class NoteGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -149,7 +149,7 @@ public static class NoteGraphQL
     ];
 }
 
-public static class KeylessGraphQL
+internal static class KeylessGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -163,7 +163,7 @@ public static class KeylessGraphQL
     ];
 }
 
-public static class ZooGraphQL
+internal static class ZooGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -182,7 +182,7 @@ public static class ZooGraphQL
 /// <summary>
 /// The key property <see cref="Widget.Code"/> has no descriptor.
 /// </summary>
-public static class WidgetGraphQL
+internal static class WidgetGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -195,7 +195,7 @@ public static class WidgetGraphQL
     ];
 }
 
-public static class TagGraphQL
+internal static class TagGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -211,7 +211,7 @@ public static class TagGraphQL
     ];
 }
 
-public static class LibraryGraphQL
+internal static class LibraryGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -233,7 +233,7 @@ public static class LibraryGraphQL
     ];
 }
 
-public static class CrowdGraphQL
+internal static class CrowdGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -252,7 +252,7 @@ public static class CrowdGraphQL
     ];
 }
 
-public static class CalendarGraphQL
+internal static class CalendarGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -265,7 +265,7 @@ public static class CalendarGraphQL
     ];
 }
 
-public static class SupplierGraphQL
+internal static class SupplierGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -282,7 +282,7 @@ public static class SupplierGraphQL
     ];
 }
 
-public static class StoreGraphQL
+internal static class StoreGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -304,7 +304,7 @@ public static class StoreGraphQL
     ];
 }
 
-public static class PageInfoGraphQL
+internal static class PageInfoGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -317,7 +317,7 @@ public static class PageInfoGraphQL
     ];
 }
 
-public static class GadgetGraphQL
+internal static class GadgetGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -336,7 +336,7 @@ public static class GadgetGraphQL
     ];
 }
 
-public static class ClauseGraphQL
+internal static class ClauseGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -354,7 +354,7 @@ public static class ClauseGraphQL
     ];
 }
 
-public static class GizmoGraphQL
+internal static class GizmoGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [
@@ -377,10 +377,10 @@ public static class GizmoGraphQL
 }
 
 /// <summary>
-/// The descriptor table the GraphQL generator would write for <see cref="BlogContext"/>: a skip navigation is a
+/// The descriptors the GraphQL adapter would build for <see cref="BlogContext"/>: a skip navigation is a
 /// collection of the other entity type like any other.
 /// </summary>
-public static class BlogGraphQL
+internal static class BlogGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
     [

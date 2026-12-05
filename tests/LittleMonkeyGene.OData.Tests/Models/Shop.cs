@@ -33,6 +33,8 @@ public class Product
 
     public float Rating { get; set; }
 
+    public Guid Token { get; set; }
+
     public DateTimeOffset Created { get; set; }
 
     public int CategoryId { get; set; }

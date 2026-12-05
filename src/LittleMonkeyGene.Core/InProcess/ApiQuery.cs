@@ -254,6 +254,26 @@ public sealed class ApiQuery<T>
         return new(_caller, _source, _filters, _ordering, _skip, _take, selection, collectionLimit);
     }
 
+    /// <summary>
+    /// Orders the query by a key, picking <see cref="OrderBy{TKey}"/>, <see cref="OrderByDescending{TKey}"/>,
+    /// <see cref="ThenBy{TKey}"/> or <see cref="ThenByDescending{TKey}"/>, for callers that hold the direction as data.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the key.</typeparam>
+    /// <param name="key">The key.</param>
+    /// <param name="descending">Whether to order descending.</param>
+    /// <param name="then">Whether to order rows equal under the earlier ordering, rather than replace it.</param>
+    /// <returns>A new description.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="then"/> is set and the query is not ordered yet, or the query is already paged.
+    /// </exception>
+    internal ApiQuery<T> Sort<TKey>(Expression<Func<T, TKey>> key, bool descending, bool then) => (descending, then) switch
+    {
+        (false, false) => OrderBy(key),
+        (true, false) => OrderByDescending(key),
+        (false, true) => ThenBy(key),
+        (true, true) => ThenByDescending(key),
+    };
+
     private static NotSupportedException NotANavigation(LambdaExpression navigation, bool collection)
         => new($"'{navigation}' is not supported: the lambda must read one registered {(collection ? "collection" : "reference")} navigation of {typeof(T).Name} on its parameter.");
 

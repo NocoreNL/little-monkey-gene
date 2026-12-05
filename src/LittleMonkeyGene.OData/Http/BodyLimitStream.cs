@@ -1,7 +1,7 @@
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// A read-only view of a request body that throws <see cref="PayloadTooLargeException"/> as soon as more than
+/// A read-only view of a request body that throws <see cref="ODataRequestException"/> as soon as more than
 /// the limit has been read, whatever the request's <c>Content-Length</c> says.
 /// </summary>
 /// <param name="inner">The request body; not disposed by this stream.</param>
@@ -44,7 +44,7 @@ internal sealed class BodyLimitStream(Stream inner, long limit) : Stream
         var allowed = (int)Math.Min(buffer.Length, limit - _read + 1);
         var read = await inner.ReadAsync(buffer[..allowed], cancellationToken).ConfigureAwait(false);
         _read += read;
-        return _read > limit ? throw new PayloadTooLargeException(limit) : read;
+        return _read > limit ? throw ODataRequestException.PayloadTooLarge(limit) : read;
     }
 
     /// <inheritdoc/>

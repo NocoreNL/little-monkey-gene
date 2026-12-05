@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// instead of reflection.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
-public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : GraphQLEntitySet
+internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : GraphQLEntitySet
     where T : class
 {
     private readonly Dictionary<string, GraphQLProperty<T>> _properties;
@@ -33,7 +33,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     /// <paramref name="create"/> does not call the parameterless constructor of <typeparamref name="T"/>, or two
     /// descriptors share a name.
     /// </exception>
-    public GraphQLEntitySet(
+    internal GraphQLEntitySet(
         string name,
         Expression<Func<T>>? create,
         Func<T>? createInstance,
@@ -60,7 +60,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
-    public override Type ClrType => typeof(T);
+    internal override Type ClrType => typeof(T);
 
     /// <inheritdoc/>
     internal override NewExpression? CreateExpression { get; }
@@ -98,10 +98,10 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     internal GraphQLNavigation<T>? FindNavigation(string name) => _navigations.GetValueOrDefault(name);
 
     /// <inheritdoc/>
-    internal override IGraphQLProperty? PropertyDescriptor(string name) => FindProperty(name);
+    internal override IGraphQLProperty? Property(string name) => FindProperty(name);
 
     /// <inheritdoc/>
-    internal override IGraphQLNavigation? NavigationDescriptor(string name) => FindNavigation(name);
+    internal override IGraphQLNavigation? Navigation(string name) => FindNavigation(name);
 
     /// <inheritdoc/>
     internal override LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLOptions options)
@@ -165,17 +165,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
         ArgumentNullException.ThrowIfNull(selection);
 
         // One equality per key property, each value a parameter.
-        var entity = Expression.Parameter(typeof(T), "e");
-        Expression? body = null;
-        foreach (var (property, value) in key)
-        {
-            var equal = Expression.Equal(property.Access(entity), property.Literal(value));
-            body = body is null ? equal : Expression.AndAlso(body, equal);
-        }
-
-        var predicate = Expression.Lambda<Func<T, bool>>(
-            body ?? throw new ArgumentException("The key has no properties.", nameof(key)),
-            entity);
+        var predicate = KeyPredicate.Of<T>([.. key.Select(k => ((IPropertyDescriptor)k.Property, k.Value))]);
         var result = await caller.Query<T>()
             .Where(predicate)
             .Project(selection, collectionLimit)

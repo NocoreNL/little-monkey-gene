@@ -26,9 +26,10 @@ internal static class ResourceReader
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
     /// <returns>The new entity, made by the set's factory, with the body's values set.</returns>
-    /// <exception cref="UnsupportedBodyException">The body is not OData JSON.</exception>
-    /// <exception cref="PayloadTooLargeException">The body is larger than <paramref name="maxBodySize"/>.</exception>
-    /// <exception cref="ODataTranslationException">The body is malformed or gives a value that is not allowed; the message names it.</exception>
+    /// <exception cref="ODataRequestException">
+    /// The body is not OData JSON, is larger than <paramref name="maxBodySize"/>, or is malformed or gives a value that
+    /// is not allowed; the message names it.
+    /// </exception>
     internal static async Task<T> ReadAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         HttpContext http,
         ODataSchema schema,
@@ -39,12 +40,12 @@ internal static class ResourceReader
     {
         if (!IsJson(http.Request.ContentType))
         {
-            throw new UnsupportedBodyException("The body must be OData JSON (application/json).");
+            throw ODataRequestException.UnsupportedMediaType("The body must be OData JSON (application/json).");
         }
 
         if (http.Request.ContentLength > maxBodySize)
         {
-            throw new PayloadTooLargeException(maxBodySize);
+            throw ODataRequestException.PayloadTooLarge(maxBodySize);
         }
 
         // The server's own limit, where it can still be lowered, stops a body before it reaches the reader.
@@ -72,11 +73,11 @@ internal static class ResourceReader
         }
         catch (ODataContentTypeException e)
         {
-            throw new UnsupportedBodyException(e.Message, e);
+            throw ODataRequestException.UnsupportedMediaType(e.Message, e);
         }
         catch (ODataException e)
         {
-            throw new ODataTranslationException(e.Message, e);
+            throw ODataRequestException.BadRequest(e.Message, e);
         }
         finally
         {
@@ -100,7 +101,7 @@ internal static class ResourceReader
             {
                 case ODataReaderState.NestedResourceInfoStart:
                     var name = ((ODataNestedResourceInfo)reader.Item).Name;
-                    throw new ODataTranslationException(
+                    throw ODataRequestException.BadRequest(
                         $"The body gives '{name}', which is a navigation or nested resource; set the foreign key instead (deep insert and @odata.bind are not supported).");
                 case ODataReaderState.ResourceEnd:
                     resource = (ODataResource)reader.Item;
@@ -108,11 +109,11 @@ internal static class ResourceReader
                 case ODataReaderState.ResourceStart or ODataReaderState.Completed:
                     break;
                 default:
-                    throw new ODataTranslationException($"The body holds something other than one resource ({reader.State}).");
+                    throw ODataRequestException.BadRequest($"The body holds something other than one resource ({reader.State}).");
             }
         }
 
-        return resource ?? throw new ODataTranslationException("The body holds no resource.");
+        return resource ?? throw ODataRequestException.BadRequest("The body holds no resource.");
     }
 
     private static T Build<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType edmType, ODataResource resource)
@@ -122,21 +123,20 @@ internal static class ResourceReader
         foreach (var property in resource.Properties.OfType<ODataProperty>())
         {
             var name = property.Name;
-            if (!schema.IsExposed(set, name)
-                || set.FindProperty(name) is not { } descriptor
+            if (schema.Property(set, name) is not ODataProperty<T> descriptor
                 || edmType.FindProperty(name) is not IEdmStructuralProperty edmProperty)
             {
-                throw new ODataTranslationException($"The property '{name}' is not a property of {set.Name}.");
+                throw ODataRequestException.BadRequest($"The property '{name}' is not a property of {set.Name}.");
             }
 
             if (schema.IsSetByServer(set, name))
             {
-                throw new ODataTranslationException($"The property '{name}' is set by the server; the body must not give it a value.");
+                throw ODataRequestException.BadRequest($"The property '{name}' is set by the server; the body must not give it a value.");
             }
 
             if (!descriptor.CanWrite)
             {
-                throw new ODataTranslationException($"The property '{name}' cannot be written.");
+                throw ODataRequestException.BadRequest($"The property '{name}' cannot be written.");
             }
 
             descriptor.Set(item, Value(name, property.Value, edmProperty.Type));
@@ -151,7 +151,7 @@ internal static class ResourceReader
         {
             return type.IsNullable
                 ? null
-                : throw new ODataTranslationException($"The property '{name}' cannot be null.");
+                : throw ODataRequestException.BadRequest($"The property '{name}' cannot be null.");
         }
 
         if (!type.IsPrimitive())
@@ -166,7 +166,7 @@ internal static class ResourceReader
         }
         catch (Exception e) when (e is ODataException or FormatException or InvalidCastException or OverflowException)
         {
-            throw new ODataTranslationException(
+            throw ODataRequestException.BadRequest(
                 $"The value '{Excerpt.Of(value)}' is not valid for property '{name}' of type {type.FullName()}.",
                 e);
         }

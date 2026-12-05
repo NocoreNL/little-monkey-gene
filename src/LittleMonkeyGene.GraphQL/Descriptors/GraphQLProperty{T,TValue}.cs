@@ -9,7 +9,7 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
 /// <typeparam name="TValue">The type of the property's value.</typeparam>
-public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
+internal sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     where T : class
 {
     private readonly Expression<Func<T, TValue>> _template;
@@ -24,7 +24,7 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     /// <param name="template">The property read as an expression, such as <c>p =&gt; p.Price</c>.</param>
     /// <param name="get">Reads the property.</param>
     /// <param name="set">Writes the property, or <see langword="null"/> if it has no public setter.</param>
-    public GraphQLProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
+    internal GraphQLProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);
@@ -52,10 +52,10 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     }
 
     /// <inheritdoc/>
-    public override Type ValueType => typeof(TValue);
+    internal override Type ValueType => typeof(TValue);
 
     /// <inheritdoc/>
-    public override bool CanWrite => _set is not null;
+    internal override bool CanWrite => _set is not null;
 
     /// <inheritdoc/>
     internal override LambdaExpression Template => _template;
@@ -81,11 +81,11 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
         if (nullable && _nullRank is not null)
         {
             // The rank in the property's direction: null (0) first ascending, last descending.
-            query = Order(query, _nullRank, descending, then);
+            query = query.Sort(_nullRank, descending, then);
             then = true;
         }
 
-        return Order(query, _template, descending, then);
+        return query.Sort(_template, descending, then);
     }
 
     /// <inheritdoc/>
@@ -106,15 +106,6 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
 
         _set(item, Convert(value));
     }
-
-    private static ApiQuery<T> Order<TKey>(ApiQuery<T> query, Expression<Func<T, TKey>> key, bool descending, bool then)
-        => (descending, then) switch
-        {
-            (false, false) => query.OrderBy(key),
-            (true, false) => query.OrderByDescending(key),
-            (false, true) => query.ThenBy(key),
-            (true, true) => query.ThenByDescending(key),
-        };
 
     private TValue Convert(object? value)
         => GraphQLValueConverter.TryConvert(value, out TValue result)

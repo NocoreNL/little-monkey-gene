@@ -286,7 +286,7 @@ public sealed class SkeletonTests
     {
         await using var host = await ODataTestHost.StartAsync(
             model: m => m.CallerContext<Tenant, TenantContext>(),
-            values: v => v.With(new Tenant(2)));
+            values: (_, v) => v.With(new Tenant(2)));
 
         await host.Client.GetAsync("/odata/Products", Ct);
 
@@ -299,7 +299,7 @@ public sealed class SkeletonTests
         var forged = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "admin")], "forged"));
         await using var host = await ODataTestHost.StartAsync(
             model: m => m.CallerContext<ClaimsPrincipal, UserContext>(),
-            values: v => v.Http.User = forged);
+            values: (http, _) => http.User = forged);
 
         await host.Client.GetAsync("/odata/Products", Ct);
 
@@ -311,7 +311,7 @@ public sealed class SkeletonTests
     [Fact]
     public void Callback_cannot_pass_a_principal()
     {
-        var values = new ODataCallerValues<ShopContext>(new DefaultHttpContext());
+        var values = new CallerValues<ShopContext>();
 
         var act = () => values.With(new ClaimsPrincipal());
 
@@ -321,7 +321,7 @@ public sealed class SkeletonTests
     [Fact]
     public void Callback_cannot_pass_two_values_of_one_type()
     {
-        var values = new ODataCallerValues<ShopContext>(new DefaultHttpContext()).With(new Tenant(1));
+        var values = new CallerValues<ShopContext>().With(new Tenant(1));
 
         var act = () => values.With(new Tenant(2));
 

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.OData;
 using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
@@ -25,4 +26,17 @@ internal sealed record ODataRequest<[DynamicallyAccessedMembers(Trimming.Context
     ApiCaller<TContext> Caller,
     ODataOptions Options,
     ILogger Logger)
-    where TContext : DbContext;
+    where TContext : DbContext
+{
+    /// <summary>
+    /// Makes the URI as the writers need it: the service root, the path and the parsed <c>$select</c>.
+    /// </summary>
+    /// <returns>The URI.</returns>
+    internal ODataUri ParsedUri()
+        => new()
+        {
+            ServiceRoot = Parser.ServiceRoot,
+            Path = Path,
+            SelectAndExpand = Parser.ParseSelectAndExpand(),
+        };
+}

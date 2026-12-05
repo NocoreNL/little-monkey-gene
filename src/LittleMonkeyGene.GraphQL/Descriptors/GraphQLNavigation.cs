@@ -7,7 +7,7 @@ namespace LittleMonkeyGene;
 /// A navigation of an entity type the GraphQL adapter exposes.
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-public abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
+internal abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
     where TParent : class
 {
     private protected GraphQLNavigation(string name)
@@ -16,23 +16,32 @@ public abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
         Name = name;
     }
 
+    /// <inheritdoc/>
+    string INavigationDescriptor.Name => Name;
+
+    /// <inheritdoc/>
+    Type INavigationDescriptor.TargetType => TargetType;
+
+    /// <inheritdoc/>
+    bool INavigationDescriptor.IsCollection => IsCollection;
+
+    /// <inheritdoc/>
+    bool IGraphQLNavigation.CanProject => CanProject;
+
     /// <summary>
     /// Gets the name of the navigation, as the EF Core model names it.
     /// </summary>
-    public string Name { get; }
+    internal string Name { get; }
 
     /// <summary>
     /// Gets the entity type the navigation leads to.
     /// </summary>
-    public abstract Type TargetType { get; }
+    internal abstract Type TargetType { get; }
 
     /// <summary>
     /// Gets a value indicating whether the navigation leads to a collection rather than a single entity.
     /// </summary>
-    public abstract bool IsCollection { get; }
-
-    /// <inheritdoc/>
-    bool IGraphQLNavigation.CanProject => CanProject;
+    internal abstract bool IsCollection { get; }
 
     /// <summary>
     /// Gets a value indicating whether a projection can set the navigation: its template reads a property with a
@@ -44,13 +53,13 @@ public abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
     object? IGraphQLNavigation.GetValue(object item) => Get((TParent)item);
 
     /// <inheritdoc/>
-    Expression IGraphQLNavigation.Access(Expression instance) => Access(instance);
+    Expression INavigationDescriptor.Access(Expression instance) => Access(instance);
 
     /// <inheritdoc/>
-    Expression IGraphQLNavigation.Any(Expression source, Func<ParameterExpression, Expression>? body) => Any(source, body);
+    Expression INavigationDescriptor.Any(Expression source, Func<ParameterExpression, Expression>? body) => Any(source, body);
 
     /// <inheritdoc/>
-    Expression IGraphQLNavigation.All(Expression source, Func<ParameterExpression, Expression> body) => All(source, body);
+    Expression INavigationDescriptor.All(Expression source, Func<ParameterExpression, Expression> body) => All(source, body);
 
     /// <summary>
     /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.

@@ -6,7 +6,7 @@ namespace LittleMonkeyGene;
 /// A scalar or owned-reference property of an entity type the OData adapter exposes.
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
-public abstract class ODataProperty<T>
+internal abstract class ODataProperty<T> : IPropertyDescriptor
     where T : class
 {
     private protected ODataProperty(string name)
@@ -15,20 +15,35 @@ public abstract class ODataProperty<T>
         Name = name;
     }
 
+    /// <inheritdoc/>
+    string IPropertyDescriptor.Name => Name;
+
+    /// <inheritdoc/>
+    Type IPropertyDescriptor.ValueType => ValueType;
+
+    /// <inheritdoc/>
+    bool IPropertyDescriptor.CanWrite => CanWrite;
+
     /// <summary>
     /// Gets the name of the property.
     /// </summary>
-    public string Name { get; }
+    internal string Name { get; }
 
     /// <summary>
     /// Gets the CLR type of the property's value.
     /// </summary>
-    public abstract Type ValueType { get; }
+    internal abstract Type ValueType { get; }
 
     /// <summary>
     /// Gets a value indicating whether the property has a setter.
     /// </summary>
-    public abstract bool CanWrite { get; }
+    internal abstract bool CanWrite { get; }
+
+    /// <inheritdoc/>
+    Expression IPropertyDescriptor.Access(Expression instance) => Access(instance);
+
+    /// <inheritdoc/>
+    Expression IPropertyDescriptor.Literal(object? value) => Literal(value);
 
     /// <summary>
     /// Reads the property from an instance expression, by the template's body with its parameter replaced.
@@ -43,7 +58,7 @@ public abstract class ODataProperty<T>
     /// </summary>
     /// <param name="value">The value, as the OData parser gives it.</param>
     /// <returns>An expression of type <see cref="ValueType"/>.</returns>
-    /// <exception cref="ODataTranslationException">The value does not fit the property.</exception>
+    /// <exception cref="ODataRequestException">The value does not fit the property.</exception>
     internal abstract Expression Literal(object? value);
 
     /// <summary>
@@ -72,6 +87,6 @@ public abstract class ODataProperty<T>
     /// <param name="item">The item.</param>
     /// <param name="value">The value, as the OData reader gives it.</param>
     /// <exception cref="InvalidOperationException">The property has no setter.</exception>
-    /// <exception cref="ODataTranslationException">The value does not fit the property.</exception>
+    /// <exception cref="ODataRequestException">The value does not fit the property.</exception>
     internal abstract void Set(T item, object? value);
 }

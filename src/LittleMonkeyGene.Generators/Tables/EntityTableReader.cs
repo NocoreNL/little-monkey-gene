@@ -4,8 +4,8 @@ using Microsoft.CodeAnalysis;
 namespace LittleMonkeyGene.Generators.Tables;
 
 /// <summary>
-/// Reads the entity table of a marked database context: the exposed entity sets with their properties and navigations,
-/// as the adapters' generators describe them. Shared by the generators of every adapter.
+/// Reads the entity table of a marked database context: the exposed entity sets with their properties and navigations.
+/// It reads the entity table the Core generator emits (<c>TableEmitter</c>), which the adapter registrations use.
 /// </summary>
 internal static class EntityTableReader
 {

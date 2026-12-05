@@ -127,6 +127,22 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
+    public void Schema_lookups_return_exposed_descriptors_only()
+    {
+        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
+        var ignored = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var products = (ODataEntitySet<Product>)ShopOData.Sets[1];
+
+        shop.Property(products, "Price").Should().NotBeNull();
+        ignored.Property(notes, "Text").Should().BeNull();
+        ignored.Property(notes, "Id").Should().NotBeNull();
+        shop.Navigation(products, "Category")!.IsCollection.Should().BeFalse();
+        shop.Navigation(products, "Price").Should().BeNull();
+        shop.Property(notes, "Id").Should().BeNull("the set is not in the schema");
+    }
+
+    [Fact]
     public void Shadow_property_is_left_out_with_a_warning()
     {
         var schema = Build(ModelOf.Build<ShadowContext>(), NoteOData.Sets);
@@ -184,7 +200,17 @@ public sealed class EdmModelFactoryTests
 
         var act = () => Build(model, WidgetOData.Sets);
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*Widget*Code*");
+        act.Should().Throw<InvalidOperationException>().WithMessage(
+            "The key of entity type Widget includes property 'Code', which has no descriptor (a shadow property?), so the entity cannot be addressed.");
+    }
+
+    [Fact]
+    public void Key_without_edm_type_fails()
+    {
+        var act = () => Build(ModelOf.Build<LinkKeyContext>(), LinkOData.Sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage(
+            "The key of entity type Link includes property 'Target', which has type Uri, which has no EDM type, so the entity cannot be addressed.");
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
 /// <typeparam name="TValue">The type of the property's value.</typeparam>
-public sealed class ODataProperty<T, TValue> : ODataProperty<T>
+internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
     where T : class
 {
     private readonly Expression<Func<T, TValue>> _template;
@@ -22,7 +22,7 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
     /// <param name="template">The property read as an expression, such as <c>p =&gt; p.Price</c>.</param>
     /// <param name="get">Reads the property.</param>
     /// <param name="set">Writes the property, or <see langword="null"/> if it has no setter.</param>
-    public ODataProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
+    internal ODataProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);
@@ -33,10 +33,10 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
     }
 
     /// <inheritdoc/>
-    public override Type ValueType => typeof(TValue);
+    internal override Type ValueType => typeof(TValue);
 
     /// <inheritdoc/>
-    public override bool CanWrite => _set is not null;
+    internal override bool CanWrite => _set is not null;
 
     /// <inheritdoc/>
     internal override Expression Access(Expression instance)
@@ -62,13 +62,7 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
         }
 
         var key = Expression.Lambda<Func<TRoot, TValue>>(Access(path.Body), path.Parameters);
-        return (descending, then) switch
-        {
-            (false, false) => query.OrderBy(key),
-            (true, false) => query.OrderByDescending(key),
-            (false, true) => query.ThenBy(key),
-            (true, true) => query.ThenByDescending(key),
-        };
+        return query.Sort(key, descending, then);
     }
 
     /// <inheritdoc/>
@@ -93,6 +87,6 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
     private TValue Convert(object? value)
         => ValueConverter.TryConvert(value, out TValue result)
             ? result
-            : throw new ODataTranslationException(
+            : throw ODataRequestException.BadRequest(
                 $"The value '{Excerpt.Of(value)}' is not valid for property '{Name}' of type {TypeNames.Of(typeof(TValue))}.");
 }

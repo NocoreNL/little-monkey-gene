@@ -8,6 +8,21 @@ namespace LittleMonkeyGene.Generators;
 internal static class SourceText
 {
     /// <summary>
+    /// The global-qualified namespace of the core library.
+    /// </summary>
+    internal const string Core = "global::LittleMonkeyGene";
+
+    /// <summary>
+    /// The global-qualified name of <c>IServiceCollection</c>.
+    /// </summary>
+    internal const string Services = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
+
+    /// <summary>
+    /// The global-qualified name of the class that holds <c>TryAdd</c> for a service collection.
+    /// </summary>
+    internal const string TryAdd = "global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions";
+
+    /// <summary>
     /// Writes a type for an XML doc comment: a cref for a plain named type, escaped text for a generic, array,
     /// pointer or tuple type, which a cref cannot always express.
     /// </summary>

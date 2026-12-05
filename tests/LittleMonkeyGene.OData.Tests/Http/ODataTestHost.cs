@@ -5,6 +5,7 @@ using LittleMonkeyGene.OData.Tests.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -103,9 +104,16 @@ public sealed class ODataTestHost : IAsyncDisposable
     /// </summary>
     public ClaimsPrincipal? LastUser { get; private set; }
 
-    public static async Task<ODataTestHost> StartAsync(
+    public async ValueTask DisposeAsync()
+    {
+        Client.Dispose();
+        await _app.DisposeAsync();
+        await _connection.DisposeAsync();
+    }
+
+    internal static async Task<ODataTestHost> StartAsync(
         Action<ApiModelBuilder>? model = null,
-        Action<ODataCallerValues<ShopContext>>? values = null,
+        Action<HttpContext, CallerValues<ShopContext>>? values = null,
         Action<ODataOptions>? configure = null,
         bool requireAuthorization = false,
         Action<EntityBuilder<Category>>? categories = null,
@@ -178,13 +186,6 @@ public sealed class ODataTestHost : IAsyncDisposable
 
         host.Client = app.GetTestClient();
         return host;
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        Client.Dispose();
-        await _app.DisposeAsync();
-        await _connection.DisposeAsync();
     }
 
     private sealed class NoUserHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
