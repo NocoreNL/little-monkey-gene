@@ -156,6 +156,40 @@ public sealed class UpdatePipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Wrapper_that_skips_next_saves_what_it_staged_and_leaves_the_row_unchanged()
+    {
+        var result = await Update(p => p.AroundUpdate<CategoryAddingSkipAroundUpdate>(), Hammer, c => c.Set(p => p.Price, 11));
+
+        result.Problem.Should().BeNull();
+        StoredPrice(Hammer).Should().Be(10);
+        using var context = _db.NewContext(logged: false);
+        context.Categories.Select(c => c.Name).Order().ToList().Should().Equal(["Added", "Tools"]);
+    }
+
+    [Fact]
+    public async Task Wrapper_that_skips_next_restores_an_owned_value_a_before_step_replaced()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Account>("Accounts", a => a.BeforeUpdate<MoveAccount>().AroundUpdate<SkipAccount>())
+            .Build();
+        await using var provider = new ServiceCollection().AddScoped<MoveAccount>().AddScoped<SkipAccount>().BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await using var context = _ledger.NewContext();
+        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
+
+        var result = await model.FindEntity(typeof(Account))!.UpdateAsync(
+            1, new Changes<Account>().Set(a => a.Name, "Renamed").List, null, operation, null, Ct);
+
+        result.Problem.Should().BeNull();
+        context.ChangeTracker.Entries().Should().OnlyContain(e => e.State == EntityState.Unchanged);
+        result.Item.Should().BeOfType<Account>().Which.Address.City.Should().Be("Amsterdam");
+        await using var check = _ledger.NewContext();
+        var stored = await check.Accounts.AsNoTracking().SingleAsync(a => a.Id == 1, Ct);
+        stored.Name.Should().Be("First");
+        stored.Address.City.Should().Be("Amsterdam");
+    }
+
+    [Fact]
     public async Task Empty_change_list_runs_hooks_and_saves_nothing()
     {
         var result = await Update(p => p.BeforeUpdate<UpdBefore>().AfterUpdate<UpdAfter>(), Hammer, _ => { });
@@ -440,5 +474,22 @@ public sealed class UpdatePipelineTests : IDisposable
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// Moves the account by giving it a new address value.
+    /// </summary>
+    private sealed class MoveAccount : IBeforeUpdate<Account>
+    {
+        public ValueTask<HookResult> BeforeUpdate(Account item, WriteContext<Account> context)
+        {
+            item.Address = new Address { City = "Leiden" };
+            return HookResult.Continue;
+        }
+    }
+
+    private sealed class SkipAccount : IAroundUpdate<Account>
+    {
+        public ValueTask<HookResult> AroundUpdate(Account item, WriteContext<Account> context, WriteStep next) => HookResult.Continue;
     }
 }

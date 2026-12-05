@@ -71,3 +71,13 @@ public sealed class DenyDelete : IAuthorize<Product>
             ? HookResult.Reject(ProblemKind.Forbidden, "No deletes")
             : HookResult.Continue;
 }
+
+public sealed class OriginalRecordingBeforeDelete(Recorder recorder) : IBeforeDelete<Product>
+{
+    public ValueTask<HookResult> BeforeDelete(Product item, WriteContext<Product> context)
+    {
+        recorder.Events.Add($"original:{context.OriginalValues?["Name"]}");
+        recorder.Events.Add($"changed:{context.ChangedProperties.Count}");
+        return HookResult.Continue;
+    }
+}

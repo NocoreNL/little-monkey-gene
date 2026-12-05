@@ -110,6 +110,15 @@ public sealed class SkipAroundUpdate : IAroundUpdate<Product>
         => HookResult.Continue;
 }
 
+public sealed class CategoryAddingSkipAroundUpdate : IAroundUpdate<Product>
+{
+    public ValueTask<HookResult> AroundUpdate(Product item, WriteContext<Product> context, WriteStep next)
+    {
+        context.Set<Category>().Add(new Category { Name = "Added" });
+        return HookResult.Continue;
+    }
+}
+
 public sealed class FailOnceBeforeUpdate(Recorder recorder) : IBeforeUpdate<Product>
 {
     public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context)

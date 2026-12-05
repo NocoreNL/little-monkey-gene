@@ -46,6 +46,14 @@ public sealed class DeletePipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Before_sees_the_loaded_values_and_no_changes()
+    {
+        await Delete(p => p.BeforeDelete<OriginalRecordingBeforeDelete>(), Hammer);
+
+        _recorder.Events.Should().Equal(["original:Hammer", "changed:0"]);
+    }
+
+    [Fact]
     public async Task Before_rejection_keeps_the_row()
     {
         var result = await Delete(p => p.BeforeDelete<RejectBeforeDelete>().AfterDelete<DelAfter>(), Hammer);
@@ -69,9 +77,12 @@ public sealed class DeletePipelineTests : IDisposable
     [Fact]
     public async Task Soft_delete_wrapper_keeps_the_row_and_saves_the_flag()
     {
-        var result = await Delete(p => p.AroundDelete<SoftDeleteAround>(), Hammer);
+        var result = await Delete(
+            p => p.AroundDelete<SoftDeleteAround>().AfterDelete<DelAfter>().AfterDeleteCommitted<DelCommitted>(),
+            Hammer);
 
         result.Problem.Should().BeNull();
+        _recorder.Events.Should().Equal(["after", "committed"]);
         result.Item.Should().BeOfType<Product>().Which.Discontinued.Should().BeTrue();
         using var context = _db.NewContext(logged: false);
         context.Products.Single(p => p.Id == Hammer).Discontinued.Should().BeTrue();
@@ -107,7 +118,10 @@ public sealed class DeletePipelineTests : IDisposable
 
         var result = await model.FindEntity(typeof(Branch))!.DeleteAsync(1, null, operation, null, Ct);
 
-        result.Problem!.Kind.Should().Be(ProblemKind.Conflict);
+        result.Problem.Should().Be(new Problem(
+            ProblemKind.Conflict,
+            "The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one."));
+        context.ChangeTracker.HasChanges().Should().BeFalse();
         await using var check = _ledger.NewContext();
         (await check.Branches.AnyAsync(b => b.Id == 1, Ct)).Should().BeTrue();
     }

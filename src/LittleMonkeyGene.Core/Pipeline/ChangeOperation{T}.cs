@@ -18,6 +18,10 @@ namespace LittleMonkeyGene;
 internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : WriteOperation<T>
     where T : class
 {
+    // The owned references of the target as this attempt loaded them, outermost first, so that a wrapper that does not
+    // call next can have them back even when a hook replaced one.
+    private List<(EntityEntry Owner, string Navigation, object Value)> _loadedOwned = [];
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ChangeOperation{T}"/> class.
     /// </summary>
@@ -124,6 +128,8 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
     internal override void Apply(T target, WriteContext<T> context)
     {
         var entry = context.DbContext.Entry(target);
+        _loadedOwned = [];
+        CollectOwned(entry, _loadedOwned);
         foreach (var change in Changes)
         {
             PropertyOf(entry, change.Path, CreatesOwnedValues)!.CurrentValue = change.Value;
@@ -160,9 +166,32 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
     /// <inheritdoc/>
     /// <remarks>
     /// The target and its owned values get back the values they were loaded with, and owned values created for the
-    /// write are removed, so saving leaves them as they are.
+    /// write, or set by a hook in place of a loaded one, are removed, so saving leaves them as they are.
     /// </remarks>
-    internal override void Unstaged(T target, DbContext db) => Restore(db.Entry(target));
+    internal override void Unstaged(T target, DbContext db)
+    {
+        // A replaced owned value is seen once changes are detected: the new one added, the loaded one deleted.
+        db.ChangeTracker.DetectChanges();
+        Restore(db.Entry(target));
+        foreach (var (owner, navigation, value) in _loadedOwned)
+        {
+            var reference = owner.Reference(navigation);
+            if (ReferenceEquals(reference.CurrentValue, value))
+            {
+                continue;
+            }
+
+            if (reference.TargetEntry is { } replacement)
+            {
+                replacement.State = EntityState.Detached;
+            }
+
+            reference.CurrentValue = value;
+            var loaded = db.Entry(value);
+            loaded.CurrentValues.SetValues(loaded.OriginalValues);
+            loaded.State = EntityState.Unchanged;
+        }
+    }
 
     /// <inheritdoc/>
     internal override ValueTask<HookResult> AfterAsync(T target, WriteContext<T> context, IServiceProvider services)
@@ -333,6 +362,23 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
                 {
                     Restore(element);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records the owned references of an entry, at any depth, with the values they hold.
+    /// </summary>
+    /// <param name="entry">The entry of the entity or owned value.</param>
+    /// <param name="into">Where the references are recorded, outermost first.</param>
+    private static void CollectOwned(EntityEntry entry, List<(EntityEntry Owner, string Navigation, object Value)> into)
+    {
+        foreach (var navigation in entry.Navigations)
+        {
+            if (navigation is ReferenceEntry { Metadata: INavigation { ForeignKey.IsOwnership: true, IsOnDependent: false }, TargetEntry: { } owned } reference)
+            {
+                into.Add((entry, reference.Metadata.Name, owned.Entity));
+                CollectOwned(owned, into);
             }
         }
     }

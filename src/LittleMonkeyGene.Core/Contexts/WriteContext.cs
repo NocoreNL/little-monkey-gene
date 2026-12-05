@@ -18,12 +18,13 @@ public sealed class WriteContext<T> : HookContext
     public required Operation Operation { get; init; }
 
     /// <summary>
-    /// Gets the values the entity had when it was loaded, or <see langword="null"/> on an insert.
+    /// Gets the values the entity had when it was loaded, on an update, replace or delete; <see langword="null"/> on an
+    /// insert.
     /// </summary>
     public PropertyValues? OriginalValues { get => _originalValues; init => _originalValues = value; }
 
     /// <summary>
-    /// Gets the names of the properties the write changes; members of owned types are named like <c>Address.City</c>. Empty when nothing is known to change.
+    /// Gets the names of the properties the write changes; members of owned types are named like <c>Address.City</c>. Empty when nothing is known to change, as on an insert or a delete.
     /// </summary>
     public IReadOnlySet<string> ChangedProperties { get => _changedProperties; init => _changedProperties = value; }
 

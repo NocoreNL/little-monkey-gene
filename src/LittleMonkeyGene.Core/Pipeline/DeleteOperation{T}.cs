@@ -37,6 +37,14 @@ internal sealed class DeleteOperation<[DynamicallyAccessedMembers(Trimming.Entit
         => TargetLocator<T>.LocateAsync(Binding, _key, _expected, [], Operation.Delete, scope, Binding.Model, ct);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Nothing is changed; the hooks see the values the entity was loaded with in this attempt, and no changed
+    /// properties.
+    /// </remarks>
+    internal override void Apply(T target, WriteContext<T> context)
+        => context.SetChanges(context.DbContext.Entry(target).OriginalValues.Clone(), new HashSet<string>(StringComparer.Ordinal));
+
+    /// <inheritdoc/>
     internal override ValueTask<HookResult> BeforeAsync(T target, WriteContext<T> context, IServiceProvider services)
         => RunAsync(Binding.BeforeDelete, services, hook => hook.BeforeDelete(target, context));
 
