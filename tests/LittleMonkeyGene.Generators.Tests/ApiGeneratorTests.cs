@@ -179,7 +179,8 @@ public partial class ApiGeneratorTests
         run.Problems.Should().BeEmpty();
         run.Single.Should().Contain("Collection<global::Shop.Category, global::Shop.Product>(\"More\"");
         run.Single.Should().Contain("Collection<global::Shop.Category, global::Shop.Product>(\"Fixed\"");
-        run.Single.Should().NotContain("\"Tags\"");
+        run.Single.Should().NotContain("(\"Tags\", static parent", "an array of a non-entity type is not a navigation");
+        TableEntityBlock(run.Single, "Categories").Should().Contain("PropertyEntry<global::Shop.Category, string[]>(\"Tags\"");
     }
 
     [Fact]
@@ -432,7 +433,8 @@ public partial class ApiGeneratorTests
     {
         var run = Run(Model, "namespace Shop { " + Tenant + Caller("A", "Tenant") + Caller("B", "Tenant") + " }");
         run.Problems.Should().BeEmpty();
-        run.Single.Split("global::Shop.Tenant value)").Should().HaveCount(2);
+        run.Single.Split("caller, global::Shop.Tenant value)").Should().HaveCount(2);
+        run.Single.Split("values, global::Shop.Tenant value)").Should().HaveCount(2);
     }
 
     [Fact]
@@ -557,6 +559,82 @@ public partial class ApiGeneratorTests
             "namespace Shop { " + Tenant + " " + Caller("TenantContext", "Tenant") + " " + Caller("ListContext", "IReadOnlyList<int>") + " }");
         run.Single.Should().Contain("<c>global::System.Collections.Generic.IReadOnlyList&lt;int&gt;</c>");
         run.Problems.Where(p => p.Contains("CS1570") || p.Contains("CS1574") || p.Contains("CS1584")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Emits_the_entity_table()
+    {
+        var run = Run(Model);
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("global::LittleMonkeyGene.EntityTable<global::Shop.ShopContext>(");
+        run.Single.Split("new global::LittleMonkeyGene.EntitySetEntry<").Should().HaveCount(3, "there is one entry per set");
+        var products = TableEntityBlock(run.Single, "Products");
+        products.Should().Contain("new global::LittleMonkeyGene.PropertyEntry<global::Shop.Product, double>(\"Price\", static e => e.Price, static e => e.Price, static (e, v) => e.Price = v)");
+        products.Should().Contain("new global::LittleMonkeyGene.ReferenceEntry<global::Shop.Product, global::Shop.Category>(\"Category\", static e => e.Category, static e => e.Category)");
+        products.Should().Contain("static () => new global::Shop.Product(),");
+        TableEntityBlock(run.Single, "Categories").Should().Contain("new global::LittleMonkeyGene.CollectionEntry<global::Shop.Category, global::Shop.Product>(\"Products\", static e => e.Products, static e => e.Products)");
+    }
+
+    [Fact]
+    public void An_entity_without_a_parameterless_constructor_gets_no_factories()
+    {
+        var run = Run(Model.Replace("public class Category\n    {", "public class Category\n    {\n        public Category(int id) => Id = id;", StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        var block = TableEntityBlock(run.Single, "Categories");
+        block.Split("null, // Not creatable: the type has no accessible parameterless constructor.").Should().HaveCount(3, "neither the template nor the factory is written");
+        TableEntityBlock(run.Single, "Products").Should().NotContain("Not creatable");
+    }
+
+    [Fact]
+    public void Emits_caller_value_overloads_on_CallerValues()
+    {
+        var run = Run(Model, "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " internal sealed record Secret(int Id); " + Caller("SecretContext", "Secret", "internal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain(
+            "public static global::LittleMonkeyGene.CallerValues<global::Shop.ShopContext> Add(this global::LittleMonkeyGene.CallerValues<global::Shop.ShopContext> values, global::Shop.Tenant value)\n"
+            + "            => values.With<global::Shop.Tenant>(value);");
+        run.Single.Should().Contain("internal static global::LittleMonkeyGene.CallerValues<global::Shop.ShopContext> Add(this global::LittleMonkeyGene.CallerValues<global::Shop.ShopContext> values, global::Shop.Secret value)");
+    }
+
+    [Fact]
+    public void No_caller_value_overload_for_claims_principal()
+    {
+        var run = Run(Model, "namespace Shop { " + Caller("PrincipalContext", "System.Security.Claims.ClaimsPrincipal") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(" Add(this");
+    }
+
+    [Fact]
+    public void The_generated_code_compiles_without_warnings()
+    {
+        var run = RunDiagnosingDocumentation(
+            Model
+                .Replace("public class Category\n    {", "public class Category\n    {\n        public required string Code { get; init; }\n        public string Shout => Name.ToUpperInvariant();\n        public int @event { get; set; }", StringComparison.Ordinal)
+                .Replace("public Category Category { get; set; } = null!;", "public Category? Category { get; set; } public string? Note { get; set; } public List<Product>? Related { get; set; } public ICollection<Product?> Holes { get; set; } = new List<Product?>();", StringComparison.Ordinal),
+            "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + Caller("ListContext", "IReadOnlyList<int>") + " }");
+        run.Problems.Should().BeEmpty();
+        var categories = TableEntityBlock(run.Single, "Categories");
+        categories.Should().Contain("null, // Not creatable: the type has required members.");
+        categories.Should().Contain("(\"Code\", static e => e.Code, static e => e.Code, null)");
+        categories.Should().Contain("(\"Shout\", static e => e.Shout, static e => e.Shout, null)");
+        categories.Should().Contain("(\"event\", static e => e.@event, static e => e.@event, static (e, v) => e.@event = v)");
+        TableEntityBlock(run.Single, "Products").Should().Contain("PropertyEntry<global::Shop.Product, string?>(\"Note\"");
+    }
+
+    [Fact]
+    public void Registering_the_API_twice_keeps_one_table()
+    {
+        var run = Run(Model);
+        run.Problems.Should().BeEmpty();
+        var assembly = Load(run);
+        var context = assembly.GetType("Shop.ShopContext", throwOnError: true)!;
+        var add = assembly.GetType("Shop.ShopContextApi", throwOnError: true)!.GetMethod("AddShopContextApi")!;
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+
+        add.Invoke(null, [services]);
+        add.Invoke(null, [services]);
+
+        services.Should().ContainSingle(d => d.ServiceType == typeof(EntityTable<>).MakeGenericType(context));
     }
 
     private static string NestedInInternalClass(string model)

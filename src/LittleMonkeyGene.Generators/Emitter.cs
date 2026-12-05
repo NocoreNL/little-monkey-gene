@@ -1,4 +1,5 @@
 using System.Text;
+using LittleMonkeyGene.Generators.Tables;
 
 namespace LittleMonkeyGene.Generators;
 
@@ -12,7 +13,7 @@ internal static class Emitter
     private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
     private const string Core = "global::LittleMonkeyGene";
 
-    internal static string Emit(ContextModel context, EquatableArray<HookModel> hooks, EquatableArray<CallerContextModel> callerContexts)
+    internal static string Emit(ContextModel context, EntityTableModel table, EquatableArray<HookModel> hooks, EquatableArray<CallerContextModel> callerContexts)
     {
         var registrations = new SortedSet<string>(StringComparer.Ordinal);
         var entities = new StringBuilder();
@@ -104,9 +105,9 @@ internal static class Emitter
                 {{access}} static partial class {{SourceText.ApiClassName(context.Name)}}
                 {
                     /// <summary>
-                    /// Registers the hook classes of this project, the hook table and the in-process API. The OData and GraphQL
-                    /// adapters check the hook table against the real model when the host starts; a host that uses only the
-                    /// in-process API calls <c>Validate{{context.Name}}Api</c> at startup itself.
+                    /// Registers the hook classes of this project, the hook table, the entity table and the in-process API. The
+                    /// OData and GraphQL adapters check the hook table against the real model when the host starts; a host that
+                    /// uses only the in-process API calls <c>Validate{{context.Name}}Api</c> at startup itself.
                     /// </summary>
                     /// <param name="services">The service collection to add to.</param>
                     /// <returns>The same service collection.</returns>
@@ -118,6 +119,8 @@ internal static class Emitter
         {
             source.Append("            ").Append(TryAdd).Append(".TryAddScoped<").Append(hook).Append(">(services);\n");
         }
+
+        TableEmitter.AppendRegistration(source, table);
 
         source.Append($$"""
                         {{Core}}.ApiModelServiceCollectionExtensions.AddApiModel<{{context.Type}}>(services, static () => BuildModel());
@@ -155,6 +158,19 @@ internal static class Emitter
                 .Append("        ").Append(overload.Value ? "public" : "internal").Append(" static ").Append(Core).Append(".ApiCaller<").Append(context.Type)
                 .Append("> For(this ").Append(Core).Append(".ApiCaller<").Append(context.Type).Append("> caller, ").Append(overload.Key)
                 .Append(" value)\n            => caller.With(value);\n");
+        }
+
+        // The adapters hand the host's values callback a CallerValues; the same value types get an Add on it.
+        var callerValues = Core + ".CallerValues<" + context.Type + ">";
+        foreach (var overload in overloads)
+        {
+            source.Append("\n        /// <summary>Passes a ").Append(SourceText.TypeReference(overload.Key)).Append(" to the caller context classes of this request.</summary>\n")
+                .Append("        /// <param name=\"values\">The values of the request.</param>\n")
+                .Append("        /// <param name=\"value\">The value.</param>\n")
+                .Append("        /// <returns>The same values, for chaining.</returns>\n")
+                .Append("        ").Append(overload.Value ? "public" : "internal").Append(" static ").Append(callerValues).Append(" Add(this ")
+                .Append(callerValues).Append(" values, ").Append(overload.Key).Append(" value)\n")
+                .Append("            => values.With<").Append(overload.Key).Append(">(value);\n");
         }
 
         source.Append("    }\n");

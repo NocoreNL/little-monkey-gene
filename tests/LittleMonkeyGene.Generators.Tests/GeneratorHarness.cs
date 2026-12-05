@@ -233,16 +233,45 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
-    /// Returns the statement that registers one entity set, so that a test can assert what is inside it.
+    /// Returns the statement that registers one entity set in the hook table, so that a test can assert what is inside
+    /// it. The marker names the hook table's lambda, because the entity table names the same sets.
     /// </summary>
     internal static string EntityBlock(string generated, string setName)
     {
-        var marker = $">(\"{setName}\",";
+        var marker = $">(\"{setName}\", static entity =>";
         var start = generated.IndexOf(marker, StringComparison.Ordinal);
         (start >= 0).Should().BeTrue($"No entity set '{setName}' in:\n{generated}");
         start = generated.LastIndexOf("builder.Entity<", start, StringComparison.Ordinal);
         var end = generated.IndexOf(");\n", start, StringComparison.Ordinal);
         return generated[start..end];
+    }
+
+    /// <summary>
+    /// Returns the entry of one entity set in the generated entity table, so that a test can assert what is inside it.
+    /// </summary>
+    internal static string TableEntityBlock(string generated, string setName)
+    {
+        var table = generated.IndexOf("EntityTable<", StringComparison.Ordinal);
+        (table >= 0).Should().BeTrue($"No entity table in:\n{generated}");
+        var marker = $">(\n                    \"{setName}\",\n";
+        var start = generated.IndexOf(marker, table, StringComparison.Ordinal);
+        (start >= 0).Should().BeTrue($"No entity set '{setName}' in the table of:\n{generated}");
+        start = generated.LastIndexOf("new global::LittleMonkeyGene.EntitySetEntry<", start, StringComparison.Ordinal);
+        var end = generated.IndexOf("]),\n", start, StringComparison.Ordinal);
+        return generated[start..end];
+    }
+
+    /// <summary>
+    /// Compiles the output of a run and loads it into a collectible load context of its own, so that a test can run
+    /// the generated code. The library's own assemblies resolve to those the test already loaded.
+    /// </summary>
+    internal static System.Reflection.Assembly Load(GeneratorRun run)
+    {
+        using var stream = new MemoryStream();
+        var emitted = run.Output.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+        emitted.Success.Should().BeTrue(string.Join("\n", emitted.Diagnostics));
+        stream.Position = 0;
+        return new System.Runtime.Loader.AssemblyLoadContext("Generated", isCollectible: true).LoadFromStream(stream);
     }
 
     private static GeneratorRun RunOData(bool withPackage, CSharpParseOptions? parseOptions, string[] sources)
