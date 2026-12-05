@@ -12,3 +12,4 @@ The library has no release yet; see `docs/release-process.md` for how one is cut
 
 - Every exposed OData entity set now accepts `PATCH`, `PUT` and `DELETE`, and every GraphQL entity type gets `delete{T}` (and `update{T}` where it has a property an update can change). Limit them with `Operation.Update` and `Operation.Delete` authorizers.
 - OData ignores, rather than refuses, the values a body gives for computed and read-only properties, and for the key in a `PATCH` or `PUT`, as OData 4.01 §11.4.2 and §11.4.3 require; a generated key in a `POST` body is ignored too.
+- Consequences of that rule: a property with a database default (`HasDefaultValue`, `HasDefaultValueSql`) counts as generated, so a value a `POST` body gives for it is dropped without an error; and a concurrency token can no longer be set through OData or GraphQL on insert, so a client-managed token needs a default or an insert hook that sets it (the sample's `SupplierVersionStamp` shows one).
