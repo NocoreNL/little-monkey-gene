@@ -280,17 +280,32 @@ public abstract class SmokeScenarios
         read.StatusCode.Should().Be(HttpStatusCode.OK);
         var etag = read.Headers.ETag!.ToString();
 
-        using var patched = await PatchAsync(url, """{"Name":"Renamed Supplies"}""", etag);
+        // The body of the read goes back as it is, with its key, its read-only Archived and its control annotations,
+        // which OData 4.01 has the service ignore; If-Match is the check.
+        var body = System.Text.Json.Nodes.JsonNode.Parse(await read.Content.ReadAsStringAsync(Ct))!.AsObject();
+        body["Name"] = "Renamed Supplies";
+        body["Archived"] = true;
+        using var patched = await PatchAsync(url, body.ToJsonString(), etag);
         using var stale = await PatchAsync(url, """{"Name":"Stale Supplies"}""", etag);
         patched.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var newEtag = patched.Headers.ETag!.ToString();
         newEtag.Should().NotBe(etag);
         stale.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
 
+        // Archived was ignored: the filter that hides archived suppliers still shows this one.
+        using var renamed = await GetAsync(url);
+        renamed.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await JsonDocument.ParseAsync(await renamed.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct))
+        {
+            json.RootElement.GetProperty("Name").GetString().Should().Be("Renamed Supplies");
+            json.RootElement.GetProperty("Archived").GetBoolean().Should().BeFalse();
+        }
+
         using var deleted = await DeleteAsync(url, newEtag);
         using var gone = await GetAsync(url);
         deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
         gone.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await gone.Content.ReadAsStringAsync(Ct)).Should().Contain($"There is no Suppliers with key {code}.");
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
