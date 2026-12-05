@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.OData.Edm;
+using Microsoft.OData.Edm.Csdl;
 
 namespace LittleMonkeyGene;
 
@@ -95,7 +96,9 @@ internal sealed class EdmModelFactory
             }
 
             edmType.AddKeys(entity.Keys.Select(k => structural[k.Property.Name]));
-            edm[entity] = (edmType, container.AddEntitySet(entity.Set.Name, edmType));
+            var edmSet = container.AddEntitySet(entity.Set.Name, edmType);
+            AnnotateConcurrency(edmSet, entity, structural);
+            edm[entity] = (edmType, edmSet);
         }
 
         foreach (var entity in exposed.Entities)
@@ -115,6 +118,28 @@ internal sealed class EdmModelFactory
         }
 
         return new ODataSchema(_edm, exposed, exposed.Warnings);
+    }
+
+    /// <summary>
+    /// Marks a set whose entity type has concurrency tokens with <c>Core.OptimisticConcurrency</c>, which tells clients
+    /// that its entities carry ETags. It names the token properties when every one of them is exposed; otherwise the
+    /// collection is empty, which the Core vocabulary reads as an ETag computed in a way the service does not describe.
+    /// </summary>
+    private void AnnotateConcurrency(
+        EdmEntitySet edmSet,
+        ExposedEntity<IPropertyDescriptor, INavigationDescriptor> entity,
+        Dictionary<string, EdmStructuralProperty> structural)
+    {
+        var tokens = ConcurrencyTokens.Of(entity.EntityType);
+        if (tokens.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<IEdmStructuralProperty> properties = tokens.All(t => structural.ContainsKey(t.Name))
+            ? [.. tokens.Select(t => structural[t.Name])]
+            : [];
+        _edm.SetOptimisticConcurrencyAnnotation(edmSet, properties, EdmVocabularyAnnotationSerializationLocation.Inline);
     }
 
     private string ReserveName(Type clrType)

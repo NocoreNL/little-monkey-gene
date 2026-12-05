@@ -1,7 +1,10 @@
+using System.Xml;
+using System.Xml.Linq;
 using LittleMonkeyGene.OData.Tests.Models;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData.Edm;
+using Microsoft.OData.Edm.Csdl;
 using Microsoft.OData.Edm.Validation;
 
 namespace LittleMonkeyGene.OData.Tests;
@@ -253,6 +256,43 @@ public sealed class EdmModelFactoryTests
         var act = () => Build(ModelOf.Build<BoxContext>(), BoxOData.Sets);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*Box*generic*");
+    }
+
+    [Fact]
+    public void Concurrency_annotation_lists_exposed_tokens()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        IEnumerable<XElement>? Concurrency(string set)
+            => csdl.Descendants(edm + "EntitySet").Single(e => (string?)e.Attribute("Name") == set)
+                .Elements(edm + "Annotation")
+                .SingleOrDefault(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.OptimisticConcurrency")
+                ?.Element(edm + "Collection")!.Elements();
+
+        Concurrency("Accounts").Should().NotBeNull();
+        Concurrency("Accounts")!.Select(p => (p.Name.LocalName, p.Value)).Should().Equal(("PropertyPath", "Version"));
+        Concurrency("Postings").Should().NotBeNull().And.BeEmpty("its token is a shadow property OData cannot name");
+        Concurrency("Memos").Should().BeNull();
+        var accounts = schema.FindSet(typeof(Account))!;
+        schema.HasConcurrency(accounts).Should().BeTrue();
+        schema.IsConcurrencyToken(accounts, "Version").Should().BeTrue();
+        schema.IsConcurrencyToken(accounts, "Name").Should().BeFalse();
+        schema.HasConcurrency(schema.FindSet(typeof(Memo))!).Should().BeFalse();
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    private static XDocument Csdl(IEdmModel model)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = XmlWriter.Create(stream))
+        {
+            CsdlWriter.TryWriteCsdl(model, writer, out var errors).Should().BeTrue(string.Join("; ", errors));
+        }
+
+        stream.Position = 0;
+        return XDocument.Load(stream);
     }
 
     private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)

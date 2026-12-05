@@ -10,7 +10,7 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Inserts an entity, read from an OData JSON body, through the request's caller, so that the insert hooks, the
 /// item-only rule and the core's transaction apply. The new entity is then read back by key through the API, so that
-/// the response holds only what the caller may see.
+/// the response holds only what the caller may see, with its ETag when the set has concurrency tokens.
 /// </summary>
 internal static class InsertHandler
 {
@@ -98,11 +98,13 @@ internal static class InsertHandler
         // The insert has committed, so a read that fails or finds nothing is answered as an entity the caller
         // cannot see: 201 with its location and no body. A read that throws is logged rather than answered with 500,
         // which would make a client retry an insert that took place.
-        ApiResult<T?> reread;
+        ApiResult<Versioned<T>?> reread;
         try
         {
-            reread = await request.Caller.Query<T>().Where(ReadHandler.ByKey(request.Schema, set, key))
-                .FirstOrDefaultAsync(http.RequestAborted).ConfigureAwait(false);
+            reread = await ODataRows.FirstOrDefaultAsync(
+                request.Caller.Query<T>().Where(ReadHandler.ByKey(request.Schema, set, key)),
+                request.Schema.HasConcurrency(set),
+                http.RequestAborted).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

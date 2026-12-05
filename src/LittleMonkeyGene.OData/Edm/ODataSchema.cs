@@ -148,6 +148,27 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
+    /// Decides whether a set's entities carry a concurrency token: the EF Core model marks at least one property of the
+    /// entity type, exposed or not, shadow properties included, as a concurrency token.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <returns>Whether the set has a concurrency token; <see langword="false"/> if the set is not in this schema.</returns>
+    internal bool HasConcurrency(ODataEntitySet set)
+        => Entity(set) is { } entity && ConcurrencyTokens.Of(entity.EntityType).Count > 0;
+
+    /// <summary>
+    /// Decides whether a property of a set is one of its concurrency tokens in the EF Core model.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <returns>Whether the property is a concurrency token; <see langword="false"/> if the set is not in this schema.</returns>
+    internal bool IsConcurrencyToken(ODataEntitySet set, string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return Entity(set)?.EntityType.FindProperty(property) is { IsConcurrencyToken: true };
+    }
+
+    /// <summary>
     /// Finds the exposed entity of a set, which only the set this schema was built with has; another set of the same
     /// entity type has none.
     /// </summary>
