@@ -495,6 +495,34 @@ public sealed class SchemaModelTests
         GraphQLNames.OperationFilter("Int").Should().Be("IntOperationFilterInput");
     }
 
+    [Fact]
+    public void HasConcurrency_follows_the_tokens()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerGraphQL.Sets);
+
+        schema.Find(typeof(Account))!.HasConcurrency.Should().BeTrue();
+        schema.Find(typeof(Account))!.ConcurrencyTokenNames.Should().BeEquivalentTo(["Version"]);
+        schema.Find(typeof(Posting))!.HasConcurrency.Should().BeTrue();
+        schema.Find(typeof(Posting))!.ConcurrencyTokenNames.Should().BeEquivalentTo(["Stamp"], "a shadow token counts");
+        schema.Find(typeof(Memo))!.HasConcurrency.Should().BeFalse();
+        schema.Find(typeof(Memo))!.ConcurrencyTokenNames.Should().BeEmpty();
+        schema.Find(typeof(LineItem))!.HasConcurrency.Should().BeFalse();
+        schema.Find(typeof(LineItem))!.Keys.Select(k => k.Name).Should().Equal("OrderNo", "LineNo");
+    }
+
+    [Theory]
+    [InlineData(false, "Ticket")]
+    [InlineData(true, "Lane")]
+    public void Field_named_concurrencyToken_fails_at_startup(bool navigation, string type)
+    {
+        var sets = navigation ? ClashGraphQL.NavigationSets : ClashGraphQL.PropertySets;
+
+        var act = () => Build(ModelOf.Build<ClashContext>(), sets);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage(
+            $"Entity type {type} has concurrency, and its member 'ConcurrencyToken' has the field name 'concurrencyToken' the token field takes; rename the member.");
+    }
+
     private static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets)
         => GraphQLSchemaModel.Build(model, sets, new GraphQLOptions(), NullLogger.Instance);
 

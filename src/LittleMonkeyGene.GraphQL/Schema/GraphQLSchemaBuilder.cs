@@ -95,6 +95,7 @@ internal sealed class GraphQLSchemaBuilder
         foreach (var (entity, exposedEntity) in entities)
         {
             entity.SetNavigations(BuildNavigations(entity, exposedEntity, byExposed));
+            CheckConcurrencyTokenField(entity);
         }
 
         WarnAboutUnfilterableMembers(entities.Select(e => e.Entity).ToList());
@@ -117,6 +118,24 @@ internal sealed class GraphQLSchemaBuilder
         {
             throw new InvalidOperationException(
                 $"The key property '{key.Name}' of entity type {entity.TypeName} has the field name '{key.FieldName}', which {entity.InsertPayloadTypeName} gives the new {entity.TypeName}; rename the property or the type.");
+        }
+    }
+
+    private static void CheckConcurrencyTokenField(Entity entity)
+    {
+        // The token field is added beside the members, so neither a scalar nor a navigation can take its name.
+        if (!entity.HasConcurrency)
+        {
+            return;
+        }
+
+        var member = entity.Scalars.Where(s => s.FieldName == GraphQLNames.ConcurrencyToken).Select(s => s.Name)
+            .Concat(entity.Navigations.Where(n => n.FieldName == GraphQLNames.ConcurrencyToken).Select(n => n.Name))
+            .FirstOrDefault();
+        if (member is not null)
+        {
+            throw new InvalidOperationException(
+                $"Entity type {entity.TypeName} has concurrency, and its member '{member}' has the field name '{GraphQLNames.ConcurrencyToken}' the token field takes; rename the member.");
         }
     }
 
@@ -158,7 +177,8 @@ internal sealed class GraphQLSchemaBuilder
         var keys = exposed.Keys.Select(k => scalars.Single(s => s.Name == k.Property.Name)).ToList();
 
         // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
-        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts);
+        var tokens = ConcurrencyTokens.Of(exposed.EntityType).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts, tokens);
     }
 
     private Scalar BuildScalar(ExposedProperty<IGraphQLProperty> exposed)

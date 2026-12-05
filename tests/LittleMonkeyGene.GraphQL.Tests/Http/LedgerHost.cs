@@ -1,0 +1,149 @@
+using LittleMonkeyGene.GraphQL.Tests.Models;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.GraphQL.Tests.Http;
+
+/// <summary>
+/// A minimal web application on <see cref="TestServer"/> that serves the seeded <see cref="LedgerContext"/> over
+/// GraphQL, with the hand-written descriptor table and a shared SQLite database in memory.
+/// </summary>
+public sealed class LedgerHost : IAsyncDisposable
+{
+    private readonly WebApplication _app;
+    private readonly SqliteConnection _connection;
+    private readonly List<string> _commands;
+    private readonly HttpClient _client;
+
+    private LedgerHost(WebApplication app, SqliteConnection connection, List<string> commands)
+    {
+        _app = app;
+        _connection = connection;
+        _commands = commands;
+        _client = app.GetTestClient();
+    }
+
+    /// <summary>
+    /// Gets the SQL commands the host ran after seeding, in order.
+    /// </summary>
+    public IReadOnlyList<string> Commands
+    {
+        get
+        {
+            lock (_commands)
+            {
+                return [.. _commands];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the host's services.
+    /// </summary>
+    public IServiceProvider Services => _app.Services;
+
+    /// <summary>
+    /// Starts a host on a new seeded database in memory.
+    /// </summary>
+    /// <param name="model">Changes the hook table, after the ledger's own hooks.</param>
+    /// <returns>The started host.</returns>
+    public static async Task<LedgerHost> StartAsync(Action<ApiModelBuilder>? model = null)
+    {
+        // A named in-memory database shared by connection string, kept alive by one open connection.
+        var connectionString = $"Data Source=ledger-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+        var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync();
+
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+
+        var apiModel = new ApiModelBuilder()
+            .Entity<Account>("Accounts", a => a.BeforeUpdate<AccountVersionStamp>().Filter<HiddenAccountFilter>())
+            .Entity<Posting>("Postings", p => p.BeforeUpdate<PostingStamp>())
+            .Entity<LineItem>("LineItems", _ => { })
+            .Entity<Memo>("Memos", _ => { })
+            .Collection<Account, Posting>("Postings", a => a.Postings)
+            .Reference<Posting, Account>("Account", p => p.Account);
+        model?.Invoke(apiModel);
+        builder.Services.AddSingleton(apiModel.Build());
+
+        var commands = new List<string>();
+        builder.Services.AddDbContext<LedgerContext>(o => o
+            .UseSqlite(connectionString)
+            .LogTo(
+                message =>
+                {
+                    lock (commands)
+                    {
+                        commands.Add(message);
+                    }
+                },
+                [RelationalEventId.CommandExecuted]));
+        builder.Services.AddScoped<AccountVersionStamp>();
+        builder.Services.AddScoped<PostingStamp>();
+        builder.Services.AddScoped<HiddenAccountFilter>();
+        builder.Services.AddInProcessApi<LedgerContext>();
+        builder.Services.AddGraphQLApi<LedgerContext>(() => LedgerGraphQL.Sets).DisableIntrospection(false);
+
+        var app = builder.Build();
+        app.MapGraphQLApi<LedgerContext>("graphql");
+        try
+        {
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<LedgerContext>();
+                await context.Database.EnsureCreatedAsync();
+                LedgerSeed.Add(context);
+                await context.SaveChangesAsync();
+            }
+
+            lock (commands)
+            {
+                commands.Clear();
+            }
+
+            await app.StartAsync();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            await connection.DisposeAsync();
+            throw;
+        }
+
+        return new LedgerHost(app, connection, commands);
+    }
+
+    /// <summary>
+    /// Posts a query to the endpoint, as an anonymous caller.
+    /// </summary>
+    /// <param name="query">The GraphQL document.</param>
+    /// <param name="variables">The variables, or <see langword="null"/> for none.</param>
+    /// <returns>The status, <c>data</c> and <c>errors</c>.</returns>
+    public Task<GraphQLResponse> QueryAsync(string query, object? variables = null)
+        => _client.QueryAsync(query, variables, TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Reads the database in a scope of its own, past the API, to see what a request left behind.
+    /// </summary>
+    /// <typeparam name="T">The type of what is read.</typeparam>
+    /// <param name="read">The read.</param>
+    /// <returns>What was read.</returns>
+    public async Task<T> InScopeAsync<T>(Func<LedgerContext, Task<T>> read)
+    {
+        await using var scope = _app.Services.CreateAsyncScope();
+        return await read(scope.ServiceProvider.GetRequiredService<LedgerContext>());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        await _app.DisposeAsync();
+        await _connection.DisposeAsync();
+    }
+}

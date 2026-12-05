@@ -406,3 +406,47 @@ internal static class BlogGraphQL
             [new GraphQLCollection<Topic, Article>("Articles", e => e.Articles, e => e.Articles)]),
     ];
 }
+
+/// <summary>
+/// The descriptors for <see cref="ClashContext"/>: one table exposes the property <c>Ticket.ConcurrencyToken</c>, the
+/// other leaves it out and exposes the navigation <c>Lane.ConcurrencyToken</c>.
+/// </summary>
+internal static class ClashGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> PropertySets { get; } =
+    [
+        new GraphQLEntitySet<Ticket>(
+            "Tickets",
+            () => new Ticket(),
+            () => new Ticket(),
+            [
+                new GraphQLProperty<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Ticket, string>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken, (e, v) => e.ConcurrencyToken = v),
+                new GraphQLProperty<Ticket, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+            ],
+            []),
+    ];
+
+    public static IReadOnlyList<GraphQLEntitySet> NavigationSets { get; } =
+    [
+        new GraphQLEntitySet<Ticket>(
+            "Tickets",
+            () => new Ticket(),
+            () => new Ticket(),
+            [
+                new GraphQLProperty<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Ticket, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+            ],
+            []),
+        new GraphQLEntitySet<Lane>(
+            "Lanes",
+            () => new Lane(),
+            () => new Lane(),
+            [
+                new GraphQLProperty<Lane, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Lane, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+                new GraphQLProperty<Lane, int?>("ConcurrencyTokenId", e => e.ConcurrencyTokenId, e => e.ConcurrencyTokenId, (e, v) => e.ConcurrencyTokenId = v),
+            ],
+            [new GraphQLReference<Lane, Ticket>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken)]),
+    ];
+}

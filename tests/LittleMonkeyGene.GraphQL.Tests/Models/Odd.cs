@@ -252,3 +252,43 @@ public class GizmoContext(DbContextOptions<GizmoContext> options) : DbContext(op
 
     public DbSet<CreateGizmoPayload> Payloads => Set<CreateGizmoPayload>();
 }
+
+/// <summary>
+/// Has concurrency and a property named like the token field.
+/// </summary>
+public class Ticket
+{
+    public int Id { get; set; }
+
+    public string ConcurrencyToken { get; set; } = string.Empty;
+
+    public int Revision { get; set; }
+}
+
+/// <summary>
+/// Has concurrency and a navigation named like the token field.
+/// </summary>
+public class Lane
+{
+    public int Id { get; set; }
+
+    public int Revision { get; set; }
+
+    public int? ConcurrencyTokenId { get; set; }
+
+    public Ticket? ConcurrencyToken { get; set; }
+}
+
+public class ClashContext(DbContextOptions<ClashContext> options) : DbContext(options)
+{
+    public DbSet<Ticket> Tickets => Set<Ticket>();
+
+    public DbSet<Lane> Lanes => Set<Lane>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Ticket>().Property(t => t.Revision).IsConcurrencyToken();
+        modelBuilder.Entity<Lane>().Property(l => l.Revision).IsConcurrencyToken();
+        modelBuilder.Entity<Lane>().HasOne(l => l.ConcurrencyToken).WithMany().HasForeignKey(l => l.ConcurrencyTokenId);
+    }
+}

@@ -84,7 +84,8 @@ internal sealed class GraphQLSchemaModel
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="InvalidOperationException">
     /// A descriptor does not match the EF model; a key property has no descriptor, no GraphQL scalar or no setter; or
-    /// two types or two root fields would have the same name.
+    /// two types or two root fields would have the same name; or a member of an entity type with concurrency has the
+    /// field name <c>concurrencyToken</c>.
     /// </exception>
     internal static GraphQLSchemaModel Build(
         IModel model,
@@ -144,7 +145,15 @@ internal sealed class GraphQLSchemaModel
         /// <param name="keys">The key properties, in the order of the EF Core key.</param>
         /// <param name="scalars">The scalar properties, keys included, in the order of the EF Core model.</param>
         /// <param name="insertInputs">The properties an insert takes.</param>
-        internal Entity(GraphQLEntitySet set, IReadOnlyList<Scalar> keys, IReadOnlyList<Scalar> scalars, IReadOnlyList<Scalar> insertInputs)
+        /// <param name="concurrencyTokenNames">
+        /// The names of the entity type's concurrency-token properties in the EF Core model, shadow ones included.
+        /// </param>
+        internal Entity(
+            GraphQLEntitySet set,
+            IReadOnlyList<Scalar> keys,
+            IReadOnlyList<Scalar> scalars,
+            IReadOnlyList<Scalar> insertInputs,
+            IReadOnlySet<string> concurrencyTokenNames)
         {
             Set = set;
             TypeName = set.ClrType.Name;
@@ -162,6 +171,7 @@ internal sealed class GraphQLSchemaModel
             Keys = keys;
             Scalars = scalars;
             InsertInputs = insertInputs;
+            ConcurrencyTokenNames = concurrencyTokenNames;
 
             // An input object type needs at least one field.
             CanInsert = set.CanCreateInstance && insertInputs.Count > 0;
@@ -267,6 +277,18 @@ internal sealed class GraphQLSchemaModel
         /// (not generated on add, not computed).
         /// </summary>
         internal IReadOnlyList<Scalar> InsertInputs { get; }
+
+        /// <summary>
+        /// Gets the names of the entity type's concurrency-token properties in the EF Core model, shadow ones
+        /// included; empty when it has none.
+        /// </summary>
+        internal IReadOnlySet<string> ConcurrencyTokenNames { get; }
+
+        /// <summary>
+        /// Gets a value indicating whether the entity type has concurrency: at least one concurrency token, which its
+        /// object type gives as the <c>concurrencyToken</c> field.
+        /// </summary>
+        internal bool HasConcurrency => ConcurrencyTokenNames.Count > 0;
 
         /// <summary>
         /// Sets the navigations, once every entity type exists.
