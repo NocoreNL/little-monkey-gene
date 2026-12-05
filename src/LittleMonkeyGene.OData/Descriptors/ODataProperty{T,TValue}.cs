@@ -50,6 +50,9 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
         => Literals.Of(Convert(value)); // A closure of Literals, not of this class: its type must not name the entity type.
 
     /// <inheritdoc/>
+    internal override object? ClrValue(object? value) => Convert(value);
+
+    /// <inheritdoc/>
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, bool descending, bool then)
     {
         ArgumentNullException.ThrowIfNull(query);

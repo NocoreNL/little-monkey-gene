@@ -1,4 +1,5 @@
 using Microsoft.OData.Edm;
+using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
 
@@ -166,6 +167,37 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(property);
         return Entity(set)?.EntityType.FindProperty(property) is { IsConcurrencyToken: true };
+    }
+
+    /// <summary>
+    /// Gives a parsed key as the core takes it: each part converted to the CLR type of its property, in the order of
+    /// the EF Core primary key, matched by name, so that a key written in another order addresses the same entity.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="key">The key, parsed against this schema's model.</param>
+    /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
+    /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
+    internal object KeyOf<T>(ODataEntitySet<T> set, KeySegment key)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        var entity = Entity(set)
+            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
+        var properties = entity.EntityType.FindPrimaryKey()!.Properties;
+        var parts = new object[properties.Count];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var name = properties[i].Name;
+            var descriptor = set.FindProperty(name)
+                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
+            var value = key.Keys.FirstOrDefault(k => string.Equals(k.Key, name, StringComparison.Ordinal)).Value;
+            parts[i] = descriptor.ClrValue(value)
+                ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{name}'.");
+        }
+
+        return parts.Length == 1 ? parts[0] : parts;
     }
 
     /// <summary>

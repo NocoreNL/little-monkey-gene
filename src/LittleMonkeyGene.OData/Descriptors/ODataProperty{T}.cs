@@ -62,6 +62,14 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
     internal abstract Expression Literal(object? value);
 
     /// <summary>
+    /// Converts a value to <see cref="ValueType"/>, as a key part is handed to the core.
+    /// </summary>
+    /// <param name="value">The value, as the OData parser gives it.</param>
+    /// <returns>The value of <see cref="ValueType"/>, boxed.</returns>
+    /// <exception cref="ODataRequestException">The value does not fit the property.</exception>
+    internal abstract object? ClrValue(object? value);
+
+    /// <summary>
     /// Orders a query by this property, read from the entity a path leads to.
     /// </summary>
     /// <typeparam name="TRoot">The entity type of the query.</typeparam>

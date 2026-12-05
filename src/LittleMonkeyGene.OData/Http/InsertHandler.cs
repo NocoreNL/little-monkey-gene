@@ -37,13 +37,7 @@ internal static class InsertHandler
             throw ODataRequestException.BadRequest($"The path '{request.Http.Request.Path}' is not supported for POST; only an entity set accepts inserts.");
         }
 
-        foreach (var name in request.Http.Request.Query.Keys)
-        {
-            if (name.StartsWith('$'))
-            {
-                throw ODataRequestException.BadRequest($"The query option '{name}' is not supported on POST.");
-            }
-        }
+        ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Post);
 
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
