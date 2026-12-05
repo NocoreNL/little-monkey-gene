@@ -15,7 +15,6 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class UpdateHandler
 {
-    private const string PreferenceAppliedHeader = "Preference-Applied";
     private const string ReturnRepresentation = "return=representation";
 
     /// <summary>
@@ -101,63 +100,38 @@ internal static class UpdateHandler
             return;
         }
 
-        ODataHeaders.SetVersion(http.Response);
         var token = result.Value.Token;
-        if (token is not null)
+        void Headers(HttpResponse response)
         {
-            http.Response.Headers.ETag = ETags.Format(token);
+            ODataHeaders.SetVersion(response);
+            if (token is not null)
+            {
+                response.Headers.ETag = ETags.Format(token);
+            }
         }
 
+        Headers(http.Response);
         if (new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent != true)
         {
             http.Response.StatusCode = StatusCodes.Status204NoContent;
             return;
         }
 
-        // The update has committed, so a read that fails or finds nothing is answered as an entity the caller can no
-        // longer see: 204. A read that throws is logged rather than answered with 500, which would make a client retry
-        // an update that took place.
+        // The update has committed, so an entity the caller can no longer see, or one that cannot be read back, is
+        // answered with 204 and the new ETag.
         var uri = new ODataUri { ServiceRoot = request.Parser.ServiceRoot, Path = request.Path };
-        ApiResult<Versioned<T>?> reread;
-        try
-        {
-            reread = await ODataRows.FirstOrDefaultAsync(
-                request.Caller.Query<T>().Where(ReadHandler.ByKey(schema, set, key)),
-                schema.HasConcurrency(set),
-                http.RequestAborted).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            ODataLog.UpdateReadBackFailed(request.Logger, e, set.Name, uri.BuildUri(ODataUrlKeyDelimiter.Parentheses).AbsoluteUri);
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-            return;
-        }
-
-        if (reread.Value is not { } visible)
-        {
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-            return;
-        }
-
-        http.Response.Headers[PreferenceAppliedHeader] = ReturnRepresentation;
-        try
-        {
-            await ResourceWriter.WriteEntityAsync(http, schema, uri, edmSet, schema.ExposedProperties(set), visible).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is not OperationCanceledException && !http.Response.HasStarted)
-        {
-            // Same reasoning as the read-back: the update has committed, so a body that cannot be written is answered
-            // as 204 with the new ETag, never 500.
-            ODataLog.UpdateReadBackFailed(request.Logger, e, set.Name, uri.BuildUri(ODataUrlKeyDelimiter.Parentheses).AbsoluteUri);
-            http.Response.Clear();
-            ODataHeaders.SetVersion(http.Response);
-            if (token is not null)
-            {
-                http.Response.Headers.ETag = ETags.Format(token);
-            }
-
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-        }
+        await ReadBack.WriteAsync(
+            request,
+            set,
+            edmSet,
+            key,
+            uri,
+            new ReadBack.Answer(
+                StatusCodes.Status200OK,
+                StatusCodes.Status204NoContent,
+                Headers,
+                e => ODataLog.UpdateReadBackFailed(request.Logger, e, set.Name, uri.BuildUri(ODataUrlKeyDelimiter.Parentheses).AbsoluteUri),
+                ReturnRepresentation)).ConfigureAwait(false);
     }
 
     /// <summary>

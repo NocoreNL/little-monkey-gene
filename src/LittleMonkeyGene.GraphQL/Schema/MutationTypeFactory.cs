@@ -138,20 +138,13 @@ internal static class MutationTypeFactory
     private static ObjectTypeConfiguration UpdatePayload(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
     {
         var type = new ObjectTypeConfiguration(entity.UpdatePayloadTypeName, $"A {entity.TypeName} that was updated.");
-        foreach (var key in entity.Keys)
-        {
-            type.Fields.Add(new ObjectFieldConfiguration(
-                key.FieldName,
-                $"The {key.FieldName} of the updated {entity.TypeName}.",
-                TypeReference.Parse(key.TypeName + "!"),
-                pureResolver: UpdateResolver.Key(key)));
-        }
+        AddKeyFields(type, entity, "updated");
 
         type.Fields.Add(new ObjectFieldConfiguration(
             entity.LookupField,
             $"The updated {entity.TypeName}, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed.",
             TypeReference.Parse(entity.TypeName),
-            resolver: UpdateResolver.ReRead(schema, entity, logger)));
+            resolver: MutationPayloads.ReRead(schema, entity, logger)));
         return type;
     }
 
@@ -194,15 +187,7 @@ internal static class MutationTypeFactory
     private static ObjectTypeConfiguration DeletePayload(GraphQLSchemaModel.Entity entity)
     {
         var type = new ObjectTypeConfiguration(entity.DeletePayloadTypeName, $"A {entity.TypeName} that was deleted.");
-        for (var i = 0; i < entity.Keys.Count; i++)
-        {
-            var key = entity.Keys[i];
-            type.Fields.Add(new ObjectFieldConfiguration(
-                key.FieldName,
-                $"The {key.FieldName} of the deleted {entity.TypeName}.",
-                TypeReference.Parse(key.TypeName + "!"),
-                pureResolver: DeleteResolver.Key(i)));
-        }
+        AddKeyFields(type, entity, "deleted");
 
         return type;
     }
@@ -226,20 +211,29 @@ internal static class MutationTypeFactory
     private static ObjectTypeConfiguration Payload(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
     {
         var type = new ObjectTypeConfiguration(entity.InsertPayloadTypeName, $"A {entity.TypeName} that was inserted.");
-        foreach (var key in entity.Keys)
-        {
-            type.Fields.Add(new ObjectFieldConfiguration(
-                key.FieldName,
-                $"The {key.FieldName} of the new {entity.TypeName}.",
-                TypeReference.Parse(key.TypeName + "!"),
-                pureResolver: InsertResolver.Key(key)));
-        }
+        AddKeyFields(type, entity, "new");
 
         type.Fields.Add(new ObjectFieldConfiguration(
             entity.LookupField,
             $"The new {entity.TypeName}, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed.",
             TypeReference.Parse(entity.TypeName),
-            resolver: InsertResolver.ReRead(schema, entity, logger)));
+            resolver: MutationPayloads.ReRead(schema, entity, logger)));
         return type;
+    }
+
+    /// <summary>
+    /// Adds a payload's key fields, one per key property, which read the key from the payload.
+    /// </summary>
+    private static void AddKeyFields(ObjectTypeConfiguration type, GraphQLSchemaModel.Entity entity, string written)
+    {
+        for (var i = 0; i < entity.Keys.Count; i++)
+        {
+            var key = entity.Keys[i];
+            type.Fields.Add(new ObjectFieldConfiguration(
+                key.FieldName,
+                $"The {key.FieldName} of the {written} {entity.TypeName}.",
+                TypeReference.Parse(key.TypeName + "!"),
+                pureResolver: MutationPayloads.Key(i)));
+        }
     }
 }

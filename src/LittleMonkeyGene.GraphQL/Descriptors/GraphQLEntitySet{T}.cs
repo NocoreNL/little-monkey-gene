@@ -244,7 +244,7 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
     }
 
     /// <summary>
-    /// Gives a key as the core takes it: each part exactly of its key property's type, in key order; one value, or an
+    /// Gives a key as the core takes it: each part, already of its key property's type, in key order; one value, or an
     /// array for a composite key.
     /// </summary>
     private static object KeyOf(IReadOnlyList<(IGraphQLProperty Property, object? Value)> key)
@@ -253,8 +253,8 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
         for (var i = 0; i < parts.Length; i++)
         {
             var (property, value) = key[i];
-            parts[i] = Typed(property, nameof(key)).ClrValue(value)
-                ?? throw new GraphQLBadRequestException($"The key property '{property.Name}' of {typeof(T).Name} cannot be null.");
+            _ = Typed(property, nameof(key));
+            parts[i] = value ?? throw new ArgumentException($"The key property '{property.Name}' of {typeof(T).Name} has no value.", nameof(key));
         }
 
         return parts.Length == 1 ? parts[0] : parts;

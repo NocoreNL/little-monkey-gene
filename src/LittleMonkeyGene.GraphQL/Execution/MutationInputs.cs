@@ -31,11 +31,11 @@ internal static class MutationInputs
 
     /// <summary>
     /// Reads the key fields of an input object, in the order of <see cref="GraphQLSchemaModel.Entity.Keys"/>, each
-    /// with <see cref="InputLiterals.Read"/>.
+    /// with <see cref="InputLiterals.Read"/> and converted once to its property's type.
     /// </summary>
     /// <param name="entity">The entity type of the mutation.</param>
     /// <param name="input">The input object.</param>
-    /// <returns>The key properties with their values; the descriptors convert them to the properties' types.</returns>
+    /// <returns>The key properties with their values, each of its property's type.</returns>
     /// <exception cref="GraphQLBadRequestException">A key field is missing, null or not a value of its type.</exception>
     internal static IReadOnlyList<(IGraphQLProperty Property, object? Value)> Key(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
     {
@@ -50,7 +50,7 @@ internal static class MutationInputs
                 throw new GraphQLBadRequestException($"The key field '{scalar.FieldName}' of {entity.TypeName} is required.");
             }
 
-            key.Add((scalar.Descriptor, InputLiterals.Read(entity, scalar, literal)));
+            key.Add((scalar.Descriptor, scalar.Descriptor.ClrValue(InputLiterals.Read(entity, scalar, literal))));
         }
 
         return key;

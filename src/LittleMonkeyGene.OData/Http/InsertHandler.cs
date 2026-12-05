@@ -79,9 +79,14 @@ internal static class InsertHandler
         var path = new ODataPath(new EntitySetSegment(edmSet), key);
         var uri = new ODataUri { ServiceRoot = request.Parser.ServiceRoot, Path = path };
         var location = uri.BuildUri(ODataUrlKeyDelimiter.Parentheses).AbsoluteUri;
-        http.Response.Headers.Location = location;
-        http.Response.Headers[EntityIdHeader] = location;
-        ODataHeaders.SetVersion(http.Response);
+        void Headers(HttpResponse response)
+        {
+            response.Headers.Location = location;
+            response.Headers[EntityIdHeader] = location;
+            ODataHeaders.SetVersion(response);
+        }
+
+        Headers(http.Response);
         if (new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent == false)
         {
             http.Response.Headers[PreferenceAppliedHeader] = ReturnMinimal;
@@ -89,52 +94,19 @@ internal static class InsertHandler
             return;
         }
 
-        // The insert has committed, so a read that fails or finds nothing is answered as an entity the caller
-        // cannot see: 201 with its location and no body. A read that throws is logged rather than answered with 500,
-        // which would make a client retry an insert that took place.
-        ApiResult<Versioned<T>?> reread;
-        try
-        {
-            reread = await ODataRows.FirstOrDefaultAsync(
-                request.Caller.Query<T>().Where(ReadHandler.ByKey(request.Schema, set, key)),
-                request.Schema.HasConcurrency(set),
-                http.RequestAborted).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            ODataLog.ReadBackFailed(request.Logger, e, set.Name, location);
-            http.Response.StatusCode = StatusCodes.Status201Created;
-            return;
-        }
-
-        if (reread.Value is not { } visible)
-        {
-            http.Response.StatusCode = StatusCodes.Status201Created;
-            return;
-        }
-
-        try
-        {
-            await ResourceWriter.WriteEntityAsync(
-                http,
-                request.Schema,
-                uri,
-                edmSet,
-                request.Schema.ExposedProperties(set),
-                visible,
-                StatusCodes.Status201Created).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is not OperationCanceledException && !http.Response.HasStarted)
-        {
-            // Same reasoning as the read-back: the insert has committed, so a body that cannot be written
-            // is answered as 201 with its location and no body, never 500.
-            ODataLog.ReadBackFailed(request.Logger, e, set.Name, location);
-            http.Response.Clear();
-            http.Response.Headers.Location = location;
-            http.Response.Headers[EntityIdHeader] = location;
-            ODataHeaders.SetVersion(http.Response);
-            http.Response.StatusCode = StatusCodes.Status201Created;
-        }
+        // The insert has committed, so an entity the caller cannot see, or one that cannot be read back, is answered
+        // with 201, its location and no body.
+        await ReadBack.WriteAsync(
+            request,
+            set,
+            edmSet,
+            key,
+            uri,
+            new ReadBack.Answer(
+                StatusCodes.Status201Created,
+                StatusCodes.Status201Created,
+                Headers,
+                e => ODataLog.ReadBackFailed(request.Logger, e, set.Name, location))).ConfigureAwait(false);
     }
 
     private static KeySegment Key<T>(ODataEntitySet<T> set, IEdmEntitySet edmSet, T item)
