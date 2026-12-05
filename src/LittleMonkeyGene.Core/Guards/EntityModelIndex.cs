@@ -167,6 +167,18 @@ internal sealed class EntityModelIndex
     }
 
     /// <summary>
+    /// Finds the model's entity type for a CLR type, or for its nearest base class that is one, without the trimming
+    /// annotations <see cref="IModel.FindEntityType(Type)"/> demands.
+    /// </summary>
+    /// <param name="type">The CLR type.</param>
+    /// <returns>The entity type, or <see langword="null"/> when neither the type nor a base class is one.</returns>
+    internal IEntityType? FindEntityType(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return Find(type);
+    }
+
+    /// <summary>
     /// Gets the names of the primary key properties of an entity type.
     /// </summary>
     /// <param name="entityType">The entity type.</param>

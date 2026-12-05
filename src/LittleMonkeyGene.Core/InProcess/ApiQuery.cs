@@ -220,6 +220,23 @@ public sealed class ApiQuery<T>
         => RunAsync(first: false, QueryOperators.AnyAsync, cancellationToken);
 
     /// <summary>
+    /// Reads each row together with its concurrency token, which a later update, replace or delete can expect. The
+    /// token values are read in the database beside each row, so shadow tokens are read too.
+    /// </summary>
+    /// <returns>A description of the same rows, each with its token.</returns>
+    /// <exception cref="ArgumentException"><typeparamref name="T"/> has no concurrency tokens.</exception>
+    public VersionedQuery<T> WithConcurrencyTokens()
+    {
+        var type = EntityModelIndex.For(_caller.EntityModel).FindEntityType(typeof(T));
+        if (type is null || ConcurrencyTokens.Of(type).Count == 0)
+        {
+            throw new ArgumentException($"{typeof(T).Name} has no concurrency token, so there is none to read.");
+        }
+
+        return new VersionedQuery<T>(this);
+    }
+
+    /// <summary>
     /// Shapes the rows into new entities that carry only what a selection names, with the filters of every entity
     /// the selection reaches through a navigation applied at that navigation: a collection keeps only the elements
     /// its filters accept, and a hidden or missing reference reads as <see langword="null"/>. The read authorization
@@ -253,6 +270,31 @@ public sealed class ApiQuery<T>
         ThrowIfProjected(nameof(Project));
         return new(_caller, _source, _filters, _ordering, _skip, _take, selection, collectionLimit);
     }
+
+    /// <summary>
+    /// Runs the query as one operation, shaping its rows before the terminal call: the shape is given the rows, with
+    /// every filter, ordering and page applied, and the projection, if any, still to apply.
+    /// </summary>
+    /// <typeparam name="TRow">The type of the shaped rows.</typeparam>
+    /// <typeparam name="TResult">The type of the operation's value.</typeparam>
+    /// <param name="first">Whether the terminal call picks the first row, which orders the rows by the entity key last.</param>
+    /// <param name="shape">Shapes the rows, applying the projection when it is not <see langword="null"/>.</param>
+    /// <param name="terminal">Runs the shaped rows.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The value, or the problem that stopped the operation.</returns>
+    internal Task<ApiResult<TResult>> RunShapedAsync<TRow, TResult>(
+        bool first,
+        Func<IQueryable<T>, Expression<Func<T, T>>?, OperationScope, IQueryable<TRow>> shape,
+        Func<IQueryable<TRow>, CancellationToken, Task<TResult>> terminal,
+        CancellationToken cancellationToken)
+        => _caller.RunAsync(
+            (model, session) => Analyse(model, session, first),
+            async (model, scope, session, ct) =>
+            {
+                var (rows, projection) = await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false);
+                return await terminal(shape(rows, projection, scope), ct).ConfigureAwait(false);
+            },
+            cancellationToken);
 
     /// <summary>
     /// Orders the query by a key, picking <see cref="OrderBy{TKey}"/>, <see cref="OrderByDescending{TKey}"/>,
@@ -359,9 +401,10 @@ public sealed class ApiQuery<T>
         bool first,
         Func<IQueryable<T>, CancellationToken, Task<TResult>> terminal,
         CancellationToken cancellationToken)
-        => _caller.RunAsync(
-            (model, session) => Analyse(model, session, first),
-            async (model, scope, session, ct) => await terminal(await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false), ct).ConfigureAwait(false),
+        => RunShapedAsync(
+            first,
+            static (rows, projection, _) => projection is null ? rows : QueryOperators.Select(rows, projection),
+            terminal,
             cancellationToken);
 
     private Problem? Analyse(ApiModel model, GuardSession session, bool first)
@@ -391,7 +434,9 @@ public sealed class ApiQuery<T>
         return null;
     }
 
-    private async Task<IQueryable<T>> BuildAsync(
+    // The rows with every filter, ordering and page applied, and the projection still to apply, so that a caller can
+    // read beside it what it leaves out, such as the concurrency tokens.
+    private async Task<(IQueryable<T> Rows, Expression<Func<T, T>>? Projection)> BuildAsync(
         ApiModel model,
         OperationScope scope,
         GuardSession session,
@@ -424,11 +469,6 @@ public sealed class ApiQuery<T>
             query = QueryOperators.Take(query, take);
         }
 
-        if (_projection is not null)
-        {
-            query = QueryOperators.Select(query, ProjectionBuilder.Build<T>(_projection, session, _source.Path, model, _collectionLimit));
-        }
-
-        return query;
+        return (query, _projection is null ? null : ProjectionBuilder.Build<T>(_projection, session, _source.Path, model, _collectionLimit));
     }
 }

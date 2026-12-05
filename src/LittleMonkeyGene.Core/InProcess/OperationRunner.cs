@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +26,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     private readonly IServiceProvider? _requestServices;
     private readonly ApiModel _model;
     private readonly ILogger? _logger;
+    private IModel? _entityModel;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OperationRunner{TContext}"/> class that creates a new scope for each operation.
@@ -61,6 +63,14 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     /// Gets the logger that receives failures which must not change a result, or <see langword="null"/>.
     /// </summary>
     internal ILogger? Logger => _logger;
+
+    /// <summary>
+    /// Gets the Entity Framework Core model of <typeparamref name="TContext"/>, for what needs the model outside an
+    /// operation, such as the concurrency tokens of an entity type. Read once, from a database context created in a
+    /// new scope of its own and disposed at once; no caller context class is applied to that scope, so the context
+    /// must not need the caller's state to be created. A request's own context is never created this way.
+    /// </summary>
+    internal IModel EntityModel => _entityModel ??= ReadEntityModel();
 
     /// <summary>
     /// Runs one operation.
@@ -122,6 +132,20 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
 
         RequestCallers.Enter(_requestServices, this, user, values);
         await ApplyCallerContextsAsync(_requestServices, user, values, cancellationToken).ConfigureAwait(false);
+    }
+
+    private IModel ReadEntityModel()
+    {
+        var scopes = _scopes ?? _requestServices!.GetRequiredService<IServiceScopeFactory>();
+        using var scope = scopes.CreateScope();
+        var factory = scope.ServiceProvider.GetService<IDbContextFactory<TContext>>();
+        if (factory is null)
+        {
+            return scope.ServiceProvider.GetRequiredService<TContext>().Model;
+        }
+
+        using var db = factory.CreateDbContext();
+        return db.Model;
     }
 
     private async Task<ApiResult<TResult>> RunInScopeAsync<TResult>(

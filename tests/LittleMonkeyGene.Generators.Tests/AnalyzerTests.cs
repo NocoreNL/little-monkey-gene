@@ -557,6 +557,36 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG017_reports_a_missing_value_on_UpdateAsync()
+    {
+        const string update = "api.For(user).UpdateAsync<Product>(1, c => c.Set(p => p.Name, \"x\"))";
+
+        var diagnostics = await Analyze(Model, Chain(update));
+
+        diagnostics.Should().Equal([$"LMG017:{update}"]);
+    }
+
+    [Theory]
+    [InlineData("api.For(user).ReplaceAsync(new Product())")]
+    [InlineData("api.For(user).DeleteAsync<Product>(1)")]
+    [InlineData("api.For(user).Query<Product>().WithConcurrencyTokens().ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().Where(p => p.Id > 0).WithConcurrencyTokens().FirstOrDefaultAsync()")]
+    public async Task LMG017_reports_a_missing_value_on_the_other_writes_and_versioned_reads(string chain)
+    {
+        var diagnostics = await Analyze(Model, Chain(chain));
+
+        diagnostics.Should().Equal([$"LMG017:{chain}"]);
+    }
+
+    [Fact]
+    public async Task LMG017_silent_for_versioned_read_with_tenant()
+    {
+        var diagnostics = await Analyze(Model, Chain("api.For(user).With(new Tenant(1)).Query<Product>().WithConcurrencyTokens().ToListAsync()"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task LMG017_one_diagnostic_per_unsatisfied_class()
     {
         var diagnostics = await Analyze(Model, Chain(Terminal, "public sealed record Region(int Id); public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public sealed class RegionContext : ICallerContext<Region> { public ValueTask Apply(Region value, System.Threading.CancellationToken cancellationToken) => default; }"));
