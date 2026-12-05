@@ -100,6 +100,54 @@ public sealed class ReplacePipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Replace_without_an_owned_value_keeps_the_stored_one()
+    {
+        using var sales = Sales.SalesDb.CreateSeeded();
+        await using (var arrange = sales.NewContext())
+        {
+            (await arrange.Customers.SingleAsync(c => c.Id == 1, Ct)).Contact = new Sales.ContactInfo { Phone = "123" };
+            await arrange.SaveChangesAsync(Ct);
+        }
+
+        var result = await ReplaceCustomer(sales, _ => { }, new Sales.Customer { Id = 1, Name = "Ann", Age = 31, TenantId = 1, Contact = null });
+
+        result.Problem.Should().BeNull();
+        await using var check = sales.NewContext();
+        var stored = await check.Customers.SingleAsync(c => c.Id == 1, Ct);
+        stored.Age.Should().Be(31);
+        stored.Contact!.Phone.Should().Be("123");
+    }
+
+    [Fact]
+    public async Task Replace_through_a_base_set_copies_the_derived_properties()
+    {
+        var result = await ReplaceThroughAccounts(new SavingsAccount { Id = 3, Name = "Saver", Balance = 1000, Rate = 0.05m, BranchId = 1, Address = new Address { City = "Rotterdam" } });
+
+        result.Problem.Should().BeNull();
+        await using var context = _ledger.NewContext();
+        (await context.Savings.SingleAsync(a => a.Id == 3, Ct)).Rate.Should().Be(0.05m);
+    }
+
+    [Fact]
+    public async Task Replace_with_an_item_of_another_type_than_the_entity_is_invalid()
+    {
+        var tracked = -1;
+
+        var result = await ReplaceThroughAccounts(
+            new SavingsAccount { Id = 1, Name = "Renamed", Balance = 1, Rate = 0.05m, BranchId = 1, Address = new Address { City = "Leiden" } },
+            inspect: c => tracked = c.ChangeTracker.Entries().Count());
+
+        result.Problem.Should().Be(new Problem(
+            ProblemKind.Invalid,
+            "The entity with key 1 is a Account, not a SavingsAccount; replace it with an item of its own type."));
+        tracked.Should().Be(0);
+        await using var context = _ledger.NewContext();
+        var stored = await context.Accounts.SingleAsync(a => a.Id == 1, Ct);
+        stored.Should().BeOfType<Account>();
+        stored.Name.Should().Be("First");
+    }
+
+    [Fact]
     public async Task Replace_runs_the_update_hooks()
     {
         await Replace(
@@ -165,15 +213,15 @@ public sealed class ReplacePipelineTests : IDisposable
     {
         var result = await Replace(_ => { }, new Category { Id = 1, Name = "Tools" });
 
-        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "An item for 'Products' must be a Product."));
     }
 
     private static Product SawWith(string name = "Saw", double price = 20)
         => new() { Id = Saw, Name = name, Price = price, Discontinued = false, TenantId = 1, CategoryId = 1 };
 
-    private static async Task<WriteResult> ReplaceCustomer(Sales.SalesDb sales, Action<EntityBuilder<Sales.Customer>> configure)
+    private static async Task<WriteResult> ReplaceCustomer(Sales.SalesDb sales, Action<EntityBuilder<Sales.Customer>> configure, Sales.Customer? item = null)
     {
-        var item = new Sales.Customer { Id = 1, Name = "Ann", Age = 31, TenantId = 1, Contact = new Sales.ContactInfo { Phone = "123", Pager = new Sales.PagerInfo { Number = "9" } } };
+        item ??= new Sales.Customer { Id = 1, Name = "Ann", Age = 31, TenantId = 1, Contact = new Sales.ContactInfo { Phone = "123", Pager = new Sales.PagerInfo { Number = "9" } } };
         var model = new ApiModelBuilder().Entity<Sales.Customer>("Customers", configure).Build();
         var services = new ServiceCollection();
         services.AddScoped<SkipAroundCustomer>();
@@ -217,6 +265,21 @@ public sealed class ReplacePipelineTests : IDisposable
         await using var context = _ledger.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         return await model.FindEntity(item.GetType())!.ReplaceAsync(item, null, operation, null, Ct);
+    }
+
+    /// <summary>
+    /// Replaces through a model that registers Accounts but not Savings; the EF model still maps SavingsAccount.
+    /// </summary>
+    private async Task<WriteResult> ReplaceThroughAccounts(Account item, Action<LedgerContext>? inspect = null)
+    {
+        var model = new ApiModelBuilder().Entity<Account>("Accounts", _ => { }).Build();
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await using var context = _ledger.NewContext();
+        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
+        var result = await model.FindEntity(typeof(Account))!.ReplaceAsync(item, null, operation, null, Ct);
+        inspect?.Invoke(context);
+        return result;
     }
 
     private ServiceCollection Services()

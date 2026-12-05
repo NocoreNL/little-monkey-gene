@@ -17,6 +17,7 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
     private readonly T _item;
     private object? _key;
     private List<PropertyChange>? _changes;
+    private IEntityType? _type;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ReplaceOperation{T}"/> class.
@@ -43,10 +44,8 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
     /// <remarks>Reads the key and the values to copy from the item, through the model's getters.</remarks>
     internal override Problem? Check(DbContext db)
     {
-        var type = db.Model.FindEntityType(typeof(T))
-            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
-        var itemType = type.GetDerivedTypesInclusive().FirstOrDefault(derived => derived.ClrType == _item.GetType()) ?? type;
-        if (RelatedEntities.Refuse(itemType, _item, Binding.SetName) is { } related)
+        var type = ChangedType(db);
+        if (RelatedEntities.Refuse(type, _item, Binding.SetName) is { } related)
         {
             return related;
         }
@@ -64,6 +63,42 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
         _changes = [];
         Copy(type, _item, [], _changes);
         return base.Check(db);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The entity must be of exactly the item's type: an item of another type has other properties to copy, so the
+    /// entity would keep values the caller meant to replace, or get values its type does not have.
+    /// </remarks>
+    internal override async Task<(Problem? Problem, T? Target)> LocateAsync(WriteContext<T> context, OperationScope scope, CancellationToken ct)
+    {
+        var (problem, target) = await base.LocateAsync(context, scope, ct).ConfigureAwait(false);
+        if (target is not null && target.GetType() != _item.GetType())
+        {
+            return (
+                new Problem(
+                    ProblemKind.Invalid,
+                    $"The entity with key {TargetLocator<T>.FormatKey(Key)} is a {target.GetType().Name}, not a {_item.GetType().Name}; replace it with an item of its own type."),
+                null);
+        }
+
+        return (problem, target);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The item's own mapped type, which may derive from <typeparamref name="T"/>: its properties are all copied.
+    /// </remarks>
+    private protected override IEntityType ChangedType(DbContext db)
+    {
+        if (_type is null)
+        {
+            var declared = base.ChangedType(db);
+            _type = declared.GetDerivedTypesInclusive().FirstOrDefault(derived => derived.ClrType == _item.GetType())
+                ?? throw new InvalidOperationException($"{_item.GetType().Name} is not an entity type of {db.GetType().Name}.");
+        }
+
+        return _type;
     }
 
     /// <summary>

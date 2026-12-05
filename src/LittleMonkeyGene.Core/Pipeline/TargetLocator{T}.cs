@@ -117,9 +117,13 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     internal static Problem NotFound(string setName, object key)
         => new(ProblemKind.NotFound, $"There is no {setName} with key {FormatKey(key)}.");
 
-    // A single value as it is; the parts of a composite key as (v1, v2). Invariant, so that a message does not depend
-    // on the server's culture.
-    private static string FormatKey(object key)
+    /// <summary>
+    /// Formats a key for a message: a single value as it is, the parts of a composite key as (v1, v2). Invariant, so
+    /// that a message does not depend on the server's culture.
+    /// </summary>
+    /// <param name="key">The key value; for a composite key an <see cref="object"/> array in key order.</param>
+    /// <returns>The formatted key.</returns>
+    internal static string FormatKey(object key)
         => key is object?[] parts
             ? parts.Length == 1
                 ? FormatValue(parts[0])

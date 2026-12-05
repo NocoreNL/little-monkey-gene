@@ -50,8 +50,7 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
     /// <inheritdoc/>
     internal override Problem? Check(DbContext db)
     {
-        var type = db.Model.FindEntityType(typeof(T))
-            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
+        var type = ChangedType(db);
         var changes = Changes;
 
         foreach (var change in changes)
@@ -165,6 +164,16 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
     /// <inheritdoc/>
     internal override Task CommittedAsync(T target, WriteContext<T> context, IServiceProvider services, ILogger? logger)
         => RunCommittedAsync(Binding.AfterUpdateCommitted, services, hook => hook.AfterUpdateCommitted(target, context), logger);
+
+    /// <summary>
+    /// Gives the entity type whose properties the changes name: <typeparamref name="T"/>, unless the write is about a
+    /// type derived from it.
+    /// </summary>
+    /// <param name="db">The database context of the operation.</param>
+    /// <returns>The entity type.</returns>
+    private protected virtual IEntityType ChangedType(DbContext db)
+        => db.Model.FindEntityType(typeof(T))
+            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
 
     /// <summary>
     /// Tells why a change cannot be made.
