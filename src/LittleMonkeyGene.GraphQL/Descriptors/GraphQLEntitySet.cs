@@ -159,6 +159,30 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     internal abstract Task<ApiResult<object>> InsertAsync(IApiCaller caller, object item, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Updates the entity with a key as one operation of the caller, so that the update hooks, the filters and the
+    /// core's transaction apply: each value becomes a change of its property, and every other property keeps its value.
+    /// </summary>
+    /// <param name="caller">The request's caller.</param>
+    /// <param name="key">
+    /// The key properties, from the schema model, in the order of <see cref="GraphQLSchemaModel.Entity.Keys"/>, with
+    /// their values as Hot Chocolate or <see cref="InputLiterals.Read"/> gives them.
+    /// </param>
+    /// <param name="values">
+    /// Update input properties of <see cref="ClrType"/>, from the schema model, with their new values as
+    /// <see cref="InputLiterals.Read"/> gives them; empty changes nothing, but still runs the update.
+    /// </param>
+    /// <param name="expected">The concurrency token the caller read the entity with, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The updated entity, or the problem that stopped the update.</returns>
+    /// <exception cref="GraphQLBadRequestException">A value does not fit its property.</exception>
+    internal abstract Task<ApiResult<object>> UpdateAsync(
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> values,
+        ConcurrencyToken? expected,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Deletes the entity with a key as one operation of the caller, so that the delete hooks, the filters and the
     /// core's transaction apply.
     /// </summary>

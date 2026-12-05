@@ -3,8 +3,9 @@ using HotChocolate.Language;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Reads the <c>input</c> argument of a mutation: the object itself, the entity's key from its key fields, and the
-/// concurrency token from its <c>concurrencyToken</c> field. A variable's value arrives as a literal too.
+/// Reads the <c>input</c> argument of a mutation: the object itself, the entity's key from its key fields, an update's
+/// new values from its other fields, and the concurrency token from its <c>concurrencyToken</c> field. A variable's
+/// value arrives as a literal too; Hot Chocolate leaves out a field whose variable was not provided, so it is absent.
 /// </summary>
 internal static class MutationInputs
 {
@@ -53,6 +54,44 @@ internal static class MutationInputs
         }
 
         return key;
+    }
+
+    /// <summary>
+    /// Reads the fields of an update's input object that set properties, each with <see cref="InputLiterals.Read"/>:
+    /// only the fields the input holds, as a field left out is a property the update does not change. The key fields
+    /// and <c>concurrencyToken</c> are skipped, as they name the entity rather than change it.
+    /// </summary>
+    /// <param name="entity">The entity type of the mutation, which <see cref="GraphQLSchemaModel.Entity.CanUpdate"/>.</param>
+    /// <param name="input">The input object.</param>
+    /// <returns>The update input properties with their new values; the descriptors convert them to the properties' types.</returns>
+    /// <exception cref="GraphQLBadRequestException">
+    /// A field is not a field of the update input type, is <c>null</c> for a property that cannot be null, or is not a
+    /// value of its type.
+    /// </exception>
+    internal static IReadOnlyList<(IGraphQLProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(input);
+        var values = new List<(IGraphQLProperty, object?)>();
+        foreach (var field in input.Fields)
+        {
+            var name = field.Name.Value;
+            if (name == GraphQLNames.ConcurrencyToken || entity.Keys.Any(k => k.FieldName == name))
+            {
+                continue;
+            }
+
+            var scalar = entity.UpdateInputs.FirstOrDefault(s => s.FieldName == name)
+                ?? throw new GraphQLBadRequestException($"The field '{name}' is not a field of {entity.UpdateInputTypeName}.");
+            if (field.Value is NullValueNode && !scalar.IsNullable)
+            {
+                throw new GraphQLBadRequestException($"The property '{scalar.FieldName}' of {entity.TypeName} cannot be null.");
+            }
+
+            values.Add((scalar.Descriptor, InputLiterals.Read(entity, scalar, field.Value)));
+        }
+
+        return values;
     }
 
     /// <summary>

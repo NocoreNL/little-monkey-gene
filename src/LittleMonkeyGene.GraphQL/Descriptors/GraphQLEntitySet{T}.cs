@@ -199,6 +199,39 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
     }
 
     /// <inheritdoc/>
+    internal override async Task<ApiResult<object>> UpdateAsync(
+        IApiCaller caller,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        IReadOnlyList<(IGraphQLProperty Property, object? Value)> values,
+        ConcurrencyToken? expected,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(values);
+
+        // Converted before the update starts, so that a value that does not fit is refused before anything runs.
+        var changes = new List<(string Name, object? Value)>(values.Count);
+        foreach (var (property, value) in values)
+        {
+            changes.Add((property.Name, Typed(property, nameof(values)).ClrValue(value)));
+        }
+
+        var result = await caller.UpdateAsync<T>(
+            KeyOf(key),
+            c =>
+            {
+                foreach (var (name, value) in changes)
+                {
+                    c.Add([name], value);
+                }
+            },
+            expected,
+            cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess ? ApiResult<object>.Success(result.Value.Item) : ApiResult<object>.Failure(result.Problem!);
+    }
+
+    /// <inheritdoc/>
     internal override Task<ApiResult> DeleteAsync(
         IApiCaller caller,
         IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
@@ -207,19 +240,28 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(key);
+        return caller.DeleteAsync<T>(KeyOf(key), expected, cancellationToken);
+    }
 
-        // Each part exactly of its key property's type, in key order: one value, or an array for a composite key.
+    /// <summary>
+    /// Gives a key as the core takes it: each part exactly of its key property's type, in key order; one value, or an
+    /// array for a composite key.
+    /// </summary>
+    private static object KeyOf(IReadOnlyList<(IGraphQLProperty Property, object? Value)> key)
+    {
         var parts = new object[key.Count];
         for (var i = 0; i < parts.Length; i++)
         {
             var (property, value) = key[i];
-            parts[i] = (property as GraphQLProperty<T> ?? throw new ArgumentException($"'{property.Name}' is not a property of {typeof(T).Name}.", nameof(key)))
-                .ClrValue(value)
+            parts[i] = Typed(property, nameof(key)).ClrValue(value)
                 ?? throw new GraphQLBadRequestException($"The key property '{property.Name}' of {typeof(T).Name} cannot be null.");
         }
 
-        return caller.DeleteAsync<T>(parts.Length == 1 ? parts[0] : parts, expected, cancellationToken);
+        return parts.Length == 1 ? parts[0] : parts;
     }
+
+    private static GraphQLProperty<T> Typed(IGraphQLProperty property, string parameterName)
+        => property as GraphQLProperty<T> ?? throw new ArgumentException($"'{property.Name}' is not a property of {typeof(T).Name}.", parameterName);
 
     private static ApiQuery<T> Filtered(IApiCaller caller, LambdaExpression? predicate)
     {

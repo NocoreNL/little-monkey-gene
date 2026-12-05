@@ -71,13 +71,15 @@ public class LineItem
 }
 
 /// <summary>
-/// A memo, without a concurrency token.
+/// A memo, without a concurrency token; the database sets <c>Touched</c> on every update.
 /// </summary>
 public class Memo
 {
     public int Id { get; set; }
 
     public string Text { get; set; } = string.Empty;
+
+    public DateTimeOffset Touched { get; set; }
 }
 
 public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
@@ -104,6 +106,7 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
         modelBuilder.Entity<Branch>()
             .HasMany(b => b.Accounts).WithOne().HasForeignKey(a => a.BranchId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
+        modelBuilder.Entity<Memo>().Property(m => m.Touched).ValueGeneratedOnUpdate();
         modelBuilder.Entity<LineItem>().HasKey(nameof(LineItem.OrderNo), nameof(LineItem.LineNo));
     }
 }
@@ -188,6 +191,7 @@ internal static class LedgerGraphQL
             [
                 new GraphQLProperty<Memo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
                 new GraphQLProperty<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new GraphQLProperty<Memo, DateTimeOffset>("Touched", e => e.Touched, e => e.Touched, (e, v) => e.Touched = v),
             ],
             []),
         new GraphQLEntitySet<SavingsAccount>(

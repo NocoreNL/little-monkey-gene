@@ -80,7 +80,14 @@ internal sealed class GraphQLSchemaBuilder
             {
                 ReserveTypeName(entity.InsertInputTypeName, $"the insert input type of entity type {entity.TypeName}");
                 ReserveTypeName(entity.InsertPayloadTypeName, $"the insert payload type of entity type {entity.TypeName}");
-                CheckPayloadFields(entity);
+                CheckPayloadFields(entity, entity.InsertPayloadTypeName, "new");
+            }
+
+            if (entity.CanUpdate)
+            {
+                ReserveTypeName(entity.UpdateInputTypeName, $"the update input type of entity type {entity.TypeName}");
+                ReserveTypeName(entity.UpdatePayloadTypeName, $"the update payload type of entity type {entity.TypeName}");
+                CheckPayloadFields(entity, entity.UpdatePayloadTypeName, "updated");
             }
 
             ReserveTypeName(entity.DeleteInputTypeName, $"the delete input type of entity type {entity.TypeName}");
@@ -114,13 +121,13 @@ internal sealed class GraphQLSchemaBuilder
         }
     }
 
-    private static void CheckPayloadFields(Entity entity)
+    private static void CheckPayloadFields(Entity entity, string payloadTypeName, string which)
     {
         // The payload holds the key fields and the entity under its lookup field's name.
         if (entity.Keys.FirstOrDefault(k => k.FieldName == entity.LookupField) is { } key)
         {
             throw new InvalidOperationException(
-                $"The key property '{key.Name}' of entity type {entity.TypeName} has the field name '{key.FieldName}', which {entity.InsertPayloadTypeName} gives the new {entity.TypeName}; rename the property or the type.");
+                $"The key property '{key.Name}' of entity type {entity.TypeName} has the field name '{key.FieldName}', which {payloadTypeName} gives the {which} {entity.TypeName}; rename the property or the type.");
         }
     }
 
@@ -128,7 +135,24 @@ internal sealed class GraphQLSchemaBuilder
     {
         // The query fields and the mutation fields are fields of two types, so each type's are checked on their own.
         CheckFields(entities, e => [e.ListField, e.LookupField], "root field");
-        CheckFields(entities, e => e.CanInsert ? [e.InsertField, e.DeleteField] : [e.DeleteField], "mutation field");
+        CheckFields(entities, MutationFields, "mutation field");
+    }
+
+    private static string[] MutationFields(Entity entity)
+    {
+        var fields = new List<string>(3);
+        if (entity.CanInsert)
+        {
+            fields.Add(entity.InsertField);
+        }
+
+        if (entity.CanUpdate)
+        {
+            fields.Add(entity.UpdateField);
+        }
+
+        fields.Add(entity.DeleteField);
+        return [.. fields];
     }
 
     private static void CheckFields(IReadOnlyList<Entity> entities, Func<Entity, string[]> fieldsOf, string what)
@@ -188,6 +212,8 @@ internal sealed class GraphQLSchemaBuilder
         var entity = exposed.EntityType.ClrType.Name;
         var scalars = new List<Scalar>();
         var inserts = new List<Scalar>();
+        var updates = new List<Scalar>();
+        var tokens = ConcurrencyTokens.Of(exposed.EntityType).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var fields = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in exposed.Properties)
         {
@@ -198,13 +224,18 @@ internal sealed class GraphQLSchemaBuilder
             {
                 inserts.Add(scalar);
             }
+
+            // The core refuses to change a key, a concurrency token or a generated property, so an update takes none.
+            if (property.Descriptor.CanWrite && !property.IsKey && !scalar.IsGenerated && !tokens.Contains(scalar.Name))
+            {
+                updates.Add(scalar);
+            }
         }
 
         var keys = exposed.Keys.Select(k => scalars.Single(s => s.Name == k.Property.Name)).ToList();
 
         // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
-        var tokens = ConcurrencyTokens.Of(exposed.EntityType).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
-        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts, tokens);
+        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts, updates, tokens);
     }
 
     private Scalar BuildScalar(ExposedProperty<IGraphQLProperty> exposed)
@@ -214,7 +245,7 @@ internal sealed class GraphQLSchemaBuilder
         var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         var enumType = type.IsEnum ? _rules.EnumOf(type)! : null;
         var typeName = enumType?.Name ?? GraphQLNames.ScalarOf(type)!;
-        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, exposed.Descriptor);
+        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, property.ValueGenerated != ValueGenerated.Never, exposed.Descriptor);
     }
 
     private void WarnAboutUnfilterableMembers(List<Entity> entities)

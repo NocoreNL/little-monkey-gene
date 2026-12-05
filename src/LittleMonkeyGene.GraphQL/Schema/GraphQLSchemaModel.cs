@@ -145,6 +145,7 @@ internal sealed class GraphQLSchemaModel
         /// <param name="keys">The key properties, in the order of the EF Core key.</param>
         /// <param name="scalars">The scalar properties, keys included, in the order of the EF Core model.</param>
         /// <param name="insertInputs">The properties an insert takes.</param>
+        /// <param name="updateInputs">The properties an update can change.</param>
         /// <param name="concurrencyTokenNames">
         /// The names of the entity type's concurrency-token properties in the EF Core model, shadow ones included.
         /// </param>
@@ -153,6 +154,7 @@ internal sealed class GraphQLSchemaModel
             IReadOnlyList<Scalar> keys,
             IReadOnlyList<Scalar> scalars,
             IReadOnlyList<Scalar> insertInputs,
+            IReadOnlyList<Scalar> updateInputs,
             IReadOnlySet<string> concurrencyTokenNames)
         {
             Set = set;
@@ -168,12 +170,16 @@ internal sealed class GraphQLSchemaModel
             InsertField = "create" + TypeName;
             InsertInputTypeName = "Create" + TypeName + "Input";
             InsertPayloadTypeName = "Create" + TypeName + "Payload";
+            UpdateField = "update" + TypeName;
+            UpdateInputTypeName = "Update" + TypeName + "Input";
+            UpdatePayloadTypeName = "Update" + TypeName + "Payload";
             DeleteField = "delete" + TypeName;
             DeleteInputTypeName = "Delete" + TypeName + "Input";
             DeletePayloadTypeName = "Delete" + TypeName + "Payload";
             Keys = keys;
             Scalars = scalars;
             InsertInputs = insertInputs;
+            UpdateInputs = updateInputs;
             ConcurrencyTokenNames = concurrencyTokenNames;
 
             // An input object type needs at least one field.
@@ -255,6 +261,24 @@ internal sealed class GraphQLSchemaModel
         internal string InsertPayloadTypeName { get; }
 
         /// <summary>
+        /// Gets the name of the update mutation, <c>update</c> followed by the type's name (<c>updateProduct</c>).
+        /// </summary>
+        internal string UpdateField { get; }
+
+        /// <summary>
+        /// Gets the name of the input type of the update mutation (<c>UpdateProductInput</c>), which holds the key
+        /// fields, a field per update input property and, when the entity type has concurrency, the
+        /// <c>concurrencyToken</c> field.
+        /// </summary>
+        internal string UpdateInputTypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the payload type of the update mutation (<c>UpdateProductPayload</c>), which holds the
+        /// updated entity's key fields and the entity itself, under <see cref="LookupField"/>.
+        /// </summary>
+        internal string UpdatePayloadTypeName { get; }
+
+        /// <summary>
         /// Gets the name of the delete mutation, <c>delete</c> followed by the type's name (<c>deleteProduct</c>); every
         /// entity type has one, as every entity type has a key.
         /// </summary>
@@ -300,6 +324,19 @@ internal sealed class GraphQLSchemaModel
         internal IReadOnlyList<Scalar> InsertInputs { get; }
 
         /// <summary>
+        /// Gets a value indicating whether the entity type gets an update mutation: an update has at least one property
+        /// to change.
+        /// </summary>
+        internal bool CanUpdate => UpdateInputs.Count > 0;
+
+        /// <summary>
+        /// Gets the properties an update can change: those the descriptor can write that are not part of the key, not a
+        /// concurrency token, and whose value the database never generates (the core refuses to change a property
+        /// generated on add or on update, or a computed one).
+        /// </summary>
+        internal IReadOnlyList<Scalar> UpdateInputs { get; }
+
+        /// <summary>
         /// Gets the names of the entity type's concurrency-token properties in the EF Core model, shadow ones
         /// included; empty when it has none.
         /// </summary>
@@ -327,11 +364,15 @@ internal sealed class GraphQLSchemaModel
     /// <param name="IsNullable">Whether the EF Core model allows null.</param>
     /// <param name="TypeName">The name of the Hot Chocolate scalar or of the GraphQL enum.</param>
     /// <param name="Enum">The enum type, if the property is an enum.</param>
+    /// <param name="IsGenerated">
+    /// Whether the database generates the property's value, on add, on update or both (EF Core's <c>ValueGenerated</c>
+    /// is not <c>Never</c>); the core refuses to change such a property in an update.
+    /// </param>
     /// <param name="Descriptor">
     /// The property's descriptor, through which every read, comparison and write of the property goes, so that a
     /// property the schema left out can never be reached.
     /// </param>
-    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum, IGraphQLProperty Descriptor);
+    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum, bool IsGenerated, IGraphQLProperty Descriptor);
 
     /// <summary>
     /// A navigation in the schema.
