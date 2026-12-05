@@ -33,6 +33,33 @@ public sealed class EfTranslationTests : IDisposable
     }
 
     [Fact]
+    public async Task Key_predicate_sends_the_key_as_a_parameter()
+    {
+        using var context = Db.NewContext();
+        var key = Key<Account>(context);
+        _sql.Clear();
+
+        var first = await context.Accounts.Where(KeyPredicate.For<Account>(key, [1])).SingleAsync(Ct);
+        var second = await context.Accounts.Where(KeyPredicate.For<Account>(key, [2])).SingleAsync(Ct);
+
+        first.Name.Should().Be("First");
+        second.Name.Should().Be("Second");
+        _sql.Should().HaveCount(2).And.AllSatisfy(sql => sql.Should().MatchRegex(@"WHERE ""a"".""Id"" = @\w+"));
+        var commands = _sql.Select(sql => sql[sql.IndexOf("SELECT", StringComparison.Ordinal)..]).ToList();
+        commands[0].Should().Be(commands[1]);
+    }
+
+    [Fact]
+    public void Key_predicate_refuses_a_value_count_that_does_not_match_the_key()
+    {
+        using var context = Db.NewContext();
+
+        var tooFew = () => KeyPredicate.For<LineItem>(Key<LineItem>(context), [1]);
+
+        tooFew.Should().Throw<ArgumentException>().WithParameterName("values");
+    }
+
+    [Fact]
     public async Task Key_predicate_finds_by_composite_key()
     {
         using var context = Db.NewContext();

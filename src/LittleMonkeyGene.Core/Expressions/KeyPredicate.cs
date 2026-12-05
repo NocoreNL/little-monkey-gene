@@ -37,7 +37,8 @@ internal static class KeyPredicate
 
     /// <summary>
     /// Builds <c>e =&gt; (K1)EF.Property&lt;object&gt;(e, "K1") == v1 &amp;&amp; ...</c> from the EF model: one
-    /// equality per key part, joined with <c>AndAlso</c>, without generic instantiation at run time.
+    /// equality per key part, joined with <c>AndAlso</c>, without generic instantiation at run time. Each value is
+    /// read from a captured closure, so that EF sends it as a parameter and one cached query serves every key.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="key">The key properties, in key order.</param>
@@ -68,10 +69,18 @@ internal static class KeyPredicate
             var property = key[i];
             var equal = Expression.Equal(
                 Expression.Convert(EfProperty.Call(entity, property.Name), property.ClrType),
-                Expression.Constant(values[i], property.ClrType));
+                Expression.Convert(Captured(values[i]), property.ClrType));
             body = body is null ? equal : Expression.AndAlso(body, equal);
         }
 
         return Expression.Lambda<Func<T, bool>>(body!, entity);
+    }
+
+    // The body of () => value: the compiler captures the value in a closure, so the body reads a field of a constant,
+    // which EF parameterises instead of inlining (Literals.Of does the same for a statically known type).
+    private static MemberExpression Captured(object value)
+    {
+        Expression<Func<object>> holder = () => value;
+        return (MemberExpression)holder.Body;
     }
 }
