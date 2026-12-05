@@ -278,3 +278,23 @@ public sealed class ThrowConcurrencyAround : IAroundInsert<Product>
         }
     }
 }
+
+public sealed class FailOnceWithTransientDbUpdateAround(Recorder recorder) : IAroundInsert<Product>
+{
+    public ValueTask<HookResult> AroundInsert(Product item, WriteContext<Product> context, WriteStep next)
+    {
+        return Run();
+
+        async ValueTask<HookResult> Run()
+        {
+            var result = await next();
+            if (!recorder.Events.Contains("failed"))
+            {
+                recorder.Events.Add("failed");
+                throw new DbUpdateException("save failed", new TransientTestException());
+            }
+
+            return result;
+        }
+    }
+}

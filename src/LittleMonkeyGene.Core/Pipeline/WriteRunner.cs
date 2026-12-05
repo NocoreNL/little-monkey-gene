@@ -63,40 +63,45 @@ internal static class WriteRunner
         var tracked = db.ChangeTracker.Entries().Select(e => (Entry: e, Values: e.CurrentValues.Clone())).ToList();
 
         // The execution strategy may run this more than once, so everything before the commit must be repeatable.
-        var (problem, written) = await db.Database.CreateExecutionStrategy().ExecuteAsync(
-            async Task<(Problem? Problem, T? Target)> (attemptCt) =>
-            {
-                var transaction = await db.Database.BeginTransactionAsync(attemptCt).ConfigureAwait(false);
-                await using (transaction.ConfigureAwait(false))
+        (Problem? Problem, T? Target) outcome;
+        try
+        {
+            outcome = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                async Task<(Problem? Problem, T? Target)> (attemptCt) =>
                 {
-                    try
+                    var transaction = await db.Database.BeginTransactionAsync(attemptCt).ConfigureAwait(false);
+                    await using (transaction.ConfigureAwait(false))
                     {
-                        var (rejected, target) = await RunUntilCommitAsync(operation, context, scope, attemptCt).ConfigureAwait(false);
-                        if (rejected is null)
+                        try
                         {
-                            await transaction.CommitAsync(attemptCt).ConfigureAwait(false);
-                            return (null, target);
-                        }
+                            var (rejected, target) = await RunUntilCommitAsync(operation, context, scope, attemptCt).ConfigureAwait(false);
+                            if (rejected is null)
+                            {
+                                await transaction.CommitAsync(attemptCt).ConfigureAwait(false);
+                                return (null, target);
+                            }
 
-                        await transaction.RollbackAsync(attemptCt).ConfigureAwait(false);
-                        Restore(db, tracked);
-                        return (rejected, default(T));
+                            await transaction.RollbackAsync(attemptCt).ConfigureAwait(false);
+                            Restore(db, tracked);
+                            return (rejected, default(T));
+                        }
+                        catch
+                        {
+                            Restore(db, tracked);
+                            throw;
+                        }
                     }
-                    catch (DbUpdateException e)
-                    {
-                        // The transaction is rolled back when it is disposed; the database's text names tables and
-                        // constraints, so it stays in the log and the client gets a fixed message.
-                        Restore(db, tracked);
-                        return (SaveFailed(e, operation.Binding.SetName, logger), default(T));
-                    }
-                    catch
-                    {
-                        Restore(db, tracked);
-                        throw;
-                    }
-                }
-            },
-            ct).ConfigureAwait(false);
+                },
+                ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException e)
+        {
+            // Only now, once the strategy has given up: a transient fault wrapped in it is retried first. The
+            // tracker was restored by the attempt and the transaction rolled back.
+            return new WriteResult(SaveFailed(e, operation.Binding.SetName, logger), null);
+        }
+
+        var (problem, written) = outcome;
         if (problem is not null)
         {
             return new WriteResult(problem, null);

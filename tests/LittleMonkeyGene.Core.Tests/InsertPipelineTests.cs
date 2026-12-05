@@ -239,6 +239,19 @@ public sealed class InsertPipelineTests : IDisposable
         Stored().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Transient_save_failure_is_retried_before_it_becomes_a_problem()
+    {
+        var logger = new RecordingLogger();
+
+        var result = await Insert(p => p.AroundInsert<FailOnceWithTransientDbUpdateAround>(), retrying: true, logger: logger);
+
+        result.Problem.Should().BeNull();
+        _recorder.Events.Should().Equal(["failed"]);
+        Stored().Should().Equal(["Nail"]);
+        logger.Entries.Should().BeEmpty();
+    }
+
     private string[] Stored()
     {
         using var context = _db.NewContext();
