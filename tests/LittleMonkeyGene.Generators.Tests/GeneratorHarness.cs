@@ -119,7 +119,7 @@ internal static class GeneratorHarness
     // The OData and GraphQL packages are referenced by the test project but not by the harness's compilations, so
     // that a compilation without them can be tested; RunOData and RunGraphQL add them.
     private static readonly string ODataAssembly = typeof(ODataServiceCollectionExtensions).Assembly.Location;
-    private static readonly string GraphQLAssembly = typeof(GraphQLEntitySet).Assembly.Location;
+    private static readonly string GraphQLAssembly = typeof(GraphQLApiServiceCollectionExtensions).Assembly.Location;
 
     private static readonly ImmutableArray<MetadataReference> References =
     [
@@ -155,8 +155,8 @@ internal static class GeneratorHarness
         => RunOData(true, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose), sources);
 
     /// <summary>
-    /// Runs the GraphQL generator, with or without the GraphQL package referenced; with documentation comments of the
-    /// generated files diagnosed if asked.
+    /// Runs the Core generator, with or without the GraphQL package referenced; with it, the Core generator also emits
+    /// the GraphQL registration. Documentation comments of the generated files are diagnosed if asked.
     /// </summary>
     internal static GeneratorRun RunGraphQL(bool withPackage, bool diagnoseDocumentation, params string[] sources)
     {
@@ -167,7 +167,7 @@ internal static class GeneratorHarness
         }
 
         var parseOptions = diagnoseDocumentation ? new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose) : null;
-        return Run([new GraphQL.Generators.GraphQLGenerator()], parseOptions, WithApiGenerated(compilation, parseOptions));
+        return Run([new ApiGenerator()], parseOptions, compilation);
     }
 
     /// <summary>
@@ -219,7 +219,6 @@ internal static class GeneratorHarness
     internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
     {
         // The output compilation holds the generated trees too; the edit applies to the input trees only.
-        // After WithApiGenerated the Core generator's output is an input tree and is not regenerated on the edit, so a rerun test must not change what the Core generator emits.
         var inputs = first.Output.SyntaxTrees.Take(first.Output.SyntaxTrees.Count() - first.Generated.Count).ToArray();
         var old = inputs[tree];
         var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
@@ -284,19 +283,6 @@ internal static class GeneratorHarness
         }
 
         return Run([new ApiGenerator()], parseOptions, compilation);
-    }
-
-    /// <summary>
-    /// Adds the Core generator's output to a compilation. An adapter package brings the Core package, whose generator
-    /// runs beside the adapter's and writes the <c>Add{Context}Api</c> that the adapter's generated code calls. It runs
-    /// first, in a driver of its own, so that the adapter's run (its driver, <see cref="GeneratorRun.Generated"/>) holds
-    /// only the adapter's output while the compilation it reports problems for holds both.
-    /// </summary>
-    private static CSharpCompilation WithApiGenerated(CSharpCompilation compilation, CSharpParseOptions? parseOptions)
-    {
-        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()], parseOptions: parseOptions)
-            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _, TestContext.Current.CancellationToken);
-        return (CSharpCompilation)output;
     }
 
     private static GeneratorRun Run(CSharpParseOptions? parseOptions, string[] sources)

@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// instead of reflection.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
-public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : GraphQLEntitySet
+internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : GraphQLEntitySet
     where T : class
 {
     private readonly Dictionary<string, GraphQLProperty<T>> _properties;
@@ -33,7 +33,7 @@ public sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     /// <paramref name="create"/> does not call the parameterless constructor of <typeparamref name="T"/>, or two
     /// descriptors share a name.
     /// </exception>
-    public GraphQLEntitySet(
+    internal GraphQLEntitySet(
         string name,
         Expression<Func<T>>? create,
         Func<T>? createInstance,

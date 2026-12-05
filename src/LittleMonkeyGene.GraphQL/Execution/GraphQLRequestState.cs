@@ -170,12 +170,12 @@ internal sealed class GraphQLRequestState
         CancellationToken cancellationToken)
         where TContext : DbContext
     {
-        // The user is taken before the host's callback runs, so the callback cannot change it through Http.User.
+        // The user is taken before the host's callback runs, so the callback cannot change it through HttpContext.User.
         var user = http.User;
-        var values = new GraphQLCallerValues<TContext>(http);
+        var values = new CallerValues<TContext>();
         try
         {
-            service.Values?.Invoke(values);
+            service.Values?.Invoke(http, values);
         }
         catch (GraphQLBadRequestException e)
         {

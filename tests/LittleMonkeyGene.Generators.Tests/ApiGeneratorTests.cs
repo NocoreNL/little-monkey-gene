@@ -597,6 +597,23 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Caller_value_overload_on_CallerValues_is_documented()
+    {
+        var run = RunDiagnosingDocumentation(Model, "namespace Shop { " + Tenant + Caller("TenantContext", "Tenant") + " }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("""
+
+                    /// <summary>Passes a <see cref="global::Shop.Tenant"/> to the caller context classes of this request.</summary>
+                    /// <param name="values">The values of the request.</param>
+                    /// <param name="value">The value.</param>
+                    /// <returns>The same values, for chaining.</returns>
+                    public static global::LittleMonkeyGene.CallerValues<global::Shop.ShopContext> Add(this global::LittleMonkeyGene.CallerValues<global::Shop.ShopContext> values, global::Shop.Tenant value)
+                        => values.With<global::Shop.Tenant>(value);
+
+            """.Replace("\r\n", "\n"));
+    }
+
+    [Fact]
     public void No_caller_value_overload_for_claims_principal()
     {
         var run = Run(Model, "namespace Shop { " + Caller("PrincipalContext", "System.Security.Claims.ClaimsPrincipal") + " }");

@@ -6,7 +6,7 @@ namespace LittleMonkeyGene;
 /// A scalar property of an entity type the GraphQL adapter exposes.
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
-public abstract class GraphQLProperty<T> : IGraphQLProperty
+internal abstract class GraphQLProperty<T> : IGraphQLProperty
     where T : class
 {
     private protected GraphQLProperty(string name)

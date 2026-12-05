@@ -9,7 +9,7 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
 /// <typeparam name="TValue">The type of the property's value.</typeparam>
-public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
+internal sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     where T : class
 {
     private readonly Expression<Func<T, TValue>> _template;
@@ -24,7 +24,7 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     /// <param name="template">The property read as an expression, such as <c>p =&gt; p.Price</c>.</param>
     /// <param name="get">Reads the property.</param>
     /// <param name="set">Writes the property, or <see langword="null"/> if it has no public setter.</param>
-    public GraphQLProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
+    internal GraphQLProperty(string name, Expression<Func<T, TValue>> template, Func<T, TValue> get, Action<T, TValue>? set)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);

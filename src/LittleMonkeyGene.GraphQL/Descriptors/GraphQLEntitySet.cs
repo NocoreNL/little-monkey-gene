@@ -5,9 +5,10 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// An entity set the GraphQL adapter exposes: its name and the typed access to the entity's properties and
-/// navigations. The generated code builds one per <c>DbSet</c>; the EF Core model decides which of them are used.
+/// navigations. <see cref="GraphQLDescriptorBuilder"/> builds one per set of the context's entity table; the EF Core
+/// model decides which of them are used.
 /// </summary>
-public abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>
+internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>
 {
     private protected GraphQLEntitySet(string name)
     {

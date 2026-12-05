@@ -64,6 +64,75 @@ public sealed class StartupValidationTests
         response.Status.Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task AddGraphQLApi_without_the_API_fails_at_start_naming_AddApi()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
+        builder.Services.AddGraphQLApi<WaresContext>();
+        await using var app = builder.Build();
+
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*Add*Api()*");
+    }
+
+    [Fact]
+    public async Task AddGraphQLApi_builds_the_sets_from_the_entity_table()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton(new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Collection<Category, Product>("Products", c => c.Products)
+            .Reference<Product, Category>("Category", p => p.Category)
+            .Build());
+        builder.Services.AddSingleton(new EntityTable<WaresContext>(static () =>
+        [
+            new EntitySetEntry<Category>(
+                "Categories",
+                () => new Category(),
+                () => new Category(),
+                [
+                    new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                ],
+                [
+                    new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products),
+                ]),
+            new EntitySetEntry<Product>(
+                "Products",
+                () => new Product(),
+                () => new Product(),
+                [
+                    new PropertyEntry<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new PropertyEntry<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    new PropertyEntry<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
+                ],
+                [
+                    new ReferenceEntry<Product, Category>("Category", e => e.Category, e => e.Category),
+                ]),
+        ]));
+        builder.Services.AddInProcessApi<WaresContext>();
+        builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
+        builder.Services.AddGraphQLApi<WaresContext>().DisableIntrospection(false);
+        await using var app = builder.Build();
+        app.MapGraphQLApi<WaresContext>("graphql");
+
+        await app.StartAsync(TestContext.Current.CancellationToken);
+
+        using var client = app.GetTestClient();
+        var response = await client.QueryAsync("""{ __type(name: "Product") { fields { name } } }""", cancellationToken: Ct);
+        response.ErrorList.Should().BeEmpty();
+        response.Data.GetProperty("__type").GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("name").GetString())
+            .Should().Contain(["name", "category"]);
+    }
+
     private static WebApplication Build(Action<ApiModelBuilder> navigations)
     {
         var builder = WebApplication.CreateSlimBuilder();

@@ -5,7 +5,7 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// What the GraphQL schema of one database context exposes, built once from EF Core's <see cref="IModel"/> and the
-/// generated entity set descriptors with the same rules as the OData EDM model: the EF model decides the shape (keys,
+/// entity set descriptors with the same rules as the OData EDM model: the EF model decides the shape (keys,
 /// ignored properties), the descriptors supply the typed access, and whatever has no descriptor or no GraphQL
 /// equivalent is left out with one warning. Names follow Hot Chocolate's conventions.
 /// </summary>

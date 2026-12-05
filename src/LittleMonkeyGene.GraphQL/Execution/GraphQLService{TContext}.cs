@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -78,14 +79,14 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// <summary>
     /// Gets the callback that adds the caller values of a request; <see langword="null"/> for none.
     /// </summary>
-    internal Action<GraphQLCallerValues<TContext>>? Values { get; private set; }
+    internal Action<HttpContext, CallerValues<TContext>>? Values { get; private set; }
 
     /// <summary>
     /// Records the mapping of the endpoint and its caller values callback.
     /// </summary>
     /// <param name="values">Adds the caller values of a request; <see langword="null"/> for none.</param>
     /// <exception cref="InvalidOperationException">The endpoint was already mapped.</exception>
-    internal void Map(Action<GraphQLCallerValues<TContext>>? values)
+    internal void Map(Action<HttpContext, CallerValues<TContext>>? values)
     {
         if (Interlocked.Exchange(ref _mapped, 1) != 0)
         {

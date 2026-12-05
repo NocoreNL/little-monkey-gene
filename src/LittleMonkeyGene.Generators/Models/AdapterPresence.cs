@@ -5,4 +5,5 @@ namespace LittleMonkeyGene.Generators;
 /// when the adapter is there, or the method would name types the project cannot see.
 /// </summary>
 /// <param name="OData">Whether the compilation references the OData adapter.</param>
-internal sealed record AdapterPresence(bool OData);
+/// <param name="GraphQL">Whether the compilation references the GraphQL adapter.</param>
+internal sealed record AdapterPresence(bool OData, bool GraphQL);

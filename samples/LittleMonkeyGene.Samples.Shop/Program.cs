@@ -58,9 +58,9 @@ app.MapOData<ShopContext>("odata", static (http, values) =>
 
 // The GraphQL endpoint takes its caller exactly as the OData endpoint does. A rejected value fails every field that
 // needs the caller with INVALID_ARGUMENT.
-app.MapGraphQLApi<ShopContext>("graphql", static values =>
+app.MapGraphQLApi<ShopContext>("graphql", static (http, values) =>
 {
-    if (values.Http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
+    if (http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
     {
         values.Add(new Tenant(
             int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0

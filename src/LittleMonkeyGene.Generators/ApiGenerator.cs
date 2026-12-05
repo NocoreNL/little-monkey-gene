@@ -51,7 +51,8 @@ public sealed class ApiGenerator : IIncrementalGenerator
         // hook leaves them cached.
         var adapters = context.CompilationProvider
             .Select(static (compilation, _) => new AdapterPresence(
-                compilation.GetTypeByMetadataName(AdapterEmitter.ODataMarker) is not null));
+                compilation.GetTypeByMetadataName(AdapterEmitter.ODataMarker) is not null,
+                compilation.GetTypeByMetadataName(AdapterEmitter.GraphQLMarker) is not null));
         context.RegisterSourceOutput(
             contexts.Select(static (marked, _) => marked.Table).Combine(adapters),
             static (output, input) =>
@@ -59,6 +60,11 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 if (input.Right.OData)
                 {
                     output.AddSource(AdapterEmitter.ODataHintName(input.Left), AdapterEmitter.EmitOData(input.Left));
+                }
+
+                if (input.Right.GraphQL)
+                {
+                    output.AddSource(AdapterEmitter.GraphQLHintName(input.Left), AdapterEmitter.EmitGraphQL(input.Left));
                 }
             });
     }

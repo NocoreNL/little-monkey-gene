@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
 /// <typeparam name="TChild">The entity type the navigation leads to.</typeparam>
-public sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild> : GraphQLNavigation<TParent>
+internal sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild> : GraphQLNavigation<TParent>
     where TParent : class
     where TChild : class
 {
@@ -20,7 +20,7 @@ public sealed class GraphQLReference<TParent, [DynamicallyAccessedMembers(Trimmi
     /// <param name="name">The name of the navigation.</param>
     /// <param name="template">The navigation as an expression, such as <c>p =&gt; p.Category</c>.</param>
     /// <param name="get">Reads the navigation, such as <c>p =&gt; p.Category</c>.</param>
-    public GraphQLReference(string name, Expression<Func<TParent, TChild?>> template, Func<TParent, TChild?> get)
+    internal GraphQLReference(string name, Expression<Func<TParent, TChild?>> template, Func<TParent, TChild?> get)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);

@@ -7,7 +7,7 @@ namespace LittleMonkeyGene;
 /// A navigation of an entity type the GraphQL adapter exposes.
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-public abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
+internal abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
     where TParent : class
 {
     private protected GraphQLNavigation(string name)

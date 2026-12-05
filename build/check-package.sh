@@ -35,10 +35,14 @@ case "$kind" in
   graphql)
     require_file 'lib/net11.0/LittleMonkeyGene.GraphQL.dll'
     require_file 'lib/net11.0/LittleMonkeyGene.GraphQL.xml'
-    require_file 'analyzers/dotnet/cs/LittleMonkeyGene.GraphQL.Generators.dll'
     # Roots the Hot Chocolate assemblies a trimmed or Native AOT host needs to build its schema.
     require_file 'buildTransitive/LittleMonkeyGene.GraphQL.props'
-    generator='LittleMonkeyGene\.GraphQL\.Generators\.dll'
+    # The Core generator emits AddXGraphQL; the package brings it through its Core dependency and ships no analyzer.
+    if grep -q '^analyzers/' <<<"$listing"; then
+      echo "the GraphQL package must have no analyzers/ entry" >&2
+      failed=1
+    fi
+    generator=''
     ;;
   *)
     echo "unknown package kind: $kind (expected core, odata or graphql)" >&2
