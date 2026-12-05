@@ -195,6 +195,22 @@ internal static class WidgetGraphQL
     ];
 }
 
+internal static class VoucherGraphQL
+{
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    [
+        new GraphQLEntitySet<Voucher>(
+            "Vouchers",
+            () => new Voucher(),
+            () => new Voucher(),
+            [
+                new GraphQLProperty<Voucher, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Voucher, string?>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken, (e, v) => e.ConcurrencyToken = v),
+            ],
+            []),
+    ];
+}
+
 internal static class TagGraphQL
 {
     public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =

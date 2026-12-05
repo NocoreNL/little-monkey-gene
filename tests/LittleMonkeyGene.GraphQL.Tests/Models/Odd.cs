@@ -91,6 +91,21 @@ public class TagContext(DbContextOptions<TagContext> options) : DbContext(option
         => modelBuilder.Entity<Tag>().Property(t => t.Code);
 }
 
+/// <summary>
+/// A voucher without concurrency, with an ordinary property named like the token field.
+/// </summary>
+public class Voucher
+{
+    public int Id { get; set; }
+
+    public string? ConcurrencyToken { get; set; }
+}
+
+public class VoucherContext(DbContextOptions<VoucherContext> options) : DbContext(options)
+{
+    public DbSet<Voucher> Vouchers => Set<Voucher>();
+}
+
 public class Book
 {
     public int Id { get; set; }

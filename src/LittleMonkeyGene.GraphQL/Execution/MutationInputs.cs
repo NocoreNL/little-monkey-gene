@@ -59,7 +59,8 @@ internal static class MutationInputs
     /// <summary>
     /// Reads the fields of an update's input object that set properties, each with <see cref="InputLiterals.Read"/>:
     /// only the fields the input holds, as a field left out is a property the update does not change. The key fields
-    /// and <c>concurrencyToken</c> are skipped, as they name the entity rather than change it.
+    /// and, when the entity type has concurrency, <c>concurrencyToken</c> are skipped, as they name the entity rather
+    /// than change it; on an entity type without concurrency, a field of that name is an ordinary property.
     /// </summary>
     /// <param name="entity">The entity type of the mutation, which <see cref="GraphQLSchemaModel.Entity.CanUpdate"/>.</param>
     /// <param name="input">The input object.</param>
@@ -76,7 +77,9 @@ internal static class MutationInputs
         foreach (var field in input.Fields)
         {
             var name = field.Name.Value;
-            if (name == GraphQLNames.ConcurrencyToken || entity.Keys.Any(k => k.FieldName == name))
+
+            // Only an entity type with concurrency has the token field; on any other, a property may have its name.
+            if ((entity.HasConcurrency && name == GraphQLNames.ConcurrencyToken) || entity.Keys.Any(k => k.FieldName == name))
             {
                 continue;
             }
