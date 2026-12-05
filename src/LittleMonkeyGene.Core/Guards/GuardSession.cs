@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
 
@@ -182,6 +183,14 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     /// <returns>The key property names, in key order.</returns>
     /// <exception cref="InvalidOperationException">The type is not an entity, or it has no primary key.</exception>
     internal IReadOnlyList<string> KeyNames(Type entityType) => _index.KeyNames(entityType);
+
+    /// <summary>
+    /// Gets the concurrency-token properties of an entity type, from the operation's own model, shadow ones included.
+    /// </summary>
+    /// <param name="entityType">The entity type.</param>
+    /// <returns>The token properties, in model order; empty when the type has none or is not an entity type.</returns>
+    internal IReadOnlyList<IProperty> TokensOf(Type entityType)
+        => _index.FindEntityType(entityType) is { } type ? ConcurrencyTokens.Of(type) : [];
 
     /// <summary>
     /// Says how a member of an entity type is mapped in the Entity Framework Core model.

@@ -16,11 +16,15 @@ internal sealed class EntitySelection
     /// <param name="create">The parameterless constructor call of the entity type, from a compiler-written <c>() =&gt; new T()</c>.</param>
     /// <param name="members">The selected scalar properties, each a compiler-written <c>e =&gt; e.Property</c> over the entity type.</param>
     /// <param name="navigations">The selected navigations, each with the selection of its related entity.</param>
+    /// <param name="readsTokens">
+    /// Whether the projection reads the concurrency tokens of each entity of this selection and attaches them to it in
+    /// <see cref="TokenTable"/>.
+    /// </param>
     /// <exception cref="ArgumentException">
     /// The constructor call takes arguments; a member is not a settable property read on its own parameter of the
     /// entity type; or a navigation is selected twice.
     /// </exception>
-    internal EntitySelection(NewExpression create, IReadOnlyList<LambdaExpression> members, IReadOnlyList<NavigationSelection> navigations)
+    internal EntitySelection(NewExpression create, IReadOnlyList<LambdaExpression> members, IReadOnlyList<NavigationSelection> navigations, bool readsTokens = false)
     {
         ArgumentNullException.ThrowIfNull(create);
         ArgumentNullException.ThrowIfNull(members);
@@ -58,6 +62,7 @@ internal sealed class EntitySelection
         Create = create;
         Members = members;
         Navigations = navigations;
+        ReadsTokens = readsTokens;
         Depth = navigations.Count == 0 ? 0 : 1 + navigations.Max(n => n.Child.Depth);
     }
 
@@ -80,6 +85,12 @@ internal sealed class EntitySelection
     /// Gets the selected navigations.
     /// </summary>
     internal IReadOnlyList<NavigationSelection> Navigations { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the projection reads the concurrency tokens of each entity of this selection
+    /// and attaches them to it in <see cref="TokenTable"/>.
+    /// </summary>
+    internal bool ReadsTokens { get; }
 
     /// <summary>
     /// Gets the number of navigation hops on the longest path below this selection; 0 without navigations.
