@@ -9,7 +9,7 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **API reference:** https://nocore.mintlify.site
 
-**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. The API will change.
+**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData and GraphQL endpoints do not offer them yet. The API will change.
 
 ## Install
 
@@ -18,6 +18,22 @@ dotnet add package LittleMonkeyGene.Core --prerelease
 ```
 
 The package contains the source generator; there is nothing else to install.
+
+## Writes
+
+Insert, update, replace and delete run through the same hook pipeline: authorize, locate the target, before-steps, validation, wrappers, save, after-steps, commit, after-commit. In-process:
+
+```csharp
+var updated = await caller.UpdateAsync<Product>(key, changes => changes.Set(p => p.Price, 12.5));
+var replaced = await caller.ReplaceAsync(product, expected: token);
+var deleted = await caller.DeleteAsync<Product>(key);
+```
+
+- The target is located through the read filters, so a hidden row is `NotFound`, the same as a missing one. A row of a derived type with its own registration is refused as `Invalid`.
+- Optimistic concurrency works on any EF concurrency token, shadow tokens included. Read a token with `ConcurrencyTokenOf<T>(entity)` or `WithConcurrencyTokens()` on a query, and pass it as `expected`; a changed row gives `PreconditionFailed`. Callers cannot set token properties.
+- Any save failure becomes `Conflict` (or `PreconditionFailed` for a concurrency failure) in Core, insert included.
+- The startup check fails when a `Cascade` or `ClientCascade` relationship reaches an entity with delete hooks, or a `SetNull` or `ClientSetNull` one reaches an entity with update hooks, because the cascaded change would skip those hooks.
+- Not yet: OData `PATCH`, `PUT`, `DELETE` and ETags, and GraphQL update and delete mutations.
 
 ## Build and test
 

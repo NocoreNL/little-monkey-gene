@@ -161,3 +161,20 @@ public sealed class StockLevelProductCheck(CurrentTenant tenant) : IValidate<Sto
         return visible ? HookResult.Continue : HookResult.Reject(ProblemKind.Invalid, "The product does not exist.");
     }
 }
+
+/// <summary>
+/// Trims a supplier's name on every update, and refuses an empty one. Suppliers are not the dependent end of any
+/// cascading relationship, so they can have update hooks without tripping the startup check on cascades.
+/// </summary>
+public sealed class SupplierNameNormalizer : IBeforeUpdate<Supplier>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeUpdate(Supplier item, WriteContext<Supplier> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        item.Name = item.Name.Trim();
+        return item.Name.Length == 0
+            ? HookResult.Reject(ProblemKind.Invalid, "A supplier needs a name.")
+            : HookResult.Continue;
+    }
+}
