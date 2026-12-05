@@ -81,11 +81,11 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
         if (nullable && _nullRank is not null)
         {
             // The rank in the property's direction: null (0) first ascending, last descending.
-            query = Order(query, _nullRank, descending, then);
+            query = query.Sort(_nullRank, descending, then);
             then = true;
         }
 
-        return Order(query, _template, descending, then);
+        return query.Sort(_template, descending, then);
     }
 
     /// <inheritdoc/>
@@ -106,15 +106,6 @@ public sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
 
         _set(item, Convert(value));
     }
-
-    private static ApiQuery<T> Order<TKey>(ApiQuery<T> query, Expression<Func<T, TKey>> key, bool descending, bool then)
-        => (descending, then) switch
-        {
-            (false, false) => query.OrderBy(key),
-            (true, false) => query.OrderByDescending(key),
-            (false, true) => query.ThenBy(key),
-            (true, true) => query.ThenByDescending(key),
-        };
 
     private TValue Convert(object? value)
         => GraphQLValueConverter.TryConvert(value, out TValue result)

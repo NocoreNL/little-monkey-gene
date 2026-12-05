@@ -26,14 +26,6 @@ internal static class ValueComparison
         [typeof(ulong)] = typeof(ulong?),
     };
 
-    /// <summary>
-    /// Gets <see cref="string.Compare(string, string)"/>, closed by the compiler.
-    /// </summary>
-    private static MethodInfo StringCompare { get; } = CompareMethod((string? a, string? b) => string.Compare(a, b) > 0);
-
-    // The compiler's 0 from a template: the shape Entity Framework Core turns into a comparison of the operands.
-    private static Expression Zero { get; } = ((BinaryExpression)((Expression<Func<string, string, bool>>)((a, b) => string.Compare(a, b) > 0)).Body).Right;
-
     private static MethodInfo GuidCompareTo { get; } = CompareMethod((Guid a, Guid b) => a.CompareTo(b) > 0);
 
     /// <summary>
@@ -52,7 +44,7 @@ internal static class ValueComparison
         if (left.Type == typeof(string))
         {
             // string has no ordering operators: string.Compare(a, b) > 0, which EF translates to a > b.
-            return Expression.MakeBinary(type, Expression.Call(StringCompare, left, right), Zero);
+            return Expression.MakeBinary(type, Expression.Call(StringMethods.Compare, left, right), StringMethods.Zero);
         }
 
         var underlying = Nullable.GetUnderlyingType(left.Type) ?? left.Type;
@@ -67,7 +59,7 @@ internal static class ValueComparison
         if (underlying == typeof(Guid))
         {
             // No operators either: a.CompareTo(b) > 0, which EF translates to a > b. Only for values, never null.
-            return Expression.MakeBinary(type, Expression.Call(As(left, underlying), GuidCompareTo, As(right, underlying)), Zero);
+            return Expression.MakeBinary(type, Expression.Call(As(left, underlying), GuidCompareTo, As(right, underlying)), StringMethods.Zero);
         }
 
         if (underlying == typeof(bool))

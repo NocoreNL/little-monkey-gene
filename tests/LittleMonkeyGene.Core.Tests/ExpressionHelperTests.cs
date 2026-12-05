@@ -49,4 +49,41 @@ public class ExpressionHelperTests
         comparison.Left.Should().BeAssignableTo<UnaryExpression>().Which.Type.Should().Be<int?>();
         comparison.Right.Should().BeAssignableTo<UnaryExpression>().Which.Type.Should().Be<int?>();
     }
+
+    [Fact]
+    public void NumberConversion_refuses_fractions_for_integers()
+    {
+        NumberConversion.TryConvert(1.5, typeof(int), out _).Should().BeFalse();
+
+        NumberConversion.TryConvert(2.0, typeof(int), out var result).Should().BeTrue();
+        result.Should().Be(2);
+    }
+
+    [Fact]
+    public void NumberConversion_refuses_out_of_range()
+        => NumberConversion.TryConvert(300L, typeof(byte), out _).Should().BeFalse();
+
+    [Fact]
+    public void NumberConversion_refuses_infinity_for_decimal()
+        => NumberConversion.TryConvert(double.PositiveInfinity, typeof(decimal), out _).Should().BeFalse();
+
+    [Fact]
+    public void CollectionQuantifier_builds_a_fresh_parameter_per_call()
+    {
+        var source = Expression.Parameter(typeof(IEnumerable<string>), "source");
+        var parameters = new List<ParameterExpression>();
+        Expression Body(ParameterExpression element)
+        {
+            parameters.Add(element);
+            return Expression.Constant(true);
+        }
+
+        var first = CollectionQuantifier<string>.Any(source, Body).Should().BeAssignableTo<MethodCallExpression>().Subject;
+        var second = CollectionQuantifier<string>.Any(source, Body).Should().BeAssignableTo<MethodCallExpression>().Subject;
+
+        var firstLambda = first.Arguments[1].Should().BeAssignableTo<LambdaExpression>().Subject;
+        var secondLambda = second.Arguments[1].Should().BeAssignableTo<LambdaExpression>().Subject;
+        firstLambda.Parameters[0].Should().NotBeSameAs(secondLambda.Parameters[0]);
+        parameters.Should().HaveCount(2);
+    }
 }

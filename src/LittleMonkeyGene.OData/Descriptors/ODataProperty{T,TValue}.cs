@@ -62,13 +62,7 @@ public sealed class ODataProperty<T, TValue> : ODataProperty<T>
         }
 
         var key = Expression.Lambda<Func<TRoot, TValue>>(Access(path.Body), path.Parameters);
-        return (descending, then) switch
-        {
-            (false, false) => query.OrderBy(key),
-            (true, false) => query.OrderByDescending(key),
-            (false, true) => query.ThenBy(key),
-            (true, true) => query.ThenByDescending(key),
-        };
+        return query.Sort(key, descending, then);
     }
 
     /// <inheritdoc/>
