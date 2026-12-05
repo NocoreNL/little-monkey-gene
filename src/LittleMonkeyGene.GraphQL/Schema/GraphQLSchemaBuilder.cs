@@ -156,6 +156,8 @@ internal sealed class GraphQLSchemaBuilder
         }
 
         var keys = exposed.Keys.Select(k => scalars.Single(s => s.Name == k.Property.Name)).ToList();
+
+        // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
         return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts);
     }
 

@@ -26,9 +26,10 @@ internal static class ResourceReader
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
     /// <returns>The new entity, made by the set's factory, with the body's values set.</returns>
-    /// <exception cref="ODataRequestException">The body is not OData JSON.</exception>
-    /// <exception cref="ODataRequestException">The body is larger than <paramref name="maxBodySize"/>.</exception>
-    /// <exception cref="ODataRequestException">The body is malformed or gives a value that is not allowed; the message names it.</exception>
+    /// <exception cref="ODataRequestException">
+    /// The body is not OData JSON, is larger than <paramref name="maxBodySize"/>, or is malformed or gives a value that
+    /// is not allowed; the message names it.
+    /// </exception>
     internal static async Task<T> ReadAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         HttpContext http,
         ODataSchema schema,

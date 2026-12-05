@@ -426,6 +426,19 @@ public sealed class FilterTranslatorTests
         act.Should().Throw<ODataRequestException>();
     }
 
+    [Fact]
+    public void Quantifiers_over_a_reference_are_refused()
+    {
+        var category = Schema.Navigation(Products, "Category")!;
+        var instance = Expression.Parameter(typeof(Product), "p");
+
+        var any = () => category.Any(instance, null);
+        var all = () => category.All(instance, e => Expression.Constant(true));
+
+        any.Should().Throw<ODataRequestException>().WithMessage("$filter: *Category*");
+        all.Should().Throw<ODataRequestException>().WithMessage("$filter: *Category*");
+    }
+
     private static void ShouldTranslateOrRefuse(string filter)
     {
         FilterClause parsed;

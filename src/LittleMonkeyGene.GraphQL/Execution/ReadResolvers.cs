@@ -75,27 +75,31 @@ internal static class ReadResolvers
             IReadOnlyList<object> nodes = [];
             var result = await OperationGate.RunAsync(
                 state,
-                () => state.Entities.LoadAsync(take, answered => CheckEntityCount(entity, selection, answered, int.MaxValue), options.MaxEntitiesPerField, async () =>
-                {
-                    var loaded = await entity.Set.ListAsync(
-                        caller,
-                        predicate,
-                        [.. columns.Select(c => (c.Column.Descriptor, c.Descending, c.Column.IsNullable))],
-                        ordered,
-                        after,
-                        selection,
-                        take,
-                        CollectionLimit(schema),
-                        context.RequestAborted).ConfigureAwait(false);
-                    IReadOnlyList<object> extra = [];
-                    if (loaded.IsSuccess)
+                () => state.Entities.LoadAsync(
+                    take,
+                    items => CheckEntityCount(entity, selection, items, int.MaxValue),
+                    options.MaxEntitiesPerField,
+                    async () =>
                     {
-                        nodes = loaded.Value.Count > size ? [.. loaded.Value.Take(size)] : loaded.Value;
-                        extra = loaded.Value.Count > size ? [.. loaded.Value.Skip(size)] : [];
-                    }
+                        var loaded = await entity.Set.ListAsync(
+                            caller,
+                            predicate,
+                            [.. columns.Select(c => (c.Column.Descriptor, c.Descending, c.Column.IsNullable))],
+                            ordered,
+                            after,
+                            selection,
+                            take,
+                            CollectionLimit(schema),
+                            context.RequestAborted).ConfigureAwait(false);
+                        IReadOnlyList<object> extra = [];
+                        if (loaded.IsSuccess)
+                        {
+                            nodes = loaded.Value.Count > size ? [.. loaded.Value.Take(size)] : loaded.Value;
+                            extra = loaded.Value.Count > size ? [.. loaded.Value.Skip(size)] : [];
+                        }
 
-                    return (loaded, nodes, extra);
-                }),
+                        return (loaded, nodes, extra);
+                    }),
                 context.RequestAborted).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
@@ -171,12 +175,16 @@ internal static class ReadResolvers
         var options = schema.Options;
         var result = await OperationGate.RunAsync(
             state,
-            () => state.Entities.LoadAsync(1, answered => CheckEntityCount(entity, selection, answered, int.MaxValue), options.MaxEntitiesPerField, async () =>
-            {
-                var found = await entity.Set.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
-                IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
-                return (found, items, (IReadOnlyList<object>)[]);
-            }),
+            () => state.Entities.LoadAsync(
+                1,
+                items => CheckEntityCount(entity, selection, items, int.MaxValue),
+                options.MaxEntitiesPerField,
+                async () =>
+                {
+                    var found = await entity.Set.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
+                    IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
+                    return (found, items, (IReadOnlyList<object>)[]);
+                }),
             context.RequestAborted).ConfigureAwait(false);
         return result.IsSuccess
             ? result.Value

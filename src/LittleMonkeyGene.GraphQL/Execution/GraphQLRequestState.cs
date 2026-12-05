@@ -179,13 +179,13 @@ internal sealed class GraphQLRequestState
         }
         catch (GraphQLBadRequestException e)
         {
-            return Failed(user, ErrorBuilder.New().SetMessage(e.Message).SetCode(GraphQLErrorCodes.InvalidArgument).Build());
+            return Failed(user, service.Options.MaxEntitiesPerRequest, ErrorBuilder.New().SetMessage(e.Message).SetCode(GraphQLErrorCodes.InvalidArgument).Build());
         }
         catch (Exception e)
         {
             // A fault of the host's callback: logged, and answered without its detail by every field that needs the caller.
             GraphQLLog.CallerValuesFailed(service.Logger, e, http.Request.Method, http.Request.Path);
-            return Failed(user, Internal());
+            return Failed(user, service.Options.MaxEntitiesPerRequest, Internal());
         }
 
         var caller = RequestCallers.Create<TContext>(http.RequestServices, service.Model, user, values.Values, service.PipelineLogger);
@@ -199,7 +199,7 @@ internal sealed class GraphQLRequestState
         {
             // A required caller value missing, a value without a class, or a fault of a class: a server fault.
             GraphQLLog.CallerEntryFailed(service.Logger, e, http.Request.Method, http.Request.Path);
-            return Failed(user, Internal());
+            return Failed(user, service.Options.MaxEntitiesPerRequest, Internal());
         }
 
         // Without a factory the operations share the request's context and run one at a time; with one, each has its
@@ -211,5 +211,6 @@ internal sealed class GraphQLRequestState
         return new GraphQLRequestState(user, caller, null, operationLock, sharesContext, service.Options.MaxEntitiesPerRequest);
     }
 
-    private static GraphQLRequestState Failed(ClaimsPrincipal user, IError error) => new(user, null, error, null, sharesContext: false, maxEntities: 0);
+    private static GraphQLRequestState Failed(ClaimsPrincipal user, int maxEntities, IError error)
+        => new(user, null, error, null, sharesContext: false, maxEntities);
 }

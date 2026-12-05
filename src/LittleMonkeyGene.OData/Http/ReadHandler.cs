@@ -94,7 +94,7 @@ internal static class ReadHandler
         where T : class
     {
         var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
-        var result = await request.Caller.Query<T>().Where(KeyPredicate(request.Schema, set, key)).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        var result = await request.Caller.Query<T>().Where(ByKey(request.Schema, set, key)).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
@@ -136,7 +136,7 @@ internal static class ReadHandler
             ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
         var edmSet = segment.NavigationSource as IEdmEntitySetBase
             ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
-        var parents = request.Caller.Query<TParent>().Where(KeyPredicate(request.Schema, set, key));
+        var parents = request.Caller.Query<TParent>().Where(ByKey(request.Schema, set, key));
         return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, parents, edmSet, countOnly));
     }
 
@@ -148,15 +148,19 @@ internal static class ReadHandler
     /// <param name="set">The set's descriptor.</param>
     /// <param name="key">The key.</param>
     /// <returns>The predicate.</returns>
-    internal static Expression<Func<T, bool>> KeyPredicate<T>(ODataSchema schema, ODataEntitySet<T> set, KeySegment key)
+    internal static Expression<Func<T, bool>> ByKey<T>(ODataSchema schema, ODataEntitySet<T> set, KeySegment key)
         where T : class
     {
         // One equality per key part, each literal a parameter, as in $filter.
-        var parts = key.Keys.Select(k => (
-            Property: schema.Property(set, k.Key) ?? throw new InvalidOperationException($"The key property '{k.Key}' of '{set.Name}' has no descriptor."),
-            Value: (object?)k.Value)).ToList();
+        var parts = new List<(IPropertyDescriptor Property, object? Value)>();
+        foreach (var part in key.Keys)
+        {
+            var property = schema.Property(set, part.Key)
+                ?? throw new InvalidOperationException($"The key property '{part.Key}' of '{set.Name}' has no descriptor.");
+            parts.Add((property, part.Value));
+        }
 
-        return global::LittleMonkeyGene.KeyPredicate.Of<T>(parts);
+        return KeyPredicate.Of<T>(parts);
     }
 
     private static Task NotFoundAsync(HttpContext http, ODataEntitySet set)

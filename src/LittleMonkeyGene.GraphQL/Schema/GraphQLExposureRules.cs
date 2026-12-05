@@ -41,10 +41,14 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
     internal IReadOnlyList<EnumModel> Enums => _enums;
 
     /// <summary>
-    /// Finds the enum type of a CLR enum type that a kept property has.
+    /// Finds the enum type of a CLR enum type that the pass met on a property, also on a property left out later (for
+    /// having no setter or an invalid name).
     /// </summary>
     /// <param name="clrType">The CLR enum type, not nullable.</param>
-    /// <returns>The enum type, or <see langword="null"/> if no kept property has the type.</returns>
+    /// <returns>
+    /// The enum type, or <see langword="null"/> if the pass met no property of the type or the type cannot be a GraphQL
+    /// enum.
+    /// </returns>
     internal EnumModel? EnumOf(Type clrType) => _enumsByClrType.GetValueOrDefault(clrType).Type;
 
     /// <inheritdoc/>
@@ -58,9 +62,12 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
 
     /// <inheritdoc/>
     internal override string? RefuseSet(IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation> set)
-        => ((GraphQLEntitySet)set).CreateExpression is null
+    {
+        // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
+        return ((GraphQLEntitySet)set).CreateExpression is null
             ? $"Entity type {set.ClrType.Name} has no constructor without parameters that the generated code can call, so it cannot be projected; entity set '{set.Name}' is left out."
             : null;
+    }
 
     /// <inheritdoc/>
     internal override string? RefuseProperty(IProperty property, IGraphQLProperty descriptor)

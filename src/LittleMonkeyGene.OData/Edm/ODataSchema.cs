@@ -26,7 +26,8 @@ internal sealed class ODataSchema
         Model = model;
         Warnings = warnings;
 
-        // The exposed model holds the sets the factory was given, which are all OData's own.
+        // The exposed model holds the sets the factory was given, which are all OData's own: the adapter passes only its
+        // own sets to the exposed-model pass, so the cast cannot fail.
         var sets = exposed.Entities.Select(e => (ODataEntitySet)e.Set).ToList();
         _byName = sets.ToDictionary(s => s.Name, StringComparer.Ordinal);
         _byType = sets.ToDictionary(s => s.ClrType);
