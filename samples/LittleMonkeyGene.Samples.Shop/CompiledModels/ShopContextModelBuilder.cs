@@ -16,7 +16,7 @@ namespace LittleMonkeyGene.Samples.Shop.CompiledModels;
 public partial class ShopContextModel
 {
     private ShopContextModel()
-        : base(skipDetectChanges: false, modelId: new Guid("c229c962-5a5c-4864-8545-ef5828cb15d4"), entityTypeCount: 4)
+        : base(skipDetectChanges: false, modelId: new Guid("30877ae9-d8a9-4285-8f46-d3df2088107e"), entityTypeCount: 4)
     {
     }
 
@@ -200,16 +200,22 @@ public partial class ShopContextModel
         var defaultTableMappings2 = new List<TableMappingBase<ColumnMappingBase>>();
         supplier.SetRuntimeAnnotation("Relational:DefaultMappings", defaultTableMappings2);
         var littleMonkeyGeneSamplesShopSupplierTableBase = new TableBase("LittleMonkeyGene.Samples.Shop.Supplier", null, relationalModel);
+        var archivedColumnBase = new ColumnBase<ColumnMappingBase>("Archived", "INTEGER", littleMonkeyGeneSamplesShopSupplierTableBase);
+        littleMonkeyGeneSamplesShopSupplierTableBase.Columns.Add("Archived", archivedColumnBase);
         var codeColumnBase = new ColumnBase<ColumnMappingBase>("Code", "TEXT", littleMonkeyGeneSamplesShopSupplierTableBase);
         littleMonkeyGeneSamplesShopSupplierTableBase.Columns.Add("Code", codeColumnBase);
         var nameColumnBase1 = new ColumnBase<ColumnMappingBase>("Name", "TEXT", littleMonkeyGeneSamplesShopSupplierTableBase);
         littleMonkeyGeneSamplesShopSupplierTableBase.Columns.Add("Name", nameColumnBase1);
+        var versionColumnBase = new ColumnBase<ColumnMappingBase>("Version", "TEXT", littleMonkeyGeneSamplesShopSupplierTableBase);
+        littleMonkeyGeneSamplesShopSupplierTableBase.Columns.Add("Version", versionColumnBase);
         relationalModel.DefaultTables.Add("LittleMonkeyGene.Samples.Shop.Supplier", littleMonkeyGeneSamplesShopSupplierTableBase);
         var littleMonkeyGeneSamplesShopSupplierMappingBase = new TableMappingBase<ColumnMappingBase>(supplier, littleMonkeyGeneSamplesShopSupplierTableBase, null);
         littleMonkeyGeneSamplesShopSupplierTableBase.AddTypeMapping(littleMonkeyGeneSamplesShopSupplierMappingBase, false);
         defaultTableMappings2.Add(littleMonkeyGeneSamplesShopSupplierMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)codeColumnBase, supplier.FindProperty("Code")!, littleMonkeyGeneSamplesShopSupplierMappingBase);
+        RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)archivedColumnBase, supplier.FindProperty("Archived")!, littleMonkeyGeneSamplesShopSupplierMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)nameColumnBase1, supplier.FindProperty("Name")!, littleMonkeyGeneSamplesShopSupplierMappingBase);
+        RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)versionColumnBase, supplier.FindProperty("Version")!, littleMonkeyGeneSamplesShopSupplierMappingBase);
 
         var tableMappings2 = new List<TableMapping>();
         supplier.SetRuntimeAnnotation("Relational:TableMappings", tableMappings2);
@@ -217,15 +223,23 @@ public partial class ShopContextModel
         var codeColumn = new Column("Code", "TEXT", suppliersTable);
         suppliersTable.Columns.Add("Code", codeColumn);
         codeColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<string>(codeColumn);
+        var archivedColumn = new Column("Archived", "INTEGER", suppliersTable);
+        suppliersTable.Columns.Add("Archived", archivedColumn);
+        archivedColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<bool>(archivedColumn);
         var nameColumn1 = new Column("Name", "TEXT", suppliersTable);
         suppliersTable.Columns.Add("Name", nameColumn1);
         nameColumn1.Accessors = ColumnAccessorsFactory.CreateGeneric<string>(nameColumn1);
+        var versionColumn = new Column("Version", "TEXT", suppliersTable);
+        suppliersTable.Columns.Add("Version", versionColumn);
+        versionColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<Guid>(versionColumn);
         relationalModel.Tables.Add(("Suppliers", null), suppliersTable);
         var suppliersTableMapping = new TableMapping(supplier, suppliersTable, null);
         suppliersTable.AddTypeMapping(suppliersTableMapping, false);
         tableMappings2.Add(suppliersTableMapping);
         RelationalModel.CreateColumnMapping(codeColumn, supplier.FindProperty("Code")!, suppliersTableMapping);
+        RelationalModel.CreateColumnMapping(archivedColumn, supplier.FindProperty("Archived")!, suppliersTableMapping);
         RelationalModel.CreateColumnMapping(nameColumn1, supplier.FindProperty("Name")!, suppliersTableMapping);
+        RelationalModel.CreateColumnMapping(versionColumn, supplier.FindProperty("Version")!, suppliersTableMapping);
         var pK_Categories = new UniqueConstraint("PK_Categories", categoriesTable, new[] { idColumn });
         categoriesTable.PrimaryKey = pK_Categories;
         pK_Categories.SetRowKeyValueFactory(new SimpleRowKeyValueFactory<int>(pK_Categories));

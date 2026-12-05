@@ -9,7 +9,7 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **API reference:** https://nocore.mintlify.site
 
-**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData and GraphQL endpoints do not offer them yet. The API will change.
+**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core, the in-process API and the OData endpoint; the GraphQL endpoint does not offer them yet. The API will change.
 
 ## Install
 
@@ -33,7 +33,9 @@ var deleted = await caller.DeleteAsync<Product>(key);
 - Optimistic concurrency works on any EF concurrency token, shadow tokens included. Read a token with `ConcurrencyTokenOf<T>(entity)` or `WithConcurrencyTokens()` on a query, and pass it as `expected`; a changed row gives `PreconditionFailed`. A token holds the tokens of the set's type `T`, whatever the row's own type, and the token a write returns is read back from the database, so it is the one a read gives. Callers cannot set token properties.
 - Any save failure becomes `Conflict` (or `PreconditionFailed` for a concurrency failure) in Core, insert included.
 - The startup check fails when a `Cascade` relationship reaches an entity with delete hooks, or a `SetNull` one reaches an entity with update hooks, a derived entity included, because the database would change those rows without their hooks. `ClientCascade` and `ClientSetNull` act only on tracked dependents, which a write does not load, and are not reported.
-- Not yet: OData `PATCH`, `PUT`, `DELETE` and ETags, and GraphQL update and delete mutations.
+- OData: `PATCH`, `PUT` and `DELETE` by key (`/odata/Suppliers('A/B')`) go through the same pipeline. Every entity read or written carries a weak ETag (`W/"…"`, `@odata.etag` in a feed) when its type has a concurrency token, and `$metadata` marks those sets with the `OptimisticConcurrency` annotation. `If-Match` takes one tag or `*`; a stale tag is `412`, a hidden row `404` whatever `If-Match` says. `If-Match` stays optional. `PATCH` and `PUT` answer `204` with the new ETag, or the entity with `Prefer: return=representation`; `PUT` resets the properties OData exposes and keeps the rest (shadow tokens included).
+- The sample's `Supplier` shows a shadow version stamped by an `IAroundInsert`/`IBeforeUpdate` hook, and a soft delete: an `IAroundDelete` that archives instead of calling `next`, with a filter that hides archived rows.
+- Not yet: GraphQL update and delete mutations.
 
 ## Build and test
 

@@ -13,7 +13,8 @@ namespace LittleMonkeyGene.OData.Tests.Smoke;
 /// xUnit reads the skip conditions (<c>Reachable</c>, <c>DataScenarios</c>, <c>AotScenario</c>) from the test class
 /// that runs, so every derived class hides the three static properties below with its own; these defaults only satisfy
 /// the analyzer and skip everything. The scenarios only add to tenant 3, which none of them reads back except through
-/// what it wrote, so they can run again against the same database.
+/// what it wrote, and add suppliers with a new <c>smoke-</c> code each run, which they archive again, so they can run
+/// again against the same database.
 /// </remarks>
 public abstract class SmokeScenarios
 {
@@ -266,6 +267,55 @@ public abstract class SmokeScenarios
         malformed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Patch_and_delete_with_etags()
+    {
+        var code = $"smoke-{Guid.NewGuid():N}";
+        var url = $"/odata/Suppliers('{code}')";
+
+        using var created = await PostAsync("/odata/Suppliers", $$"""{"Code":"{{code}}","Name":"Smoke Supplies"}""");
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var read = await GetAsync(url);
+        read.StatusCode.Should().Be(HttpStatusCode.OK);
+        var etag = read.Headers.ETag!.ToString();
+
+        using var patched = await PatchAsync(url, """{"Name":"Renamed Supplies"}""", etag);
+        using var stale = await PatchAsync(url, """{"Name":"Stale Supplies"}""", etag);
+        patched.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var newEtag = patched.Headers.ETag!.ToString();
+        newEtag.Should().NotBe(etag);
+        stale.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+
+        using var deleted = await DeleteAsync(url, newEtag);
+        using var gone = await GetAsync(url);
+        deleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        gone.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Inserted_suppliers_get_their_own_etags()
+    {
+        var first = $"smoke-{Guid.NewGuid():N}";
+        var second = $"smoke-{Guid.NewGuid():N}";
+
+        using var firstCreated = await PostAsync("/odata/Suppliers", $$"""{"Code":"{{first}}","Name":"First Supplies"}""");
+        using var secondCreated = await PostAsync("/odata/Suppliers", $$"""{"Code":"{{second}}","Name":"Second Supplies"}""");
+        firstCreated.StatusCode.Should().Be(HttpStatusCode.Created);
+        secondCreated.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var firstRead = await GetAsync($"/odata/Suppliers('{first}')");
+        using var secondRead = await GetAsync($"/odata/Suppliers('{second}')");
+        firstRead.Headers.ETag.Should().NotBeNull();
+        secondRead.Headers.ETag.Should().NotBeNull();
+        firstRead.Headers.ETag!.ToString().Should().NotBe(secondRead.Headers.ETag!.ToString());
+
+        using var firstDeleted = await DeleteAsync($"/odata/Suppliers('{first}')", ifMatch: null);
+        using var secondDeleted = await DeleteAsync($"/odata/Suppliers('{second}')", ifMatch: null);
+        firstDeleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        secondDeleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
     private static async Task<JsonDocument> Json(HttpResponseMessage response)
         => await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
 
@@ -278,9 +328,20 @@ public abstract class SmokeScenarios
     private Task<HttpResponseMessage> PostAsync(string url, string body, string? user = "alice", string? tenant = "1")
         => SendAsync(HttpMethod.Post, url, new StringContent(body, Encoding.UTF8, "application/json"), user, tenant);
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, HttpContent? content, string? user, string? tenant)
+    private Task<HttpResponseMessage> PatchAsync(string url, string body, string? ifMatch, string? user = "alice", string? tenant = "1")
+        => SendAsync(HttpMethod.Patch, url, new StringContent(body, Encoding.UTF8, "application/json"), user, tenant, ifMatch);
+
+    private Task<HttpResponseMessage> DeleteAsync(string url, string? ifMatch, string? user = "alice", string? tenant = "1")
+        => SendAsync(HttpMethod.Delete, url, null, user, tenant, ifMatch);
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, HttpContent? content, string? user, string? tenant, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(method, url) { Content = content };
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
         if (user is not null)
         {
             request.Headers.Add(Samples.Shop.HeaderAuthenticationHandler.UserHeader, user);

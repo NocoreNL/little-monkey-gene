@@ -39,9 +39,18 @@ public static class ShopSeed
         saw.ReplacedBy = drill;
         lantern.ReplacedBy = drill;
         context.Products.AddRange(hammer, saw, drill, lantern, rake);
-        context.Suppliers.AddRange(
+        Supplier[] suppliers =
+        [
             new Supplier { Code = "A/B", Name = "Slash Supplies" },
-            new Supplier { Code = "O'Brien", Name = "O'Brien and Sons" });
+            new Supplier { Code = "O'Brien", Name = "O'Brien and Sons" },
+        ];
+        context.Suppliers.AddRange(suppliers);
+
+        // The seed bypasses SupplierVersionStamp, so it gives each supplier its first version itself.
+        foreach (var supplier in suppliers)
+        {
+            context.Entry(supplier).Property(SupplierVersionStamp.VersionProperty).CurrentValue = Guid.NewGuid();
+        }
 
         // Stock in two warehouses. Stock levels belong to no tenant, so every caller sees all of them; their product is
         // visible (the hammer and the saw to tenant 1), another tenant's (the drill and the lantern), or retired (the

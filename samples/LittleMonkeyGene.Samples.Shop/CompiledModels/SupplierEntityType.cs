@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using Microsoft.EntityFrameworkCore.Sqlite.Storage.Internal;
+using Microsoft.EntityFrameworkCore.Storage;
 
 #pragma warning disable 219, 612, 618
 #nullable disable
@@ -23,7 +24,7 @@ public partial class SupplierEntityType
             "LittleMonkeyGene.Samples.Shop.Supplier",
             typeof(Supplier),
             baseEntityType,
-            propertyCount: 2,
+            propertyCount: 4,
             keyCount: 1);
 
         var code = runtimeEntityType.AddProperty(
@@ -61,6 +62,42 @@ public partial class SupplierEntityType
         code.TypeMapping = SqliteStringTypeMapping.Default;
         code.SetCurrentValueComparer(new EntryCurrentValueComparer<string>(code));
 
+        var archived = runtimeEntityType.AddProperty(
+            "Archived",
+            typeof(bool),
+            propertyInfo: typeof(Supplier).GetProperty("Archived", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(Supplier).GetField("<Archived>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            sentinel: false);
+        archived.SetGetter(
+            bool (Supplier instance) => SupplierUnsafeAccessors.Archived(instance),
+            bool (Supplier instance) => SupplierUnsafeAccessors.Archived(instance) == false);
+        archived.SetSetter(
+            Supplier (Supplier instance, bool value) =>
+            {
+                SupplierUnsafeAccessors.Archived(instance) = value;
+                return instance;
+            });
+        archived.SetMaterializationSetter(
+            Supplier (Supplier instance, bool value) =>
+            {
+                SupplierUnsafeAccessors.Archived(instance) = value;
+                return instance;
+            });
+        archived.SetAccessors(
+            bool (IInternalEntry entry) => SupplierUnsafeAccessors.Archived(((Supplier)(entry.Entity))),
+            bool (IInternalEntry entry) => SupplierUnsafeAccessors.Archived(((Supplier)(entry.Entity))),
+            bool (IInternalEntry entry) => entry.ReadOriginalValue<bool>(archived, 1),
+            bool (IInternalEntry entry) => entry.GetCurrentValue<bool>(archived));
+        archived.SetPropertyIndexes(
+            index: 1,
+            originalValueIndex: 1,
+            shadowIndex: -1,
+            relationshipIndex: -1,
+            storeGenerationIndex: -1);
+        archived.TypeMapping = BoolTypeMapping.Default.Clone(
+            mappingInfo: new RelationalTypeMappingInfo(
+                storeTypeName: "INTEGER"));
+
         var name = runtimeEntityType.AddProperty(
             "Name",
             typeof(string),
@@ -84,15 +121,33 @@ public partial class SupplierEntityType
         name.SetAccessors(
             string (IInternalEntry entry) => SupplierUnsafeAccessors.Name(((Supplier)(entry.Entity))),
             string (IInternalEntry entry) => SupplierUnsafeAccessors.Name(((Supplier)(entry.Entity))),
-            string (IInternalEntry entry) => entry.ReadOriginalValue<string>(name, 1),
+            string (IInternalEntry entry) => entry.ReadOriginalValue<string>(name, 2),
             string (IInternalEntry entry) => entry.GetCurrentValue<string>(name));
         name.SetPropertyIndexes(
-            index: 1,
-            originalValueIndex: 1,
+            index: 2,
+            originalValueIndex: 2,
             shadowIndex: -1,
             relationshipIndex: -1,
             storeGenerationIndex: -1);
         name.TypeMapping = SqliteStringTypeMapping.Default;
+
+        var version = runtimeEntityType.AddProperty(
+            "Version",
+            typeof(Guid),
+            concurrencyToken: true,
+            sentinel: new Guid("00000000-0000-0000-0000-000000000000"));
+        version.SetAccessors(
+            Guid (IInternalEntry entry) => entry.ReadShadowValue<Guid>(0),
+            Guid (IInternalEntry entry) => entry.ReadShadowValue<Guid>(0),
+            Guid (IInternalEntry entry) => entry.ReadOriginalValue<Guid>(version, 3),
+            Guid (IInternalEntry entry) => entry.GetCurrentValue<Guid>(version));
+        version.SetPropertyIndexes(
+            index: 3,
+            originalValueIndex: 3,
+            shadowIndex: 0,
+            relationshipIndex: -1,
+            storeGenerationIndex: -1);
+        version.TypeMapping = SqliteGuidTypeMapping.Default;
 
         var key = runtimeEntityType.AddKey(
             new[] { code });
@@ -104,7 +159,9 @@ public partial class SupplierEntityType
     public static void CreateAnnotations(RuntimeEntityType runtimeEntityType)
     {
         var code = runtimeEntityType.FindProperty("Code");
+        var archived = runtimeEntityType.FindProperty("Archived");
         var name = runtimeEntityType.FindProperty("Name");
+        var version = runtimeEntityType.FindProperty("Version");
         var key = runtimeEntityType.FindKey(new[] { code });
         key.SetPrincipalKeyValueFactory(KeyValueFactoryFactory.CreateSimpleNullableFactory<string, int>(key));
         key.SetIdentityMapFactory(IdentityMapFactoryFactory.CreateFactory<string>(key));
@@ -112,16 +169,16 @@ public partial class SupplierEntityType
             ISnapshot (IInternalEntry source) =>
             {
                 var structuralType = ((Supplier)(source.Entity));
-                return ((ISnapshot)(new Snapshot<string, string>((source.GetCurrentValue<string>(code) == null ? null : ((ValueComparer<string>)(((IProperty)code).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(code))), (source.GetCurrentValue<string>(name) == null ? null : ((ValueComparer<string>)(((IProperty)name).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(name))))));
+                return ((ISnapshot)(new Snapshot<string, bool, string, Guid>((source.GetCurrentValue<string>(code) == null ? null : ((ValueComparer<string>)(((IProperty)code).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(code))), ((ValueComparer<bool>)(((IProperty)archived).GetValueComparer())).Snapshot(source.GetCurrentValue<bool>(archived)), (source.GetCurrentValue<string>(name) == null ? null : ((ValueComparer<string>)(((IProperty)name).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(name))), ((ValueComparer<Guid>)(((IProperty)version).GetValueComparer())).Snapshot(source.GetCurrentValue<Guid>(version)))));
             });
         runtimeEntityType.SetStoreGeneratedValuesFactory(
             ISnapshot () => Snapshot.Empty);
         runtimeEntityType.SetTemporaryValuesFactory(
             ISnapshot (IInternalEntry source) => Snapshot.Empty);
         runtimeEntityType.SetShadowValuesFactory(
-            ISnapshot (IDictionary<string, object> source) => Snapshot.Empty);
+            ISnapshot (IDictionary<string, object> source) => ((ISnapshot)(new Snapshot<Guid>((source.ContainsKey("Version") ? ((Guid)(source["Version"])) : new Guid("00000000-0000-0000-0000-000000000000"))))));
         runtimeEntityType.SetEmptyShadowValuesFactory(
-            ISnapshot () => Snapshot.Empty);
+            ISnapshot () => ((ISnapshot)(new Snapshot<Guid>(default(Guid)))));
         runtimeEntityType.SetRelationshipSnapshotFactory(
             ISnapshot (IInternalEntry source) =>
             {
@@ -129,12 +186,12 @@ public partial class SupplierEntityType
                 return ((ISnapshot)(new Snapshot<string>((source.GetCurrentValue<string>(code) == null ? null : ((ValueComparer<string>)(((IProperty)code).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<string>(code))))));
             });
         runtimeEntityType.SetCounts(new PropertyCounts(
-            propertyCount: 2,
+            propertyCount: 4,
             navigationCount: 0,
             complexPropertyCount: 0,
             complexCollectionCount: 0,
-            originalValueCount: 2,
-            shadowCount: 0,
+            originalValueCount: 4,
+            shadowCount: 1,
             relationshipCount: 1,
             storeGeneratedCount: 0));
         runtimeEntityType.AddAnnotation("Relational:FunctionName", null);
