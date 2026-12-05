@@ -1,3 +1,6 @@
+using System.Buffers.Text;
+using System.Text;
+
 namespace LittleMonkeyGene.Core.Tests;
 
 public class ConcurrencyTokenTests
@@ -41,6 +44,24 @@ public class ConcurrencyTokenTests
         var parse = () => ConcurrencyToken.Parse("%%");
 
         parse.Should().Throw<FormatException>();
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[1]")]
+    [InlineData("[[]]")]
+    [InlineData("[\"a\"]x")]
+    [InlineData("[\"a\"")]
+    [InlineData("[\"a\"][]")]
+    public void Base64url_of_another_shape_is_not_a_token(string json)
+    {
+        var value = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(json));
+
+        var parse = () => ConcurrencyToken.Parse(value);
+
+        parse.Should().Throw<FormatException>();
+        ConcurrencyToken.TryParse(value, out var token).Should().BeFalse();
+        token.Should().BeNull();
     }
 
     [Fact]

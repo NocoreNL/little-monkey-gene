@@ -124,6 +124,27 @@ public partial class ApiGeneratorTests
         block.Should().Contain(".AroundDelete<global::Shop.DeleteHook>()");
     }
 
+    [Theory]
+    [InlineData("IBeforeUpdate", "public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context) => HookResult.Continue;")]
+    [InlineData("IAroundUpdate", "public ValueTask<HookResult> AroundUpdate(Product item, WriteContext<Product> context, WriteStep next) => next();")]
+    [InlineData("IAfterUpdate", "public ValueTask<HookResult> AfterUpdate(Product item, WriteContext<Product> context) => HookResult.Continue;")]
+    [InlineData("IAfterUpdateCommitted", "public ValueTask AfterUpdateCommitted(Product item, WriteContext<Product> context) => default;")]
+    [InlineData("IBeforeDelete", "public ValueTask<HookResult> BeforeDelete(Product item, WriteContext<Product> context) => HookResult.Continue;")]
+    [InlineData("IAroundDelete", "public ValueTask<HookResult> AroundDelete(Product item, WriteContext<Product> context, WriteStep next) => next();")]
+    [InlineData("IAfterDelete", "public ValueTask<HookResult> AfterDelete(Product item, WriteContext<Product> context) => HookResult.Continue;")]
+    [InlineData("IAfterDeleteCommitted", "public ValueTask AfterDeleteCommitted(Product item, WriteContext<Product> context) => default;")]
+    public void Each_update_and_delete_hook_kind_is_emitted(string hookInterface, string member)
+    {
+        var run = Run(Model, $$"""
+            namespace Shop
+            {
+                public class Hook : {{hookInterface}}<Product> { {{member}} }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Products").Should().Contain($".{hookInterface[1..]}<global::Shop.Hook>()");
+    }
+
     [Fact]
     public void Hooks_are_registered_once()
     {
