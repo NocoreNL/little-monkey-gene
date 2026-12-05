@@ -52,6 +52,12 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     internal override bool HasDeleteHooks
         => BeforeDelete.Count + AroundDelete.Count + AfterDelete.Count + AfterDeleteCommitted.Count > 0;
 
+    internal override Type? FirstUpdateHookType
+        => FirstOf(BeforeUpdate) ?? FirstOf(AroundUpdate) ?? FirstOf(AfterUpdate) ?? FirstOf(AfterUpdateCommitted);
+
+    internal override Type? FirstDeleteHookType
+        => FirstOf(BeforeDelete) ?? FirstOf(AroundDelete) ?? FirstOf(AfterDelete) ?? FirstOf(AfterDeleteCommitted);
+
     internal override Type EntityType => typeof(T);
 
     internal override IEnumerable<(Type HookType, Type FilteredType, ScopeDefinition Scope)> FilterScopes
@@ -201,4 +207,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
+
+    private static Type? FirstOf<THook>(OrderedHooks<THook> hooks)
+        => hooks.Entries.Select(static entry => entry.HookType).FirstOrDefault();
 }

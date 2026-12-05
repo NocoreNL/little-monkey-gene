@@ -36,6 +36,16 @@ internal abstract class EntityBinding
     /// </summary>
     internal abstract bool HasDeleteHooks { get; }
 
+    /// <summary>
+    /// Gets the first registered update hook class, or <see langword="null"/> when there is none.
+    /// </summary>
+    internal abstract Type? FirstUpdateHookType { get; }
+
+    /// <summary>
+    /// Gets the first registered delete hook class, or <see langword="null"/> when there is none.
+    /// </summary>
+    internal abstract Type? FirstDeleteHookType { get; }
+
     internal abstract IEnumerable<(Type HookType, Type FilteredType, ScopeDefinition Scope)> FilterScopes { get; }
 
     internal abstract ValueTask<Problem?> AuthorizeAsync(Operation operation, OperationScope scope, CancellationToken cancellationToken);

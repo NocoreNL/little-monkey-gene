@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
@@ -77,10 +78,53 @@ public static class ApiModelValidator
             }
         }
 
+        CheckCascades(model, efModel, errors);
+
         if (errors.Count > 0)
         {
             throw new ApiModelValidationException(errors);
         }
+    }
+
+    /// <summary>
+    /// Reports relationships whose delete behaviour makes the database change dependents without running their hooks.
+    /// A cascade chain needs no walk: every link of it is a cascading relationship of its own, whose dependent is
+    /// checked in turn, and cycles cannot loop because each relationship is visited once.
+    /// </summary>
+    private static void CheckCascades(ApiModel model, IModel efModel, List<string> errors)
+    {
+        var found = new List<string>();
+        foreach (var entityType in efModel.GetEntityTypes())
+        {
+            foreach (var key in entityType.GetForeignKeys())
+            {
+                var cascades = key.DeleteBehavior is DeleteBehavior.Cascade or DeleteBehavior.ClientCascade;
+                var nulls = key.DeleteBehavior is DeleteBehavior.SetNull or DeleteBehavior.ClientSetNull;
+                if (!cascades && !nulls)
+                {
+                    continue;
+                }
+
+                var dependent = key.DeclaringEntityType.ClrType;
+                var binding = model.FindEntity(dependent);
+                var hookType = cascades ? binding?.FirstDeleteHookType : binding?.FirstUpdateHookType;
+                if (hookType is null)
+                {
+                    continue;
+                }
+
+                var principal = key.PrincipalEntityType.ClrType.Name;
+                var relationship = key.PrincipalToDependent?.Name
+                    ?? key.DependentToPrincipal?.Name
+                    ?? string.Join(',', key.Properties.Select(p => p.Name));
+                var message = $"Deleting a {principal} {(cascades ? "cascades to" : "sets the foreign key of")} {dependent.Name} "
+                    + $"(relationship {principal}.{relationship}) without running the {(cascades ? "delete" : "update")} hooks of {dependent.Name} "
+                    + $"({hookType.Name}). Use DeleteBehavior.Restrict or NoAction, or move the hook.";
+                found.Add(message);
+            }
+        }
+
+        errors.AddRange(found.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
     }
 
     /// <summary>

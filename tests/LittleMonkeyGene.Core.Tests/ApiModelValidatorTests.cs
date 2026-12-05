@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
 using LittleMonkeyGene.Core.Tests.Shop;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace LittleMonkeyGene.Core.Tests;
 
@@ -86,6 +87,92 @@ public sealed class ApiModelValidatorTests : IDisposable
         Errors(model).Should().HaveCount(2);
     }
 
+    [Fact]
+    public void Cascade_onto_a_type_with_delete_hooks_is_reported()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Parent>("Parents", _ => { })
+            .Entity<Child>("Children", c => c.BeforeDelete<ChildHooks>())
+            .Build();
+        var error = CascadeErrors(model, DeleteBehavior.Cascade).Should().ContainSingle().Subject;
+        error.Should().Be("Deleting a Parent cascades to Child (relationship Parent.Children) without running the delete hooks of Child (ChildHooks). Use DeleteBehavior.Restrict or NoAction, or move the hook.");
+    }
+
+    [Fact]
+    public void Cascade_chain_onto_a_type_with_delete_hooks_is_reported()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Parent>("Parents", _ => { })
+            .Entity<Child>("Children", _ => { })
+            .Entity<Grandchild>("Grandchildren", g => g.BeforeDelete<GrandchildHooks>())
+            .Build();
+        var error = CascadeErrors(model, DeleteBehavior.Cascade).Should().ContainSingle().Subject;
+        error.Should().Contain("Grandchild").And.Contain("GrandchildHooks");
+    }
+
+    [Fact]
+    public void SetNull_onto_a_type_with_update_hooks_is_reported()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Parent>("Parents", _ => { })
+            .Entity<Child>("Children", c => c.BeforeUpdate<ChildHooks>())
+            .Build();
+        var error = CascadeErrors(model, DeleteBehavior.SetNull).Should().ContainSingle().Subject;
+        error.Should().Contain("sets the foreign key of Child").And.Contain("update hooks of Child (ChildHooks)");
+    }
+
+    [Fact]
+    public void Cascade_onto_a_type_without_hooks_passes()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Parent>("Parents", _ => { })
+            .Entity<Child>("Children", _ => { })
+            .Build();
+        CascadeErrors(model, DeleteBehavior.Cascade).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Restrict_with_delete_hooks_passes()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Parent>("Parents", _ => { })
+            .Entity<Child>("Children", c => c.BeforeDelete<ChildHooks>().BeforeUpdate<ChildHooks>())
+            .Build();
+        CascadeErrors(model, DeleteBehavior.Restrict).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Cascade_cycle_terminates()
+    {
+        using var context = new CycleContext(new DbContextOptionsBuilder<CycleContext>().UseSqlite("DataSource=:memory:").Options);
+        var model = new ApiModelBuilder()
+            .Entity<Ping>("Pings", p => p.BeforeDelete<PingHooks>())
+            .Entity<Pong>("Pongs", _ => { })
+            .Build();
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+
+        validate.Should().Throw<ApiModelValidationException>().Which.Errors.Should().ContainSingle().Which.Should().Contain("Ping");
+    }
+
+    private static IReadOnlyList<string> CascadeErrors(ApiModel model, DeleteBehavior behavior)
+    {
+        var options = new DbContextOptionsBuilder<CascadeContext>()
+            .UseSqlite("DataSource=:memory:")
+            .ReplaceService<IModelCacheKeyFactory, CascadeModelCacheKeyFactory>()
+            .Options;
+        using var context = new CascadeContext(options, behavior);
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+        try
+        {
+            validate();
+            return [];
+        }
+        catch (ApiModelValidationException exception)
+        {
+            return exception.Errors;
+        }
+    }
+
     private static ApiModel Shop(Action<EntityBuilder<Product>> product)
         => new ApiModelBuilder()
             .Entity<Category>("Categories", _ => { })
@@ -105,6 +192,92 @@ public sealed class ApiModelValidatorTests : IDisposable
         var validate = () => Validate(model);
 
         return validate.Should().Throw<ApiModelValidationException>().Which.Errors;
+    }
+
+    private sealed class Parent
+    {
+        public int Id { get; set; }
+
+        public List<Child> Children { get; set; } = [];
+    }
+
+    private sealed class Child
+    {
+        public int Id { get; set; }
+
+        public int? ParentId { get; set; }
+
+        public List<Grandchild> Grandchildren { get; set; } = [];
+    }
+
+    private sealed class Grandchild
+    {
+        public int Id { get; set; }
+
+        public int? ChildId { get; set; }
+    }
+
+    /// <summary>
+    /// Keeps the model cache from sharing one model between contexts of different delete behaviours.
+    /// </summary>
+    private sealed class CascadeModelCacheKeyFactory : IModelCacheKeyFactory
+    {
+        public object Create(DbContext context, bool designTime) => (context.GetType(), ((CascadeContext)context).Behavior, designTime);
+    }
+
+    private sealed class CascadeContext(DbContextOptions<CascadeContext> options, DeleteBehavior behavior) : DbContext(options)
+    {
+        public DeleteBehavior Behavior => behavior;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Parent>().HasMany(p => p.Children).WithOne().HasForeignKey(c => c.ParentId).OnDelete(behavior);
+            modelBuilder.Entity<Child>().HasMany(c => c.Grandchildren).WithOne().HasForeignKey(g => g.ChildId).OnDelete(behavior);
+        }
+    }
+
+    private sealed class ChildHooks : IBeforeDelete<Child>, IBeforeUpdate<Child>
+    {
+        public ValueTask<HookResult> BeforeDelete(Child item, WriteContext<Child> context) => HookResult.Continue;
+
+        public ValueTask<HookResult> BeforeUpdate(Child item, WriteContext<Child> context) => HookResult.Continue;
+    }
+
+    private sealed class GrandchildHooks : IBeforeDelete<Grandchild>
+    {
+        public ValueTask<HookResult> BeforeDelete(Grandchild item, WriteContext<Grandchild> context) => HookResult.Continue;
+    }
+
+    private sealed class Ping
+    {
+        public int Id { get; set; }
+
+        public int? PongId { get; set; }
+
+        public Pong? Pong { get; set; }
+    }
+
+    private sealed class Pong
+    {
+        public int Id { get; set; }
+
+        public int? PingId { get; set; }
+
+        public Ping? Ping { get; set; }
+    }
+
+    private sealed class CycleContext(DbContextOptions<CycleContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Ping>().HasOne(p => p.Pong).WithMany().HasForeignKey(p => p.PongId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<Pong>().HasOne(p => p.Ping).WithMany().HasForeignKey(p => p.PingId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
+    private sealed class PingHooks : IBeforeDelete<Ping>
+    {
+        public ValueTask<HookResult> BeforeDelete(Ping item, WriteContext<Ping> context) => HookResult.Continue;
     }
 
     private sealed class Unmapped
