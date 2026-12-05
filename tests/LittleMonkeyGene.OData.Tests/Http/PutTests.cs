@@ -133,6 +133,22 @@ public sealed class PutTests
     }
 
     [Fact]
+    public async Task Put_ignores_and_keeps_database_default_and_update_only_generated_values()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var given = await PutAsync(host, "/odata/Memos(1)", """{"Text":"replaced","Priority":7,"Stamped":"2020-01-02T03:04:05Z"}""");
+        var left = await PutAsync(host, "/odata/Memos(1)", """{"Text":"again"}""");
+
+        given.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        left.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var memo = await host.InScopeAsync(c => c.Memos.AsNoTracking().SingleAsync(m => m.Id == 1, Ct));
+        memo.Text.Should().Be("again");
+        memo.Priority.Should().Be(3, "a PUT neither takes nor resets a generated value");
+        memo.Stamped.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Put_with_the_key_in_the_body()
     {
         await using var host = await LedgerHost.StartAsync();

@@ -46,15 +46,29 @@ internal sealed class ODataSchema
     internal IReadOnlyList<string> Warnings { get; }
 
     /// <summary>
-    /// Decides whether an exposed property is computed by the service: a concurrency token, or a property the database
-    /// generates on add or on update, or computes.
+    /// Decides whether an exposed property is computed by the service, which <c>$metadata</c> marks with
+    /// <c>Core.Computed</c> and an insert ignores: a concurrency token, a key the database generates, or a property the
+    /// database generates on insert and update, or computes.
     /// </summary>
     /// <param name="property">An exposed property.</param>
     /// <returns>Whether the property is computed.</returns>
     internal static bool IsComputed(ExposedProperty<IPropertyDescriptor> property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return property.IsSetByServer || property.Property.IsConcurrencyToken || property.Property.ValueGenerated != ValueGenerated.Never;
+        return property.IsSetByServer || property.Property.IsConcurrencyToken;
+    }
+
+    /// <summary>
+    /// Decides whether an update ignores a value a body gives an exposed property, because the core refuses to change
+    /// it: a computed property, or one the database generates on insert only (a database default) or on update only.
+    /// A key is ignored too, but for another reason: the URL gives it.
+    /// </summary>
+    /// <param name="property">An exposed property.</param>
+    /// <returns>Whether an update ignores the property's value.</returns>
+    internal static bool IsIgnoredOnUpdate(ExposedProperty<IPropertyDescriptor> property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return IsComputed(property) || property.Property.ValueGenerated != ValueGenerated.Never;
     }
 
     /// <summary>
@@ -150,9 +164,9 @@ internal sealed class ODataSchema
 
     /// <summary>
     /// Decides whether a property of a set is computed by the service, which <c>$metadata</c> marks with
-    /// <c>Core.Computed</c>: a concurrency token, or a property the database generates on add or on update (a generated
-    /// key included) or computes. OData 4.01 §11.4.2 and §11.4.3 have a client omit it, and the service ignore a value
-    /// the body gives it.
+    /// <c>Core.Computed</c>: a concurrency token, a key the database generates, or a property the database generates
+    /// on insert and update, or computes. OData 4.01 §11.4.2 has a client omit it from an insert, and the service ignore
+    /// a value the body gives it.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="property">The name of the property.</param>
@@ -160,7 +174,22 @@ internal sealed class ODataSchema
     internal bool IsComputed(ODataEntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return Entity(set)?.Properties.Any(p => IsComputed(p) && string.Equals(p.Property.Name, property, StringComparison.Ordinal)) == true;
+        return Find(set, property) is { } exposed && IsComputed(exposed);
+    }
+
+    /// <summary>
+    /// Decides whether an update ignores a value a body gives a property of a set (OData 4.01 §11.4.3): a computed
+    /// property, or one the database generates on insert only (marked <c>Core.ComputedDefaultValue</c> and
+    /// <c>Core.Immutable</c>) or on update only (marked <c>Core.Immutable</c>), which the core refuses to change. Keys,
+    /// which the URL gives, are the caller's to leave out.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <returns>Whether an update ignores the value; <see langword="false"/> if the set is not in this schema.</returns>
+    internal bool IsIgnoredOnUpdate(ODataEntitySet set, string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return Find(set, property) is { } exposed && IsIgnoredOnUpdate(exposed);
     }
 
     /// <summary>
@@ -202,6 +231,15 @@ internal sealed class ODataSchema
 
         return parts.Length == 1 ? parts[0] : parts;
     }
+
+    /// <summary>
+    /// Finds an exposed property of a set by name.
+    /// </summary>
+    /// <param name="set">An entity set.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <returns>The exposed property, or <see langword="null"/> if it or the set is not in this schema.</returns>
+    private ExposedProperty<IPropertyDescriptor>? Find(ODataEntitySet set, string property)
+        => Entity(set)?.Properties.FirstOrDefault(p => string.Equals(p.Property.Name, property, StringComparison.Ordinal));
 
     /// <summary>
     /// Finds the exposed entity of a set, which only the set this schema was built with has; another set of the same

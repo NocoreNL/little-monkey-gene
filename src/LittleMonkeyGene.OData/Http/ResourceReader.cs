@@ -11,9 +11,10 @@ namespace LittleMonkeyGene;
 /// Reads the body of an insert or an update, an OData JSON resource, with the asynchronous reader: into a new entity
 /// with the descriptors' typed setters, or into a list of values converted to their CLR types. Only scalar properties of
 /// the EDM model may be given; navigations, nested resources and <c>@odata.bind</c> are refused (deep insert and deep
-/// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a computed property (a concurrency
-/// token, or a property the database generates or computes, a generated key included), of a read-only property (one
-/// without a setter) and, in an update, of a key is checked like any other and then ignored. Control annotations such as
+/// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a read-only property (one without a
+/// setter) is ignored, as is, in an insert, that of a computed property (a concurrency token, a generated key, or a
+/// property the database generates on insert and update or computes) and, in an update, that of a key or of any property
+/// the database generates (a database default and a value generated on update included). Control annotations such as
 /// <c>@odata.context</c> and <c>@odata.etag</c> are ignored too, so that the body of a read can be sent back as it is.
 /// </summary>
 internal static class ResourceReader
@@ -194,14 +195,16 @@ internal static class ResourceReader
     }
 
     /// <summary>
-    /// Decides whether the service ignores a property's value in a body: a computed or read-only property (OData 4.01
-    /// §11.4.2, §11.4.3), and in an update a key, which the URL gives.
+    /// Decides whether the service ignores a property's value in a body (OData 4.01 §11.4.2, §11.4.3): a read-only
+    /// property; in an insert a computed one; in an update a key, which the URL gives, and every property the database
+    /// generates, which the core refuses to change.
     /// </summary>
     private static bool IsIgnored<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType edmType, ODataProperty<T> property, bool update)
         where T : class
         => !property.CanWrite
-            || schema.IsComputed(set, property.Name)
-            || (update && edmType.Key().Any(k => string.Equals(k.Name, property.Name, StringComparison.Ordinal)));
+            || (update
+                ? schema.IsIgnoredOnUpdate(set, property.Name) || edmType.Key().Any(k => string.Equals(k.Name, property.Name, StringComparison.Ordinal))
+                : schema.IsComputed(set, property.Name));
 
     private static object? Value(string name, object? value, IEdmTypeReference type)
     {

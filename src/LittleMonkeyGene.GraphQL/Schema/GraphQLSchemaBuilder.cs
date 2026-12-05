@@ -221,7 +221,9 @@ internal sealed class GraphQLSchemaBuilder
             AddField(fields, entity, property.Property.Name, scalar.FieldName);
             scalars.Add(scalar);
 
-            // The database or a host hook supplies a concurrency token, so an insert takes none, as an update takes none.
+            // The database or a host hook supplies a concurrency token, and the database always sets a generated key and
+            // a property it generates on insert and update or computes, so an insert takes none of them. It takes a
+            // property with a database default, which applies when the input leaves it out, and one generated on update.
             if (property.Descriptor.CanWrite && !property.IsSetByServer && !tokens.Contains(scalar.Name))
             {
                 inserts.Add(scalar);

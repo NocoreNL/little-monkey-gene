@@ -104,6 +104,29 @@ public sealed class InsertTests
         branch.StatusCode.Should().Be(HttpStatusCode.Created);
         memo.StatusCode.Should().Be(HttpStatusCode.Created);
         (await host.InScopeAsync(c => c.Branches.AsNoTracking().SingleAsync(b => b.Name == "East", Ct))).Region.Should().Be("North");
+        (await host.InScopeAsync(c => c.Memos.AsNoTracking().SingleAsync(m => m.Text == "new", Ct))).Revision.Should().NotBe(9);
+    }
+
+    [Fact]
+    public async Task Database_default_and_update_only_generated_values_are_taken_on_insert()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        // Core.ComputedDefaultValue and Core.Immutable: the client may give both on insert.
+        var given = await host.Client.PostAsync(
+            "/odata/Memos",
+            Body("""{"Text":"given","Priority":7,"Stamped":"2020-01-02T03:04:05Z"}"""),
+            Ct);
+        var defaulted = await host.Client.PostAsync("/odata/Memos", Body("""{"Text":"defaulted"}"""), Ct);
+
+        given.StatusCode.Should().Be(HttpStatusCode.Created);
+        defaulted.StatusCode.Should().Be(HttpStatusCode.Created);
+        var saved = await host.InScopeAsync(c => c.Memos.AsNoTracking().SingleAsync(m => m.Text == "given", Ct));
+        saved.Priority.Should().Be(7);
+        saved.Stamped.Should().Be(new DateTimeOffset(2020, 1, 2, 3, 4, 5, TimeSpan.Zero));
+        var fallback = await host.InScopeAsync(c => c.Memos.AsNoTracking().SingleAsync(m => m.Text == "defaulted", Ct));
+        fallback.Priority.Should().Be(3, "the database default applies when the body gives none");
+        fallback.Stamped.Should().BeNull();
     }
 
     [Fact]

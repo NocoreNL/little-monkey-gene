@@ -206,6 +206,20 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Database_default_and_update_only_generated_values_are_ignored_on_update()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/Memos(1)", """{"Text":"changed","Priority":7,"Stamped":"2020-01-02T03:04:05Z"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var memo = await host.InScopeAsync(c => c.Memos.AsNoTracking().SingleAsync(m => m.Id == 1, Ct));
+        memo.Text.Should().Be("changed");
+        memo.Priority.Should().Be(3, "the seeded row took the database default, and the update ignores the value");
+        memo.Stamped.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Odata_bind_in_body_is_400()
     {
         await using var host = await LedgerHost.StartAsync();

@@ -17,6 +17,12 @@ internal sealed class EdmModelFactory
     private const string DefaultNamespace = "Default";
     private const string ContainerName = "Container";
 
+    private const string ComputedDefaultValueTerm = "Org.OData.Core.V1.ComputedDefaultValue";
+
+    // The Core vocabulary declares the term, but CoreVocabularyModel has no field for it.
+    private static readonly IEdmTerm ComputedDefaultValue = CoreVocabularyModel.Instance.FindDeclaredTerm(ComputedDefaultValueTerm)
+        ?? throw new InvalidOperationException($"The Core vocabulary has no term {ComputedDefaultValueTerm}.");
+
     private readonly EdmModel _edm = new();
     private readonly string _namespace;
     private readonly EdmTypes _types;
@@ -96,7 +102,7 @@ internal sealed class EdmModelFactory
                 var type = _types.Reference(property.Property.ClrType, property.Property.IsNullable)!;
                 var edmProperty = edmType.AddStructuralProperty(property.Property.Name, type);
                 structural[property.Property.Name] = edmProperty;
-                AnnotateReadOnly(edmProperty, property);
+                AnnotateWrites(edmProperty, property);
             }
 
             edmType.AddKeys(entity.Keys.Select(k => structural[k.Property.Name]));
@@ -147,16 +153,29 @@ internal sealed class EdmModelFactory
     }
 
     /// <summary>
-    /// Marks a property whose value the service sets with <c>Core.Computed</c>: a concurrency token, or one the database
-    /// generates or computes, a generated key included. A property without a setter is marked read-only with
-    /// <c>Core.Permissions</c> <c>Read</c>. A body may give either; the service ignores the value (OData 4.01 §11.4.2,
-    /// §11.4.3).
+    /// Marks how the service treats a property's value on a write. <c>Core.Computed</c>: a concurrency token, a key the
+    /// database generates, or a property it generates on insert and update or computes; inserts and updates ignore a
+    /// value the body gives it (OData 4.01 §11.4.2, §11.4.3). <c>Core.ComputedDefaultValue</c> and
+    /// <c>Core.Immutable</c>: a property with a database default, which an insert takes and generates when the body
+    /// gives none, and which updates ignore, since the core refuses to change it. <c>Core.Immutable</c>: a property
+    /// the database generates on update only, which an insert takes and updates ignore. A property without a setter is
+    /// marked read-only with <c>Core.Permissions</c> <c>Read</c>; inserts and updates ignore its value.
     /// </summary>
-    private void AnnotateReadOnly(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
+    private void AnnotateWrites(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
     {
+        var generated = property.Property.ValueGenerated;
         if (ODataSchema.IsComputed(property))
         {
-            Annotate(new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.ComputedTerm, new EdmBooleanConstant(true)));
+            AnnotateTag(edmProperty, CoreVocabularyModel.ComputedTerm);
+        }
+        else if (generated == ValueGenerated.OnAdd)
+        {
+            AnnotateTag(edmProperty, ComputedDefaultValue);
+            AnnotateTag(edmProperty, CoreVocabularyModel.ImmutableTerm);
+        }
+        else if (generated != ValueGenerated.Never)
+        {
+            AnnotateTag(edmProperty, CoreVocabularyModel.ImmutableTerm);
         }
 
         if (!property.Descriptor.CanWrite)
@@ -166,6 +185,9 @@ internal sealed class EdmModelFactory
             Annotate(new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.PermissionsTerm, new EdmEnumMemberExpression(read)));
         }
     }
+
+    private void AnnotateTag(EdmStructuralProperty edmProperty, IEdmTerm term)
+        => Annotate(new EdmVocabularyAnnotation(edmProperty, term, new EdmBooleanConstant(true)));
 
     private void Annotate(EdmVocabularyAnnotation annotation)
     {

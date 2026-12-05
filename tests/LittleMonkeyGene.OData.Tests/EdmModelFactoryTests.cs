@@ -307,6 +307,34 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
+    public void Generated_properties_carry_the_core_term_of_their_write_rule()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        IEnumerable<string> Terms(string type, string property)
+            => csdl.Descendants(edm + "EntityType").Single(e => (string?)e.Attribute("Name") == type)
+                .Elements(edm + "Property").Single(p => (string?)p.Attribute("Name") == property)
+                .Elements(edm + "Annotation")
+                .Where(a => (string?)a.Attribute("Bool") == "true")
+                .Select(a => (string)a.Attribute("Term")!);
+
+        Terms("Memo", "Revision").Should().Equal("Org.OData.Core.V1.Computed");
+        Terms("Memo", "Priority").Should().BeEquivalentTo("Org.OData.Core.V1.ComputedDefaultValue", "Org.OData.Core.V1.Immutable");
+        Terms("Memo", "Stamped").Should().Equal("Org.OData.Core.V1.Immutable");
+        Terms("Memo", "Text").Should().BeEmpty();
+        Terms("Memo", "Id").Should().Equal("Org.OData.Core.V1.Computed");
+        var memos = schema.FindSet(typeof(Memo))!;
+        schema.IsComputed(memos, "Priority").Should().BeFalse("an insert takes a value for a database default");
+        schema.IsComputed(memos, "Stamped").Should().BeFalse("an insert takes a value generated only on update");
+        schema.IsIgnoredOnUpdate(memos, "Priority").Should().BeTrue();
+        schema.IsIgnoredOnUpdate(memos, "Stamped").Should().BeTrue();
+        schema.IsIgnoredOnUpdate(memos, "Text").Should().BeFalse();
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
     public void Properties_without_a_setter_are_read_only()
     {
         var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);

@@ -136,8 +136,9 @@ internal static class UpdateHandler
 
     /// <summary>
     /// Adds, for a <c>PUT</c>, every exposed property the body left out that the core may change: <see langword="null"/>
-    /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys, computed properties (generated ones and
-    /// concurrency tokens) and properties without a setter keep their values, as do those OData does not expose.
+    /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys, concurrency tokens, generated properties
+    /// (database defaults and values generated on update included) and properties without a setter keep their values,
+    /// as do those OData does not expose.
     /// </summary>
     private static void AddDefaults<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntitySet edmSet, KeySegment key, List<(string Name, object? Value)> changes)
         where T : class
@@ -149,7 +150,7 @@ internal static class UpdateHandler
             if (given.Contains(name)
                 || !property.CanWrite
                 || key.Keys.Any(k => string.Equals(k.Key, name, StringComparison.Ordinal))
-                || schema.IsComputed(set, name))
+                || schema.IsIgnoredOnUpdate(set, name))
             {
                 continue;
             }

@@ -67,7 +67,8 @@ public class LineItem
 }
 
 /// <summary>
-/// A memo, without a concurrency token; the database sets its <c>Revision</c> on every insert and update.
+/// A memo, without a concurrency token; the database sets its <c>Revision</c> on every insert and update, its
+/// <c>Stamped</c> on every update only, and its <c>Priority</c> to a default of 3 on an insert that gives none.
 /// </summary>
 public class Memo
 {
@@ -76,6 +77,10 @@ public class Memo
     public string Text { get; set; } = string.Empty;
 
     public int? Revision { get; set; }
+
+    public DateTimeOffset? Stamped { get; set; }
+
+    public int Priority { get; set; }
 }
 
 public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
@@ -101,7 +106,12 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
             .OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<LineItem>().HasKey(nameof(LineItem.OrderNo), nameof(LineItem.LineNo));
-        modelBuilder.Entity<Memo>().Property(m => m.Revision).ValueGeneratedOnAddOrUpdate();
+        modelBuilder.Entity<Memo>(memo =>
+        {
+            memo.Property(m => m.Revision).ValueGeneratedOnAddOrUpdate();
+            memo.Property(m => m.Stamped).ValueGeneratedOnUpdate();
+            memo.Property(m => m.Priority).HasDefaultValue(3);
+        });
     }
 }
 
@@ -187,6 +197,8 @@ internal static class LedgerOData
                 new ODataProperty<Memo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
                 new ODataProperty<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
                 new ODataProperty<Memo, int?>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+                new ODataProperty<Memo, DateTimeOffset?>("Stamped", e => e.Stamped, e => e.Stamped, (e, v) => e.Stamped = v),
+                new ODataProperty<Memo, int>("Priority", e => e.Priority, e => e.Priority, (e, v) => e.Priority = v),
             ],
             []),
         new ODataEntitySet<Branch>(

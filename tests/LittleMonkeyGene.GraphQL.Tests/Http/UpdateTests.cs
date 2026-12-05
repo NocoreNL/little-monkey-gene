@@ -254,6 +254,34 @@ public sealed class UpdateTests
     }
 
     [Fact]
+    public async Task Database_default_and_update_only_generated_properties_are_insert_input_fields_only()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await host.QueryAsync("""{ create: __type(name: "CreateMemoInput") { inputFields { name } } update: __type(name: "UpdateMemoInput") { inputFields { name } } }""");
+
+        response.ErrorList.Should().BeEmpty();
+        response.Data.GetProperty("create").GetProperty("inputFields").EnumerateArray().Select(f => f.GetProperty("name").GetString())
+            .Should().BeEquivalentTo("text", "touched", "priority");
+        response.Data.GetProperty("update").GetProperty("inputFields").EnumerateArray().Select(f => f.GetProperty("name").GetString())
+            .Should().Equal("id", "text");
+    }
+
+    [Fact]
+    public async Task Insert_takes_a_database_default_value_or_leaves_it_to_the_database()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var given = await host.QueryAsync("""mutation { createMemo(input: { text: "given", priority: 7 }) { memo { priority } } }""");
+        var defaulted = await host.QueryAsync("""mutation { createMemo(input: { text: "defaulted" }) { memo { priority } } }""");
+
+        given.ErrorList.Should().BeEmpty();
+        defaulted.ErrorList.Should().BeEmpty();
+        (await host.InScopeAsync(c => c.Memos.Where(m => m.Text == "given").Select(m => m.Priority).SingleAsync(Ct))).Should().Be(7);
+        (await host.InScopeAsync(c => c.Memos.Where(m => m.Text == "defaulted").Select(m => m.Priority).SingleAsync(Ct))).Should().Be(3);
+    }
+
+    [Fact]
     public async Task Validation_hook_rejects_the_update()
     {
         await using var host = await GraphQLTestHost.StartAsync();
