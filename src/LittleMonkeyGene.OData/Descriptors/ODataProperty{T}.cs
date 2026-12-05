@@ -6,7 +6,7 @@ namespace LittleMonkeyGene;
 /// A scalar or owned-reference property of an entity type the OData adapter exposes.
 /// </summary>
 /// <typeparam name="T">The type that declares the property.</typeparam>
-public abstract class ODataProperty<T>
+public abstract class ODataProperty<T> : IPropertyDescriptor
     where T : class
 {
     private protected ODataProperty(string name)
@@ -29,6 +29,12 @@ public abstract class ODataProperty<T>
     /// Gets a value indicating whether the property has a setter.
     /// </summary>
     public abstract bool CanWrite { get; }
+
+    /// <inheritdoc/>
+    Expression IPropertyDescriptor.Access(Expression instance) => Access(instance);
+
+    /// <inheritdoc/>
+    Expression IPropertyDescriptor.Literal(object? value) => Literal(value);
 
     /// <summary>
     /// Reads the property from an instance expression, by the template's body with its parameter replaced.

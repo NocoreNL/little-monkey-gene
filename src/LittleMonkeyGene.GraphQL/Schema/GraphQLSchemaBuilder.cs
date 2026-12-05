@@ -263,7 +263,7 @@ internal sealed class GraphQLSchemaBuilder
     {
         var entity = property.DeclaringType.ClrType.Name;
         canWrite = false;
-        if (set.PropertyDescriptor(property.Name) is not { } descriptor)
+        if (set.Property(property.Name) is not { } descriptor)
         {
             return LeaveOut(
                 property,
@@ -443,7 +443,7 @@ internal sealed class GraphQLSchemaBuilder
         IEnumerable<INavigationBase> navigations = entityType.GetNavigations().Where(n => !IsOwnership(n));
         foreach (var navigation in navigations.Concat(entityType.GetSkipNavigations()))
         {
-            if (entity.Set.NavigationDescriptor(navigation.Name) is not { } descriptor)
+            if (entity.Set.Navigation(navigation.Name) is not { } descriptor)
             {
                 Warn($"Navigation '{navigation.Name}' of entity type {name} has no descriptor; it is left out.");
                 continue;

@@ -154,17 +154,15 @@ internal static class ReadHandler
         where T : class
     {
         // One equality per key part, each literal a parameter, as in $filter.
-        var parameter = Expression.Parameter(typeof(T), "e");
-        Expression? body = null;
+        var parts = new List<(IPropertyDescriptor Property, object? Value)>();
         foreach (var (name, value) in key.Keys)
         {
-            var access = set.Access(parameter, name)
+            var property = set.FindProperty(name)
                 ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
-            var equal = Expression.Equal(access, set.Literal(name, value));
-            body = body is null ? equal : Expression.AndAlso(body, equal);
+            parts.Add((property, value));
         }
 
-        return Expression.Lambda<Func<T, bool>>(body ?? throw new InvalidOperationException("The key has no parts."), parameter);
+        return global::LittleMonkeyGene.KeyPredicate.Of<T>(parts);
     }
 
     private static void CheckOptions(HttpRequest request, bool single, bool countOnly)

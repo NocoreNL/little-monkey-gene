@@ -7,7 +7,7 @@ namespace LittleMonkeyGene;
 /// An entity set the OData adapter exposes: its name and the typed access to the entity's properties and
 /// navigations. The generated code builds one per <c>DbSet</c>; the EF Core model decides which of them are used.
 /// </summary>
-public abstract class ODataEntitySet
+public abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>
 {
     private protected ODataEntitySet(string name)
     {
@@ -24,6 +24,26 @@ public abstract class ODataEntitySet
     /// Gets the CLR type of the set's entities.
     /// </summary>
     public abstract Type ClrType { get; }
+
+    /// <inheritdoc/>
+    IPropertyDescriptor? IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>.Property(string name) => Property(name);
+
+    /// <inheritdoc/>
+    INavigationDescriptor? IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>.Navigation(string name) => Navigation(name);
+
+    /// <summary>
+    /// Finds the descriptor of a property, seen without the entity type.
+    /// </summary>
+    /// <param name="name">The property name.</param>
+    /// <returns>The descriptor, or <see langword="null"/> if the property has none.</returns>
+    internal abstract IPropertyDescriptor? Property(string name);
+
+    /// <summary>
+    /// Finds the descriptor of a navigation, seen without the entity types.
+    /// </summary>
+    /// <param name="name">The navigation name.</param>
+    /// <returns>The descriptor, or <see langword="null"/> if the navigation has none.</returns>
+    internal abstract INavigationDescriptor? Navigation(string name);
 
     /// <summary>
     /// Gives the value type of a property that has a descriptor.

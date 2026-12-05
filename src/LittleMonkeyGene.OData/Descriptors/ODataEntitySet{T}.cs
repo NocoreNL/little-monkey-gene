@@ -74,6 +74,12 @@ public sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMe
     internal ODataNavigation<T>? FindNavigation(string name) => _navigations.GetValueOrDefault(name);
 
     /// <inheritdoc/>
+    internal override IPropertyDescriptor? Property(string name) => FindProperty(name);
+
+    /// <inheritdoc/>
+    internal override INavigationDescriptor? Navigation(string name) => FindNavigation(name);
+
+    /// <inheritdoc/>
     internal override bool TryGetPropertyType(string name, [NotNullWhen(true)] out Type? valueType)
     {
         valueType = FindProperty(name)?.ValueType;

@@ -6,7 +6,7 @@ namespace LittleMonkeyGene;
 /// A navigation of an entity type the OData adapter exposes.
 /// </summary>
 /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-public abstract class ODataNavigation<TParent>
+public abstract class ODataNavigation<TParent> : INavigationDescriptor
     where TParent : class
 {
     private protected ODataNavigation(string name)
@@ -35,6 +35,15 @@ public abstract class ODataNavigation<TParent>
     /// collection.
     /// </summary>
     internal abstract LambdaExpression? ReferencePath { get; }
+
+    /// <inheritdoc/>
+    Expression INavigationDescriptor.Access(Expression instance) => Access(instance);
+
+    /// <inheritdoc/>
+    Expression INavigationDescriptor.Any(Expression source, Func<ParameterExpression, Expression>? body) => Any(source, body);
+
+    /// <inheritdoc/>
+    Expression INavigationDescriptor.All(Expression source, Func<ParameterExpression, Expression> body) => All(source, body);
 
     /// <summary>
     /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.

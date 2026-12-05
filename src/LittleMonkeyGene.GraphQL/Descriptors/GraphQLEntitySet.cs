@@ -7,7 +7,7 @@ namespace LittleMonkeyGene;
 /// An entity set the GraphQL adapter exposes: its name and the typed access to the entity's properties and
 /// navigations. The generated code builds one per <c>DbSet</c>; the EF Core model decides which of them are used.
 /// </summary>
-public abstract class GraphQLEntitySet
+public abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>
 {
     private protected GraphQLEntitySet(string name)
     {
@@ -36,13 +36,19 @@ public abstract class GraphQLEntitySet
     /// </summary>
     internal abstract bool CanCreateInstance { get; }
 
+    /// <inheritdoc/>
+    IGraphQLProperty? IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.Property(string name) => Property(name);
+
+    /// <inheritdoc/>
+    IGraphQLNavigation? IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.Navigation(string name) => Navigation(name);
+
     /// <summary>
     /// Finds the descriptor of a property; the schema builder takes it into the schema model, through which everything
     /// else reaches it.
     /// </summary>
     /// <param name="name">The property name.</param>
     /// <returns>The descriptor, or <see langword="null"/> if the property has none.</returns>
-    internal abstract IGraphQLProperty? PropertyDescriptor(string name);
+    internal abstract IGraphQLProperty? Property(string name);
 
     /// <summary>
     /// Finds the descriptor of a navigation; the schema builder takes it into the schema model, through which
@@ -50,7 +56,7 @@ public abstract class GraphQLEntitySet
     /// </summary>
     /// <param name="name">The navigation name.</param>
     /// <returns>The descriptor, or <see langword="null"/> if the navigation has none.</returns>
-    internal abstract IGraphQLNavigation? NavigationDescriptor(string name);
+    internal abstract IGraphQLNavigation? Navigation(string name);
 
     /// <summary>
     /// Translates a <c>where</c> argument over the set's entity type, with <see cref="WhereTranslator"/>.

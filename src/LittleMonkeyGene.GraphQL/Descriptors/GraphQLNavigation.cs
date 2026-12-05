@@ -44,13 +44,13 @@ public abstract class GraphQLNavigation<TParent> : IGraphQLNavigation
     object? IGraphQLNavigation.GetValue(object item) => Get((TParent)item);
 
     /// <inheritdoc/>
-    Expression IGraphQLNavigation.Access(Expression instance) => Access(instance);
+    Expression INavigationDescriptor.Access(Expression instance) => Access(instance);
 
     /// <inheritdoc/>
-    Expression IGraphQLNavigation.Any(Expression source, Func<ParameterExpression, Expression>? body) => Any(source, body);
+    Expression INavigationDescriptor.Any(Expression source, Func<ParameterExpression, Expression>? body) => Any(source, body);
 
     /// <inheritdoc/>
-    Expression IGraphQLNavigation.All(Expression source, Func<ParameterExpression, Expression> body) => All(source, body);
+    Expression INavigationDescriptor.All(Expression source, Func<ParameterExpression, Expression> body) => All(source, body);
 
     /// <summary>
     /// Follows the navigation from an instance expression, by the template's body with its parameter replaced.

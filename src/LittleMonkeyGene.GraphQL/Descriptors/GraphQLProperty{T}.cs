@@ -48,10 +48,10 @@ public abstract class GraphQLProperty<T> : IGraphQLProperty
     internal abstract bool CanProject { get; }
 
     /// <inheritdoc/>
-    Expression IGraphQLProperty.Access(Expression instance) => Access(instance);
+    Expression IPropertyDescriptor.Access(Expression instance) => Access(instance);
 
     /// <inheritdoc/>
-    Expression IGraphQLProperty.Literal(object? value) => Literal(value);
+    Expression IPropertyDescriptor.Literal(object? value) => Literal(value);
 
     /// <inheritdoc/>
     object? IGraphQLProperty.GetValue(object item) => Get((T)item);
