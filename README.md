@@ -30,9 +30,9 @@ var deleted = await caller.DeleteAsync<Product>(key);
 ```
 
 - The target is located through the read filters, so a hidden row is `NotFound`, the same as a missing one. A row of a derived type with its own registration is refused as `Invalid`.
-- Optimistic concurrency works on any EF concurrency token, shadow tokens included. Read a token with `ConcurrencyTokenOf<T>(entity)` or `WithConcurrencyTokens()` on a query, and pass it as `expected`; a changed row gives `PreconditionFailed`. Callers cannot set token properties.
+- Optimistic concurrency works on any EF concurrency token, shadow tokens included. Read a token with `ConcurrencyTokenOf<T>(entity)` or `WithConcurrencyTokens()` on a query, and pass it as `expected`; a changed row gives `PreconditionFailed`. A token holds the tokens of the set's type `T`, whatever the row's own type, and the token a write returns is read back from the database, so it is the one a read gives. Callers cannot set token properties.
 - Any save failure becomes `Conflict` (or `PreconditionFailed` for a concurrency failure) in Core, insert included.
-- The startup check fails when a `Cascade` or `ClientCascade` relationship reaches an entity with delete hooks, or a `SetNull` or `ClientSetNull` one reaches an entity with update hooks, because the cascaded change would skip those hooks.
+- The startup check fails when a `Cascade` relationship reaches an entity with delete hooks, or a `SetNull` one reaches an entity with update hooks, a derived entity included, because the database would change those rows without their hooks. `ClientCascade` and `ClientSetNull` act only on tracked dependents, which a write does not load, and are not reported.
 - Not yet: OData `PATCH`, `PUT`, `DELETE` and ETags, and GraphQL update and delete mutations.
 
 ## Build and test

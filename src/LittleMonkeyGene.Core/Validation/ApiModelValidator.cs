@@ -87,25 +87,31 @@ public static class ApiModelValidator
     }
 
     /// <summary>
-    /// Reports relationships whose delete behaviour makes the database change dependents without running their hooks.
-    /// A cascade chain needs no walk: every link of it is a cascading relationship of its own, whose dependent is
-    /// checked in turn, and cycles cannot loop because each relationship is visited once.
+    /// Reports relationships whose delete behaviour makes the database change dependents without running their hooks:
+    /// a <see cref="DeleteBehavior.Cascade"/> onto an entity with delete hooks, and a <see cref="DeleteBehavior.SetNull"/>
+    /// onto an entity with update hooks. The client behaviours (<see cref="DeleteBehavior.ClientCascade"/>,
+    /// <see cref="DeleteBehavior.ClientSetNull"/>) are not reported: they act only on dependents the context tracks,
+    /// and a write loads none. A relationship is checked for every entity type that has it, so a type derived from
+    /// the dependent is checked with its own hooks. A cascade chain needs no walk: every link of it is a cascading
+    /// relationship of its own, whose dependent is checked in turn, and cycles cannot loop because each relationship
+    /// is visited once per entity type.
     /// </summary>
     private static void CheckCascades(ApiModel model, IModel efModel, List<string> errors)
     {
         var found = new List<string>();
         foreach (var entityType in efModel.GetEntityTypes())
         {
+            // GetForeignKeys includes the keys a derived type inherits; the dependent is the type that has the hooks.
             foreach (var key in entityType.GetForeignKeys())
             {
-                var cascades = key.DeleteBehavior is DeleteBehavior.Cascade or DeleteBehavior.ClientCascade;
-                var nulls = key.DeleteBehavior is DeleteBehavior.SetNull or DeleteBehavior.ClientSetNull;
+                var cascades = key.DeleteBehavior is DeleteBehavior.Cascade;
+                var nulls = key.DeleteBehavior is DeleteBehavior.SetNull;
                 if (!cascades && !nulls)
                 {
                     continue;
                 }
 
-                var dependent = key.DeclaringEntityType.ClrType;
+                var dependent = entityType.ClrType;
                 var binding = model.FindEntity(dependent);
                 var hookType = cascades ? binding?.FirstDeleteHookType : binding?.FirstUpdateHookType;
                 if (hookType is null)
@@ -118,7 +124,7 @@ public static class ApiModelValidator
                     ?? key.DependentToPrincipal?.Name
                     ?? string.Join(',', key.Properties.Select(p => p.Name));
                 var message = $"Deleting a {principal} {(cascades ? "cascades to" : "sets the foreign key of")} {dependent.Name} "
-                    + $"(relationship {principal}.{relationship}) without running the {(cascades ? "delete" : "update")} hooks of {dependent.Name} "
+                    + $"(relationship {principal}.{relationship}) in the database without running the {(cascades ? "delete" : "update")} hooks of {dependent.Name} "
                     + $"({hookType.Name}). Use DeleteBehavior.Restrict or NoAction, or move the hook.";
                 found.Add(message);
             }

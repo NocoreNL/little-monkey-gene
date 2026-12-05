@@ -95,7 +95,7 @@ public sealed class ApiModelValidatorTests : IDisposable
             .Entity<Child>("Children", c => c.BeforeDelete<ChildHooks>())
             .Build();
         var error = CascadeErrors(model, DeleteBehavior.Cascade).Should().ContainSingle().Subject;
-        error.Should().Be("Deleting a Parent cascades to Child (relationship Parent.Children) without running the delete hooks of Child (ChildHooks). Use DeleteBehavior.Restrict or NoAction, or move the hook.");
+        error.Should().Be("Deleting a Parent cascades to Child (relationship Parent.Children) in the database without running the delete hooks of Child (ChildHooks). Use DeleteBehavior.Restrict or NoAction, or move the hook.");
     }
 
     [Fact]
@@ -119,6 +119,33 @@ public sealed class ApiModelValidatorTests : IDisposable
             .Build();
         var error = CascadeErrors(model, DeleteBehavior.SetNull).Should().ContainSingle().Subject;
         error.Should().Contain("sets the foreign key of Child").And.Contain("update hooks of Child (ChildHooks)");
+    }
+
+    [Theory]
+    [InlineData(DeleteBehavior.ClientCascade)]
+    [InlineData(DeleteBehavior.ClientSetNull)]
+    public void Client_behaviours_with_hooks_pass(DeleteBehavior behavior)
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Parent>("Parents", _ => { })
+            .Entity<Child>("Children", c => c.BeforeDelete<ChildHooks>().BeforeUpdate<ChildHooks>())
+            .Build();
+        CascadeErrors(model, behavior).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Cascade_onto_a_derived_type_with_delete_hooks_is_reported()
+    {
+        using var context = new ZooContext(new DbContextOptionsBuilder<ZooContext>().UseSqlite("DataSource=:memory:").Options);
+        var model = new ApiModelBuilder()
+            .Entity<Owner>("Owners", _ => { })
+            .Entity<Animal>("Animals", _ => { })
+            .Entity<Dog>("Dogs", d => d.BeforeDelete<DogHooks>())
+            .Build();
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+
+        validate.Should().Throw<ApiModelValidationException>().Which.Errors.Should().ContainSingle().Which.Should().Be(
+            "Deleting a Owner cascades to Dog (relationship Owner.Animals) in the database without running the delete hooks of Dog (DogHooks). Use DeleteBehavior.Restrict or NoAction, or move the hook.");
     }
 
     [Fact]
@@ -246,6 +273,39 @@ public sealed class ApiModelValidatorTests : IDisposable
     private sealed class GrandchildHooks : IBeforeDelete<Grandchild>
     {
         public ValueTask<HookResult> BeforeDelete(Grandchild item, WriteContext<Grandchild> context) => HookResult.Continue;
+    }
+
+    private class Owner
+    {
+        public int Id { get; set; }
+
+        public List<Animal> Animals { get; set; } = [];
+    }
+
+    private class Animal
+    {
+        public int Id { get; set; }
+
+        public int OwnerId { get; set; }
+    }
+
+    private sealed class Dog : Animal
+    {
+        public bool Barks { get; set; }
+    }
+
+    private sealed class ZooContext(DbContextOptions<ZooContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Owner>().HasMany(o => o.Animals).WithOne().HasForeignKey(a => a.OwnerId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<Dog>();
+        }
+    }
+
+    private sealed class DogHooks : IBeforeDelete<Dog>
+    {
+        public ValueTask<HookResult> BeforeDelete(Dog item, WriteContext<Dog> context) => HookResult.Continue;
     }
 
     private sealed class Ping
