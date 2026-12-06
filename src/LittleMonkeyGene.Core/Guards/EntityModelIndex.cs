@@ -156,6 +156,36 @@ internal sealed class EntityModelIndex
     }
 
     /// <summary>
+    /// Decides whether a member read on an entity type is a mapped scalar property that the model does not allow to
+    /// be null, so that its column holds a value in every row of the type.
+    /// </summary>
+    /// <param name="entityType">The entity type the member is read on.</param>
+    /// <param name="member">The CLR member.</param>
+    /// <returns><see langword="true"/> for a mapped property that is not nullable in the model.</returns>
+    internal bool IsRequiredProperty(Type entityType, MemberInfo member)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(member);
+        return Find(entityType)?.FindProperty(member.Name) is { IsNullable: false } property && IsSame(property, member);
+    }
+
+    /// <summary>
+    /// Decides whether a member read on an entity type is a reference navigation that is never missing: one from the
+    /// dependent to its principal over a required foreign key. A navigation from a principal to a dependent, owned
+    /// ones included, can always be missing.
+    /// </summary>
+    /// <param name="entityType">The entity type the member is read on.</param>
+    /// <param name="member">The CLR member.</param>
+    /// <returns><see langword="true"/> for a reference navigation that every row of the type has.</returns>
+    internal bool IsRequiredReference(Type entityType, MemberInfo member)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(member);
+        return Find(entityType)?.FindNavigation(member.Name) is { IsCollection: false, IsOnDependent: true, ForeignKey.IsRequired: true } navigation
+            && IsSame(navigation, member);
+    }
+
+    /// <summary>
     /// Decides whether an entity type has a primary key.
     /// </summary>
     /// <param name="entityType">The CLR type.</param>

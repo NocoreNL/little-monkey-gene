@@ -119,7 +119,7 @@ internal static partial class GuardRewriter
         internal GuardedKey Key(Expression body)
         {
             var (rewritten, references) = Collecting(body);
-            return new GuardedKey(rewritten, Guards(references), references.Count > 0);
+            return new GuardedKey(rewritten, Guards(references), MayBeNull(body));
         }
 
         protected override Expression VisitMember(MemberExpression node)
@@ -185,6 +185,33 @@ internal static partial class GuardRewriter
             // A static member has no instance; the reference itself is then its own root.
             return (node ?? reference, string.Join('.', members));
         }
+
+        /// <summary>
+        /// Decides from the Entity Framework Core model whether the caller's key body can be null in the database for
+        /// a row whose references are visible. A value type other than <see cref="Nullable{T}"/> is null only when a
+        /// reference it reads outside nested lambdas can be missing. Any other value cannot be null only when it is
+        /// a property the model requires, read on the key's entity or through references that are never missing.
+        /// </summary>
+        private bool MayBeNull(Expression body)
+            => body.Type.IsValueType && Nullable.GetUnderlyingType(body.Type) is null
+                ? MissableReferenceFinder.Finds(analysis, body)
+                : !(body is MemberExpression { Expression: { } instance } member
+                    && analysis.Index.IsRequiredProperty(instance.Type, member.Member)
+                    && NeverMissing(instance));
+
+        /// <summary>
+        /// Decides whether the instance a property is read on is there in every row: the key's own entity, or a
+        /// chain of references that are never missing starting from it. An owned reference or a conversion is not.
+        /// </summary>
+        private bool NeverMissing(Expression instance)
+            => instance switch
+            {
+                ParameterExpression => true,
+                MemberExpression { Expression: { } inner } reference
+                    when analysis.NavigationOf(reference) is { IsCollection: false }
+                        && analysis.Index.IsRequiredReference(inner.Type, reference.Member) => NeverMissing(inner),
+                _ => false,
+            };
 
         /// <summary>
         /// Rewrites an atom and puts the guards of the references it reads in front of it.
@@ -282,6 +309,40 @@ internal static partial class GuardRewriter
             var binding = analysis.NavigationOf(reference)!;
             var filter = filtersAt(binding.ChildType, analysis.PlaceOf(reference));
             return filter is null ? null : ParameterReplacer.Inline(filter, reference);
+        }
+    }
+
+    /// <summary>
+    /// Looks for a reference, a registered navigation or an owned reference, that a key reads outside nested lambdas
+    /// and that can be missing: any but a dependent's required principal.
+    /// </summary>
+    private sealed class MissableReferenceFinder(Analyser analysis) : ExpressionVisitor
+    {
+        private bool _found;
+
+        /// <summary>
+        /// Decides whether an analysed key body reads a reference that can be missing.
+        /// </summary>
+        internal static bool Finds(Analyser analysis, Expression body)
+        {
+            var finder = new MissableReferenceFinder(analysis);
+            finder.Visit(body);
+            return finder._found;
+        }
+
+        protected override Expression VisitLambda<T>(Expression<T> node) => node;
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (node.Expression is { } instance
+                && (analysis.IsOwnedReference(node)
+                    || (analysis.NavigationOf(node) is { IsCollection: false }
+                        && !analysis.Index.IsRequiredReference(instance.Type, node.Member))))
+            {
+                _found = true;
+            }
+
+            return base.VisitMember(node);
         }
     }
 }
