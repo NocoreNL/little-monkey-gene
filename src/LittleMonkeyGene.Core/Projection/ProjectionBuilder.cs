@@ -108,6 +108,24 @@ internal static class ProjectionBuilder
         return Expression.Lambda<Func<T, T>>(Shape(selection, entity, session, basePath, model, collectionLimit), entity);
     }
 
+    /// <summary>
+    /// Reports whether limiting a navigation in SQL needs <c>APPLY</c> or <c>LATERAL</c>, which SQLite
+    /// lacks: the navigation has its own skip or take, and its selection selects a navigation of its own, a
+    /// collection (limited or not) or a reference. The provider probes show that a count, an <c>Any</c> filter, an
+    /// ordering through a reference and a leaf collection with filter and ordering are limited with a
+    /// <c>ROW_NUMBER</c> window on every provider. A counted navigation is always selected too, so counting a
+    /// collection below counts as selecting it. It describes the shape, not the provider: SQL Server and
+    /// PostgreSQL limit every shape in SQL. A default <c>collectionLimit</c> is not considered; it is not part of the
+    /// navigation.
+    /// </summary>
+    /// <param name="navigation">The navigation with its options.</param>
+    /// <returns><see langword="true"/> when a provider without <c>APPLY</c> cannot limit it in SQL.</returns>
+    internal static bool NeedsLateralJoin(NavigationSelection navigation)
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        return (navigation.Skip is not null || navigation.Take is not null) && navigation.Child.Navigations.Count > 0;
+    }
+
     // A navigation's options are analysed like a root query's: the filter and the ordering keys are registered at
     // the navigation's own place, so that what they reach is authorized and filtered there.
     private static void AnalyseOptions(NavigationSelection navigation, NavigationBinding binding, GuardSession session, IReadOnlyList<NavigationHop> path)

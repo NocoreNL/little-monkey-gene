@@ -19,6 +19,37 @@ public sealed class ProjectionTests : IDisposable
 
     private ServiceProvider? _provider;
 
+    // The shapes task 3 probed, as Core selections; the limit is Take = 1 on the navigation under test (Top).
+    // The count below a limited collection is a selected collection with Count set: Core always selects a counted navigation.
+    public static TheoryData<string, bool> ProbedShapes => new()
+    {
+        { "orders-limited-with-counted-lines", true },
+        { "orders-filtered-by-any-limited", false },
+        { "lines-ordered-by-reference-limited", false },
+        { "lines-filtered-ordered-limited-leaf", false },
+        { "orders-limited-lines-limited", true },
+        { "orders-limited-lines-unlimited", true },
+        { "lines-limited-selecting-reference", true },
+        { "orders-unlimited-lines-limited-leaf", false },
+        { "orders-skipped-lines-unlimited", true },
+        { "orders-unlimited-lines-unlimited", false },
+    };
+
+    // The shapes that cut a collection at Take = 1; the rest are controls that are not cut.
+    public static TheoryData<string, bool> LimitedShapes
+    {
+        get
+        {
+            var data = new TheoryData<string, bool>();
+            foreach (var row in ProbedShapes.Where(r => r.Data.Item1 is not ("orders-skipped-lines-unlimited" or "orders-unlimited-lines-unlimited")))
+            {
+                data.Add(row.Data.Item1, row.Data.Item2);
+            }
+
+            return data;
+        }
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Regex RowLimit { get; } = new(@"ROW_NUMBER\(\) OVER\(PARTITION BY", RegexOptions.None, TimeSpan.FromSeconds(5));
@@ -258,11 +289,104 @@ public sealed class ProjectionTests : IDisposable
         await ((Func<Task>)(() => query.ToListAsync(Ct))).Should().ThrowAsync<NotSupportedException>().WithMessage("*Note*");
     }
 
+    [Theory]
+    [MemberData(nameof(ProbedShapes))]
+    public void Needs_lateral_join_matches_the_probes(string shape, bool needsLateralJoin)
+        => ProjectionBuilder.NeedsLateralJoin(Probed(shape).Top).Should().Be(needsLateralJoin);
+
+    [Fact]
+    public void Only_a_navigation_with_its_own_skip_or_take_needs_a_lateral_join()
+    {
+        var below = new NavigationSelection("Lines", Lines([M((OrderLine l) => l.Id)]));
+
+        ProjectionBuilder.NeedsLateralJoin(new NavigationSelection("Orders", Orders([M((Order o) => o.Id)], below))).Should().BeFalse();
+        ProjectionBuilder.NeedsLateralJoin(new NavigationSelection("Orders", Orders([M((Order o) => o.Id)], below with { Take = 1 }))).Should().BeFalse();
+        ProjectionBuilder.NeedsLateralJoin(new NavigationSelection("Orders", Orders([M((Order o) => o.Id)], below)) { Skip = 1 }).Should().BeTrue();
+    }
+
+    [Theory(Skip = SkipReasons.SqliteLacksApply, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    [MemberData(nameof(ProbedShapes))]
+    public async Task On_sqlite_the_projection_fails_exactly_where_a_lateral_join_is_needed(string shape, bool needsLateralJoin)
+    {
+        await AddProbedRowsAsync();
+        var probed = Probed(shape);
+
+        var read = () => probed.ReadAsync(Caller(), Ct);
+
+        if (needsLateralJoin)
+        {
+            await read.Should().ThrowAsync<InvalidOperationException>().WithMessage("*APPLY*");
+        }
+        else
+        {
+            (await read.Should().NotThrowAsync()).Subject.Should().NotBeEmpty();
+        }
+    }
+
+    [Theory(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    [MemberData(nameof(LimitedShapes))]
+    public async Task On_servers_every_probed_shape_is_limited_through_the_projection(string shape, bool needsLateralJoin)
+    {
+        _ = needsLateralJoin;
+        await AddProbedRowsAsync();
+        var probed = Probed(shape);
+
+        var children = await probed.ReadAsync(Caller(), Ct);
+
+        children.Should().NotBeEmpty();
+        children.Should().OnlyContain(count => count <= 1, "Take(1) keeps at most one child per parent");
+        var sql = _sql.Should().ContainSingle("the projection is one statement").Subject;
+        SqlLimits.IsLimitedInSql(sql).Should().BeTrue("the limit is in the SQL: " + sql);
+    }
+
     public void Dispose()
     {
         _provider?.Dispose();
         Db.Dispose();
     }
+
+    private static ProbedShape Probed(string shape)
+    {
+        var lineIds = new[] { M((OrderLine l) => l.Id) };
+        var orderIds = new[] { M((Order o) => o.Id) };
+        NavigationSelection OrdersWith(NavigationSelection? below, Func<NavigationSelection, NavigationSelection> options)
+        {
+            var top = options(new NavigationSelection("Orders", Orders(orderIds, below is null ? [] : [below])));
+            return top;
+        }
+
+        static ProbedShape FromCustomers(NavigationSelection top, Func<Customer, IEnumerable<int>>? counts = null)
+            => new(top, async (caller, ct) =>
+            {
+                var result = await caller.Query<Customer>().Project(Customers([M((Customer c) => c.Id)], top)).ToListAsync(ct);
+                return [.. result.Value.SelectMany(counts ?? (c => [c.Orders.Count]))];
+            });
+
+        static ProbedShape FromOrders(NavigationSelection top)
+            => new(top, async (caller, ct) =>
+            {
+                var result = await caller.Query<Order>().Project(Orders([M((Order o) => o.Id)], top)).ToListAsync(ct);
+                return [.. result.Value.Select(o => o.Lines.Count)];
+            });
+
+        var lines = new NavigationSelection("Lines", Lines(lineIds));
+        return shape switch
+        {
+            "orders-limited-with-counted-lines" => FromCustomers(OrdersWith(lines with { Count = true, Filter = Filter((OrderLine l) => l.Quantity > 0) }, o => o with { Take = 1 })),
+            "orders-filtered-by-any-limited" => FromCustomers(OrdersWith(null, o => o with { Filter = Filter((Order x) => x.Lines.Any(l => l.Quantity > 1)), Ordering = [new(M((Order x) => x.Id), false)], Take = 1 })),
+            "lines-ordered-by-reference-limited" => FromOrders(new NavigationSelection("Lines", Lines(lineIds)) { Ordering = [new(M((OrderLine l) => l.ShipTo!.City), false)], Take = 1 }),
+            "lines-filtered-ordered-limited-leaf" => FromOrders(new NavigationSelection("Lines", Lines(lineIds)) { Filter = Filter((OrderLine l) => l.Quantity > 0), Ordering = [new(M((OrderLine l) => l.ProductName), false)], Take = 1 }),
+            "orders-limited-lines-limited" => FromCustomers(OrdersWith(lines with { Take = 1 }, o => o with { Take = 1 })),
+            "orders-limited-lines-unlimited" => FromCustomers(OrdersWith(lines, o => o with { Take = 1 })),
+            "lines-limited-selecting-reference" => FromOrders(new NavigationSelection("Lines", Lines(lineIds, new NavigationSelection("ShipTo", Addresses([M((Address a) => a.Id), M((Address a) => a.City)])))) { Take = 1 }),
+            "orders-unlimited-lines-limited-leaf" => FromCustomers(OrdersWith(lines with { Take = 1 }, o => o), c => c.Orders.Select(o => o.Lines.Count)),
+            "orders-skipped-lines-unlimited" => FromCustomers(OrdersWith(lines, o => o with { Skip = 1 })),
+            "orders-unlimited-lines-unlimited" => FromCustomers(OrdersWith(lines, o => o)),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+        };
+    }
+
+    private static LambdaExpression Filter<T>(Expression<Func<T, bool>> filter) => filter;
 
     // customers { id orders { id lines { id } } }
     private static EntitySelection NavigationBelowCollection()
@@ -283,6 +407,30 @@ public sealed class ProjectionTests : IDisposable
             new NavigationSelection("Customer", Customers(
                 [M((Customer c) => c.Id), M((Customer c) => c.Name)],
                 new NavigationSelection("Address", Addresses([M((Address a) => a.Id), M((Address a) => a.City)])))));
+
+    private async Task AddProbedRowsAsync()
+    {
+        await using var context = Db.NewContext();
+        context.Addresses.AddRange(
+            new Address { Id = 4, City = "Zwolle", TenantId = 1 },
+            new Address { Id = 5, City = "Arnhem", TenantId = 2 });
+        context.Orders.AddRange(
+            new Order
+            {
+                Id = 5,
+                CustomerId = 1,
+                Lines =
+                [
+                    new OrderLine { Id = 5, ProductName = "Nail", Quantity = 2, TenantId = 1, ShipToId = 4 },
+                    new OrderLine { Id = 6, ProductName = "Screw", Quantity = 2, TenantId = 1, ShipToId = 5 },
+                    new OrderLine { Id = 7, ProductName = "Bolt", Quantity = 2, TenantId = 1 },
+                ],
+            },
+            new Order { Id = 6, CustomerId = 1, Lines = [new OrderLine { Id = 8, ProductName = "Glue", Quantity = 2, TenantId = 1, ShipToId = 4 }] });
+        context.OrderLines.Add(new OrderLine { Id = 11, OrderId = 3, ProductName = "File", Quantity = 3, TenantId = 1, ShipToId = 4 });
+        await context.SaveChangesAsync(Ct);
+        Db.Database.ResetKeySequences(context);
+    }
 
     private async Task AddAsync(object entity)
     {
@@ -312,4 +460,7 @@ public sealed class ProjectionTests : IDisposable
         _provider = services.BuildServiceProvider();
         return _provider.GetRequiredService<IApi<SalesContext>>().For(User).With(new Tenant(1));
     }
+
+    // A probed shape: the navigation under test and a read of the root that returns the child count per parent.
+    private sealed record ProbedShape(NavigationSelection Top, Func<ApiCaller<SalesContext>, CancellationToken, Task<IReadOnlyList<int>>> ReadAsync);
 }
