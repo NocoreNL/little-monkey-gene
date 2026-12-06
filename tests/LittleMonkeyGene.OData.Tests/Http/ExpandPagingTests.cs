@@ -47,6 +47,23 @@ public sealed class ExpandPagingTests
     }
 
     [Fact]
+    public async Task Nested_link_with_this_in_the_options_leads_to_the_next_page()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var options = Uri.EscapeDataString("$filter=startswith($this/Number,'A');$orderby=$this/Number desc;$skip=1;$top=22");
+        using var first = await GetAsync(host, $"/odata/Customers(1)?$expand=Orders({options})");
+        var link = NextLink(first.RootElement, "Orders");
+        var response = await host.Client.GetAsync(link, Ct);
+
+        Numbers(first.RootElement.GetProperty("Orders")).Should().Equal(Enumerable.Range(5, 20).Reverse().Select(n => $"A-{n:D2}"));
+        response.StatusCode.Should().Be(HttpStatusCode.OK, $"{link}: {await response.Content.ReadAsStringAsync(Ct)}");
+        using var next = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        Numbers(next.RootElement.GetProperty("value")).Should().Equal("A-04", "A-03");
+        next.RootElement.TryGetProperty("@odata.nextLink", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Every_nested_next_link_leads_to_the_next_page_until_the_end()
     {
         await using var host = await SalesHost.StartAsync();
@@ -242,6 +259,9 @@ public sealed class ExpandPagingTests
             : throw new InvalidOperationException($"No next link for {navigation} in {parent.GetRawText()}");
 
     private static string PathAndQuery(string link) => new Uri(link).PathAndQuery;
+
+    private static List<string?> Numbers(JsonElement orders)
+        => [.. orders.EnumerateArray().Select(o => o.GetProperty("Number").GetString())];
 
     private static List<int> Ids(JsonDocument json)
         => [.. json.RootElement.GetProperty("value").EnumerateArray().Select(e => e.GetProperty("Id").GetInt32())];

@@ -73,8 +73,8 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
             ServiceRoot = serviceRoot,
             Path = branch.Child.EdmSet is IEdmEntitySet set ? new ODataPath(new EntitySetSegment(set)) : null,
             SelectAndExpand = item.SelectAndExpand,
-            Filter = item.FilterOption,
-            OrderBy = item.OrderByOption,
+            Filter = ThisToIt.Filter(item.FilterOption),
+            OrderBy = ThisToIt.OrderBy(item.OrderByOption),
             QueryCount = item.CountOption,
         };
 
@@ -121,6 +121,127 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
         }
 
         return escaped.ToString();
+    }
+
+    /// <summary>
+    /// Rewrites a nested <c>$filter</c> or <c>$orderby</c> for a top-level option: <c>$this</c>, the expanded entity
+    /// in a nested option, is not in scope at the top level, where the same entity is the clause's own implicit
+    /// variable, which ODataLib writes without a prefix (<c>startswith($this/Number,'A')</c> becomes
+    /// <c>startswith(Number,'A')</c>). A clause without <c>$this</c> is given back as it is. Only the nodes a nested
+    /// option can hold once translated are rebuilt (<see cref="FilterTranslator"/>, <see cref="OrderByTranslator"/>);
+    /// any other node is given back as it is.
+    /// </summary>
+    private static class ThisToIt
+    {
+        private const string This = "$this";
+
+        /// <summary>
+        /// Rewrites a nested <c>$filter</c>.
+        /// </summary>
+        /// <param name="filter">The filter, or <see langword="null"/>.</param>
+        /// <returns>The filter with <c>$this</c> replaced by its implicit variable, or <see langword="null"/>.</returns>
+        internal static FilterClause? Filter(FilterClause? filter)
+        {
+            if (filter is null || filter.RangeVariable is not ResourceRangeVariable it)
+            {
+                return filter;
+            }
+
+            var expression = (SingleValueNode)Rewrite(filter.Expression, it);
+            return ReferenceEquals(expression, filter.Expression) ? filter : new FilterClause(expression, it);
+        }
+
+        /// <summary>
+        /// Rewrites a nested <c>$orderby</c>, each of its clauses.
+        /// </summary>
+        /// <param name="clause">The first clause, or <see langword="null"/>.</param>
+        /// <returns>The clauses with <c>$this</c> replaced by their implicit variable, or <see langword="null"/>.</returns>
+        internal static OrderByClause? OrderBy(OrderByClause? clause)
+        {
+            if (clause is null || clause.RangeVariable is not ResourceRangeVariable it)
+            {
+                return clause;
+            }
+
+            var thenBy = OrderBy(clause.ThenBy);
+            var expression = (SingleValueNode)Rewrite(clause.Expression, it);
+            return ReferenceEquals(thenBy, clause.ThenBy) && ReferenceEquals(expression, clause.Expression)
+                ? clause
+                : new OrderByClause(thenBy, expression, clause.Direction, it);
+        }
+
+        private static QueryNode Rewrite(QueryNode node, ResourceRangeVariable it)
+        {
+            switch (node)
+            {
+                case ResourceRangeVariableReferenceNode variable when string.Equals(variable.Name, This, StringComparison.Ordinal):
+                    return new ResourceRangeVariableReferenceNode(it.Name, it);
+                case BinaryOperatorNode binary:
+                {
+                    var left = Single(binary.Left, it);
+                    var right = Single(binary.Right, it);
+                    return ReferenceEquals(left, binary.Left) && ReferenceEquals(right, binary.Right)
+                        ? node
+                        : new BinaryOperatorNode(binary.OperatorKind, left, right);
+                }
+
+                case UnaryOperatorNode unary:
+                {
+                    var operand = Single(unary.Operand, it);
+                    return ReferenceEquals(operand, unary.Operand) ? node : new UnaryOperatorNode(unary.OperatorKind, operand);
+                }
+
+                case ConvertNode conversion:
+                {
+                    var source = Single(conversion.Source, it);
+                    return ReferenceEquals(source, conversion.Source) ? node : new ConvertNode(source, conversion.TypeReference);
+                }
+
+                case SingleValuePropertyAccessNode property:
+                {
+                    var source = Single(property.Source, it);
+                    return ReferenceEquals(source, property.Source) ? node : new SingleValuePropertyAccessNode(source, property.Property);
+                }
+
+                case SingleNavigationNode navigation when Rewrite(navigation.Source, it) is SingleResourceNode source && !ReferenceEquals(source, navigation.Source):
+                    return new SingleNavigationNode(source, navigation.NavigationProperty, navigation.BindingPath);
+                case CollectionNavigationNode navigation when Rewrite(navigation.Source, it) is SingleResourceNode source && !ReferenceEquals(source, navigation.Source):
+                    return new CollectionNavigationNode(source, navigation.NavigationProperty, navigation.BindingPath);
+                case SingleValueFunctionCallNode function:
+                {
+                    var parameters = function.Parameters.ToList();
+                    var rewritten = parameters.Select(parameter => Rewrite(parameter, it)).ToList();
+                    return parameters.SequenceEqual(rewritten, ReferenceEqualityComparer.Instance)
+                        ? node
+                        : new SingleValueFunctionCallNode(function.Name, rewritten, function.TypeReference);
+                }
+
+                case AnyNode any:
+                    return Lambda(any, it, () => new AnyNode(any.RangeVariables, any.CurrentRangeVariable));
+                case AllNode all:
+                    return Lambda(all, it, () => new AllNode(all.RangeVariables, all.CurrentRangeVariable));
+                default:
+                    return node;
+            }
+        }
+
+        private static SingleValueNode Single(SingleValueNode node, ResourceRangeVariable it)
+            => (SingleValueNode)Rewrite(node, it);
+
+        private static QueryNode Lambda(LambdaNode lambda, ResourceRangeVariable it, Func<LambdaNode> create)
+        {
+            var source = (CollectionNode)Rewrite(lambda.Source, it);
+            var body = Single(lambda.Body, it);
+            if (ReferenceEquals(source, lambda.Source) && ReferenceEquals(body, lambda.Body))
+            {
+                return lambda;
+            }
+
+            var rewritten = create();
+            rewritten.Source = source;
+            rewritten.Body = body;
+            return rewritten;
+        }
     }
 
     /// <summary>
