@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene;
@@ -22,6 +23,19 @@ public sealed class OperationBuilder<TOperation>
         where THook : class, IAuthorize<TOperation>
     {
         _binding.Authorizers.Add(static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
+    /// Marks the operation's result type as checked by the LittleMonkeyGene generator (analyzer LMG023), so Core skips
+    /// its own scan of nested member and element types. Generated registrations call this; hand-written registrations
+    /// should not.
+    /// </summary>
+    /// <returns>This builder.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public OperationBuilder<TOperation> ResultCheckedAtCompileTime()
+    {
+        _binding.ResultCheckedAtCompileTime = true;
         return this;
     }
 }

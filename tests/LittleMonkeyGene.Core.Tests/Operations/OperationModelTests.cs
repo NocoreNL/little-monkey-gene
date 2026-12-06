@@ -80,7 +80,33 @@ public sealed class OperationModelTests
         Refused<Page>("Page");
         Refused<Outer>("Outer");
         Refused<IEnumerable<Holder>>("IEnumerable<Holder>");
-        Refused<IReadOnlyList<IDisposable>>("IReadOnlyList<IDisposable>");
+    }
+
+    [Fact]
+    public void Member_types_that_cannot_be_inspected_are_refused_with_their_own_message()
+    {
+        Opaque<IReadOnlyList<IDisposable>>("IReadOnlyList<IDisposable>", "IDisposable");
+        Opaque<WithInterface>("WithInterface", "IDisposable");
+    }
+
+    [Fact]
+    public void Result_checked_at_compile_time_skips_the_nested_scan()
+    {
+        var model = Builder()
+            .Function<Op<WithInterface>, NoArgs, WithInterface>("Resource", o => o.ResultCheckedAtCompileTime())
+            .Function<Op<IReadOnlyList<IDisposable>>, NoArgs, IReadOnlyList<IDisposable>>("Resources", o => o.ResultCheckedAtCompileTime())
+            .Build();
+
+        model.FindOperation("Resource", null)!.ResultCheckedAtCompileTime.Should().BeTrue();
+        model.Operations.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Result_checked_at_compile_time_still_refuses_entity_members()
+    {
+        Builder().Function<Op<Holder>, NoArgs, Holder>("Leak", o => o.ResultCheckedAtCompileTime())
+            .Invoking(b => b.Build()).Should().Throw<InvalidOperationException>()
+            .Which.Message.Should().Contain("The operation Leak returns Holder, which can carry entities without their filters");
     }
 
     [Fact]
@@ -181,7 +207,16 @@ public sealed class OperationModelTests
                 $"The operation Leak returns {typeName}, which can carry entities without their filters; "
                 + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead");
 
+    private static void Opaque<TResult>(string typeName, string memberType)
+        => Builder().Function<Op<TResult>, NoArgs, TResult>("Opaque")
+            .Invoking(b => b.Build()).Should().Throw<InvalidOperationException>()
+            .Which.Message.Should().Contain(
+                $"The operation Opaque returns {typeName}, whose member type {memberType} cannot be inspected in this build; "
+                + "register the operation through the generated code, or return a type without nested records");
+
     private sealed record Summary(int Count);
+
+    private sealed record WithInterface(int Count, IDisposable Resource);
 
     private sealed record Holder(int Count, Product Product);
 

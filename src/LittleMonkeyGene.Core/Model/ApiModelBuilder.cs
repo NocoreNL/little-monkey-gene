@@ -384,10 +384,10 @@ public sealed class ApiModelBuilder
                 errors.Add($"{Describe(operation)} is an action and cannot return a query");
             }
 
-            if (operation.Shape == ResultShape.Value && EntityCarriage.CanCarry(operation.ResultType, entityTypes))
+            if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, entityTypes) is { } refusal)
             {
                 // The list of errors ends with one period of its own.
-                errors.Add(EntityCarriage.Message(operation).TrimEnd('.'));
+                errors.Add(refusal.TrimEnd('.'));
             }
 
             if (operation.Kind == OperationKind.Function && operation.Shape == ResultShape.None)

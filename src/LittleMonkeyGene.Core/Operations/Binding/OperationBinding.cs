@@ -44,6 +44,13 @@ internal abstract class OperationBinding(
     /// </summary>
     internal Type? ResultEntityType { get; private set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the generator checked the result type at compile time (analyzer
+    /// LMG023), so that the model checks only the result type itself and the types of its members and elements, not
+    /// what lies below them.
+    /// </summary>
+    internal bool ResultCheckedAtCompileTime { get; set; }
+
     internal abstract bool HasAuthorizers { get; }
 
     /// <summary>
