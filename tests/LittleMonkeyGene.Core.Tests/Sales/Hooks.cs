@@ -20,6 +20,12 @@ public sealed class DenyCustomers : IAuthorize<Customer>
         => HookResult.Reject(ProblemKind.Forbidden, "No customers for you");
 }
 
+public sealed class DenyOrders : IAuthorize<Order>
+{
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+        => HookResult.Reject(ProblemKind.Forbidden, "No orders for you");
+}
+
 public sealed class PositiveQuantity : IValidate<OrderLine>
 {
     public ValueTask<HookResult> Validate(OrderLine item, WriteContext<OrderLine> context)

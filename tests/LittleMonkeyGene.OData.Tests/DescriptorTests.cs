@@ -20,6 +20,38 @@ public sealed class DescriptorTests
     }
 
     [Fact]
+    public void Create_expression_is_kept_only_for_a_parameterless_constructor_call()
+    {
+        Products.CreateExpression!.Arguments.Should().BeEmpty();
+        new ODataEntitySet<Product>("Products", () => new Product { Name = "x" }, [], []).CreateExpression.Should().BeNull();
+        new ODataEntitySet<Product>("Products", null, [], []).Create.Should().BeNull();
+    }
+
+    [Fact]
+    public void Property_can_project_only_a_settable_property_read_on_its_parameter()
+    {
+        var name = new ODataProperty<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v);
+        var length = new ODataProperty<Product, int>("Length", e => e.Name.Length, e => e.Name.Length, null);
+        var revision = new ODataProperty<Models.Sales.Ticket, int>("Revision", e => e.Revision, e => e.Revision, null);
+
+        name.CanProject.Should().BeTrue();
+        name.Template.Should().BeAssignableTo<Expression<Func<Product, string>>>();
+        name.GetBoxed(new Product { Name = "boxed" }).Should().Be("boxed");
+        length.CanProject.Should().BeFalse();
+        revision.CanProject.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Navigation_reads_its_value_through_its_template_when_given_no_getter()
+    {
+        var category = new Category { Name = "c" };
+        var product = new Product { Category = category };
+
+        Products.FindNavigation("Category")!.GetBoxed(product).Should().BeSameAs(category);
+        ((ODataEntitySet<Category>)ShopOData.Sets[0]).FindNavigation("Products")!.GetBoxed(category).Should().BeAssignableTo<IEnumerable<Product>>();
+    }
+
+    [Fact]
     public void Collection_navigation_reports_its_target()
     {
         var products = ((ODataEntitySet<Category>)ShopOData.Sets[0]).Navigations.Single();

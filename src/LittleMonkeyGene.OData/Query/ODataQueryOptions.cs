@@ -28,9 +28,9 @@ internal static class ODataQueryOptions
             {
                 case "$filter" when !single:
                     break;
-                case "$select" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
+                case "$select" or "$expand" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
                     throw ODataRequestException.BadRequest($"The query option '{name}' does not apply to $count.");
-                case "$select":
+                case "$select" or "$expand":
                     break;
                 case "$filter" or "$orderby" or "$top" or "$skip" or "$count" when single:
                     throw ODataRequestException.BadRequest($"The query option '{name}' applies to collections only.");
@@ -78,9 +78,26 @@ internal static class ODataQueryOptions
     internal static IReadOnlyList<ODataProperty<T>> Selection<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, IEdmEntityType type)
         where TContext : DbContext
         where T : class
+        => Selection(request.Schema, set, type, request.Parser.ParseSelectAndExpand());
+
+    /// <summary>
+    /// Works out which properties a select and expand clause asks for, at the top level or inside an expansion; the
+    /// key is always among them. Expanded navigations, and navigations named in <c>$select</c> that the same clause
+    /// expands, select no property: a navigation is written only when it is expanded. A navigation named in
+    /// <c>$select</c> without being expanded is refused, as before <c>$expand</c> was supported. The <c>$ref</c> and
+    /// <c>$count</c> forms of <c>$expand</c> are left to the expansion, which refuses them in its own words.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set.</typeparam>
+    /// <param name="schema">The schema of the set.</param>
+    /// <param name="set">The set's descriptor.</param>
+    /// <param name="type">The entity type in the EDM model.</param>
+    /// <param name="clause">The clause, or <see langword="null"/> when the request has none.</param>
+    /// <returns>The properties to write.</returns>
+    /// <exception cref="ODataRequestException">The selection is not supported.</exception>
+    internal static IReadOnlyList<ODataProperty<T>> Selection<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType type, SelectExpandClause? clause)
+        where T : class
     {
-        var exposed = request.Schema.ExposedProperties(set);
-        var clause = request.Parser.ParseSelectAndExpand();
+        var exposed = schema.ExposedProperties(set);
         if (clause is null || clause.AllSelected)
         {
             return exposed;
@@ -94,6 +111,10 @@ internal static class ODataQueryOptions
             {
                 case WildcardSelectItem:
                     return exposed;
+                case ExpandedReferenceSelectItem:
+                    break;
+                case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: NavigationPropertySegment navigation } } when Expands(clause, navigation.NavigationProperty):
+                    break;
                 case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: PropertySegment property } }:
                     names.Add(property.Property.Name);
                     break;
@@ -107,4 +128,13 @@ internal static class ODataQueryOptions
 
         return [.. exposed.Where(p => names.Contains(p.Name))];
     }
+
+    /// <summary>
+    /// Tells whether a clause expands a navigation by its name alone, in any form: the <c>$ref</c> and <c>$count</c>
+    /// forms count too, so that the expansion refuses them rather than <c>$select</c>. In ODataLib, an expanded
+    /// navigation and the <c>$count</c> form both derive from <see cref="ExpandedReferenceSelectItem"/>.
+    /// </summary>
+    private static bool Expands(SelectExpandClause clause, IEdmNavigationProperty navigation)
+        => clause.SelectedItems.OfType<ExpandedReferenceSelectItem>().Any(item =>
+            item.PathToNavigationProperty is { Count: 1, FirstSegment: NavigationPropertySegment segment } && segment.NavigationProperty == navigation);
 }

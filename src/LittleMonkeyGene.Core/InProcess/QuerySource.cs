@@ -77,7 +77,7 @@ internal abstract class QuerySource<T>
     /// navigation's place.
     /// </summary>
     /// <typeparam name="TParent">The entity type the navigation starts from.</typeparam>
-    /// <param name="parent">The source of the parents; never itself a hop.</param>
+    /// <param name="parent">The source of the parents; may itself be a hop.</param>
     /// <param name="parentFilters">The caller's <c>Where</c>s over the parents.</param>
     /// <param name="navigation">The registered navigation from <typeparamref name="TParent"/> to <typeparamref name="T"/>.</param>
     internal sealed class Hop<TParent>(QuerySource<TParent> parent, QueryStep<TParent>[] parentFilters, NavigationBinding navigation)

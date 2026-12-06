@@ -361,7 +361,7 @@ public sealed class SchemaModelTests
 
         logger.Messages.Should().Equal(
             "GraphQL schema: Entity type Report has no key; entity set 'Reports' is left out.",
-            "GraphQL schema: nested lists limited in the database: True (provider unknown, LimitNestedCollectionsInDatabase automatic)");
+            "GraphQL schema: nested lists limited in the database: False (provider unknown is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)");
     }
 
     [Fact]
@@ -399,17 +399,21 @@ public sealed class SchemaModelTests
         options.MaxFilterNavigations.Should().Be(16);
         options.EnforceCostLimits.Should().BeFalse();
         options.LimitNestedCollectionsInDatabase.Should().BeNull();
+        options.LateralJoinProviders.Should().BeEquivalentTo("Microsoft.EntityFrameworkCore.SqlServer", "Npgsql.EntityFrameworkCore.PostgreSQL");
         options.Validate();
     }
 
     [Theory]
-    [InlineData(null, "Microsoft.EntityFrameworkCore.Sqlite", false)]
     [InlineData(null, "Microsoft.EntityFrameworkCore.SqlServer", true)]
     [InlineData(null, "Npgsql.EntityFrameworkCore.PostgreSQL", true)]
-    [InlineData(null, null, true)]
+    [InlineData(null, "Microsoft.EntityFrameworkCore.Sqlite", false)]
+    [InlineData(null, "Pomelo.EntityFrameworkCore.MySql", false)]
+    [InlineData(null, "microsoft.entityframeworkcore.sqlserver", false)]
+    [InlineData(null, null, false)]
+    [InlineData(true, "Pomelo.EntityFrameworkCore.MySql", true)]
     [InlineData(true, "Microsoft.EntityFrameworkCore.Sqlite", true)]
     [InlineData(false, "Microsoft.EntityFrameworkCore.SqlServer", false)]
-    public void Nested_lists_are_limited_in_the_database_except_on_SQLite_unless_forced(bool? option, string? provider, bool limited)
+    public void Nested_lists_limiting_follows_the_option_then_the_lateral_join_providers(bool? option, string? provider, bool limited)
     {
         var logs = new Http.LogCollector();
         var schema = GraphQLSchemaModel.Build(
@@ -420,8 +424,47 @@ public sealed class SchemaModelTests
             provider);
 
         schema.LimitsNestedCollectionsInDatabase.Should().Be(limited);
+        var listed = provider is "Microsoft.EntityFrameworkCore.SqlServer" or "Npgsql.EntityFrameworkCore.PostgreSQL" ? "is in" : "is not in";
         logs.Entries.Should().ContainSingle(e => e.Message.Contains("nested lists limited in the database", StringComparison.Ordinal))
-            .Which.Message.Should().Contain(limited.ToString()).And.Contain(provider ?? "unknown");
+            .Which.Message.Should().Be(
+                $"GraphQL schema: nested lists limited in the database: {limited} (provider {provider ?? "unknown"} {listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {option?.ToString() ?? "default"})");
+    }
+
+    [Fact]
+    public void Added_lateral_join_provider_limits_nested_lists_in_the_database()
+    {
+        var options = new GraphQLOptions();
+        options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql");
+
+        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, options, NullLogger.Instance, "Pomelo.EntityFrameworkCore.MySql");
+
+        schema.LimitsNestedCollectionsInDatabase.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Removed_lateral_join_provider_loads_nested_lists_in_full()
+    {
+        var options = new GraphQLOptions();
+        options.LateralJoinProviders.Remove("Microsoft.EntityFrameworkCore.SqlServer");
+
+        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, options, NullLogger.Instance, "Microsoft.EntityFrameworkCore.SqlServer");
+
+        schema.LimitsNestedCollectionsInDatabase.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Blank_lateral_join_provider_is_refused(string? provider)
+    {
+        var options = new GraphQLOptions();
+        options.LateralJoinProviders.Add(provider!);
+
+        var act = options.Validate;
+
+        act.Should().Throw<ArgumentException>().WithMessage("*GraphQLOptions.LateralJoinProviders*")
+            .Which.ParamName.Should().Be(nameof(GraphQLOptions.LateralJoinProviders));
     }
 
     [Theory]

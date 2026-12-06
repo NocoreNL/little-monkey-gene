@@ -51,8 +51,9 @@ internal static class ODataDescriptorBuilder
                 navigations[i] = entry.Navigations[i].Accept(NavigationBuilder<T>.Instance);
             }
 
-            // OData creates entities through the compiled factory only; the expression form is GraphQL's.
-            return new ODataEntitySet<T>(entry.Name, entry.CreateInstance, properties, navigations);
+            // Inserts use the precompiled factory, projections ($expand) the expression's constructor call. A
+            // hand-written entry with only the expression still inserts: it is compiled once, here, at startup.
+            return new ODataEntitySet<T>(entry.Name, entry.Create, entry.CreateInstance ?? entry.Create?.Compile(), properties, navigations);
         }
     }
 
@@ -74,7 +75,7 @@ internal static class ODataDescriptorBuilder
     }
 
     /// <summary>
-    /// Builds a navigation at its child type. OData reads navigations only in queries, so it takes the template alone.
+    /// Builds a navigation at its child type: the template for queries, the getter for writing expanded navigations.
     /// </summary>
     /// <typeparam name="T">The parent entity type.</typeparam>
     private sealed class NavigationBuilder<T> : INavigationEntryVisitor<T, ODataNavigation<T>>
@@ -88,11 +89,11 @@ internal static class ODataDescriptorBuilder
         /// <inheritdoc/>
         ODataNavigation<T> INavigationEntryVisitor<T, ODataNavigation<T>>.VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ReferenceEntry<T, TChild> entry)
             where TChild : class
-            => new ODataReference<T, TChild>(entry.Name, entry.Template);
+            => new ODataReference<T, TChild>(entry.Name, entry.Template, entry.Get);
 
         /// <inheritdoc/>
         ODataNavigation<T> INavigationEntryVisitor<T, ODataNavigation<T>>.VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(CollectionEntry<T, TChild> entry)
             where TChild : class
-            => new ODataCollection<T, TChild>(entry.Name, entry.Template);
+            => new ODataCollection<T, TChild>(entry.Name, entry.Template, entry.Get);
     }
 }

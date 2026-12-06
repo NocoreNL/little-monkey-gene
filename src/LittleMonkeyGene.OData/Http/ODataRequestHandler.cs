@@ -36,6 +36,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     private readonly string _prefix;
     private readonly Action<HttpContext, CallerValues<TContext>>? _values;
     private readonly ODataOptions _options;
+    private int _limitingLogged;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataRequestHandler{TContext}"/> class.
@@ -155,6 +156,19 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         parser.ParseCount();
     }
 
+    private static void RefuseExpandForms(HttpRequest request)
+    {
+        // Matched like the other system options, case-insensitively, before ODataLib parses what it would turn into
+        // something else (* is the expansion of every navigation) or refuse without naming the option ($levels).
+        foreach (var (name, values) in request.Query)
+        {
+            if (string.Equals(name, "$expand", StringComparison.OrdinalIgnoreCase))
+            {
+                ExpandText.Refuse(values);
+            }
+        }
+    }
+
     private static void CheckSegments(ODataPath path)
     {
         if (path.Count == 0)
@@ -194,6 +208,18 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
+    // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
+    private void LogLimiting(ODataSchema schema)
+    {
+        if (Interlocked.Exchange(ref _limitingLogged, 1) == 0)
+        {
+            var limited = ExpandTranslator.LimitsInDatabase(_options, schema.ProviderName);
+            var listed = ExpandTranslator.IsLateralJoinProvider(_options, schema.ProviderName) ? "is in" : "is not in";
+            var option = _options.LimitNestedCollectionsInDatabase?.ToString() ?? "default";
+            ODataLog.NestedCollectionsLimited(_service.Logger, limited, schema.ProviderName ?? "unknown", listed, option);
+        }
+    }
+
     private async Task DispatchAsync(HttpContext http)
     {
         var target = http.Request.GetEncodedPathAndQuery();
@@ -203,6 +229,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         var schema = await _service.GetSchemaAsync().ConfigureAwait(false);
+        LogLimiting(schema);
         var serviceRoot = ServiceRoot(http.Request);
         if (string.IsNullOrEmpty(http.GetRouteValue(PathRouteValue) as string))
         {
@@ -212,6 +239,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         var parser = new ODataUriParser(schema.Model, serviceRoot, new Uri(http.Request.GetEncodedUrl()));
+
+        // A backstop one above the limits: the translator checks them itself, and names the path or option it refuses.
+        parser.Settings.MaximumExpansionDepth = _options.MaxExpandDepth + 1;
+        parser.Settings.MaximumExpansionCount = _options.MaxExpandCount + 1;
         var path = Parse(http.Request, schema, parser);
         if (path.LastSegment is MetadataSegment)
         {
@@ -265,6 +296,11 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             if (path.LastSegment is not MetadataSegment)
             {
                 CheckFilterDepth(request, schema);
+                if (HttpMethods.IsGet(request.Method))
+                {
+                    RefuseExpandForms(request);
+                }
+
                 ParseQueryOptions(parser);
             }
 

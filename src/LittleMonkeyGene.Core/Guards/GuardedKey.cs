@@ -71,6 +71,35 @@ internal readonly record struct GuardedKey(Expression Body, Expression? Visible,
     private Expression Guarded => Visible is null ? Body : Expression.Condition(Visible, Body, Expression.Default(Body.Type));
 
     /// <summary>
+    /// Lists the terms an ordering by this key orders by, in order: <see cref="Rank"/>, when there is one, always
+    /// ascending; <see cref="NullRank"/>, when there is one, in the key's direction; and <see cref="KeyBody"/> of
+    /// <paramref name="keyType"/>, in the key's direction. Root and nested orderings both order by these terms, so
+    /// that they cannot drift apart.
+    /// </summary>
+    /// <param name="keyType">The type of the last term, passed to <see cref="KeyBody"/>.</param>
+    /// <param name="descending">Whether the key orders descending.</param>
+    /// <returns>
+    /// The terms, each a body over the key's own parameters with its direction; the rank and null-rank bodies are of
+    /// type <see cref="int"/>, the last of type <paramref name="keyType"/>.
+    /// </returns>
+    internal IReadOnlyList<(Expression Body, bool Descending)> Terms(Type keyType, bool descending)
+    {
+        var terms = new List<(Expression Body, bool Descending)>(3);
+        if (Rank is { } rank)
+        {
+            terms.Add((rank, false));
+        }
+
+        if (NullRank is { } nullRank)
+        {
+            terms.Add((nullRank, descending));
+        }
+
+        terms.Add((KeyBody(keyType), descending));
+        return terms;
+    }
+
+    /// <summary>
     /// Builds the body of the guarded key, of the key's declared type: <c>Visible ? Body : default</c>, converted to
     /// <paramref name="keyType"/> around the whole condition when the body is narrower. A conversion inside the
     /// condition does not translate.

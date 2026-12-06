@@ -152,6 +152,27 @@ public abstract class SmokeScenarios
         hiddenTarget.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Expand_with_nested_options()
+    {
+        using var response = await GetAsync("/odata/Categories?$expand=Products($top=2;$count=true)");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        var categories = json.RootElement.GetProperty("value").EnumerateArray().ToDictionary(c => c.GetProperty("Name").GetString()!);
+        categories.Keys.Should().BeEquivalentTo("Tools", "Garden");
+
+        // Tools holds all 250 products of tenant 1; $top=2 writes two of them, counts all of them and ends the paging.
+        var tools = categories["Tools"];
+        tools.GetProperty("Products").GetArrayLength().Should().Be(2);
+        tools.GetProperty("Products@odata.count").GetInt32().Should().Be(TenantOneProducts);
+        tools.TryGetProperty("Products@odata.nextLink", out _).Should().BeFalse();
+
+        // The retired rake is hidden from the garden.
+        categories["Garden"].GetProperty("Products").GetArrayLength().Should().Be(0);
+        categories["Garden"].GetProperty("Products@odata.count").GetInt32().Should().Be(0);
+    }
+
     [Theory(SkipUnless = nameof(DataScenarios), Skip = NoData)]
     [InlineData("/odata/Products", "contains(Name,'amm')", new[] { "Hammer" })]
     [InlineData("/odata/Products", "Category/Name eq 'Tools' and Price gt 5", new[] { "Hammer", "Saw" })]

@@ -50,6 +50,17 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
     /// </summary>
     internal abstract bool CanWrite { get; }
 
+    /// <summary>
+    /// Gets the property read as an expression, such as <c>p =&gt; p.Price</c>.
+    /// </summary>
+    internal abstract LambdaExpression Template { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether a projection can set the property: its template reads a property with a setter
+    /// on the template's own parameter.
+    /// </summary>
+    internal abstract bool CanProject { get; }
+
     /// <inheritdoc/>
     Expression IPropertyDescriptor.Access(Expression instance) => Access(instance);
 
@@ -94,11 +105,29 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
         where TRoot : class;
 
     /// <summary>
+    /// Makes the ordering key for this property, read from the entity a path leads to, for an ordering that Core guards.
+    /// </summary>
+    /// <typeparam name="TRoot">The entity type that is ordered.</typeparam>
+    /// <param name="path">A lambda from <typeparamref name="TRoot"/> to <typeparamref name="T"/>, or the identity.</param>
+    /// <param name="descending">Whether to order descending.</param>
+    /// <returns>The key.</returns>
+    /// <exception cref="ArgumentException"><paramref name="path"/> does not lead from <typeparamref name="TRoot"/> to <typeparamref name="T"/>.</exception>
+    internal abstract NavigationOrdering OrderingKey<TRoot>(LambdaExpression path, bool descending)
+        where TRoot : class;
+
+    /// <summary>
     /// Reads the property's value from an item.
     /// </summary>
     /// <param name="item">The item.</param>
     /// <returns>The value, boxed.</returns>
     internal abstract object? Get(T item);
+
+    /// <summary>
+    /// Reads the property's value from an item seen without its type.
+    /// </summary>
+    /// <param name="item">The item, of type <typeparamref name="T"/>.</param>
+    /// <returns>The value, boxed.</returns>
+    internal object? GetBoxed(object item) => Get((T)item);
 
     /// <summary>
     /// Writes a value, converted to <see cref="ValueType"/>, to an item.

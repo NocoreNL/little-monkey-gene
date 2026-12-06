@@ -385,12 +385,10 @@ public sealed class ReadTests
     [Theory]
     [InlineData("/odata/Products?$filter=Price add 1 gt 5", "Add")]
     [InlineData("/odata/Products?$filter=year(Name) eq 1", "year")]
-    [InlineData("/odata/Products?$expand=Category", "$expand")]
-    [InlineData("/odata/Products?$select=Category", "Category")]
+    [InlineData("/odata/Products?$select=Category", "only properties can be selected")]
     [InlineData("/odata/Products?$orderby=length(Name)", "$orderby")]
     [InlineData("/odata/Products(1)?$orderby=Name", "$orderby")]
     [InlineData("/odata/Products(1)?$top=1", "$top")]
-    [InlineData("/odata/Categories(1)/Products(1)", "Products")]
     public async Task Unsupported_filter_is_400_named(string url, string named)
     {
         await using var shop = await ShopFactory.StartAsync();

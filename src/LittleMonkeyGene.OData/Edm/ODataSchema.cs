@@ -12,6 +12,7 @@ internal sealed class ODataSchema
     private readonly ExposedModel<IPropertyDescriptor, INavigationDescriptor> _exposed;
     private readonly Dictionary<string, ODataEntitySet> _byName;
     private readonly Dictionary<Type, ODataEntitySet> _byType;
+    private readonly Dictionary<(Type EntityType, string Navigation), string> _projectionProblems = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataSchema"/> class.
@@ -39,6 +40,12 @@ internal sealed class ODataSchema
     /// Gets the EDM model.
     /// </summary>
     internal IEdmModel Model { get; }
+
+    /// <summary>
+    /// Gets or sets EF Core's name of the database provider the schema was built from, or <see langword="null"/> when it is
+    /// not known.
+    /// </summary>
+    internal string? ProviderName { get; set; }
 
     /// <summary>
     /// Gets what was left out of the model, and why; each was also logged as a warning.
@@ -105,6 +112,41 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(name);
         return Entity(set)?.Property(name);
+    }
+
+    /// <summary>
+    /// Asks Core, once for every exposed navigation, why its projection could not set the navigation
+    /// (<see cref="ProjectionBuilder.NavigationProblem(ApiModel, Type, string)"/>), so that an expansion of one is
+    /// refused before it runs. It reads the API model's registration, the template the projection uses, not the
+    /// adapter's descriptor.
+    /// </summary>
+    /// <param name="model">The hook table the projection reads.</param>
+    internal void CheckProjections(ApiModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        foreach (var entity in _exposed.Entities)
+        {
+            foreach (var navigation in entity.Navigations)
+            {
+                if (ProjectionBuilder.NavigationProblem(model, entity.Set.ClrType, navigation.Descriptor.Name) is { } problem)
+                {
+                    _projectionProblems[(entity.Set.ClrType, navigation.Descriptor.Name)] = problem;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives why the projection cannot set a navigation of a set, as <see cref="CheckProjections"/> found it.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="name">The name of the navigation.</param>
+    /// <returns>The reason, or <see langword="null"/> when the navigation can be expanded or was not checked.</returns>
+    internal string? ProjectionProblem(ODataEntitySet set, string name)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(name);
+        return _projectionProblems.GetValueOrDefault((set.ClrType, name));
     }
 
     /// <summary>

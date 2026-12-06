@@ -91,6 +91,36 @@ public sealed class ParityTests
         categories.Value.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Expand_and_nested_selection_return_the_same_rows()
+    {
+        await using var shop = await StartAsync();
+
+        var odata = await shop.Client(tenant: "1").GetAsync("/odata/Categories?$expand=Products($select=Name)", Ct);
+        var odataBody = await odata.Content.ReadAsStringAsync(Ct);
+        odata.StatusCode.Should().Be(HttpStatusCode.OK, odataBody);
+        var graphQL = await shop.Client(tenant: "1").QueryAsync("{ categories { nodes { id products { name } } } }", cancellationToken: Ct);
+        graphQL.ErrorList.Should().BeEmpty();
+
+        // Ordered in C#: GraphQL limits nested lists in SQL on the servers and loads them in full on SQLite, and neither
+        // promises an order here. Tools has 18 products, within the nested page of 20, so nothing is cut short.
+        using var json = JsonDocument.Parse(odataBody);
+        var fromOData = json.RootElement.GetProperty("value").EnumerateArray()
+            .OrderBy(c => c.GetProperty("Id").GetInt32())
+            .Select(c => (Id: c.GetProperty("Id").GetInt32(), Names: Sorted(c.GetProperty("Products").EnumerateArray().Select(p => p.GetProperty("Name").GetString()))))
+            .ToList();
+        var fromGraphQL = graphQL.Data.GetProperty("categories").GetProperty("nodes").EnumerateArray()
+            .OrderBy(c => c.GetProperty("id").GetInt32())
+            .Select(c => (Id: c.GetProperty("id").GetInt32(), Names: Sorted(c.GetProperty("products").EnumerateArray().Select(p => p.GetProperty("name").GetString()))))
+            .ToList();
+
+        fromOData.Select(c => c.Id).Should().Equal(1, 2);
+        fromOData.Single(c => c.Id == 1).Names.Should().HaveCount(18);
+        fromGraphQL.Should().BeEquivalentTo(fromOData, o => o.WithStrictOrdering());
+    }
+
+    private static List<string?> Sorted(IEnumerable<string?> names) => [.. names.Order(StringComparer.Ordinal)];
+
     private static async Task<ShopFactory> StartAsync()
     {
         var shop = await ShopFactory.StartAsync();

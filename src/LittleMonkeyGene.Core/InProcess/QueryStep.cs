@@ -60,20 +60,16 @@ internal abstract class QueryStep<T>
         /// <inheritdoc/>
         internal override IQueryable<T> Apply(IQueryable<T> source, GuardSession session, IReadOnlyList<NavigationHop> basePath)
         {
-            var guarded = session.GuardKey(key, basePath);
-            var value = key.Update(guarded.KeyBody(typeof(TKey)), key.Parameters);
+            // Every term but the last is a rank of type int; the last is the guarded key, of the caller's type.
+            var terms = session.GuardKey(key, basePath).Terms(typeof(TKey), descending);
             var ordered = then ? (IOrderedQueryable<T>)source : null;
-            if (guarded.Rank is { } rank)
+            for (var i = 0; i < terms.Count - 1; i++)
             {
-                ordered = Order(source, ordered, Expression.Lambda<Func<T, int>>(rank, key.Parameters), descending: false);
+                ordered = Order(source, ordered, Expression.Lambda<Func<T, int>>(terms[i].Body, key.Parameters), terms[i].Descending);
             }
 
-            if (guarded.NullRank is { } nullRank)
-            {
-                ordered = Order(source, ordered, Expression.Lambda<Func<T, int>>(nullRank, key.Parameters), descending);
-            }
-
-            return Order(source, ordered, value, descending);
+            var (body, last) = terms[^1];
+            return Order(source, ordered, key.Update(body, key.Parameters), last);
         }
 
         /// <summary>

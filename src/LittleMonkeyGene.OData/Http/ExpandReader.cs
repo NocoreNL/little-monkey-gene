@@ -1,0 +1,191 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Reads what a path addresses with its <c>$expand</c>: the query, with its filters, ordering and paging applied as a
+/// read without <c>$expand</c> applies them, is projected through Core's guarded projection, which reads every
+/// expanded navigation in the same operation with the filters of each expanded type at its place, and the concurrency
+/// tokens of every versioned level. The result goes to <see cref="ResourceWriter"/>. A shape that could read more than
+/// <see cref="ODataOptions.MaxExpandRows"/> rows is refused before any operation (<see cref="CheckWorstCase"/>), and a response never writes more than
+/// <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities: a page that would is cut short at the top level.
+/// </summary>
+internal static class ExpandReader
+{
+    /// <summary>
+    /// Writes a collection with its expansions: a page of entities with <c>@odata.count</c> when asked for and a next
+    /// link when more remain, counted and paged by the same rules as a read without <c>$expand</c>
+    /// (<see cref="ReadHandler.CountAsync"/>, <see cref="ODataWindow.Page"/> and <see cref="ODataWindow.Cut"/>). The page
+    /// ends before the first entity that, with its expansions, would take the response over
+    /// <see cref="ODataOptions.MaxEntitiesPerResponse"/>, and its next link then skips only the entities written.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <typeparam name="T">The entity type of the collection.</typeparam>
+    /// <param name="request">The request.</param>
+    /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
+    /// <param name="filtered">The collection with its <c>$filter</c>, for the count.</param>
+    /// <param name="ordered">The collection with its <c>$filter</c> and <c>$orderby</c>, for the page.</param>
+    /// <returns>A task that completes when the response is written.</returns>
+    /// <exception cref="ODataRequestException">The first entity alone is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities.</exception>
+    internal static async Task WriteCollectionAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> filtered, ApiQuery<T> ordered)
+        where TContext : DbContext
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(filtered);
+        ArgumentNullException.ThrowIfNull(ordered);
+        var window = ODataWindow.From(request);
+        var size = window.PageSize(request.Options.PageSize);
+        long? count = null;
+        if (window.Count)
+        {
+            count = await ReadHandler.CountAsync(request, filtered).ConfigureAwait(false);
+            if (count is null)
+            {
+                return;
+            }
+        }
+
+        var result = await window.Page(ordered, size).Project(tree.Selection).ToListAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        if (result.Problem is { } problem)
+        {
+            await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
+            return;
+        }
+
+        var (rows, next) = window.Cut<object>(result.Value, size, request.Http.Request);
+
+        // The pages are counted without links first, so that an entity the cap cuts away never has its links built:
+        // a nested link of an entity the response does not write must not turn the cut page into a 400.
+        var fit = Fit(request.Options, tree.Root, rows, ExpandPages.Plan(tree.Root, rows, links: null));
+        if (fit < rows.Count)
+        {
+            rows = [.. rows.Take(fit)];
+            next = window.NextLink(request.Http.Request, fit);
+        }
+
+        var pages = ExpandPages.Plan(tree.Root, rows, Links(request, requestIsCollection: true));
+        await ResourceWriter.WriteExpandedFeedAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, rows, count, next, pages).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes one entity with its expansions, or has the caller answer when no visible entity is there.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="request">The request.</param>
+    /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
+    /// <param name="query">The query that yields the entity.</param>
+    /// <param name="notFound">Writes the answer when the query yields no visible entity: <c>404</c> for a key, <c>204</c> for a reference.</param>
+    /// <returns>A task that completes when the response is written.</returns>
+    /// <exception cref="ODataRequestException">The entity is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities with its expansions.</exception>
+    internal static async Task WriteSingleAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> query, Func<Task> notFound)
+        where TContext : DbContext
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(notFound);
+        var result = await query.Project(tree.Selection).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        if (result.Problem is { } problem)
+        {
+            await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
+        }
+        else if (result.Value is { } item)
+        {
+            // A single entity is never cut, only refused: Fit throws when the one entity does not fit, and its
+            // result is then always one.
+            _ = Fit(request.Options, tree.Root, [item], ExpandPages.Plan(tree.Root, [item], links: null));
+            var pages = ExpandPages.Plan(tree.Root, [item], Links(request, requestIsCollection: false));
+            await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages).ConfigureAwait(false);
+        }
+        else
+        {
+            await notFound().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Refuses a shape whose worst case (<see cref="ExpandCost.WorstCase"/>) is more than
+    /// <see cref="ODataOptions.MaxExpandRows"/> rows. <see cref="ReadHandler"/> calls it with the translation of
+    /// <c>$expand</c>, before anything is read, the anchor's check included.
+    /// </summary>
+    /// <param name="options">The limits of the endpoint.</param>
+    /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
+    /// <param name="rootTake">The most top-level entities the read takes: the page size and one more for a collection, one for an entity.</param>
+    /// <exception cref="ODataRequestException">The shape could read more than <see cref="ODataOptions.MaxExpandRows"/> rows.</exception>
+    internal static void CheckWorstCase(ODataOptions options, ExpandTree tree, int rootTake)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(tree);
+        var rows = ExpandCost.WorstCase(tree, rootTake);
+        if (rows > options.MaxExpandRows)
+        {
+            throw ODataRequestException.BadRequest(string.Create(
+                CultureInfo.InvariantCulture,
+                $"$expand: this request could read up to {rows} rows, more than MaxExpandRows ({options.MaxExpandRows}); use a smaller $top or a narrower $expand."));
+        }
+    }
+
+    /// <summary>
+    /// Gives the resource path of a request, relative to the service root, without a trailing slash, so that a key
+    /// or a navigation can be appended to it: <c>/odata/Orders/</c> under <c>/odata/</c> is <c>Orders</c>.
+    /// </summary>
+    /// <param name="serviceRoot">The service root, ending in a slash, which the handler takes from the request's own path.</param>
+    /// <param name="path">The request's path, encoded, the path base included.</param>
+    /// <returns>The resource path.</returns>
+    /// <exception cref="InvalidOperationException">The path does not start with the service root's path.</exception>
+    internal static string ResourcePath(Uri serviceRoot, string path)
+    {
+        ArgumentNullException.ThrowIfNull(serviceRoot);
+        ArgumentNullException.ThrowIfNull(path);
+        var root = serviceRoot.AbsolutePath;
+        return path.StartsWith(root, StringComparison.Ordinal)
+            ? path[root.Length..].TrimEnd('/')
+            : throw new InvalidOperationException($"The request path '{path}' does not start with the service root '{root}'.");
+    }
+
+    /// <summary>
+    /// Gives how many of the top-level entities fit in one response: those whose entities, each counted with what is
+    /// written below it (<see cref="ExpandPages.Count"/>), stay within
+    /// <see cref="ODataOptions.MaxEntitiesPerResponse"/> together.
+    /// </summary>
+    /// <exception cref="ODataRequestException">The first entity alone does not fit.</exception>
+    private static int Fit(ODataOptions options, ExpandLevel root, IReadOnlyList<object> items, ExpandPages pages)
+    {
+        var total = 0L;
+        for (var i = 0; i < items.Count; i++)
+        {
+            total += pages.Count(root, items[i]);
+            if (total <= options.MaxEntitiesPerResponse)
+            {
+                continue;
+            }
+
+            if (i == 0)
+            {
+                throw ODataRequestException.BadRequest(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"$expand: one {root.Set.Name} with its expansions is more than MaxEntitiesPerResponse ({options.MaxEntitiesPerResponse}) entities; use a smaller nested $top or a narrower $expand."));
+            }
+
+            return i;
+        }
+
+        return items.Count;
+    }
+
+    /// <summary>
+    /// Makes the builder of the next links of the request's expanded collections, from the request's own path.
+    /// </summary>
+    private static ExpandLinks Links<TContext>(ODataRequest<TContext> request, bool requestIsCollection)
+        where TContext : DbContext
+    {
+        var serviceRoot = request.Parser.ServiceRoot;
+        var path = (request.Http.Request.PathBase + request.Http.Request.Path).ToUriComponent();
+        return new ExpandLinks(request.Options, serviceRoot, ResourcePath(serviceRoot, path), requestIsCollection);
+    }
+}

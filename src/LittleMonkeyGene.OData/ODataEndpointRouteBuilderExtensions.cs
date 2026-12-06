@@ -16,7 +16,10 @@ public static class ODataEndpointRouteBuilderExtensions
     /// Serves <typeparamref name="TContext"/> as an OData service at <paramref name="prefix"/>: the service document,
     /// <c>$metadata</c>, and the entity sets, all through one catch-all route for <c>GET</c>, <c>POST</c>, <c>PATCH</c>,
     /// <c>PUT</c> and <c>DELETE</c>. Every operation runs in the request's scope as the request's user, with the values
-    /// <paramref name="values"/> adds.
+    /// <paramref name="values"/> adds. Reads follow navigation paths of any length, such as
+    /// <c>/Branches(1)/Accounts(1)/Postings</c>, up to <see cref="ODataOptions.MaxPathNavigations"/>; the filters apply
+    /// at every place of the path, and a missing or hidden entity anywhere on it is <c>404</c>. Writes address an entity
+    /// set or an entity by key only.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="endpoints">The endpoints of the application.</param>

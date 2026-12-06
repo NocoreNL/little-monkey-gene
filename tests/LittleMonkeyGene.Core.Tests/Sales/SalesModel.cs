@@ -9,7 +9,8 @@ public static class SalesModel
         bool scopedAddressFilters = false,
         Action<EntityBuilder<Customer>>? customer = null,
         Action<ApiModelBuilder>? extra = null,
-        Action<EntityBuilder<OrderLine>>? orderLine = null)
+        Action<EntityBuilder<OrderLine>>? orderLine = null,
+        Action<EntityBuilder<Order>>? order = null)
     {
         var builder = new ApiModelBuilder()
             .Entity<Customer>("Customers", c =>
@@ -26,7 +27,7 @@ public static class SalesModel
                     a.ScopedFilter<CustomerAddressFilter>();
                 }
             })
-            .Entity<Order>("Orders", _ => { })
+            .Entity<Order>("Orders", o => order?.Invoke(o))
             .Entity<OrderLine>("OrderLines", l =>
             {
                 l.BaseFilter<ITenantOwned, TenantFilter>();
@@ -36,7 +37,8 @@ public static class SalesModel
             .Collection<Customer, Order>("Orders", c => c.Orders)
             .Reference<Order, Customer>("Customer", o => o.Customer!)
             .Collection<Order, OrderLine>("Lines", o => o.Lines)
-            .Reference<OrderLine, Order>("Order", l => l.Order);
+            .Reference<OrderLine, Order>("Order", l => l.Order)
+            .Reference<OrderLine, Address>("ShipTo", l => l.ShipTo!);
         extra?.Invoke(builder);
         return builder.Build();
     }

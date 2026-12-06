@@ -12,16 +12,20 @@ internal sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimmi
     where TParent : class
     where TChild : class
 {
+    private readonly Func<TParent, TChild?> _get;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataReference{TParent, TChild}"/> class.
     /// </summary>
     /// <param name="name">The name of the navigation.</param>
     /// <param name="template">The navigation as an expression, such as <c>p =&gt; p.Category</c>.</param>
-    internal ODataReference(string name, Expression<Func<TParent, TChild?>> template)
+    /// <param name="get">Reads the navigation; <see langword="null"/> to compile <paramref name="template"/> for it.</param>
+    internal ODataReference(string name, Expression<Func<TParent, TChild?>> template, Func<TParent, TChild?>? get = null)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);
         Template = template;
+        _get = get ?? template.Compile();
     }
 
     /// <inheritdoc/>
@@ -56,6 +60,20 @@ internal sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimmi
     {
         ArgumentNullException.ThrowIfNull(visitor);
         return visitor.VisitReferenceAsync(this);
+    }
+
+    /// <inheritdoc/>
+    internal override TResult Accept<TResult>(IODataNavigationVisitor<TParent, TResult> visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        return visitor.VisitReference(this);
+    }
+
+    /// <inheritdoc/>
+    internal override object? GetBoxed(object item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return _get((TParent)item);
     }
 
     private ODataRequestException NotACollection()

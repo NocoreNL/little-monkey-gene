@@ -82,9 +82,25 @@ internal abstract class ODataNavigation<TParent> : INavigationDescriptor
     internal abstract Expression All(Expression source, Func<ParameterExpression, Expression> body);
 
     /// <summary>
+    /// Reads the navigation of an entity: the related entity or <see langword="null"/> for a reference, the sequence of
+    /// related entities for a collection.
+    /// </summary>
+    /// <param name="item">An entity of type <typeparamref name="TParent"/>.</param>
+    /// <returns>The navigation's value.</returns>
+    internal abstract object? GetBoxed(object item);
+
+    /// <summary>
     /// Calls the visitor with this navigation at its target type.
     /// </summary>
     /// <param name="visitor">The visitor.</param>
     /// <returns>The visitor's task.</returns>
     internal abstract Task AcceptAsync(IODataNavigationVisitor<TParent> visitor);
+
+    /// <summary>
+    /// Calls the visitor with this navigation at its target type and gives its result.
+    /// </summary>
+    /// <typeparam name="TResult">The type of the visitor's result.</typeparam>
+    /// <param name="visitor">The visitor.</param>
+    /// <returns>The visitor's result.</returns>
+    internal abstract TResult Accept<TResult>(IODataNavigationVisitor<TParent, TResult> visitor);
 }

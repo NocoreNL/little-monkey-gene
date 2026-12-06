@@ -12,16 +12,20 @@ internal sealed class ODataCollection<TParent, [DynamicallyAccessedMembers(Trimm
     where TParent : class
     where TChild : class
 {
+    private readonly Func<TParent, IEnumerable<TChild>?> _get;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataCollection{TParent, TChild}"/> class.
     /// </summary>
     /// <param name="name">The name of the navigation.</param>
     /// <param name="template">The navigation as an expression, such as <c>c =&gt; c.Products</c>.</param>
-    internal ODataCollection(string name, Expression<Func<TParent, IEnumerable<TChild>>> template)
+    /// <param name="get">Reads the navigation; <see langword="null"/> to compile <paramref name="template"/> for it.</param>
+    internal ODataCollection(string name, Expression<Func<TParent, IEnumerable<TChild>>> template, Func<TParent, IEnumerable<TChild>?>? get = null)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(template);
         Template = template;
+        _get = get ?? template.Compile();
     }
 
     /// <inheritdoc/>
@@ -58,5 +62,19 @@ internal sealed class ODataCollection<TParent, [DynamicallyAccessedMembers(Trimm
     {
         ArgumentNullException.ThrowIfNull(visitor);
         return visitor.VisitCollectionAsync(this);
+    }
+
+    /// <inheritdoc/>
+    internal override TResult Accept<TResult>(IODataNavigationVisitor<TParent, TResult> visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        return visitor.VisitCollection(this);
+    }
+
+    /// <inheritdoc/>
+    internal override object? GetBoxed(object item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return _get((TParent)item);
     }
 }

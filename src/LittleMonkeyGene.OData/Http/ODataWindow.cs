@@ -35,6 +35,44 @@ internal readonly record struct ODataWindow(int Skip, int? Top, bool Count)
     internal int PageSize(int serverPageSize) => Math.Min(Top ?? serverPageSize, serverPageSize);
 
     /// <summary>
+    /// Pages an ordered query: skips <see cref="Skip"/> rows and takes one more than the page, to learn whether another
+    /// page follows.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the query.</typeparam>
+    /// <param name="ordered">The query, with its filter and ordering.</param>
+    /// <param name="size">The size of the page, as <see cref="PageSize"/> gives it.</param>
+    /// <returns>The paged query.</returns>
+    internal ApiQuery<T> Page<T>(ApiQuery<T> ordered, int size)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(ordered);
+        var page = Skip > 0 ? ordered.Skip(Skip) : ordered;
+        return page.Take(size + 1);
+    }
+
+    /// <summary>
+    /// Cuts the rows read with <see cref="Page"/> to the page, and makes the next link when more remain and the
+    /// client's <c>$top</c> does not stop there.
+    /// </summary>
+    /// <typeparam name="TRow">The type of the rows.</typeparam>
+    /// <param name="rows">The rows read: at most one more than the page.</param>
+    /// <param name="size">The size of the page.</param>
+    /// <param name="request">The request, from which the next link is made.</param>
+    /// <returns>The rows of the page, and the next link or <see langword="null"/> when this is the last page.</returns>
+    internal (IReadOnlyList<TRow> Rows, Uri? NextLink) Cut<TRow>(IReadOnlyList<TRow> rows, int size, HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(request);
+        if (rows.Count <= size)
+        {
+            return (rows, null);
+        }
+
+        var more = Top is not { } top || top > size;
+        return ([.. rows.Take(size)], more ? NextLink(request, size) : null);
+    }
+
+    /// <summary>
     /// Makes the link to the page after one of the given size: absolute, from the request's own base, keeping the
     /// options that shape the result, skipping what has been served and carrying the client's remaining <c>$top</c>.
     /// </summary>
@@ -46,7 +84,7 @@ internal readonly record struct ODataWindow(int Skip, int? Top, bool Count)
         // The request's query collection matches names case-insensitively, as ODataLib does, so $FILTER is kept
         // too; it is written back under its canonical name.
         var query = new List<KeyValuePair<string, string?>>();
-        foreach (var name in new[] { "$filter", "$orderby", "$select", "$count" })
+        foreach (var name in new[] { "$filter", "$orderby", "$select", "$expand", "$count" })
         {
             if (request.Query.TryGetValue(name, out var values))
             {

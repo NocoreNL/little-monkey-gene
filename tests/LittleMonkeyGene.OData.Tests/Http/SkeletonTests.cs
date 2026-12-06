@@ -153,6 +153,7 @@ public sealed class SkeletonTests
     [InlineData("/odata/Products/$count", "GET")]
     [InlineData("/odata/Categories(1)/Products", "GET")]
     [InlineData("/odata/Products(1)/Category", "GET")]
+    [InlineData("/odata/Products(1)/Category/Products", "GET")]
     public async Task Post_outside_an_entity_set_is_405_allowing_the_methods_of_the_path(string url, params string[] allow)
     {
         await using var host = await ODataTestHost.StartAsync(
@@ -163,6 +164,27 @@ public sealed class SkeletonTests
         response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
         response.Content.Headers.Allow.Should().Equal(allow);
         (await ErrorOf(response)).Code.Should().Be("MethodNotAllowed");
+    }
+
+    [Theory]
+    [InlineData("PATCH")]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task Writes_through_a_multi_hop_path_are_400(string method)
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category));
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/odata/Categories(1)/Products(1)/Category")
+        {
+            Content = method == "DELETE" ? null : new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+        };
+        var response = await host.Client.SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = await ErrorOf(response);
+        error.Code.Should().Be("BadRequest");
+        error.Message.Should().Be("Writes through a navigation are not supported; address the entity through its own entity set.");
     }
 
     [Fact]
@@ -211,6 +233,63 @@ public sealed class SkeletonTests
     }
 
     [Fact]
+    public async Task Set_with_only_a_factory_inserts_but_cannot_be_expanded()
+    {
+        IReadOnlyList<ODataEntitySet> sets =
+        [
+            ODataDescriptorBuilder.Build(
+            [
+                new EntitySetEntry<Category>(
+                    "Categories",
+                    null,
+                    () => new Category(),
+                    [
+                        new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                        new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    ],
+                    [
+                        new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products),
+                    ]),
+            ])[0],
+            ShopOData.Sets[1],
+        ];
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category),
+            sets: sets);
+
+        var inserted = await host.Client.PostAsync(
+            "/odata/Categories",
+            new StringContent("""{"Name":"Paint"}""", System.Text.Encoding.UTF8, "application/json"),
+            Ct);
+        var expanded = await host.Client.GetAsync("/odata/Products?$expand=Category", Ct);
+
+        inserted.StatusCode.Should().Be(HttpStatusCode.Created, await inserted.Content.ReadAsStringAsync(Ct));
+        expanded.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(expanded)).Message.Should().Be(
+            "$expand: Category cannot be expanded: it has no constructor without parameters that the generated code can call.");
+    }
+
+    [Fact]
+    public async Task Navigation_registered_with_a_template_the_projection_cannot_set_is_refused_by_expand()
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products.Where(p => p.Price > 0)).Reference<Product, Category>("Category", p => p.Category));
+        var inserted = await host.Client.PostAsync(
+            "/odata/Categories",
+            new StringContent("""{"Name":"Tools"}""", System.Text.Encoding.UTF8, "application/json"),
+            Ct);
+        inserted.StatusCode.Should().Be(HttpStatusCode.Created, await inserted.Content.ReadAsStringAsync(Ct));
+
+        var expanded = await host.Client.GetAsync("/odata/Categories(1)?$expand=Products", Ct);
+        var plain = await host.Client.GetAsync("/odata/Categories(1)/Products", Ct);
+
+        expanded.StatusCode.Should().Be(HttpStatusCode.BadRequest, await expanded.Content.ReadAsStringAsync(Ct));
+        (await ErrorOf(expanded)).Message.Should().Be(
+            "$expand: Category.Products cannot be expanded: it is not registered as a property read on its parent.");
+        plain.StatusCode.Should().Be(HttpStatusCode.OK, await plain.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
     public async Task Malformed_filter_is_400_with_the_parser_message()
     {
         await using var host = await ODataTestHost.StartAsync();
@@ -238,6 +317,62 @@ public sealed class SkeletonTests
     public async Task Invalid_body_size_limit_is_refused_when_mapping(long size)
     {
         var act = async () => await ODataTestHost.StartAsync(configure: o => o.MaxBodySize = size);
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(nameof(ODataOptions.MaxExpandDepth), 0)]
+    [InlineData(nameof(ODataOptions.MaxExpandCount), 0)]
+    [InlineData(nameof(ODataOptions.ExpandPageSize), 0)]
+    [InlineData(nameof(ODataOptions.MaxExpandRows), 0)]
+    [InlineData(nameof(ODataOptions.MaxEntitiesPerResponse), 99)]
+    public async Task Invalid_expand_options_are_refused_when_mapping(string option, int value)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o =>
+        {
+            switch (option)
+            {
+                case nameof(ODataOptions.MaxExpandDepth):
+                    o.MaxExpandDepth = value;
+                    break;
+                case nameof(ODataOptions.MaxExpandCount):
+                    o.MaxExpandCount = value;
+                    break;
+                case nameof(ODataOptions.ExpandPageSize):
+                    o.ExpandPageSize = value;
+                    break;
+                case nameof(ODataOptions.MaxExpandRows):
+                    o.MaxExpandRows = value;
+                    break;
+                case nameof(ODataOptions.MaxEntitiesPerResponse):
+                    o.MaxEntitiesPerResponse = value;
+                    break;
+                default:
+                    throw new InvalidOperationException($"{option} is not an expand option of this test.");
+            }
+        });
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task Blank_lateral_join_provider_is_refused_when_mapping(string? provider)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o => o.LateralJoinProviders.Add(provider!));
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*LateralJoinProviders*");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Invalid_path_navigation_limit_is_refused_when_mapping(int limit)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o => o.MaxPathNavigations = limit);
 
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }

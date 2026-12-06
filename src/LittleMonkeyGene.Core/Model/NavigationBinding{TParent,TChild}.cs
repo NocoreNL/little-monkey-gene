@@ -21,10 +21,15 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
     private static readonly MethodInfo SelectMethod = MethodOf(source => source.Select(child => child));
     private static readonly MethodInfo ToListMethod = ((MethodCallExpression)ToListTemplate().Body).Method;
 
-    // Enumerable.OrderBy<TChild, object>, Enumerable.ThenBy<TChild, object> and Enumerable.Take<TChild>, which order a
-    // limited collection by key and stop reading it at the limit; closed the same way.
+    // Enumerable.OrderBy<TChild, object>, Enumerable.ThenBy<TChild, object>, their descending forms, Enumerable.Skip<TChild>
+    // and Enumerable.Take<TChild>, which order a collection by its terms and key and read one page of it; closed the
+    // same way.
     private static readonly MethodInfo OrderByMethod = ((MethodCallExpression)OrderByTemplate().Body).Method;
+    private static readonly MethodInfo OrderByDescendingMethod = ((MethodCallExpression)OrderByDescendingTemplate().Body).Method;
     private static readonly MethodInfo ThenByMethod = ((MethodCallExpression)ThenByTemplate().Body).Method;
+    private static readonly MethodInfo ThenByDescendingMethod = ((MethodCallExpression)ThenByDescendingTemplate().Body).Method;
+    private static readonly MethodInfo CountMethod = ((MethodCallExpression)CountTemplate().Body).Method;
+    private static readonly MethodInfo SkipMethod = MethodOf(source => source.Skip(0));
     private static readonly MethodInfo TakeMethod = MethodOf(source => source.Take(0));
 
     // EF.Property<object>, which reads a key property by name on an entity of any type, closed the same way.
@@ -53,6 +58,8 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
 
     internal override bool IsCollection => _collection is not null;
 
+    internal override Type ListType => typeof(List<TChild>);
+
     internal override IQueryable Navigate(IQueryable parents)
     {
         var source = (IQueryable<TParent>)parents;
@@ -71,29 +78,49 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
 
     internal override Expression ProjectCollection(
         Expression collection,
-        LambdaExpression? filter,
-        LambdaExpression childProjection,
+        CollectionShape shape,
         IReadOnlyList<string> keyNames,
-        int? limit)
+        LambdaExpression childProjection)
     {
+        ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(keyNames);
-        var source = filter is null ? collection : FilterCollection(collection, filter);
-        if (limit is { } take)
+        var source = shape.Filter is null ? collection : FilterCollection(collection, shape.Filter);
+        if (shape.Ordered)
         {
-            ArgumentOutOfRangeException.ThrowIfNegative(take, nameof(limit));
             if (keyNames.Count == 0)
             {
-                throw new ArgumentException("A limited collection is ordered by key, so its key names are needed.", nameof(keyNames));
+                throw new ArgumentException("An ordered collection ends its ordering with the key, so its key names are needed.", nameof(keyNames));
             }
 
-            // Ordered by key so that the elements read are always the same ones, and taken before the projection so
-            // that the database reads no more than the limit per parent. The limit is a parameter, as every value is.
-            source = Expression.Call(OrderByMethod, source, KeySelector(keyNames[0]));
-            foreach (var name in keyNames.Skip(1))
+            // The caller's terms first, then the key, so that the elements come in the same order every time and a
+            // page is always the same one.
+            var first = true;
+            foreach (var term in shape.Order)
             {
-                source = Expression.Call(ThenByMethod, source, KeySelector(name));
+                var body = term.Body.Type == typeof(object) ? term.Body : Expression.Convert(term.Body, typeof(object));
+                source = Order(source, Expression.Lambda<Func<TChild, object>>(body, term.Parameter), term.Descending, first);
+                first = false;
             }
 
+            foreach (var name in keyNames)
+            {
+                source = Order(source, KeySelector(name), descending: false, first);
+                first = false;
+            }
+        }
+        else if (shape.Skip is not null || shape.Take is not null)
+        {
+            throw new ArgumentException("A skipped or taken collection must be ordered, so that its pages are stable.", nameof(shape));
+        }
+
+        // Skip and take are parameters, as every value is; the database reads no more than the page per parent.
+        if (shape.Skip is { } skip)
+        {
+            source = Expression.Call(SkipMethod, source, Literals.Of(skip));
+        }
+
+        if (shape.Take is { } take)
+        {
             source = Expression.Call(TakeMethod, source, Literals.Of(take));
         }
 
@@ -101,16 +128,43 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
         return Expression.Call(ToListMethod, projected);
     }
 
+    internal override Expression CountCollection(Expression collection, LambdaExpression? filter)
+        => Expression.Call(CountMethod, filter is null ? collection : FilterCollection(collection, filter));
+
+    internal override LambdaExpression GuardFilter(GuardSession session, LambdaExpression filter, IReadOnlyList<NavigationHop> path)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.GuardPredicate((Expression<Func<TChild, bool>>)filter, path);
+    }
+
+    internal override LambdaExpression ChildPredicate(ParameterExpression child, Expression body)
+        => Expression.Lambda<Func<TChild, bool>>(body, child);
+
     internal override LambdaExpression ChildProjection(ParameterExpression child, Expression body)
         => Expression.Lambda<Func<TChild, TChild>>(body, child);
+
+    private static Expression<Func<IEnumerable<TChild>, int>> CountTemplate() => source => source.Count();
 
     private static Expression<Func<IEnumerable<TChild>, List<TChild>>> ToListTemplate() => source => source.ToList();
 
     private static Expression<Func<IEnumerable<TChild>, IOrderedEnumerable<TChild>>> OrderByTemplate()
         => source => source.OrderBy(child => (object)child);
 
+    private static Expression<Func<IEnumerable<TChild>, IOrderedEnumerable<TChild>>> OrderByDescendingTemplate()
+        => source => source.OrderByDescending(child => (object)child);
+
     private static Expression<Func<IOrderedEnumerable<TChild>, IOrderedEnumerable<TChild>>> ThenByTemplate()
         => source => source.ThenBy(child => (object)child);
+
+    private static Expression<Func<IOrderedEnumerable<TChild>, IOrderedEnumerable<TChild>>> ThenByDescendingTemplate()
+        => source => source.ThenByDescending(child => (object)child);
+
+    // Orders by one more key: starts the ordering on the first key, and continues it after that.
+    private static MethodCallExpression Order(Expression source, Expression<Func<TChild, object>> key, bool descending, bool first)
+        => Expression.Call(
+            first ? descending ? OrderByDescendingMethod : OrderByMethod : descending ? ThenByDescendingMethod : ThenByMethod,
+            source,
+            key);
 
     private static Expression<Func<TChild, object>> PropertyTemplate() => child => EF.Property<object>(child, string.Empty);
 

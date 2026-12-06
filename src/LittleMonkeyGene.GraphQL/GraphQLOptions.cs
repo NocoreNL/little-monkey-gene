@@ -25,8 +25,8 @@ public sealed class GraphQLOptions
     /// answered with <c>INVALID_ARGUMENT</c> instead of a truncated graph. What a refused field loaded still counts
     /// against <see cref="MaxEntitiesPerRequest"/>. Nested lists are not paged, so this is what bounds them in the
     /// response; the database reads at most one more than this per nested list and parent when
-    /// <see cref="LimitNestedCollectionsInDatabase"/> is in effect (not on SQLite by default), and all of them
-    /// otherwise. The default is 10 000.
+    /// <see cref="LimitNestedCollectionsInDatabase"/> is in effect (by default on the providers of
+    /// <see cref="LateralJoinProviders"/>, not on SQLite), and all of them otherwise. The default is 10 000.
     /// </summary>
     public int MaxEntitiesPerField { get; set; } = 10_000;
 
@@ -79,22 +79,23 @@ public sealed class GraphQLOptions
     /// Gets or sets a value indicating whether the database limits every nested list of a selection, per parent, to
     /// one more than <see cref="MaxEntitiesPerField"/>, ordered by the element's key, so that it stops reading there; a
     /// field with a nested list that reaches the limit is over the cap and refused with <c>INVALID_ARGUMENT</c>. The
-    /// default, <see langword="null"/>, decides by the context's provider: limited, except on SQLite.
+    /// default, <see langword="null"/>, decides by provider: limited when the EF Core provider's name is one of
+    /// <see cref="LateralJoinProviders"/> (SQL Server and PostgreSQL by default), loaded in full otherwise, which
+    /// includes SQLite, any provider not listed there and a provider whose name is not known.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A limit inside a nested list that itself selects a navigation (a reference or another list) needs
+    /// <see langword="true"/> or <see langword="false"/> takes precedence over <see cref="LateralJoinProviders"/>. A
+    /// limit inside a nested list that itself selects a navigation (a reference or another list) needs
     /// <c>CROSS APPLY</c> / <c>OUTER APPLY</c> or <c>LATERAL</c> in SQL. SQL Server and PostgreSQL have them; SQLite does
-    /// not, and EF Core refuses such a query on SQLite. So on SQLite, by default, nested lists are loaded in full and
-    /// counted afterwards against <see cref="MaxEntitiesPerField"/> and <see cref="MaxEntitiesPerRequest"/>: the
-    /// response is bounded, the database work is not. Set <see langword="true"/> to limit in SQL on SQLite too (only
-    /// selections whose nested lists hold nothing but scalars then translate; others fail with <c>INTERNAL</c>), or
-    /// <see langword="false"/> to never limit in SQL.
+    /// not, and EF Core refuses such a query on SQLite. Forcing <see langword="true"/> on a provider without them, such
+    /// as SQLite, limits in SQL only the selections whose nested lists hold nothing but scalars; others fail with
+    /// <c>INTERNAL</c>. <see langword="false"/> never limits in SQL.
     /// </para>
     /// <para>
-    /// Automatic mode only recognises SQLite. On any other provider without <c>APPLY</c> or <c>LATERAL</c> (for
-    /// example MariaDB, or MySQL before 8.0.14), set this to <see langword="false"/>; otherwise selections with a
-    /// navigation below a nested list answer <c>INTERNAL</c>.
+    /// Loaded in full, as on SQLite or an unlisted provider by default, nested lists are counted afterwards against
+    /// <see cref="MaxEntitiesPerField"/> and <see cref="MaxEntitiesPerRequest"/>: the response is bounded, the database
+    /// work is not.
     /// </para>
     /// <para>
     /// The limit is per parent, so it multiplies across levels: one nested level can read the page times one more
@@ -106,6 +107,33 @@ public sealed class GraphQLOptions
     /// </para>
     /// </remarks>
     public bool? LimitNestedCollectionsInDatabase { get; set; }
+
+    /// <summary>
+    /// Gets the EF Core providers, by their name as <c>DbContext.Database.ProviderName</c> gives it and compared
+    /// case-sensitively, known to translate a limit inside a nested list that selects a navigation, with <c>APPLY</c>
+    /// or <c>LATERAL</c>. Where <see cref="LimitNestedCollectionsInDatabase"/> is <see langword="null"/>, the default,
+    /// nested lists are limited in the database on these providers and loaded in full on every other. The default
+    /// holds <c>Microsoft.EntityFrameworkCore.SqlServer</c> and <c>Npgsql.EntityFrameworkCore.PostgreSQL</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Add a provider that translates them, such as <c>options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql")</c>
+    /// for MySQL 8.0.14 or later, or remove one to have its nested lists loaded in full. An entry must not be
+    /// <see langword="null"/> or blank.
+    /// </para>
+    /// <para>
+    /// A provider that is not listed, SQLite among them, loads nested lists in full and counts them afterwards: correct
+    /// on every provider, but the database work is not bounded, as <see cref="LimitNestedCollectionsInDatabase"/>
+    /// describes. A listed provider that cannot translate them answers <c>INTERNAL</c> for a selection with a
+    /// navigation below a nested list. <see cref="LimitNestedCollectionsInDatabase"/>, when set, takes precedence over
+    /// this set.
+    /// </para>
+    /// </remarks>
+    public ISet<string> LateralJoinProviders { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Microsoft.EntityFrameworkCore.SqlServer",
+        "Npgsql.EntityFrameworkCore.PostgreSQL",
+    };
 
     /// <summary>
     /// Gets or sets the size Hot Chocolate's cost analysis assumes for a nested list, whose length it cannot know. The
@@ -151,14 +179,21 @@ public sealed class GraphQLOptions
     public bool EnforceCostLimits { get; set; }
 
     /// <summary>
-    /// Checks that every limit is positive, the page size at most <see cref="MaxEntitiesPerField"/>, and
-    /// <see cref="MaxEntitiesPerRequest"/> at least <see cref="MaxEntitiesPerField"/>.
+    /// Checks that every limit is positive, the page size at most <see cref="MaxEntitiesPerField"/>,
+    /// <see cref="MaxEntitiesPerRequest"/> at least <see cref="MaxEntitiesPerField"/>, and no entry of
+    /// <see cref="LateralJoinProviders"/> blank.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
     /// A limit is zero or negative, the page size too large, or the request's cap smaller than a field's.
     /// </exception>
+    /// <exception cref="ArgumentException">An entry of <see cref="LateralJoinProviders"/> is <see langword="null"/> or blank.</exception>
     internal void Validate()
     {
+        if (LateralJoinProviders.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("An entry of GraphQLOptions.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.", nameof(LateralJoinProviders));
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxSelectionDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxEntitiesPerField);
