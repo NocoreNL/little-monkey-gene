@@ -25,6 +25,26 @@ public sealed class SqlPatternsTests
         SqlPatterns.IdentifierPattern("Id").Should().Be(column);
     }
 
+    [Theory]
+    [InlineData("order")]
+    [InlineData("user")]
+    public void IdentifierPattern_quotes_a_reserved_word_on_every_provider(string word)
+    {
+        // A lower-case reserved word needs quoting on PostgreSQL too, so it is never bare there.
+        SqlPatterns.IdentifierPattern(TestProvider.Sqlite, word).Should().Be($"\"{word}\"");
+        SqlPatterns.IdentifierPattern(TestProvider.SqlServer, word).Should().Be($@"\[{word}]");
+        SqlPatterns.IdentifierPattern(TestProvider.PostgreSql, word).Should().Be($"\"{word}\"");
+    }
+
+    [Fact]
+    public void IdentifierPattern_escapes_what_the_provider_quotes()
+    {
+        SqlPatterns.IdentifierPattern(TestProvider.Sqlite, "a\"b").Should().Be("\"a\"\"b\"");
+        SqlPatterns.IdentifierPattern(TestProvider.SqlServer, "a]b").Should().Be(@"\[a]]b]");
+        SqlPatterns.IdentifierPattern(TestProvider.PostgreSql, "Order").Should().Be("\"Order\"");
+        SqlPatterns.IdentifierPattern(TestProvider.PostgreSql, "row_1").Should().Be("row_1");
+    }
+
     [Fact]
     public void IdentifierPattern_matches_what_each_provider_emits()
     {
