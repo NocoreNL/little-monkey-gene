@@ -233,6 +233,21 @@ public sealed class ConcurrencyTests : IDisposable
         projected.Token.Should().NotBeNull().And.Be(whole.Token);
     }
 
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    public async Task Shadow_token_is_refused_by_ConcurrencyTokenOf()
+    {
+        await using var provider = VaultServices().BuildServiceProvider();
+        var vaults = provider.GetRequiredService<IApi<LedgerContext>>().For(new ClaimsPrincipal());
+        var read = (await vaults.Query<Vault>().WithConcurrencyTokens().FirstOrDefaultAsync(Ct)).Value!;
+
+        // The entity does not carry its shadow token, so only a read with WithConcurrencyTokens gives it.
+        var act = () => vaults.ConcurrencyTokenOf(read.Item);
+
+        var shadow = TestProviders.IsSqlServer ? "RowVersion" : "xmin";
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"The concurrency token '{shadow}' of Vault is a shadow property, which the entity does not carry; read the entity with WithConcurrencyTokens to get its token.");
+    }
+
     private static IReadOnlyList<PropertyChange> Rename(string name) => new Changes<Account>().Set(a => a.Name, name).List;
 
     private static Account Item(string name)
