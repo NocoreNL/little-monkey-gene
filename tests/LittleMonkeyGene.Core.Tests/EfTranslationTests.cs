@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using LittleMonkeyGene.Core.Tests.Ledger;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -16,6 +18,13 @@ public sealed class EfTranslationTests : IDisposable
 
     public EfTranslationTests() => Db = LedgerDb.CreateSeeded(_sql.Enqueue);
 
+    // Npgsql leaves the lower-case table aliases EF generates unquoted.
+    private static string Alias { get; }
+        = TestProviders.IsPostgreSql ? "a" : Regex.Escape(SqlPatterns.Identifier("a"));
+
+    private static string KeyComparison { get; }
+        = "WHERE " + Alias + @"\." + Regex.Escape(SqlPatterns.Identifier("Id")) + " = ";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private LedgerDb Db { get; }
@@ -29,7 +38,7 @@ public sealed class EfTranslationTests : IDisposable
         var accounts = await context.Accounts.Where(KeyPredicate.For<Account>(Key<Account>(context), [2])).ToListAsync(Ct);
 
         accounts.Should().ContainSingle().Which.Name.Should().Be("Second");
-        _sql.Should().ContainSingle().Which.Should().MatchRegex(@"WHERE ""a"".""Id"" = ");
+        _sql.Should().ContainSingle().Which.Should().MatchRegex(KeyComparison + @"@\w+");
     }
 
     [Fact]
@@ -44,7 +53,7 @@ public sealed class EfTranslationTests : IDisposable
 
         first.Name.Should().Be("First");
         second.Name.Should().Be("Second");
-        _sql.Should().HaveCount(2).And.AllSatisfy(sql => sql.Should().MatchRegex(@"WHERE ""a"".""Id"" = @\w+"));
+        _sql.Should().HaveCount(2).And.AllSatisfy(sql => sql.Should().MatchRegex(KeyComparison + @"@\w+"));
         var commands = _sql.Select(sql => sql[sql.IndexOf("SELECT", StringComparison.Ordinal)..]).ToList();
         commands[0].Should().Be(commands[1]);
     }

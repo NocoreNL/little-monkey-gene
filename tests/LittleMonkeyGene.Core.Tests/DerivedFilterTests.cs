@@ -1,6 +1,6 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
-using Microsoft.Data.Sqlite;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,11 +11,10 @@ namespace LittleMonkeyGene.Core.Tests;
 /// </summary>
 public sealed class DerivedFilterTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly TestDatabase _database = TestDatabase.Create();
 
     public DerivedFilterTests()
     {
-        _connection.Open();
         using var context = NewContext();
         context.Database.EnsureCreated();
         var owner = new Owner();
@@ -24,9 +23,10 @@ public sealed class DerivedFilterTests : IDisposable
         owner.Pets.Add(new Cat { Name = "Tom" });
         context.Owners.Add(owner);
         context.SaveChanges();
+        _database.ResetKeySequences(context);
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _database.Dispose();
 
     [Fact]
     public async Task Derived_filter_applies_through_base_set()
@@ -61,7 +61,7 @@ public sealed class DerivedFilterTests : IDisposable
     }
 
     private ZooContext NewContext()
-        => new(new DbContextOptionsBuilder<ZooContext>().UseSqlite(_connection).Options);
+        => new(_database.Use(new DbContextOptionsBuilder<ZooContext>(), sharedConnection: true).Options);
 
     private sealed class Owner
     {

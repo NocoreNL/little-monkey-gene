@@ -122,7 +122,10 @@ public sealed class ConcurrencyTests : IDisposable
     public async Task Token_from_an_update_is_the_stored_one_when_the_store_changes_the_value()
     {
         var model = new ApiModelBuilder().Entity<Journal>("Journals", j => j.BeforeUpdate<StampJournal>()).Build();
-        var expected = ConcurrencyToken.From([LedgerDb.JournalStamp]);
+        await using var reader = _ledger.NewContext();
+
+        // The token a client read: the store may keep the stamp without its kind, so it is read back rather than assumed.
+        var expected = ConcurrencyToken.From([(await reader.Journals.AsNoTracking().SingleAsync(j => j.Id == 1, Ct)).Stamp]);
         var changes = new Changes<Journal>().Set(j => j.Text, "Once").List;
 
         var first = await RunLedger(typeof(Journal), model, (b, s) => b.UpdateAsync(1, changes, expected, s, null, Ct));
