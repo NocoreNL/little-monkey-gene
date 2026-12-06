@@ -39,28 +39,47 @@ internal abstract class NavigationBinding
     internal abstract Expression Access(Expression parent);
 
     /// <summary>
-    /// Projects a collection reached through this navigation into a list: the elements a filter accepts, each
-    /// shaped by a projection, and, with a limit, only the first <paramref name="limit"/> of them in the order of the
-    /// child's key, so that the database stops reading there.
+    /// Projects a collection reached through this navigation into a list: the elements the shape's filter accepts,
+    /// ordered by the shape's terms and then by the child's key when the shape is ordered, skipped and taken as the
+    /// shape says, and each shaped by a projection, all inside the one query of the projection.
     /// </summary>
     /// <param name="collection">An expression of the collection, typed as a sequence of the child type.</param>
-    /// <param name="filter">A predicate over the child type, or <see langword="null"/> when no filter applies.</param>
+    /// <param name="shape">The filter, ordering and page of the collection.</param>
+    /// <param name="keyNames">The names of the child type's key properties, which end the ordering of an ordered collection.</param>
     /// <param name="childProjection">A projection from the child type to the child type.</param>
-    /// <param name="keyNames">The names of the child type's key properties, which order a limited collection.</param>
-    /// <param name="limit">The most elements to read, or <see langword="null"/> for all of them.</param>
     /// <returns>
-    /// <c>Enumerable.ToList(Enumerable.Select(Enumerable.Where(collection, filter), childProjection))</c>, a list of the
-    /// child type; with a limit, ordered by key and taken (<c>Take(OrderBy(...).ThenBy(...), limit)</c>) before the
-    /// <c>Select</c>, the limit a parameter.
+    /// <c>Enumerable.ToList(Enumerable.Select(source, childProjection))</c>, a list of the child type, where
+    /// <c>source</c> is the collection filtered with <c>Where</c>, ordered with <c>OrderBy</c> and <c>ThenBy</c> (or
+    /// their descending forms) over each term converted to <see cref="object"/> and then over every key name
+    /// ascending, then <c>Skip</c> and <c>Take</c>, each part only when the shape asks for it; skip and take are
+    /// parameters.
     /// </returns>
-    /// <exception cref="ArgumentException">A limit is given without key names.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The limit is negative.</exception>
+    /// <exception cref="ArgumentException">
+    /// The shape is ordered but no key names are given, or it is skipped or taken without being ordered.
+    /// </exception>
     internal abstract Expression ProjectCollection(
         Expression collection,
-        LambdaExpression? filter,
-        LambdaExpression childProjection,
+        CollectionShape shape,
         IReadOnlyList<string> keyNames,
-        int? limit);
+        LambdaExpression childProjection);
+
+    /// <summary>
+    /// Places the filters of every entity a caller's filter over the child type reaches inside it, as for a root
+    /// <c>Where</c>.
+    /// </summary>
+    /// <param name="session">The operation's prepared guard session, to which the filter was added.</param>
+    /// <param name="filter">The caller's filter, <c>Expression&lt;Func&lt;TChild, bool&gt;&gt;</c>.</param>
+    /// <param name="path">The place of the child entity, as the filter was added.</param>
+    /// <returns>The guarded filter, of the same delegate type.</returns>
+    internal abstract LambdaExpression GuardFilter(GuardSession session, LambdaExpression filter, IReadOnlyList<NavigationHop> path);
+
+    /// <summary>
+    /// Makes the typed predicate lambda of the child type, as <see cref="FilterCollection"/> takes it.
+    /// </summary>
+    /// <param name="child">The parameter of the child type.</param>
+    /// <param name="body">The condition, of type <see cref="bool"/>.</param>
+    /// <returns>A lambda from the child type to <see cref="bool"/>.</returns>
+    internal abstract LambdaExpression ChildPredicate(ParameterExpression child, Expression body);
 
     /// <summary>
     /// Makes the typed projection lambda of the child type, which <see cref="ProjectCollection"/> takes.

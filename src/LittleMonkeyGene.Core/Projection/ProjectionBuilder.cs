@@ -77,8 +77,8 @@ internal static class ProjectionBuilder
     /// <param name="basePath">The place of the selection's entity in the request, as it was analysed.</param>
     /// <param name="model">The hook table.</param>
     /// <param name="collectionLimit">
-    /// The most elements to read of every collection the selection reaches, in the order of the element's key, or
-    /// <see langword="null"/> for all of them.
+    /// The most elements to read of every collection the selection reaches whose navigation has no take of its own,
+    /// after its ordering and the element's key, or <see langword="null"/> for all of them.
     /// </param>
     /// <returns>A projection from <typeparamref name="T"/> to a new <typeparamref name="T"/> carrying only what was selected.</returns>
     /// <exception cref="ArgumentException">The selection is not of <typeparamref name="T"/>.</exception>
@@ -184,7 +184,8 @@ internal static class ProjectionBuilder
             {
                 var child = Expression.Parameter(binding.ChildType, "x" + path.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 var projection = binding.ChildProjection(child, Shape(navigation.Child, child, session, path, model, collectionLimit));
-                value = binding.ProjectCollection(access, filter, projection, session.KeyNames(binding.ChildType), collectionLimit);
+                var shape = CollectionShapeOf(navigation, binding, session, path, filter, collectionLimit);
+                value = binding.ProjectCollection(access, shape, session.KeyNames(binding.ChildType), projection);
                 if (!property.PropertyType.IsAssignableFrom(value.Type))
                 {
                     throw new NotSupportedException(
@@ -218,6 +219,43 @@ internal static class ProjectionBuilder
 
         var tokens = ConcurrencyTokens.Body(source, session.TokensOf(selection.EntityType));
         return Expression.Convert(Expression.Call(AttachMethod, created, tokens), selection.EntityType);
+    }
+
+    // The options of a collection, guarded at its place: the caller's filter joins the hook filters as hook && client,
+    // never replacing them; each ordering key orders by the same guarded terms as a root ordering key; and the
+    // collection limit is the take of a navigation without one. A page left to the caller keeps filter and order.
+    private static CollectionShape CollectionShapeOf(
+        NavigationSelection navigation,
+        NavigationBinding binding,
+        GuardSession session,
+        IReadOnlyList<NavigationHop> path,
+        LambdaExpression? hook,
+        int? collectionLimit)
+    {
+        var filter = hook;
+        if (navigation.Filter is { } client)
+        {
+            var guarded = binding.GuardFilter(session, client, path);
+            filter = hook is null
+                ? guarded
+                : binding.ChildPredicate(hook.Parameters[0], Expression.AndAlso(hook.Body, ParameterReplacer.Inline(guarded, hook.Parameters[0])));
+        }
+
+        var order = new List<OrderingTerm>();
+        foreach (var ordering in navigation.Ordering)
+        {
+            var parameter = ordering.Key.Parameters[0];
+            foreach (var (body, descending) in session.GuardKey(ordering.Key, path).Terms(typeof(object), ordering.Descending))
+            {
+                order.Add(new OrderingTerm(parameter, body, descending));
+            }
+        }
+
+        var take = navigation.Take ?? collectionLimit;
+        var ordered = order.Count > 0 || navigation.Skip is not null || take is not null;
+        return navigation.LimitInDatabase
+            ? new CollectionShape(filter, order, ordered, navigation.Skip, take)
+            : new CollectionShape(filter, order, ordered, Skip: null, Take: null);
     }
 
     private static PropertyInfo PropertyOf(LambdaExpression member) => (PropertyInfo)((MemberExpression)member.Body).Member;
