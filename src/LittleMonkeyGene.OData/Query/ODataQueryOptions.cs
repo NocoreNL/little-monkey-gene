@@ -28,9 +28,9 @@ internal static class ODataQueryOptions
             {
                 case "$filter" when !single:
                     break;
-                case "$select" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
+                case "$select" or "$expand" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
                     throw ODataRequestException.BadRequest($"The query option '{name}' does not apply to $count.");
-                case "$select":
+                case "$select" or "$expand":
                     break;
                 case "$filter" or "$orderby" or "$top" or "$skip" or "$count" when single:
                     throw ODataRequestException.BadRequest($"The query option '{name}' applies to collections only.");
@@ -78,9 +78,24 @@ internal static class ODataQueryOptions
     internal static IReadOnlyList<ODataProperty<T>> Selection<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, IEdmEntityType type)
         where TContext : DbContext
         where T : class
+        => Selection(request.Schema, set, type, request.Parser.ParseSelectAndExpand());
+
+    /// <summary>
+    /// Works out which properties a select and expand clause asks for, at the top level or inside an expansion; the
+    /// key is always among them. Expanded navigations, and navigations named in <c>$select</c>, select no property:
+    /// a navigation is written only when it is expanded.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set.</typeparam>
+    /// <param name="schema">The schema of the set.</param>
+    /// <param name="set">The set's descriptor.</param>
+    /// <param name="type">The entity type in the EDM model.</param>
+    /// <param name="clause">The clause, or <see langword="null"/> when the request has none.</param>
+    /// <returns>The properties to write.</returns>
+    /// <exception cref="ODataRequestException">The selection is not supported.</exception>
+    internal static IReadOnlyList<ODataProperty<T>> Selection<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType type, SelectExpandClause? clause)
+        where T : class
     {
-        var exposed = request.Schema.ExposedProperties(set);
-        var clause = request.Parser.ParseSelectAndExpand();
+        var exposed = schema.ExposedProperties(set);
         if (clause is null || clause.AllSelected)
         {
             return exposed;
@@ -94,6 +109,9 @@ internal static class ODataQueryOptions
             {
                 case WildcardSelectItem:
                     return exposed;
+                case ExpandedNavigationSelectItem:
+                case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: NavigationPropertySegment } }:
+                    break;
                 case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: PropertySegment property } }:
                     names.Add(property.Property.Name);
                     break;

@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace LittleMonkeyGene;
 
@@ -30,6 +31,10 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
         _template = template;
         _get = get;
         _set = set;
+
+        // What EntitySelection accepts as a member: a property with a setter, read on the template's own parameter.
+        CanProject = template.Body is MemberExpression { Member: PropertyInfo { SetMethod: not null } } read
+            && read.Expression == template.Parameters[0];
     }
 
     /// <inheritdoc/>
@@ -43,6 +48,12 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
 
     /// <inheritdoc/>
     internal override bool CanWrite => _set is not null;
+
+    /// <inheritdoc/>
+    internal override LambdaExpression Template => _template;
+
+    /// <inheritdoc/>
+    internal override bool CanProject { get; }
 
     /// <inheritdoc/>
     internal override Expression Access(Expression instance)

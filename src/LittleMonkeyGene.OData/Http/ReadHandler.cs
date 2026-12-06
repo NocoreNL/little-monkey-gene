@@ -11,7 +11,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Reads what a path addresses, from an entity set through keys and navigations, through the request's caller, so that
 /// every filter and authorizer of the hook pipeline applies at every place of the path. <c>$filter</c> and <c>$orderby</c> become
-/// <see cref="ApiQuery{T}"/> steps; <c>$select</c> only shapes the response. Every construct that is refused is
+/// <see cref="ApiQuery{T}"/> steps; <c>$select</c> only shapes the response, and <c>$expand</c> projects the result
+/// through Core's guarded projection (<see cref="ExpandReader"/>). Every construct that is refused is
 /// refused before any operation runs. The entities of a set with concurrency tokens are read with them, so that each
 /// carries its ETag.
 /// </summary>
@@ -80,8 +81,15 @@ internal static class ReadHandler
         var versioned = request.Schema.HasConcurrency(target.Set);
         var filtered = target.End == ODataReadEnd.Collection ? Filter(request, target.Set, target.Query) : target.Query;
         var ordered = target.End == ODataReadEnd.Collection ? OrderBy(request, target.Set, filtered) : filtered;
+        var expansion = Expansion(request, target);
         if (target.Anchor is { } anchor && !await ExistsAsync(request, anchor).ConfigureAwait(false))
         {
+            return;
+        }
+
+        if (expansion is not null)
+        {
+            await ReadExpandedAsync(request, target, expansion, filtered, ordered).ConfigureAwait(false);
             return;
         }
 
@@ -133,6 +141,54 @@ internal static class ReadHandler
         }
 
         return KeyPredicate.Of<T>(parts);
+    }
+
+    /// <summary>
+    /// Translates the request's <c>$expand</c>, or gives <see langword="null"/> when it expands nothing, so that a read
+    /// without one keeps its own path.
+    /// </summary>
+    private static ExpandTree? Expansion<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
+        where TContext : DbContext
+        where T : class
+        => request.Parser.ParseSelectAndExpand() is { } clause && clause.SelectedItems.OfType<ExpandedNavigationSelectItem>().Any()
+            ? ExpandTranslator.Translate(
+                request.Schema,
+                request.Options,
+                target.Set,
+                target.EdmSet,
+                clause,
+                limitInDatabase: true,
+                new FilterBudget(request.Options.MaxFilterNavigationCount))
+            : null;
+
+    /// <summary>
+    /// Writes what a read path addresses with its expansions: a collection with its paging, or the one entity, whose
+    /// absence is <c>404</c> for a key and <c>204</c> for a reference, as without <c>$expand</c>.
+    /// </summary>
+    private static Task ReadExpandedAsync<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataRequest<TContext> request,
+        ODataReadTarget<T> target,
+        ExpandTree tree,
+        ApiQuery<T> filtered,
+        ApiQuery<T> ordered)
+        where TContext : DbContext
+        where T : class
+    {
+        if (target.End == ODataReadEnd.Collection)
+        {
+            return ExpandReader.WriteCollectionAsync(request, tree, filtered, ordered);
+        }
+
+        Func<Task> notFound = target.End == ODataReadEnd.Key
+            ? () => ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!)))
+            : () =>
+            {
+                // A null reference and a hidden target look the same.
+                request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
+                ODataHeaders.SetVersion(request.Http.Response);
+                return Task.CompletedTask;
+            };
+        return ExpandReader.WriteSingleAsync(request, tree, target.Query, notFound);
     }
 
     /// <summary>

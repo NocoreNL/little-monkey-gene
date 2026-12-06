@@ -19,7 +19,8 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     /// </summary>
     /// <param name="name">The name of the entity set, as it appears in URLs.</param>
     /// <param name="create">
-    /// Creates a new, empty entity, for inserts; <see langword="null"/> if the entity type has no constructor the
+    /// Creates a new, empty entity, such as <c>() =&gt; new T()</c>: compiled for inserts, and its parameterless
+    /// constructor call kept for projections. <see langword="null"/> if the entity type has no constructor the
     /// generated code can call, which makes every insert into the set a <c>400 Bad Request</c>.
     /// </param>
     /// <param name="properties">The descriptors of the entity's scalar and owned-reference properties.</param>
@@ -27,14 +28,15 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     /// <exception cref="ArgumentException">Two descriptors share a name.</exception>
     internal ODataEntitySet(
         string name,
-        Func<T>? create,
+        Expression<Func<T>>? create,
         IReadOnlyList<ODataProperty<T>> properties,
         IReadOnlyList<ODataNavigation<T>> navigations)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(properties);
         ArgumentNullException.ThrowIfNull(navigations);
-        Create = create;
+        Create = create?.Compile();
+        CreateExpression = create?.Body is NewExpression { Arguments.Count: 0 } created && created.Type == typeof(T) ? created : null;
         Properties = properties;
         Navigations = navigations;
         _properties = ToDictionary(properties, p => p.Name);
@@ -48,6 +50,12 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     /// Gets the factory of new, empty entities, or <see langword="null"/> if entities cannot be created over OData.
     /// </summary>
     internal Func<T>? Create { get; }
+
+    /// <summary>
+    /// Gets the parameterless constructor call that creates an entity, from which a projection builds the entities it
+    /// reads; <see langword="null"/> if the set has no factory, or its factory is not a parameterless <c>new T()</c>.
+    /// </summary>
+    internal NewExpression? CreateExpression { get; }
 
     /// <summary>
     /// Gets the property descriptors, in the order given.
@@ -88,10 +96,26 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
+    internal override object? NavigationValue(object item, string navigation)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var descriptor = FindNavigation(navigation)
+            ?? throw new InvalidOperationException($"The navigation '{navigation}' of '{Name}' has no descriptor.");
+        return descriptor.GetBoxed(item);
+    }
+
+    /// <inheritdoc/>
     internal override Task AcceptAsync(IODataSetVisitor visitor)
     {
         ArgumentNullException.ThrowIfNull(visitor);
         return visitor.VisitAsync(this);
+    }
+
+    /// <inheritdoc/>
+    internal override TResult Accept<TResult>(IODataSetVisitor<TResult> visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        return visitor.Visit(this);
     }
 
     /// <summary>
