@@ -99,7 +99,7 @@ These come out of running operations in the request's scope (the internal curren
 - **Bad values are quoted in part:** an error message repeats at most the first 40 characters of an offending value.
 - **EDM name clashes fail at startup:** an entity or enum type named `Container` (the entity container's name) or a generic CLR type (``Box`1``) stops host start with a message instead of failing `$metadata`.
 - **Next links** are absolute and built from the request's `Host` header; a deployment behind a proxy must forward the host.
-- **Generated keys are refused on insert** (`400` naming the key); a key with a database default or a client-generated `Guid` therefore cannot be set over OData.
+- **Generated keys are refused on insert** (`400` naming the key); a key with a database default or a client-generated `Guid` therefore cannot be set over OData. (Superseded: see the vault note Update and Delete Design; following OData 4.01 §11.4.2, a value a `POST` body gives a generated key is now ignored, not refused, and a non-key property with a database default takes the body's value.)
 
 ## Deferred
 

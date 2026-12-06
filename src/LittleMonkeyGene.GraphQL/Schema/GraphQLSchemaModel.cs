@@ -318,9 +318,10 @@ internal sealed class GraphQLSchemaModel
         internal bool CanInsert { get; }
 
         /// <summary>
-        /// Gets the properties an insert takes: those the descriptor can write that the database does not set itself
-        /// (not generated on add, not computed) and that are not concurrency tokens, which the database or a host hook
-        /// supplies.
+        /// Gets the properties an insert takes: those the descriptor can write that the database does not always set itself
+        /// (not a generated key, not generated on insert and update, not computed) and that are not concurrency tokens,
+        /// which the database or a host hook supplies. A property with a database default, which applies when the input
+        /// leaves it out, and one generated only on update are taken.
         /// </summary>
         internal IReadOnlyList<Scalar> InsertInputs { get; }
 
@@ -333,7 +334,7 @@ internal sealed class GraphQLSchemaModel
         /// <summary>
         /// Gets the properties an update can change: those the descriptor can write that are not part of the key, not a
         /// concurrency token, and whose value the database never generates (the core refuses to change a property
-        /// generated on add or on update, or a computed one).
+        /// generated on insert or on update, or a computed one).
         /// </summary>
         internal IReadOnlyList<Scalar> UpdateInputs { get; }
 
@@ -366,7 +367,7 @@ internal sealed class GraphQLSchemaModel
     /// <param name="TypeName">The name of the Hot Chocolate scalar or of the GraphQL enum.</param>
     /// <param name="Enum">The enum type, if the property is an enum.</param>
     /// <param name="IsGenerated">
-    /// Whether the database generates the property's value, on add, on update or both (EF Core's <c>ValueGenerated</c>
+    /// Whether the database generates the property's value, on insert, on update or both (EF Core's <c>ValueGenerated</c>
     /// is not <c>Never</c>); the core refuses to change such a property in an update.
     /// </param>
     /// <param name="Descriptor">
