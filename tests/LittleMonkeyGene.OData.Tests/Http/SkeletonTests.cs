@@ -233,6 +233,43 @@ public sealed class SkeletonTests
     }
 
     [Fact]
+    public async Task Set_with_only_a_factory_inserts_but_cannot_be_expanded()
+    {
+        IReadOnlyList<ODataEntitySet> sets =
+        [
+            ODataDescriptorBuilder.Build(
+            [
+                new EntitySetEntry<Category>(
+                    "Categories",
+                    null,
+                    () => new Category(),
+                    [
+                        new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                        new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    ],
+                    [
+                        new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products),
+                    ]),
+            ])[0],
+            ShopOData.Sets[1],
+        ];
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category),
+            sets: sets);
+
+        var inserted = await host.Client.PostAsync(
+            "/odata/Categories",
+            new StringContent("""{"Name":"Paint"}""", System.Text.Encoding.UTF8, "application/json"),
+            Ct);
+        var expanded = await host.Client.GetAsync("/odata/Products?$expand=Category", Ct);
+
+        inserted.StatusCode.Should().Be(HttpStatusCode.Created, await inserted.Content.ReadAsStringAsync(Ct));
+        expanded.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(expanded)).Message.Should().Be(
+            "$expand: Category cannot be expanded: it has no constructor without parameters that the generated code can call.");
+    }
+
+    [Fact]
     public async Task Malformed_filter_is_400_with_the_parser_message()
     {
         await using var host = await ODataTestHost.StartAsync();
@@ -297,6 +334,17 @@ public sealed class SkeletonTests
         });
 
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task Blank_lateral_join_provider_is_refused_when_mapping(string? provider)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o => o.LateralJoinProviders.Add(provider!));
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*LateralJoinProviders*");
     }
 
     [Theory]

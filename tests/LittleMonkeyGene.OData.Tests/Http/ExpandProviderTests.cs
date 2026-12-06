@@ -60,6 +60,59 @@ public sealed class ExpandProviderTests
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
     }
 
+    [Fact(Skip = SkipReasons.SqliteLacksApply, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    public async Task Sqlite_listed_as_a_lateral_join_provider_fails_as_forced_on()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.LateralJoinProviders.Add("Microsoft.EntityFrameworkCore.Sqlite"));
+
+        var response = await host.Client.GetAsync(DeepShape, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+    }
+
+    [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    public async Task On_servers_a_provider_left_out_of_the_lateral_join_providers_is_limited_in_memory()
+    {
+        const string url = "/odata/Customers(1)?$expand=Orders($top=9;$expand=Lines($top=6;$expand=Allocations($top=3)))";
+        await using var host = await SalesHost.StartAsync(o => o.LateralJoinProviders.Remove(TestProviders.IsSqlServer ? "Microsoft.EntityFrameworkCore.SqlServer" : "Npgsql.EntityFrameworkCore.PostgreSQL"));
+        using var json = await GetAsync(host, url);
+        var command = host.Commands.Single(c => c.Text.Contains("Allocations", StringComparison.Ordinal));
+
+        ReachesSqlAsLimit(command, 4).Should().BeTrue("the leaf Allocations are limited in SQL on every provider");
+        ReachesSqlAsLimit(command, 10).Should().BeFalse("Orders are windowed in memory");
+        ReachesSqlAsLimit(command, 7).Should().BeFalse("Lines are windowed in memory");
+        host.Logs.Entries.Should().Contain(e => e.Message.Contains("limited in the database: False", StringComparison.Ordinal));
+
+        await using var inSql = await SalesHost.StartAsync();
+        using var other = await GetAsync(inSql, url);
+        json.RootElement.GetRawText().Should().Be(other.RootElement.GetRawText());
+    }
+
+    [Theory]
+    [InlineData(null, "Microsoft.EntityFrameworkCore.SqlServer", true)]
+    [InlineData(null, "Npgsql.EntityFrameworkCore.PostgreSQL", true)]
+    [InlineData(null, "Microsoft.EntityFrameworkCore.Sqlite", false)]
+    [InlineData(null, "Pomelo.EntityFrameworkCore.MySql", false)]
+    [InlineData(null, "microsoft.entityframeworkcore.sqlserver", false)]
+    [InlineData(null, null, false)]
+    [InlineData(true, "Pomelo.EntityFrameworkCore.MySql", true)]
+    [InlineData(false, "Microsoft.EntityFrameworkCore.SqlServer", false)]
+    public void Limiting_follows_the_option_then_the_lateral_join_providers(bool? option, string? provider, bool expected)
+        => ExpandTranslator.LimitsInDatabase(new ODataOptions { LimitNestedCollectionsInDatabase = option }, provider).Should().Be(expected);
+
+    [Fact]
+    public void Added_provider_is_limited_in_the_database()
+    {
+        var options = new ODataOptions();
+        options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql");
+
+        ExpandTranslator.LimitsInDatabase(options, "Pomelo.EntityFrameworkCore.MySql").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Lateral_join_providers_default_to_sql_server_and_postgresql()
+        => new ODataOptions().LateralJoinProviders.Should().BeEquivalentTo("Microsoft.EntityFrameworkCore.SqlServer", "Npgsql.EntityFrameworkCore.PostgreSQL");
+
     [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task On_servers_expanded_collections_are_limited_in_the_database_by_default()
     {
@@ -112,8 +165,9 @@ public sealed class ExpandProviderTests
         using var second = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($top=5)");
 
         var message = host.Logs.Entries.Single(e => e.Message.StartsWith("OData: expanded collections limited in the database", StringComparison.Ordinal)).Message;
-        message.Should().Contain(TestProviders.IsSqlite ? "limited in the database: False" : "limited in the database: True");
-        message.Should().Contain($"provider {host.ProviderName}");
+        message.Should().Be(TestProviders.IsSqlite
+            ? $"OData: expanded collections limited in the database: False (provider {host.ProviderName} is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)"
+            : $"OData: expanded collections limited in the database: True (provider {host.ProviderName} is in LateralJoinProviders, LimitNestedCollectionsInDatabase default)");
     }
 
     [Theory]

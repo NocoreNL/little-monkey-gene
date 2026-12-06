@@ -125,16 +125,43 @@ public sealed class ExpandTests
     }
 
     [Fact]
-    public async Task Navigation_named_in_select_without_expand_writes_nothing()
+    public async Task Navigation_named_in_select_without_expand_is_400()
     {
         await using var host = await SalesHost.StartAsync();
 
         var response = await host.Client.GetAsync("/odata/Orders(1)?$select=Number,Lines", Ct);
 
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync(Ct));
+        using var json = await Json(response);
+        json.RootElement.GetProperty("error").GetProperty("message").GetString()
+            .Should().Be("$select: 'Lines' is not supported; only properties can be selected.");
+        host.Sql.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Navigation_named_in_select_and_expanded_is_written()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Orders(1)?$select=Number,Lines&$expand=Lines", Ct);
+
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
         using var json = await Json(response);
-        json.RootElement.TryGetProperty("Lines", out _).Should().BeFalse();
         json.RootElement.GetProperty("Number").GetString().Should().Be("A-01");
+        json.RootElement.GetProperty("Lines").GetArrayLength().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Navigation_named_in_a_nested_select_without_its_expand_is_400()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Customers(1)?$expand=Orders($select=Number,Lines)", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync(Ct));
+        using var json = await Json(response);
+        json.RootElement.GetProperty("error").GetProperty("message").GetString()
+            .Should().Be("$select: 'Lines' is not supported; only properties can be selected.");
     }
 
     [Fact]

@@ -43,7 +43,7 @@ public sealed class DescriptorBuilderTests
     }
 
     [Fact]
-    public void Takes_the_factory_expression_or_none()
+    public void Takes_the_factory_for_inserts_and_the_expression_for_projections()
     {
         var sets = ODataDescriptorBuilder.Build(Entries);
 
@@ -52,7 +52,20 @@ public sealed class DescriptorBuilderTests
         categories.CreateExpression.Should().BeNull();
         var products = (ODataEntitySet<Product>)sets[1];
         products.CreateExpression!.Type.Should().Be<Product>();
-        products.Create!().Name.Should().NotBe("made", "inserts use the expression compiled, not the separate factory");
+        products.Create!().Name.Should().Be("made", "inserts use the precompiled factory, not the expression compiled");
+    }
+
+    [Fact]
+    public void Factory_without_expression_inserts_but_does_not_project()
+    {
+        var sets = ODataDescriptorBuilder.Build(
+        [
+            new EntitySetEntry<Product>("Products", null, () => new Product { Name = "made" }, [], []),
+        ]);
+
+        var products = (ODataEntitySet<Product>)sets[0];
+        products.Create!().Name.Should().Be("made");
+        products.CreateExpression.Should().BeNull();
     }
 
     [Fact]

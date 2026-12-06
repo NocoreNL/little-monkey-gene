@@ -85,6 +85,22 @@ public sealed class ExpandRefusalTests
         => await RefusedAsync("Orders(1)?$expand=Lines/$count", "/$count");
 
     [Fact]
+    public async Task Ref_with_a_select_is_refused_as_without_one()
+    {
+        var message = await RefusedAsync("Orders(1)?$select=Id&$expand=Lines/$ref", "$ref");
+
+        message.Should().Be("$expand: 'Lines/$ref' is not supported; expand the navigation itself.");
+    }
+
+    [Fact]
+    public async Task Count_segment_with_a_select_is_refused_as_without_one()
+    {
+        var message = await RefusedAsync("Orders(1)?$select=Id&$expand=Lines/$count", "/$count");
+
+        message.Should().Be("$expand: 'Lines/$count' is not supported; use $count inside the expansion's options.");
+    }
+
+    [Fact]
     public async Task Ref_below_the_first_level_is_refused()
         => await RefusedAsync("Orders(1)?$expand=Lines($expand=Allocations/$ref)", "$ref");
 
@@ -168,6 +184,42 @@ public sealed class ExpandRefusalTests
         await using var host = await SalesHost.StartAsync();
         var selected = await host.Client.GetAsync("/odata/Customers(1)?$expand=Tickets($select=Subject)", Ct);
         selected.StatusCode.Should().Be(HttpStatusCode.OK, await selected.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Collection_without_setter_is_refused()
+    {
+        var message = await RefusedAsync("Customers(1)?$expand=Badges", "Customer.Badges");
+
+        message.Should().Be("$expand: Customer.Badges cannot be expanded: its property Badges is not settable.");
+        await PlainReadIsOkAsync("/odata/Customers(1)/Badges");
+    }
+
+    [Fact]
+    public async Task Collection_that_cannot_hold_a_list_is_refused()
+    {
+        var message = await RefusedAsync("Customers(1)?$expand=Coupons", "Customer.Coupons");
+
+        message.Should().Be("$expand: Customer.Coupons cannot be expanded: its property type HashSet`1 cannot hold a List`1.");
+        await PlainReadIsOkAsync("/odata/Customers(1)/Coupons");
+    }
+
+    [Fact]
+    public async Task Reference_without_setter_is_refused()
+    {
+        var message = await RefusedAsync("Coupons(1)?$expand=Customer", "Coupon.Customer");
+
+        message.Should().Be("$expand: Coupon.Customer cannot be expanded: its property Customer is not settable.");
+        await PlainReadIsOkAsync("/odata/Coupons(1)/Customer");
+    }
+
+    [Fact]
+    public async Task Key_without_setter_is_refused_naming_the_key()
+    {
+        var message = await RefusedAsync("Customers(1)?$expand=Stamps($select=Label)", "Stamp.Id");
+
+        message.Should().Be("$expand: Stamp cannot be expanded: its key Stamp.Id has no setter, so it cannot be projected.");
+        await PlainReadIsOkAsync("/odata/Customers(1)/Stamps");
     }
 
     [Fact]
@@ -310,6 +362,15 @@ public sealed class ExpandRefusalTests
 
     private static string Nested(int levels)
         => levels == 0 ? "Quantity gt 0" : $"Quantity gt 0 and ({Nested(levels - 1)})";
+
+    private static async Task PlainReadIsOkAsync(string url)
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var response = await host.Client.GetAsync(url, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+    }
 
     private static async Task<string> MessageOf(HttpResponseMessage response)
     {

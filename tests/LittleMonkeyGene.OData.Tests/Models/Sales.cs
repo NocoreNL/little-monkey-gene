@@ -4,9 +4,10 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleMonkeyGene.OData.Tests.Models.Sales;
 
 /// <summary>
-/// A customer, with orders deep enough to expand three levels, sibling collections, and two collections of types the
+/// A customer, with orders deep enough to expand three levels, sibling collections, two collections of types the
 /// projection cannot build: <see cref="Gizmo"/> has no parameterless constructor, <see cref="Ticket"/> a property
-/// without a setter.
+/// without a setter, and three collections it cannot project: <see cref="Badges"/> has no setter,
+/// <see cref="Coupons"/> cannot hold a list, and <see cref="Stamp"/> has a key without a setter.
 /// </summary>
 public class Customer
 {
@@ -21,6 +22,12 @@ public class Customer
     public List<Gizmo> Gizmos { get; set; } = [];
 
     public List<Ticket> Tickets { get; set; } = [];
+
+    public ICollection<Badge> Badges { get; } = new HashSet<Badge>();
+
+    public HashSet<Coupon> Coupons { get; set; } = [];
+
+    public List<Stamp> Stamps { get; set; } = [];
 }
 
 /// <summary>
@@ -137,6 +144,51 @@ public class Ticket
     public int Revision => _revision;
 }
 
+/// <summary>
+/// A badge of a customer, reached through a collection without a setter.
+/// </summary>
+public class Badge
+{
+    public int Id { get; set; }
+
+    public int CustomerId { get; set; }
+
+    public string Label { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// A coupon of a customer, reached through a <see cref="HashSet{T}"/>, which cannot hold the list a projection builds,
+/// and whose own reference to its customer has no setter.
+/// </summary>
+public class Coupon
+{
+    public int Id { get; set; }
+
+    public int CustomerId { get; set; }
+
+    public string Code { get; set; } = string.Empty;
+
+    public Customer Customer { get; } = null!;
+}
+
+/// <summary>
+/// A stamp, whose key has no setter: EF Core binds it through the constructor, a projection cannot set it.
+/// </summary>
+public class Stamp
+{
+    public Stamp()
+    {
+    }
+
+    public Stamp(int id) => Id = id;
+
+    public int Id { get; }
+
+    public int CustomerId { get; set; }
+
+    public string Label { get; set; } = string.Empty;
+}
+
 public class SalesContext(DbContextOptions<SalesContext> options) : DbContext(options)
 {
     public DbSet<Customer> Customers => Set<Customer>();
@@ -155,6 +207,12 @@ public class SalesContext(DbContextOptions<SalesContext> options) : DbContext(op
 
     public DbSet<Ticket> Tickets => Set<Ticket>();
 
+    public DbSet<Badge> Badges => Set<Badge>();
+
+    public DbSet<Coupon> Coupons => Set<Coupon>();
+
+    public DbSet<Stamp> Stamps => Set<Stamp>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Customer>(customer =>
@@ -163,6 +221,9 @@ public class SalesContext(DbContextOptions<SalesContext> options) : DbContext(op
             customer.HasMany(c => c.Addresses).WithOne(a => a.Customer).HasForeignKey(a => a.CustomerId);
             customer.HasMany(c => c.Gizmos).WithOne().HasForeignKey(g => g.CustomerId);
             customer.HasMany(c => c.Tickets).WithOne().HasForeignKey(t => t.CustomerId);
+            customer.HasMany(c => c.Badges).WithOne().HasForeignKey(b => b.CustomerId);
+            customer.HasMany(c => c.Coupons).WithOne(c => c.Customer).HasForeignKey(c => c.CustomerId);
+            customer.HasMany(c => c.Stamps).WithOne().HasForeignKey(s => s.CustomerId);
         });
         modelBuilder.Entity<Order>(order =>
         {
@@ -175,6 +236,7 @@ public class SalesContext(DbContextOptions<SalesContext> options) : DbContext(op
             line.HasMany(l => l.Allocations).WithOne(a => a.Line).HasForeignKey(a => a.OrderLineId);
         });
         modelBuilder.Entity<Ticket>().Property(t => t.Revision).HasField("_revision");
+        modelBuilder.Entity<Stamp>().Property(s => s.Id).ValueGeneratedNever();
     }
 }
 
@@ -232,6 +294,9 @@ internal static class SalesOData
                 new ODataCollection<Customer, Address>("Addresses", e => e.Addresses),
                 new ODataCollection<Customer, Gizmo>("Gizmos", e => e.Gizmos),
                 new ODataCollection<Customer, Ticket>("Tickets", e => e.Tickets),
+                new ODataCollection<Customer, Badge>("Badges", e => e.Badges),
+                new ODataCollection<Customer, Coupon>("Coupons", e => e.Coupons),
+                new ODataCollection<Customer, Stamp>("Stamps", e => e.Stamps),
             ]),
         new ODataEntitySet<Address>(
             "Addresses",
@@ -312,6 +377,35 @@ internal static class SalesOData
                 new ODataProperty<Ticket, int>("Revision", e => e.Revision, e => e.Revision, null),
             ],
             []),
+        new ODataEntitySet<Badge>(
+            "Badges",
+            () => new Badge(),
+            [
+                new ODataProperty<Badge, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Badge, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new ODataProperty<Badge, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+            ],
+            []),
+        new ODataEntitySet<Coupon>(
+            "Coupons",
+            () => new Coupon(),
+            [
+                new ODataProperty<Coupon, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Coupon, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new ODataProperty<Coupon, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
+            ],
+            [
+                new ODataReference<Coupon, Customer>("Customer", e => e.Customer),
+            ]),
+        new ODataEntitySet<Stamp>(
+            "Stamps",
+            () => new Stamp(),
+            [
+                new ODataProperty<Stamp, int>("Id", e => e.Id, e => e.Id, null),
+                new ODataProperty<Stamp, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new ODataProperty<Stamp, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+            ],
+            []),
     ];
 }
 
@@ -366,5 +460,8 @@ internal static class SalesSeed
         var ticket = new Ticket { Id = 1, CustomerId = 1, Subject = "help" };
         context.Tickets.Add(ticket);
         context.Entry(ticket).Property(t => t.Revision).CurrentValue = 2;
+        context.Badges.Add(new Badge { Id = 1, CustomerId = 1, Label = "gold" });
+        context.Coupons.Add(new Coupon { Id = 1, CustomerId = 1, Code = "SAVE" });
+        context.Stamps.Add(new Stamp(1) { CustomerId = 1, Label = "first" });
     }
 }
