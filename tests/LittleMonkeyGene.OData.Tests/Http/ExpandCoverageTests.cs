@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using LittleMonkeyGene.Samples.Shop;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
 
@@ -48,6 +50,28 @@ public sealed class ExpandCoverageTests
         all.Should().NotContain([3, 4, 50]);
         IdsAt(twoLevelsDown, "Category").Should().NotContain(3);
         IdsAt(stock, "Product", "Category").Should().NotContain(3);
+    }
+
+    [Fact]
+    public async Task Hidden_category_is_null_through_product_category()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        int archived;
+        await using (var scope = shop.Services.CreateAsyncScope())
+        {
+            // Tenant 1's own product in the hidden archive: visible itself, its category not.
+            var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            var product = new Product { Name = "Archived Anvil", Price = 40.0, TenantId = 1, CategoryId = 3 };
+            context.Products.Add(product);
+            await context.SaveChangesAsync(Ct);
+            archived = product.Id;
+        }
+
+        using var json = await GetAsync(shop, "/odata/Products?$expand=Category");
+
+        var rows = json.RootElement.GetProperty("value").EnumerateArray().ToList();
+        rows.Single(p => p.GetProperty("Id").GetInt32() == archived).GetProperty("Category").ValueKind.Should().Be(JsonValueKind.Null);
+        IdsAt(json, "Category").Should().NotBeEmpty().And.NotContain(3);
     }
 
     [Fact]

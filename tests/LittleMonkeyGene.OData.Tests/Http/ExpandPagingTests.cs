@@ -36,13 +36,29 @@ public sealed class ExpandPagingTests
         using var first = await GetAsync(
             host,
             "/odata/Customers(1)?$expand=Orders($filter=startswith(Number,'A');$orderby=Number desc;$select=Number;$expand=Lines;$count=true)");
-        first.RootElement.GetProperty("Orders").GetArrayLength().Should().Be(20);
+        first.RootElement.GetProperty("Orders").EnumerateArray().Select(o => o.GetProperty("Number").GetString())
+            .Should().Equal(Enumerable.Range(6, 20).Reverse().Select(n => $"A-{n:D2}"));
         using var next = await GetAsync(host, NextLink(first.RootElement, "Orders"));
 
         var orders = next.RootElement.GetProperty("value").EnumerateArray().ToList();
         orders.Select(o => o.GetProperty("Number").GetString()).Should().Equal("A-05", "A-04", "A-03", "A-02", "A-01");
         orders.Should().AllSatisfy(o => o.TryGetProperty("Lines", out _).Should().BeTrue());
         next.RootElement.GetProperty("@odata.count").GetInt32().Should().Be(25);
+        next.RootElement.TryGetProperty("@odata.nextLink", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Nested_link_with_skip_and_top_leads_to_the_rest_of_the_top()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        using var first = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($orderby=Number;$skip=3;$top=21)");
+        var link = NextLink(first.RootElement, "Orders");
+        using var next = await GetAsync(host, link);
+
+        Numbers(first.RootElement.GetProperty("Orders")).Should().Equal(Enumerable.Range(4, 20).Select(n => $"A-{n:D2}"));
+        PathAndQuery(link).Should().EndWith("$skip=23&$top=1");
+        Numbers(next.RootElement.GetProperty("value")).Should().Equal("A-24");
         next.RootElement.TryGetProperty("@odata.nextLink", out _).Should().BeFalse();
     }
 
