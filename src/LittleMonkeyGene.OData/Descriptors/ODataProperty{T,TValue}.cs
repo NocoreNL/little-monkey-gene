@@ -73,17 +73,12 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, bool descending, bool then)
     {
         ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(path);
-        if (path.Parameters.Count != 1 || path.Parameters[0].Type != typeof(TRoot) || path.ReturnType != typeof(T))
-        {
-            throw new ArgumentException(
-                $"The path to '{Name}' must lead from {typeof(TRoot).Name} to {typeof(T).Name}.",
-                nameof(path));
-        }
-
-        var key = Expression.Lambda<Func<TRoot, TValue>>(Access(path.Body), path.Parameters);
-        return query.Sort(key, descending, then);
+        return query.Sort(Key<TRoot>(path), descending, then);
     }
+
+    /// <inheritdoc/>
+    internal override NavigationOrdering OrderingKey<TRoot>(LambdaExpression path, bool descending)
+        => new(Key<TRoot>(path), descending);
 
     /// <inheritdoc/>
     internal override object? Get(T item)
@@ -109,4 +104,17 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
             ? result
             : throw ODataRequestException.BadRequest(
                 $"The value '{Excerpt.Of(value)}' is not valid for property '{Name}' of type {TypeNames.Of(typeof(TValue))}.");
+
+    private Expression<Func<TRoot, TValue>> Key<TRoot>(LambdaExpression path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (path.Parameters.Count != 1 || path.Parameters[0].Type != typeof(TRoot) || path.ReturnType != typeof(T))
+        {
+            throw new ArgumentException(
+                $"The path to '{Name}' must lead from {typeof(TRoot).Name} to {typeof(T).Name}.",
+                nameof(path));
+        }
+
+        return Expression.Lambda<Func<TRoot, TValue>>(Access(path.Body), path.Parameters);
+    }
 }

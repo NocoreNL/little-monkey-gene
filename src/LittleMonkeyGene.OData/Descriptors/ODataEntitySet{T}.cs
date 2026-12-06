@@ -96,6 +96,14 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
+    internal override NavigationOrdering OrderingKey<TRoot>(LambdaExpression path, string property, bool descending)
+    {
+        var descriptor = FindProperty(property)
+            ?? throw ODataRequestException.BadRequest($"$orderby: '{property}' is not a property of {typeof(T).Name}.");
+        return descriptor.OrderingKey<TRoot>(path, descending);
+    }
+
+    /// <inheritdoc/>
     internal override object? NavigationValue(object item, string navigation)
     {
         ArgumentNullException.ThrowIfNull(item);

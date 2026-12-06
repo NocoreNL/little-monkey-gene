@@ -105,6 +105,17 @@ internal abstract class ODataProperty<T> : IPropertyDescriptor
         where TRoot : class;
 
     /// <summary>
+    /// Makes the ordering key for this property, read from the entity a path leads to, for an ordering that Core guards.
+    /// </summary>
+    /// <typeparam name="TRoot">The entity type that is ordered.</typeparam>
+    /// <param name="path">A lambda from <typeparamref name="TRoot"/> to <typeparamref name="T"/>, or the identity.</param>
+    /// <param name="descending">Whether to order descending.</param>
+    /// <returns>The key.</returns>
+    /// <exception cref="ArgumentException"><paramref name="path"/> does not lead from <typeparamref name="TRoot"/> to <typeparamref name="T"/>.</exception>
+    internal abstract NavigationOrdering OrderingKey<TRoot>(LambdaExpression path, bool descending)
+        where TRoot : class;
+
+    /// <summary>
     /// Reads the property's value from an item.
     /// </summary>
     /// <param name="item">The item.</param>

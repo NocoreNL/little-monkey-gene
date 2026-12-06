@@ -66,6 +66,18 @@ internal abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescripto
         where TRoot : class;
 
     /// <summary>
+    /// Makes the ordering key for a property of this set's entity type, for a query of <typeparamref name="TRoot"/>.
+    /// </summary>
+    /// <typeparam name="TRoot">The entity type that is ordered.</typeparam>
+    /// <param name="path">Leads from <typeparamref name="TRoot"/> to this set's entity type: the identity, or a single-valued navigation.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <param name="descending">Whether the ordering is descending.</param>
+    /// <returns>The key.</returns>
+    /// <exception cref="ODataRequestException">The property has no descriptor.</exception>
+    internal abstract NavigationOrdering OrderingKey<TRoot>(LambdaExpression path, string property, bool descending)
+        where TRoot : class;
+
+    /// <summary>
     /// Reads a navigation of an entity of this set: the related entity or <see langword="null"/> for a reference, the
     /// sequence of related entities for a collection.
     /// </summary>

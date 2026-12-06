@@ -207,7 +207,7 @@ internal static class ResourceWriter
             var value = level.Set.NavigationValue(item, branch.Name);
             if (branch.IsCollection)
             {
-                await writer.WriteStartAsync(new ODataResourceSet()).ConfigureAwait(false);
+                await writer.WriteStartAsync(new ODataResourceSet { Count = CountTable.Find(item, branch.Name) }).ConfigureAwait(false);
                 foreach (var child in (System.Collections.IEnumerable?)value ?? Array.Empty<object>())
                 {
                     await WriteExpandedAsync(writer, branch.Child, child).ConfigureAwait(false);

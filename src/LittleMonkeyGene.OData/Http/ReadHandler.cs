@@ -170,7 +170,7 @@ internal static class ReadHandler
         where TContext : DbContext
         where T : class
     {
-        if (request.Parser.ParseSelectAndExpand() is not { } clause || !clause.SelectedItems.Any(item => item is not (PathSelectItem or WildcardSelectItem)))
+        if (request.Parser.ParseSelectAndExpand() is not { } clause || !clause.SelectedItems.Any(item => item is ExpandedNavigationSelectItem or ExpandedReferenceSelectItem or ExpandedCountSelectItem))
         {
             return null;
         }

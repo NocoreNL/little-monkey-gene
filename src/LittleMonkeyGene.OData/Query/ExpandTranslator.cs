@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -105,6 +106,15 @@ internal static class ExpandTranslator
         }
     }
 
+    private static bool HasCollectionOptions(ExpandedNavigationSelectItem item)
+        => item.FilterOption is not null
+            || item.OrderByOption is not null
+            || item.TopOption is not null
+            || item.SkipOption is not null
+            || item.CountOption is not null;
+
+    private static int? Clamp(long? value) => value is { } number ? (int)Math.Min(number, int.MaxValue) : null;
+
     private static string PathText(ODataPath path) => string.Join('/', path.Select(segment => segment.Identifier));
 
     /// <summary>
@@ -185,19 +195,30 @@ internal static class ExpandTranslator
         {
             var set = context.Schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
                 ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
-            if (item.FilterOption is { } filter)
+            if (!isCollection && HasCollectionOptions(item))
             {
-                CheckFilter(filter, set);
+                throw ODataRequestException.BadRequest(
+                    $"$expand: '{name}' is a single entity; nested $filter, $orderby, $top, $skip and $count apply to collections.");
             }
 
+            var predicate = item.FilterOption is { } filter ? CheckFilter(filter, set) : null;
             var (selection, level) = Level(context, set, edmSet, item.SelectAndExpand);
-            return new ExpandBranch(name, isCollection, level, new NavigationSelection(name, selection), item, int.MaxValue);
+            var navigation = new NavigationSelection(name, selection)
+            {
+                Filter = predicate,
+                Ordering = item.OrderByOption is { } order ? OrderByTranslator.Keys(context.Schema, set, order) : [],
+                Skip = Clamp(item.SkipOption),
+                Take = Clamp(item.TopOption),
+                Count = item.CountOption == true,
+            };
+            return new ExpandBranch(name, isCollection, level, navigation, item, int.MaxValue);
         }
 
         /// <summary>
-        /// Checks a nested filter against the limits and the grammar of every filter, and spends its navigations from the request's budget.
+        /// Checks a nested filter against the limits and the grammar of every filter, spends its navigations from the
+        /// request's budget, and gives the predicate for Core to combine with the hook filters of the child type.
         /// </summary>
-        private void CheckFilter<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(FilterClause filter, ODataEntitySet<TChild> set)
+        private Expression<Func<TChild, bool>> CheckFilter<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(FilterClause filter, ODataEntitySet<TChild> set)
             where TChild : class
         {
             if (FilterDepth.Of(filter.Expression) > context.Options.MaxFilterDepth)
@@ -205,8 +226,7 @@ internal static class ExpandTranslator
                 throw ODataRequestException.BadRequest($"The $filter is nested deeper than {context.Options.MaxFilterDepth} levels.");
             }
 
-            // The predicate itself is built where the filter is applied; here it is built to refuse what cannot be.
-            _ = FilterTranslator.Translate(filter, set, context.Schema, context.Options.MaxFilterNodeCount, context.Budget, nested: true);
+            return FilterTranslator.Translate(filter, set, context.Schema, context.Options.MaxFilterNodeCount, context.Budget, nested: true);
         }
     }
 

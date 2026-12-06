@@ -14,8 +14,8 @@ internal static class FilterDepth
     /// in the text, and a filter without any nesting, such as <c>Quantity gt 1</c>, has none.
     /// </summary>
     /// <remarks>
-    /// A chain of one operator written without parentheses, <c>a and b and c</c>, binds to the left and is as deep as
-    /// <c>a and b</c>, as it is in the text.
+    /// A chain of operators of one precedence written without parentheses, <c>a and b and c</c> or
+    /// <c>a add b sub c</c>, binds to the left and is as deep as <c>a and b</c>, as it is in the text.
     /// </remarks>
     /// <param name="filter">The bound filter expression.</param>
     /// <returns>The number of levels.</returns>
@@ -35,13 +35,27 @@ internal static class FilterDepth
         return node;
     }
 
+    /// <summary>
+    /// Groups the operators the way the top-level parser chains them: operators of one precedence bind to the left in a loop.
+    /// </summary>
+    private static int Precedence(BinaryOperatorKind kind) => kind switch
+    {
+        BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo => 1,
+        BinaryOperatorKind.Add or BinaryOperatorKind.Subtract => 2,
+        BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual => 3,
+        BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual => 4,
+        BinaryOperatorKind.And => 5,
+        BinaryOperatorKind.Or => 6,
+        _ => 100 + (int)kind,
+    };
+
     private static int Levels(QueryNode node, bool continuesChain)
     {
         switch (node)
         {
             case BinaryOperatorNode binary:
                 var left = Unwrap(binary.Left);
-                var chained = left is BinaryOperatorNode other && other.OperatorKind == binary.OperatorKind;
+                var chained = left is BinaryOperatorNode other && Precedence(other.OperatorKind) == Precedence(binary.OperatorKind);
                 return (continuesChain ? 0 : 1) + Math.Max(Levels(left, chained), Levels(binary.Right, continuesChain: false));
             case UnaryOperatorNode unary:
                 return 1 + Levels(unary.Operand, continuesChain: false);

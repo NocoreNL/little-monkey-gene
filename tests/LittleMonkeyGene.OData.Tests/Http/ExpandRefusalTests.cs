@@ -202,6 +202,10 @@ public sealed class ExpandRefusalTests
     }
 
     [Fact]
+    public async Task Namespace_qualified_wildcard_without_expand_is_refused_as_without_expand()
+        => await RefusedAsync("Orders(1)?$select=LittleMonkeyGene.OData.Tests.Models.Sales.*", "$select: NamespaceQualifiedWildcardSelectItem is not supported");
+
+    [Fact]
     public async Task Filter_navigations_are_counted_across_the_request()
     {
         var url = "Customers?$filter=" + Uri.EscapeDataString("Orders/any(o: o/Id gt 0)")
