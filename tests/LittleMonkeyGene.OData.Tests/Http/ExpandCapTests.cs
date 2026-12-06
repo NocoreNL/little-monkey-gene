@@ -220,7 +220,8 @@ public sealed class ExpandCapTests
     public void The_depth_limit_is_enforced_before_the_translator_goes_deeper()
     {
         // The parser is given more room than the endpoint's cap of 3, as a request that got past it would have. The
-        // deepest level carries $levels, which the translator refuses when it reaches it: refused for its depth
+        // deepest level is Customer($top=1), a collection option on a single entity, which the translator refuses when
+        // it reaches it: refused for its depth
         // first, the translator never gets that far (nor, at this depth, can it run out of stack on the way).
         var text = string.Concat(Enumerable.Repeat("Orders($expand=Customer($expand=", 100)) + "Orders($expand=Customer($top=1))" + new string(')', 200);
 

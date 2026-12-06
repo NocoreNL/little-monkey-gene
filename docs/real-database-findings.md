@@ -182,9 +182,9 @@ The two provider jobs run in parallel with `build` and with each other. Both are
 
 | Provider | Duration | Passed | Skipped | Failed |
 | --- | --- | --- | --- | --- |
-| SQLite (in memory) | 28 s | 2017 | 65 | 0 |
-| SQL Server 2022 | 2 min 11 s | 2018 | 64 | 0 |
-| PostgreSQL 18.7 | 55 s | 2016 | 66 | 0 |
+| SQLite (in memory) | 24 s | 2019 | 65 | 0 |
+| SQL Server 2022 | 2 min 11 s | 2020 | 64 | 0 |
+| PostgreSQL 18.7 | 45 s | 2018 | 66 | 0 |
 
 All three together take about 3.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container. These local timings are not comparable with CI's: CI runs SQL Server 2025 natively on x64 runners, while the local runs use SQL Server 2022 under Rosetta on Apple Silicon.
 
