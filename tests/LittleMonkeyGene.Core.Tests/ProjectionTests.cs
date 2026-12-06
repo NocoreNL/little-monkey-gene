@@ -296,8 +296,7 @@ public sealed partial class ProjectionTests : IDisposable
         }
 
         var services = new ServiceCollection();
-        services.AddDbContext<SalesContext>(o => o
-            .UseSqlite(Db.ConnectionString)
+        services.AddDbContext<SalesContext>(o => Db.Database.Use(o)
             .LogTo(_sql.Enqueue, [RelationalEventId.CommandExecuted]));
         services.AddScoped<CurrentTenant>();
         services.AddScoped<TenantFilter>();

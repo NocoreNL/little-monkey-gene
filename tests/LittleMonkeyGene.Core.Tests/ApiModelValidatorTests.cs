@@ -51,6 +51,7 @@ public sealed class ApiModelValidatorTests : IDisposable
     [Fact]
     public void Scope_on_non_navigation_is_reported()
     {
+        // Model only: no query reaches the database, so the provider does not matter.
         using var context = new FeaturedContext(new DbContextOptionsBuilder<FeaturedContext>().UseSqlite("DataSource=:memory:").Options);
         var model = new ApiModelBuilder()
             .Entity<FeaturedCategory>("Categories", _ => { })
@@ -66,6 +67,7 @@ public sealed class ApiModelValidatorTests : IDisposable
     [Fact]
     public void Many_to_many_navigation_passes()
     {
+        // Model only: no query reaches the database, so the provider does not matter.
         using var context = new BlogContext(new DbContextOptionsBuilder<BlogContext>().UseSqlite("DataSource=:memory:").Options);
         var model = new ApiModelBuilder()
             .Entity<Post>("Posts", _ => { })
@@ -136,6 +138,7 @@ public sealed class ApiModelValidatorTests : IDisposable
     [Fact]
     public void Cascade_onto_a_derived_type_with_delete_hooks_is_reported()
     {
+        // Model only: no query reaches the database, so the provider does not matter.
         using var context = new ZooContext(new DbContextOptionsBuilder<ZooContext>().UseSqlite("DataSource=:memory:").Options);
         var model = new ApiModelBuilder()
             .Entity<Owner>("Owners", _ => { })
@@ -171,6 +174,7 @@ public sealed class ApiModelValidatorTests : IDisposable
     [Fact]
     public void Cascade_cycle_terminates()
     {
+        // Model only: no query reaches the database, so the provider does not matter.
         using var context = new CycleContext(new DbContextOptionsBuilder<CycleContext>().UseSqlite("DataSource=:memory:").Options);
         var model = new ApiModelBuilder()
             .Entity<Ping>("Pings", p => p.BeforeDelete<PingHooks>())
@@ -183,6 +187,7 @@ public sealed class ApiModelValidatorTests : IDisposable
 
     private static IReadOnlyList<string> CascadeErrors(ApiModel model, DeleteBehavior behavior)
     {
+        // Model only: no query reaches the database, so the provider does not matter.
         var options = new DbContextOptionsBuilder<CascadeContext>()
             .UseSqlite("DataSource=:memory:")
             .ReplaceService<IModelCacheKeyFactory, CascadeModelCacheKeyFactory>()

@@ -19,7 +19,7 @@ public sealed class InProcessKeylessTests : IDisposable
     {
         var services = new ServiceCollection();
 
-        // The connection is never opened: every call below fails before the query runs.
+        // Model only: no query reaches the database, so the provider does not matter.
         services.AddDbContext<ReadingContext>(o => o.UseSqlite("DataSource=:memory:"));
         services.AddSingleton(_recorder);
         services.AddScoped<RecordingReadingAuthorizer>();

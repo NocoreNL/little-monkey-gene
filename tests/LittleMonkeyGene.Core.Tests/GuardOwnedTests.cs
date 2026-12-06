@@ -17,7 +17,7 @@ public sealed class GuardOwnedTests : IDisposable
     public GuardOwnedTests()
     {
         var services = new ServiceCollection();
-        services.AddDbContext<SalesContext>(o => o.UseSqlite(Db.ConnectionString));
+        services.AddDbContext<SalesContext>(o => Db.Database.Use(o));
         services.AddScoped<CurrentTenant>();
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();

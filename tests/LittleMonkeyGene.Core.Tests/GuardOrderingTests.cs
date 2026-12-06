@@ -209,7 +209,7 @@ public class GuardOrderingTests
             _provider = services.BuildServiceProvider();
             _scope = _provider.CreateAsyncScope();
 
-            // Only the model is needed; the context never opens its connection.
+            // Model only: no query reaches the database, so the provider does not matter.
             _context = new SalesContext(new DbContextOptionsBuilder<SalesContext>().UseSqlite("DataSource=:memory:").Options);
             Session = new GuardSession(
                 SalesModel.Build(customer: customer),
