@@ -58,6 +58,9 @@ The wall-clock figures predate the OData expand work (multi-hop `ApiQuery`, nest
 | `ProjectionTests.On_sqlite_the_projection_fails_exactly_where_a_lateral_join_is_needed` (10 cases) | SQL Server, PostgreSQL | SQLite fails with the APPLY error exactly for the shapes `ProjectionBuilder.NeedsLateralJoin` reports. |
 | `ProjectionTests.On_servers_every_probed_shape_is_limited_through_the_projection` (8 cases) | SQLite | The server sibling: every probed shape that cuts a collection is limited in SQL through the projection. |
 | `ConcurrencyTests.Database_token_is_read_and_changes_on_update`, `Database_token_is_read_inside_a_projection`, `Stale_database_token_is_PreconditionFailed`, `Shadow_token_is_refused_by_ConcurrencyTokenOf` | SQLite | They need a database-generated concurrency token (`rowversion`, `xmin`), which SQLite lacks. |
+| `ExpandProviderTests.On_sqlite_collections_with_a_navigation_below_are_windowed_in_memory`, `Forced_on_sqlite_a_navigation_below_an_expanded_collection_fails` | SQL Server, PostgreSQL | They pin SQLite's behaviour (no `APPLY`: the in-memory window, and the `500` when the database path is forced), skipped on the servers so that a provider change shows up. |
+| `ExpandProviderTests.On_servers_expanded_collections_are_limited_in_the_database_by_default`, `On_servers_the_in_memory_window_matches_the_sql_window` | SQLite | They need `APPLY` or `LATERAL` to see the servers' limit in SQL. |
+| `ExpandOptionsTests.Nested_filter_accepts_a_non_utc_offset` | SQLite, PostgreSQL | A non-UTC `DateTimeOffset` literal in a nested `$filter` reaches the provider unchanged: PostgreSQL refuses it and SQLite compares text; [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16), `SkipReasons.NonUtcOffsetLiteralBug`. It runs on SQL Server. |
 | `TestDatabaseTests.Drop_succeeds_with_an_open_connection` | SQLite | It drops a server database, which SQLite does not have. |
 
 No test is skipped for a library bug, so no issue was needed.
@@ -95,23 +98,24 @@ Candidates checked explicitly on the servers, with no change needed:
 
 | Provider | Wall-clock (already built) | Tests | Passed | Skipped | Failed |
 | --- | --- | --- | --- | --- | --- |
-| SQLite (in memory) | about 3 s | 461 | 437 | 24 | 0 |
-| SQL Server 2022 | about 36 s | 461 | 439 | 22 | 0 |
-| PostgreSQL 18.7 | about 9 s | 461 | 439 | 22 | 0 |
+| SQLite (in memory) | about 3 s | 590 | 562 | 28 | 0 |
+| SQL Server 2022 | about 38 s | 590 | 565 | 25 | 0 |
+| PostgreSQL 18.7 | about 10 s | 590 | 564 | 26 | 0 |
 
-The first whole-suite run on each server was already green (460 tests before `ProviderHostTests.Bug_skip_reasons_link_an_issue` was added; SQL Server 35 s, PostgreSQL 9 s).
+The figures are those of the run after the `$expand` work (the 461 tests of the first whole-suite run grew with the ETag, navigation-path and `$expand` tests). The first whole-suite run on each server was already green (460 tests before `ProviderHostTests.Bug_skip_reasons_link_an_issue` was added; SQL Server 35 s, PostgreSQL 9 s).
 
 ### Skips
 
 | Test | Skipped on | Reason |
 | --- | --- | --- |
-| The published and in-process smoke scenarios (`SmokeScenarios`, 22 cases) | every provider | They run only against a published sample (reachable, AOT or with data), as before this work. |
+| The published and in-process smoke scenarios (`SmokeScenarios`, 23 cases, among them the new `Expand_with_nested_options`) | every provider | They run only against a published sample (reachable, AOT or with data), as before this work. |
 | `ETagReadTests.Database_generated_token_gives_an_etag_that_changes_on_update`, `Stale_database_generated_token_is_412` | SQLite | They need a database-generated concurrency token (`rowversion`, `xmin`), which SQLite lacks. |
 
 ### Per-provider expectations
 
 - The one SQL text check (`FilterTranslatorTests`) builds the table name with `SqlPatterns.Identifier`.
 - On the servers the ledger's `Branch` has a database-generated shadow token (`rowversion` on SQL Server, `xmin` on PostgreSQL), so the ETag tests above run there.
+- Expanded collections with a navigation below them are windowed in memory on SQLite (`LimitNestedCollectionsInDatabase` defaults to off there) and limited in SQL on SQL Server and PostgreSQL (`APPLY` / `LATERAL`); the tests that assert one path say so in their names and are skipped elsewhere, and every test that asserts results gives the same body on all three.
 
 No library fix and no issue came from this suite.
 
@@ -160,7 +164,7 @@ The first run on each provider was already green. The seed uses generated keys o
 
 ### CI
 
-Last green run (run 47641331648 on draft pull request 17, 2026-12-06): the whole suite, 1800 tests, on each provider.
+Last green CI run that is recorded here (run 47641331648 on draft pull request 17, 2026-12-06, before the `$expand` work): the whole suite, 1800 tests, on each provider. The CI minimum has followed the growing total since (see the closing paragraph).
 
 | Job | Provider | Duration | Passed | Skipped | Failed |
 | --- | --- | --- | --- | --- | --- |
@@ -172,17 +176,17 @@ The two provider jobs run in parallel with `build` and with each other. Both are
 
 ### Local
 
-`build/test-providers.sh all` on the machine described at the top (SQL Server 2022-CU27 under Rosetta, PostgreSQL 18.7, projects already built), the test run's own duration per provider:
+`build/test-providers.sh all` on the machine described at the top (SQL Server 2022-CU27 under Rosetta, PostgreSQL 18.7, projects already built), run on 2026-12-06 after the `$expand` work (2006 tests on every provider), the test run's own duration per provider:
 
 | Provider | Duration | Passed | Skipped | Failed |
 | --- | --- | --- | --- | --- |
-| SQLite (in memory) | 43 s | 1753 | 47 | 0 |
-| SQL Server 2022 | 2 min 25 s | 1754 | 46 | 0 |
-| PostgreSQL 18.7 | 1 min 24 s | 1753 | 47 | 0 |
+| SQLite (in memory) | 28 s | 1943 | 63 | 0 |
+| SQL Server 2022 | 2 min 5 s | 1944 | 62 | 0 |
+| PostgreSQL 18.7 | 42 s | 1942 | 64 | 0 |
 
-All three together take about 4.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container. These local timings are not comparable with CI's: CI runs SQL Server 2025 natively on x64 runners, while the local runs use SQL Server 2022 under Rosetta on Apple Silicon.
+All three together take about 3.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container. These local timings are not comparable with CI's: CI runs SQL Server 2025 natively on x64 runners, while the local runs use SQL Server 2022 under Rosetta on Apple Silicon.
 
-The review fixes after these runs added 10 tests (6 on guarded ordering's null rank, 3 on the shared container start, 1 on the server-level connection string), the follow-ups after the merge added 5 more (1 on descending guarded ordering through a missing reference, 3 on `SqlPatterns` quoting reserved words and escaping, 1 on `ConcurrencyTokenOf` refusing a database-generated shadow token), and the OData expand work (multi-hop `ApiQuery`, nested options and counts, and the probes of which nested limits SQLite translates and the servers limit in SQL) added 61 more. The OData navigation paths (reads through keys, collections and references of any length, and `ODataOptions.MaxPathNavigations`) then added 26 more, with no new skip on any provider, so the suite now has 1902 tests on every provider. Local `build/test-providers.sh` runs passed everything: SQLite 1843 passed and 59 skipped (28 s), SQL Server 2022 1843 and 59 (1 min 57 s), PostgreSQL 18.7 1842 and 60 (56 s). The CI minimum is 1892.
+The review fixes after these runs added 10 tests (6 on guarded ordering's null rank, 3 on the shared container start, 1 on the server-level connection string), the follow-ups after the merge added 5 more (1 on descending guarded ordering through a missing reference, 3 on `SqlPatterns` quoting reserved words and escaping, 1 on `ConcurrencyTokenOf` refusing a database-generated shadow token), and the OData expand work (multi-hop `ApiQuery`, nested options and counts, and the probes of which nested limits SQLite translates and the servers limit in SQL) added 61 more. The OData navigation paths (reads through keys, collections and references of any length, and `ODataOptions.MaxPathNavigations`) then added 26 more, with no new skip on any provider, so the suite had 1902 tests on every provider. The `$expand` work (nested options, refusals, the SQLite in-memory fallback, paging with nested next links, the caps, and the filter-coverage, parity and smoke tests) added 104 more, so the suite now has 2006 tests on every provider. The local runs above passed everything: SQLite 1943 passed and 63 skipped, SQL Server 2022 1944 and 62, PostgreSQL 18.7 1942 and 64. The CI minimum is 1996, the total minus 10.
 
 ## Skips per provider
 
@@ -190,16 +194,16 @@ Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is listed in th
 
 | Provider | Skips | Where |
 | --- | --- | --- |
-| SQLite | 59 | Core 17 (the server-only tests: 4 concurrency, `Drop_succeeds_with_an_open_connection`, the server sibling of the projection test, the 3 server nested-limit probes, the 8 cases of the server projection theory); OData 24 (22 smoke cases, 2 database-generated ETag tests); GraphQL 18 (12 smoke cases, the token round trip, 4 ordering cases on `TimeSpan` and `DateTimeOffset`, the non-UTC offset filter) |
-| SQL Server | 59 | Core 14 (the SQLite projection pin, the 3 SQLite nested-limit probes, the 10 cases of the SQLite projection theory); OData 22 (smoke); GraphQL 23 (12 smoke, 2 SQLite ordering refusals, 9 nested-list SQLite behaviour cases) |
-| PostgreSQL | 60 | Core 14; OData 22; GraphQL 24 (the 23 of SQL Server and the non-UTC offset filter) |
+| SQLite | 63 | Core 17 (the server-only tests: 4 concurrency, `Drop_succeeds_with_an_open_connection`, the server sibling of the projection test, the 3 server nested-limit probes, the 8 cases of the server projection theory); OData 28 (23 smoke cases, 2 database-generated ETag tests, the 2 server `$expand` tests, the non-UTC nested filter); GraphQL 18 (12 smoke cases, the token round trip, 4 ordering cases on `TimeSpan` and `DateTimeOffset`, the non-UTC offset filter) |
+| SQL Server | 62 | Core 14 (the SQLite projection pin, the 3 SQLite nested-limit probes, the 10 cases of the SQLite projection theory); OData 25 (23 smoke, the 2 SQLite `$expand` tests); GraphQL 23 (12 smoke, 2 SQLite ordering refusals, 9 nested-list SQLite behaviour cases) |
+| PostgreSQL | 64 | Core 14; OData 26 (the 25 of SQL Server and the non-UTC nested filter); GraphQL 24 (the 23 of SQL Server and the non-UTC offset filter) |
 
 Reasons:
 
-- Smoke scenarios (34 cases, every provider): they need a published sample.
+- Smoke scenarios (35 cases, every provider): they need a published sample.
 - Database-generated tokens (`rowversion`, `xmin`), `TimeSpan` and `DateTimeOffset` ordering, dropping a server database: SQLite lacks them.
 - Tests that pin SQLite's behaviour (no APPLY, refusal to order by `TimeSpan` or `DateTimeOffset`), skipped on the servers so that a provider change shows up.
-- One skip stands for a library bug: `ScalarTests.Where_on_when_accepts_a_non_utc_offset` (GraphQL; it runs on SQL Server only, skip reason `SkipReasons.NonUtcOffsetLiteralBug`), [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16). The repository has no `real-database` label, so the recorded issue is the list. `ProviderHostTests.Bug_skip_reasons_link_an_issue` fails a bug skip reason that does not link a numbered issue.
+- Two skips stand for a library bug: `ScalarTests.Where_on_when_accepts_a_non_utc_offset` (GraphQL) and `ExpandOptionsTests.Nested_filter_accepts_a_non_utc_offset` (OData, nested `$filter`); both run on SQL Server only, skip reason `SkipReasons.NonUtcOffsetLiteralBug`, [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16). The repository has no `real-database` label, so the recorded issue is the list. `ProviderHostTests.Bug_skip_reasons_link_an_issue` fails a bug skip reason that does not link a numbered issue.
 
 ## Library fixes
 
