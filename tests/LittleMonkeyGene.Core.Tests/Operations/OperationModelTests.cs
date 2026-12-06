@@ -1,0 +1,190 @@
+using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.Core.Tests.Operations;
+
+public sealed class OperationModelTests
+{
+    [Fact]
+    public void Registered_operations_are_found_by_name_and_binding()
+    {
+        var model = Builder()
+            .Function<Cheap, NoArgs, int>("Cheap")
+            .BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue")
+            .CollectionFunction<Count, Product, NoArgs, int>("Count")
+            .Build();
+
+        var discontinue = model.FindOperation("Discontinue", typeof(Product));
+        discontinue.Should().NotBeNull();
+        discontinue!.Kind.Should().Be(OperationKind.Action);
+        discontinue.Binding.Should().Be(BindingKind.Entity);
+        discontinue.BoundType.Should().Be(typeof(Product));
+        discontinue.OperationType.Should().Be(typeof(Discontinue));
+        model.FindOperation("Discontinue", null).Should().BeNull();
+        model.FindOperation("Cheap", null)!.Binding.Should().Be(BindingKind.Unbound);
+        model.FindOperation("Count", typeof(Product))!.Binding.Should().Be(BindingKind.Collection);
+        model.Operations.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void Result_shapes_are_classified()
+    {
+        var model = Builder()
+            .Function<Op<IQueryable<Product>>, NoArgs, IQueryable<Product>>("Query")
+            .Function<Op<Product>, NoArgs, Product>("Entity")
+            .Function<Op<IReadOnlyList<Product>>, NoArgs, IReadOnlyList<Product>>("List")
+            .Function<Op<Product[]>, NoArgs, Product[]>("Array")
+            .Function<Op<int>, NoArgs, int>("Int")
+            .Function<Op<string>, NoArgs, string>("String")
+            .Function<Op<Summary>, NoArgs, Summary>("Record")
+            .Action<ActionOp, NoArgs, NoResult>("Nothing")
+            .Build();
+
+        Shape(model, "Query").Should().Be(ResultShape.Query);
+        model.FindOperation("Query", null)!.ResultEntityType.Should().Be(typeof(Product));
+        Shape(model, "Entity").Should().Be(ResultShape.Entity);
+        Shape(model, "List").Should().Be(ResultShape.EntityList);
+        Shape(model, "Array").Should().Be(ResultShape.EntityList);
+        Shape(model, "Int").Should().Be(ResultShape.Value);
+        Shape(model, "String").Should().Be(ResultShape.Value);
+        Shape(model, "Record").Should().Be(ResultShape.Value);
+        model.FindOperation("Record", null)!.ResultEntityType.Should().BeNull();
+        Shape(model, "Nothing").Should().Be(ResultShape.None);
+    }
+
+    [Fact]
+    public void Two_operations_with_the_same_name_and_binding_are_refused()
+    {
+        var builder = Builder()
+            .BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue")
+            .BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue");
+
+        builder.Invoking(b => b.Build()).Should().Throw<InvalidOperationException>()
+            .Which.Message.Should().Contain("Discontinue").And.Contain("Product");
+    }
+
+    [Fact]
+    public void Same_name_on_two_bindings_is_allowed()
+    {
+        var model = Builder()
+            .BoundAction<Discontinue, Product, NoArgs, NoResult>("Cancel")
+            .BoundAction<CancelCategory, Category, NoArgs, NoResult>("Cancel")
+            .Build();
+
+        model.FindOperation("Cancel", typeof(Product)).Should().NotBeNull();
+        model.FindOperation("Cancel", typeof(Category))!.OperationType.Should().Be(typeof(CancelCategory));
+    }
+
+    [Fact]
+    public void Action_returning_a_query_is_refused()
+    {
+        var builder = Builder().Action<QueryAction, NoArgs, IQueryable<Product>>("Browse");
+
+        builder.Invoking(b => b.Build()).Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("Browse");
+    }
+
+    [Fact]
+    public void Function_returning_NoResult_is_refused()
+    {
+        var builder = Builder().Function<Op<NoResult>, NoArgs, NoResult>("Nothing");
+
+        builder.Invoking(b => b.Build()).Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("Nothing");
+    }
+
+    [Fact]
+    public void Bound_type_without_a_set_is_refused()
+    {
+        var builder = Builder().BoundAction<TenantAction, ITenantOwned, NoArgs, NoResult>("Touch");
+
+        builder.Invoking(b => b.Build()).Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("Touch");
+    }
+
+    [Fact]
+    public async Task Authorizer_rejection_wins_and_runs_with_the_invoke_operation()
+    {
+        using var db = ShopDb.CreateSeeded();
+        using var context = db.NewContext();
+        var model = Builder()
+            .Function<Cheap, NoArgs, int>("Cheap", o => o.Authorize<Allow>().Authorize<Deny>())
+            .Build();
+        var binding = model.FindOperation("Cheap", null)!;
+        var services = new ServiceCollection()
+            .AddScoped<Allow>().AddScoped<Deny>().BuildServiceProvider();
+        var scope = new OperationScope(services, context, new System.Security.Claims.ClaimsPrincipal())
+        {
+            Invocation = new Invocation(typeof(Cheap), "Cheap"),
+        };
+
+        var problem = await binding.AuthorizeAsync(scope, TestContext.Current.CancellationToken);
+
+        binding.HasAuthorizers.Should().BeTrue();
+        problem.Should().NotBeNull();
+        problem!.Message.Should().Be("operation Invoke Cheap ok");
+    }
+
+    private static ApiModelBuilder Builder() => new ApiModelBuilder()
+        .Entity<Product>("Products", _ => { })
+        .Entity<Category>("Categories", _ => { });
+
+    private static ResultShape Shape(ApiModel model, string name) => model.FindOperation(name, null)!.Shape;
+
+    private sealed record Summary(int Count);
+
+    private sealed class Cheap : IFunction<NoArgs, int>
+    {
+        public int Invoke(NoArgs args, FunctionContext context) => 1;
+    }
+
+    private sealed class Op<TResult> : IFunction<NoArgs, TResult>
+    {
+        public TResult Invoke(NoArgs args, FunctionContext context) => throw new NotSupportedException();
+    }
+
+    private sealed class ActionOp : IAction<NoArgs, NoResult>
+    {
+        public ValueTask<ApiResult<NoResult>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class QueryAction : IAction<NoArgs, IQueryable<Product>>
+    {
+        public ValueTask<ApiResult<IQueryable<Product>>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class TenantAction : IBoundAction<ITenantOwned, NoArgs, NoResult>
+    {
+        public ValueTask<ApiResult<NoResult>> InvokeAsync(ITenantOwned entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class Discontinue : IBoundAction<Product, NoArgs, NoResult>
+    {
+        public ValueTask<ApiResult<NoResult>> InvokeAsync(Product entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class CancelCategory : IBoundAction<Category, NoArgs, NoResult>
+    {
+        public ValueTask<ApiResult<NoResult>> InvokeAsync(Category entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class Count : ICollectionFunction<Product, NoArgs, int>
+    {
+        public int Invoke(IQueryable<Product> entities, NoArgs args, FunctionContext context) => entities.Count();
+    }
+
+    private sealed class Allow : IAuthorize<Cheap>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context) => ValueTask.FromResult(HookResult.Continue);
+    }
+
+    private sealed class Deny : IAuthorize<Cheap>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context)
+            => ValueTask.FromResult(HookResult.Reject(
+                ProblemKind.Forbidden,
+                $"operation {context.Operation} {context.Invocation!.Name} {(context.EntityType == typeof(Cheap) ? "ok" : "wrong")}"));
+    }
+}

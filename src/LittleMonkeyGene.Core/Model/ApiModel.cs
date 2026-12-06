@@ -12,11 +12,13 @@ public sealed class ApiModel
     private readonly Dictionary<Type, EntityBinding> _byType;
     private readonly Dictionary<(Type Parent, string Name), NavigationBinding> _navigations;
     private readonly Dictionary<Type, CallerContextRegistration[]> _callerContexts;
+    private readonly Dictionary<(string Name, Type? BoundType), OperationBinding> _operations;
 
     internal ApiModel(
         IEnumerable<EntityBinding> entities,
         IEnumerable<NavigationBinding> navigations,
-        IEnumerable<CallerContextRegistration> callerContexts)
+        IEnumerable<CallerContextRegistration> callerContexts,
+        IEnumerable<OperationBinding>? operations = null)
     {
         _bySet = entities.ToDictionary(e => e.SetName, StringComparer.Ordinal);
         _byType = _bySet.Values.ToDictionary(e => e.EntityType);
@@ -26,6 +28,8 @@ public sealed class ApiModel
         }
 
         _navigations = navigations.ToDictionary(n => (n.ParentType, n.Name));
+        Operations = [.. operations ?? []];
+        _operations = Operations.ToDictionary(o => (o.Name, o.BoundType));
 
         // Per value type, the classes run in order of full type name, so the order does not depend on registration.
         CallerContexts = [.. callerContexts];
@@ -50,6 +54,11 @@ public sealed class ApiModel
     /// </summary>
     internal IReadOnlyList<CallerContextRegistration> CallerContexts { get; }
 
+    /// <summary>
+    /// Gets every operation, in registration order.
+    /// </summary>
+    internal IReadOnlyList<OperationBinding> Operations { get; }
+
     internal EntityBinding? FindEntity(string setName) => _bySet.GetValueOrDefault(setName);
 
     internal EntityBinding? FindEntity(Type entityType) => _byType.GetValueOrDefault(entityType);
@@ -61,6 +70,15 @@ public sealed class ApiModel
     /// <returns>The registrations, ordered by full type name of the class; empty when there are none.</returns>
     internal IReadOnlyList<CallerContextRegistration> FindCallerContexts(Type valueType)
         => _callerContexts.GetValueOrDefault(valueType) ?? [];
+
+    /// <summary>
+    /// Finds an operation by its name and what it is bound to.
+    /// </summary>
+    /// <param name="name">The name of the operation.</param>
+    /// <param name="boundType">The entity type the operation is bound to, or <see langword="null"/> for an unbound one.</param>
+    /// <returns>The operation; <see langword="null"/> when there is none with that name and binding.</returns>
+    internal OperationBinding? FindOperation(string name, Type? boundType)
+        => _operations.GetValueOrDefault((name, boundType));
 
     internal NavigationBinding? FindNavigation(Type parentType, string name)
         => _navigations.GetValueOrDefault((parentType, name));
