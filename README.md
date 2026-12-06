@@ -57,7 +57,7 @@ build/test-providers.sh [sqlite|sqlserver|postgres|all] [-- <extra dotnet test a
 build/test-providers.sh postgres -- --filter-class "*ProjectionTests"
 ```
 
-The script defaults to `all` and exits `0` when every provider passed, `1` when a test failed and `2` on a usage or setup error. Each test project starts its own server, so from an IDE run one test project at a time with a real provider.
+The script defaults to `all` and exits `0` when every provider passed, `1` when a run failed (a failing test, or a missing container runtime) and `2` only for an unknown provider. Each test project starts its own server, so from an IDE run one test project at a time with a real provider.
 
 The real providers start containers through Testcontainers, so they need a running Docker-compatible runtime; no `docker` CLI is required. With Podman on macOS:
 

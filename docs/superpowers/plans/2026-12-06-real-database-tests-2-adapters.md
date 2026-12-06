@@ -8,7 +8,7 @@
 
 **Tech Stack:** .NET 11, EF Core 11 (Sqlite, SqlServer, Npgsql providers), Testcontainers 4.17 (through plan 1's helper), ASP.NET Core `WebApplicationFactory` / `WebApplication` test hosts, xUnit v3 on Microsoft.Testing.Platform, AwesomeAssertions.
 
-**Spec:** the vault note *Real Database Tests Design* (`~/Library/Mobile Documents/iCloud~md~obsidian/Documents/little-monkey-gene-vault/Real Database Tests Design.md`, approved 2026-12-06), sections "The shared helper", "The sample under test", "Making tests provider-neutral" and "Findings". Plan 1 (`docs/superpowers/plans/2026-12-06-real-database-tests-1-core.md`) built the helper and migrated Core.
+**Spec:** the vault note *Real Database Tests Design* (`~/Library/Mobile Documents/iCloud~md~obsidian/Documents/little-monkey-gene-vault/Real Database Tests Design.md`, approved 2026-12-06), sections "The shared helper", "The sample under test", "Making tests provider-neutral" and "Findings". Plan 1 (`docs/superpowers/plans/2026-12-06-real-database-tests-1-helper-and-core.md`) built the helper and migrated Core.
 
 ## Global Constraints
 
