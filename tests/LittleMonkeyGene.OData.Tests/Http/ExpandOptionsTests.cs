@@ -101,6 +101,13 @@ public sealed class ExpandOptionsTests
 
         json.RootElement.GetProperty("Addresses@odata.count").GetInt32().Should().Be(2);
         json.RootElement.GetProperty("Addresses").GetArrayLength().Should().Be(1);
+
+        // Berlin is hidden by the hook filter and Utrecht by the client's filter: only Amsterdam is counted.
+        var filter = Uri.EscapeDataString("City ne 'Utrecht'");
+        using var filtered = await GetAsync(host, $"/odata/Customers(1)?$expand=Addresses($count=true;$filter={filter};$top=1)");
+
+        filtered.RootElement.GetProperty("Addresses@odata.count").GetInt32().Should().Be(1);
+        filtered.RootElement.GetProperty("Addresses").EnumerateArray().Select(a => a.GetProperty("City").GetString()).Should().Equal("Amsterdam");
     }
 
     [Fact]

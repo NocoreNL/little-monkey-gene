@@ -56,6 +56,27 @@ public sealed class ExpandRefusalTests
     }
 
     [Fact]
+    public async Task Percent_encoded_star_is_refused()
+        => await RefusedAsync("Orders(1)?$expand=%2A", "$expand=*");
+
+    [Fact]
+    public async Task Percent_encoded_levels_is_refused()
+        => await RefusedAsync("Orders(1)?$expand=Lines(%24levels=2)", "$levels");
+
+    [Fact]
+    public async Task Levels_inside_a_nested_filter_literal_is_not_refused()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var filter = Uri.EscapeDataString("Order/Number eq '$levels=2'");
+        var response = await host.Client.GetAsync($"/odata/Orders(1)?$expand=Lines($filter={filter})", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        json.RootElement.GetProperty("Lines").GetArrayLength().Should().Be(0, "no order has that number");
+    }
+
+    [Fact]
     public async Task Ref_is_refused()
         => await RefusedAsync("Orders(1)?$expand=Lines/$ref", "$ref");
 
@@ -270,7 +291,11 @@ public sealed class ExpandRefusalTests
 
     [Fact]
     public async Task Expand_on_count_path_is_refused()
-        => await RefusedAsync("Orders/$count?$expand=Lines", "$expand");
+    {
+        var message = await RefusedAsync("Orders/$count?$expand=Lines", "$expand");
+
+        message.Should().Be("The query option '$expand' does not apply to $count.");
+    }
 
     [Fact]
     public async Task Refusals_run_no_sql()

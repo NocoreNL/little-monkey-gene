@@ -182,6 +182,9 @@ public sealed class SkeletonTests
         var response = await host.Client.SendAsync(request, Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = await ErrorOf(response);
+        error.Code.Should().Be("BadRequest");
+        error.Message.Should().Be("Writes through a navigation are not supported; address the entity through its own entity set.");
     }
 
     [Fact]
@@ -262,32 +265,34 @@ public sealed class SkeletonTests
     }
 
     [Theory]
-    [InlineData("MaxExpandDepth", 0)]
-    [InlineData("MaxExpandCount", 0)]
-    [InlineData("ExpandPageSize", 0)]
-    [InlineData("MaxExpandRows", 0)]
-    [InlineData("MaxEntitiesPerResponse", 99)]
+    [InlineData(nameof(ODataOptions.MaxExpandDepth), 0)]
+    [InlineData(nameof(ODataOptions.MaxExpandCount), 0)]
+    [InlineData(nameof(ODataOptions.ExpandPageSize), 0)]
+    [InlineData(nameof(ODataOptions.MaxExpandRows), 0)]
+    [InlineData(nameof(ODataOptions.MaxEntitiesPerResponse), 99)]
     public async Task Invalid_expand_options_are_refused_when_mapping(string option, int value)
     {
         var act = async () => await ODataTestHost.StartAsync(configure: o =>
         {
             switch (option)
             {
-                case "MaxExpandDepth":
+                case nameof(ODataOptions.MaxExpandDepth):
                     o.MaxExpandDepth = value;
                     break;
-                case "MaxExpandCount":
+                case nameof(ODataOptions.MaxExpandCount):
                     o.MaxExpandCount = value;
                     break;
-                case "ExpandPageSize":
+                case nameof(ODataOptions.ExpandPageSize):
                     o.ExpandPageSize = value;
                     break;
-                case "MaxExpandRows":
+                case nameof(ODataOptions.MaxExpandRows):
                     o.MaxExpandRows = value;
                     break;
-                default:
+                case nameof(ODataOptions.MaxEntitiesPerResponse):
                     o.MaxEntitiesPerResponse = value;
                     break;
+                default:
+                    throw new InvalidOperationException($"{option} is not an expand option of this test.");
             }
         });
 
