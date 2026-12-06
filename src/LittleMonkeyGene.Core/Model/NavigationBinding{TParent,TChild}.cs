@@ -58,6 +58,8 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
 
     internal override bool IsCollection => _collection is not null;
 
+    internal override Type ListType => typeof(List<TChild>);
+
     internal override IQueryable Navigate(IQueryable parents)
     {
         var source = (IQueryable<TParent>)parents;

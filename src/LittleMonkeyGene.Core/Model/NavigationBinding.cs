@@ -16,6 +16,11 @@ internal abstract class NavigationBinding
     internal abstract bool IsCollection { get; }
 
     /// <summary>
+    /// Gets the type of the list <see cref="ProjectCollection"/> builds, <c>List&lt;TChild&gt;</c>.
+    /// </summary>
+    internal abstract Type ListType { get; }
+
+    /// <summary>
     /// Follows the navigation from a query of parents: every child of a collection, or the related entity of a
     /// reference, kept once per parent. A missing reference yields nothing, never <see langword="null"/>.
     /// </summary>

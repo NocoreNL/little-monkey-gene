@@ -126,6 +126,35 @@ internal static class ProjectionBuilder
         return (navigation.Skip is not null || navigation.Take is not null) && navigation.Child.Navigations.Count > 0;
     }
 
+    /// <summary>
+    /// Tells why a projection cannot set a navigation on the entities it builds, the one test both the projection and
+    /// an adapter that checks a request before it runs use: the navigation must be read as a property of its parent,
+    /// that property must have a setter, and a collection's property must be able to hold the list the projection
+    /// builds.
+    /// </summary>
+    /// <param name="access">The navigation read on <paramref name="parent"/>: its template's body with the parameter replaced.</param>
+    /// <param name="parent">The expression of the parent entity.</param>
+    /// <param name="listType">For a collection, the type of the list the projection builds, <c>List&lt;TChild&gt;</c>; <see langword="null"/> for a reference.</param>
+    /// <returns>The reason, to follow "cannot be projected: ", or <see langword="null"/> when the navigation can be projected.</returns>
+    internal static string? NavigationProblem(Expression access, Expression parent, Type? listType)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(parent);
+        if (NavigationProperty(access, parent) is not { Member: PropertyInfo property })
+        {
+            return "it is not registered as a property read on its parent";
+        }
+
+        if (property.SetMethod is null)
+        {
+            return $"its property {property.Name} is not settable";
+        }
+
+        return listType is not null && !property.PropertyType.IsAssignableFrom(listType)
+            ? $"its property type {property.PropertyType.Name} cannot hold a {listType.Name}"
+            : null;
+    }
+
     // A navigation's options are analysed like a root query's: the filter and the ordering keys are registered at
     // the navigation's own place, so that what they reach is authorized and filtered there.
     private static void AnalyseOptions(NavigationSelection navigation, NavigationBinding binding, GuardSession session, IReadOnlyList<NavigationHop> path)
@@ -194,12 +223,18 @@ internal static class ProjectionBuilder
         {
             var binding = Navigation(model, selection.EntityType, navigation);
             IReadOnlyList<NavigationHop> path = [.. basePath, new NavigationHop(binding.ParentType, binding.Name)];
-            var access = NavigationAccess(binding, source);
+            var read = binding.Access(source);
+            if (NavigationProblem(read, source, binding.IsCollection ? binding.ListType : null) is { } problem)
+            {
+                throw new NotSupportedException($"The navigation {selection.EntityType.Name}.{navigation.Name} cannot be projected: {problem}.");
+            }
+
+            var access = NavigationProperty(read, source)!;
             var property = (PropertyInfo)access.Member;
-            if (property.SetMethod is null || !bound.Add(property.Name))
+            if (!bound.Add(property.Name))
             {
                 throw new NotSupportedException(
-                    $"The navigation {selection.EntityType.Name}.{navigation.Name} cannot be projected: its property {property.Name} is not settable or is selected twice.");
+                    $"The navigation {selection.EntityType.Name}.{navigation.Name} cannot be projected: its property {property.Name} is selected twice.");
             }
 
             var filter = session.FiltersAt(binding.ChildType, path);
@@ -216,11 +251,6 @@ internal static class ProjectionBuilder
                 }
 
                 value = binding.ProjectCollection(access, shape, session.KeyNames(binding.ChildType), projection);
-                if (!property.PropertyType.IsAssignableFrom(value.Type))
-                {
-                    throw new NotSupportedException(
-                        $"The navigation {selection.EntityType.Name}.{navigation.Name} cannot be projected: its property type {property.PropertyType.Name} cannot hold a {value.Type.Name}.");
-                }
             }
             else
             {
@@ -298,21 +328,17 @@ internal static class ProjectionBuilder
     private static PropertyInfo PropertyOf(LambdaExpression member) => (PropertyInfo)((MemberExpression)member.Body).Member;
 
     /// <summary>
-    /// Reads a navigation on a parent as the property access the registered template makes, without the widening
-    /// of a collection to <see cref="IEnumerable{T}"/>.
+    /// Reads a navigation on a parent as the property access its template makes, without the widening of a collection
+    /// to <see cref="IEnumerable{T}"/>; <see langword="null"/> when the template is not a property read on the parent.
     /// </summary>
-    private static MemberExpression NavigationAccess(NavigationBinding binding, Expression parent)
+    private static MemberExpression? NavigationProperty(Expression access, Expression parent)
     {
-        var access = binding.Access(parent);
         if (access is UnaryExpression { NodeType: ExpressionType.Convert } convert && !convert.Operand.Type.IsValueType)
         {
             access = convert.Operand;
         }
 
-        return access is MemberExpression { Member: PropertyInfo } member && member.Expression == parent
-            ? member
-            : throw new NotSupportedException(
-                $"The navigation {binding.ParentType.Name}.{binding.Name} cannot be projected: it is not registered as a property read on its parent.");
+        return access is MemberExpression { Member: PropertyInfo } member && member.Expression == parent ? member : null;
     }
 
     /// <summary>
