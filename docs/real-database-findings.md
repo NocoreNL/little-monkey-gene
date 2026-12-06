@@ -67,3 +67,87 @@ No test is skipped for a library bug, so no issue was needed.
 ### Library fixes
 
 - Guarded ordering ranks nulls itself, so nulls sort first ascending and last descending on every provider, as OData requires. PostgreSQL sorted them last ascending, which `InProcessApiTests.Ordering_is_guarded` and `GuardOwnedTests.Owned_member_behind_a_hidden_reference_ranks_last` showed. Commit 80e1dd9, with a CHANGELOG entry.
+
+## Adapters and end-to-end: how the runs were made
+
+The OData, GraphQL and end-to-end suites ran on each provider on 2026-12-06, on the same machine and containers as the Core runs above, one project per run and one server container at a time:
+
+```bash
+dotnet test --project tests/LittleMonkeyGene.<Project>.Tests
+LMG_TEST_PROVIDER=sqlserver dotnet test --project tests/LittleMonkeyGene.<Project>.Tests --max-parallel-test-modules 1
+LMG_TEST_PROVIDER=postgres dotnet test --project tests/LittleMonkeyGene.<Project>.Tests --max-parallel-test-modules 1
+```
+
+Times are wall-clock with the projects already built; on SQL Server about 15 s of each run is the container start, on PostgreSQL a few seconds. The Core suite was rerun with them and gave the figures in the Core section again (SQLite about 3 s, SQL Server about 41 s, PostgreSQL about 10 s).
+
+Candidates checked explicitly on the servers, with no change needed:
+
+- The sample's supplier codes `A/B` and `O'Brien` under SQL Server's case-insensitive default collation: the two codes differ in more than case, and no test reads a supplier by a key that differs from a stored one only in case, so every key read, insert conflict, update and delete of a supplier behaves as on SQLite.
+- `decimal` properties without a store type (the GraphQL `Sample.Decimal`, the GraphQL test shop's prices and totals, the Core ledger's amounts): EF Core warns on SQL Server that they become `decimal(18,2)`. Every value the tests write has at most two decimals, so nothing is truncated; the warning is left as it is.
+- `DateTime` precision in tokens: no OData or GraphQL model uses a `DateTime` concurrency token. The one in Core (the journal stamp) is covered in the Core section above.
+- Tests that seed explicit keys through the OData test host's services (`ReadTests.Reference_navigation_to_a_hidden_target_is_204`, `InsertTests.Failed_read_back_after_commit_is_201_without_body_and_logged` and `After_commit_hook_that_throws_is_logged_once_and_the_insert_still_answers_201`, `PatchTests.Failed_read_back_after_an_update_is_204_and_logged`) do not reset key sequences. None of them then inserts through the API into a table it seeded with explicit keys (the inserts go to `Products`, which those tests seed with none), so no key collides on the servers. `ReadTests.Orderby_through_navigation_does_not_sort_on_a_hidden_category` seeds explicit keys into the sample factory's database after its reset and inserts nothing afterwards.
+
+## OData
+
+| Provider | Wall-clock (already built) | Tests | Passed | Skipped | Failed |
+| --- | --- | --- | --- | --- | --- |
+| SQLite (in memory) | about 3 s | 461 | 437 | 24 | 0 |
+| SQL Server 2022 | about 36 s | 461 | 439 | 22 | 0 |
+| PostgreSQL 18.7 | about 9 s | 461 | 439 | 22 | 0 |
+
+The first whole-suite run on each server was already green (460 tests before `ProviderHostTests.Bug_skip_reasons_link_an_issue` was added; SQL Server 35 s, PostgreSQL 9 s).
+
+### Skips
+
+| Test | Skipped on | Reason |
+| --- | --- | --- |
+| The published and in-process smoke scenarios (`SmokeScenarios`, 22 cases) | every provider | They run only against a published sample (reachable, AOT or with data), as before this work. |
+| `ETagReadTests.Database_generated_token_gives_an_etag_that_changes_on_update`, `Stale_database_generated_token_is_412` | SQLite | They need a database-generated concurrency token (`rowversion`, `xmin`), which SQLite lacks. |
+
+### Per-provider expectations
+
+- The one SQL text check (`FilterTranslatorTests`) builds the table name with `SqlPatterns.Identifier`.
+- On the servers the ledger's `Branch` has a database-generated shadow token (`rowversion` on SQL Server, `xmin` on PostgreSQL), so the ETag tests above run there.
+
+No library fix and no issue came from this suite.
+
+## GraphQL
+
+| Provider | Wall-clock (already built) | Tests | Passed | Skipped | Failed |
+| --- | --- | --- | --- | --- | --- |
+| SQLite (in memory) | about 18 s | 631 | 613 | 18 | 0 |
+| SQL Server 2022 | about 37 s | 631 | 608 | 23 | 0 |
+| PostgreSQL 18.7 | about 18 s | 631 | 607 | 24 | 0 |
+
+The first whole-suite run failed two cases on each server (SQL Server 37 s, PostgreSQL 16 s): `PagingTests.Nullable_column_is_ordered_by_its_null_rank_first` (ascending and descending), a per-provider expectation described below.
+
+### Skips
+
+| Test | Skipped on | Reason |
+| --- | --- | --- |
+| The published and in-process smoke scenarios (`SmokeScenarios`, 12 cases) | every provider | They run only against a published sample (reachable, AOT or with data), as before this work. |
+| `ConcurrencyTokenFieldTests.Database_generated_token_round_trips` | SQLite | It needs a database-generated concurrency token, which SQLite lacks. |
+| `ScalarTests.Ordering_by_span_and_when_works_on_servers` (4 cases) | SQLite | SQLite stores `TimeSpan` and `DateTimeOffset` as text and EF Core cannot order by them. |
+| `ScalarTests.Ordering_sqlite_cannot_translate_is_INTERNAL` (2 cases) | SQL Server, PostgreSQL | Its sibling: it pins SQLite's refusal, so a provider change shows up. |
+| `NestingTests.Forced_on_SQLite_nested_lists_of_scalars_are_limited_in_sql`, `Forced_on_SQLite_a_navigation_below_a_nested_list_answers_INTERNAL`, `Automatic_on_SQLite_nested_lists_are_loaded_in_full_and_navigations_below_them_work` (3 tests in 3 host variants) | SQL Server, PostgreSQL | They assert how nested-list limits behave on SQLite, which lacks APPLY; `ProviderHostTests.Nested_lists_are_limited_in_sql_by_default_on_servers` covers the servers. |
+| `ScalarTests.Where_on_when_accepts_a_non_utc_offset` | SQLite, PostgreSQL | A filter literal with a non-UTC offset reaches the provider unchanged: Npgsql refuses it ("Cannot write DateTimeOffset with Offset=01:00:00, only offset 0 (UTC) is supported"), and SQLite compares the stored text, so the same instant at `+01:00` matches nothing. Whether the library should normalise such literals to UTC is a library question; an issue is proposed for it, and the skip reason will link it once filed. |
+
+### Per-provider expectations
+
+- `PagingTests.Nullable_column_is_ordered_by_its_null_rank_first` matched the `ORDER BY` with SQLite's quoting (`"p"."ReplacedById"`). SQL Server writes `[p].[ReplacedById]` and PostgreSQL `p."ReplacedById"` (Npgsql leaves the lower-case alias bare). The pattern is now built from `SqlPatterns.IdentifierPattern`; the shape it checks (the null rank first, then the column, then the key, in the requested direction) is the same on every provider. Commit 115cac3.
+- `PagingTests.Total_count_runs_only_when_selected` matches `COUNT(` without regard to case, because Npgsql writes `count(*)::int`; the number of commands is the same on every provider.
+- The seed's `DateTimeOffset` values are UTC, because Npgsql writes only UTC values to `timestamp with time zone`.
+- On the servers nested lists are limited in SQL with a `ROW_NUMBER() OVER(PARTITION BY ...)` window by default; on SQLite they are loaded in full (`ProviderHostTests`).
+- On the servers the ledger's `Branch` has a database-generated shadow token, so the token round-trip test runs there.
+
+No library fix came from this suite.
+
+## End-to-end
+
+| Provider | Wall-clock (already built) | Tests | Passed | Skipped | Failed |
+| --- | --- | --- | --- | --- | --- |
+| SQLite (in memory) | about 2 s | 12 | 12 | 0 | 0 |
+| SQL Server 2022 | about 10 s | 12 | 12 | 0 | 0 |
+| PostgreSQL 18.7 | about 5 s | 12 | 12 | 0 | 0 |
+
+The first run on each provider was already green. The seed uses generated keys only, so no key sequence needs a reset. No skips, no per-provider expectations, no library fixes.
