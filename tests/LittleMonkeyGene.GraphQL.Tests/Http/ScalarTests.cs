@@ -142,20 +142,25 @@ public sealed class ScalarTests
     }
 
     [Theory(Skip = SkipReasons.SqliteStoresTextValues, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
-    [InlineData("span")]
-    [InlineData("when")]
-    public async Task Ordering_by_span_and_when_works_on_servers(string field)
+    [InlineData("span", "ASC", new[] { 1, 2, 3, 4, 5 })]
+    [InlineData("span", "DESC", new[] { 5, 4, 3, 2, 1 })]
+    [InlineData("when", "ASC", new[] { 1, 2, 3, 4, 5 })]
+    [InlineData("when", "DESC", new[] { 5, 4, 3, 2, 1 })]
+    public async Task Ordering_by_span_and_when_works_on_servers(string field, string direction, int[] expected)
     {
-        // Each row's span and when grow with its id, so ascending order is the order of the ids.
+        // Each row's span and when grow with its id; descending shows the ordering is applied, not the key's order.
         await using var host = await StartAsync();
 
-        var response = await host.Client.QueryAsync($"{{ samples(order: {{ {field}: ASC }}) {{ nodes {{ id }} }} }}", cancellationToken: Ct);
+        var response = await host.Client.QueryAsync($"{{ samples(order: {{ {field}: {direction} }}) {{ nodes {{ id }} }} }}", cancellationToken: Ct);
 
         response.ErrorList.Should().BeEmpty();
-        Ids(response.Data).Should().Equal(1, 2, 3, 4, 5);
+        Ids(response.Data).Should().Equal(expected);
     }
 
-    [Fact(Skip = "Npgsql refuses non-UTC DateTimeOffset values; issue to be filed in task 5.", SkipWhen = nameof(TestProviders.IsPostgreSql), SkipType = typeof(TestProviders))]
+    [Fact(
+        Skip = "Non-UTC DateTimeOffset literals: Npgsql refuses them and SQLite compares them as text, so the same instant does not match; issue to be filed in task 5.",
+        SkipUnless = nameof(TestProviders.IsSqlServer),
+        SkipType = typeof(TestProviders))]
     public async Task Where_on_when_accepts_a_non_utc_offset()
     {
         // The same instant as row 3's when, written at +01:00.
@@ -165,16 +170,7 @@ public sealed class ScalarTests
             """{ samples(where: { when: { eq: "2026-12-04T10:03:00+01:00" } }) { nodes { id } } }""", cancellationToken: Ct);
 
         response.ErrorList.Should().BeEmpty();
-        if (TestProviders.IsSqlite)
-        {
-            // SQLite stores a DateTimeOffset as text and compares the text, so the same instant at another offset
-            // does not match.
-            Ids(response.Data).Should().BeEmpty();
-        }
-        else
-        {
-            Ids(response.Data).Should().Equal(3);
-        }
+        Ids(response.Data).Should().Equal(3);
     }
 
     [Fact]
