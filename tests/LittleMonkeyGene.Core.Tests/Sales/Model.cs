@@ -119,6 +119,15 @@ public class OrderLine : ITenantOwned
     public int Quantity { get; set; }
 
     public int TenantId { get; set; }
+
+    public string? Comment { get; set; }
+
+    public int? ShipToId { get; set; }
+
+    /// <summary>
+    /// An optional reference to a tenant-filtered type.
+    /// </summary>
+    public Address? ShipTo { get; set; }
 }
 
 /// <summary>

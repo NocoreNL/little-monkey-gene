@@ -36,7 +36,8 @@ public static class SalesModel
             .Collection<Customer, Order>("Orders", c => c.Orders)
             .Reference<Order, Customer>("Customer", o => o.Customer!)
             .Collection<Order, OrderLine>("Lines", o => o.Lines)
-            .Reference<OrderLine, Order>("Order", l => l.Order);
+            .Reference<OrderLine, Order>("Order", l => l.Order)
+            .Reference<OrderLine, Address>("ShipTo", l => l.ShipTo!);
         extra?.Invoke(builder);
         return builder.Build();
     }
