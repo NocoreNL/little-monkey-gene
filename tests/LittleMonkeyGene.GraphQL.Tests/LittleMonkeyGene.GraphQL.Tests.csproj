@@ -15,6 +15,7 @@
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\LittleMonkeyGene.Testing\LittleMonkeyGene.Testing.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
     <ProjectReference Include="..\..\samples\LittleMonkeyGene.Samples.Shop\LittleMonkeyGene.Samples.Shop.csproj" />

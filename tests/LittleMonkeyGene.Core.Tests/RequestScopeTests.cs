@@ -239,11 +239,11 @@ public sealed class RequestScopeTests : IDisposable
         var services = new ServiceCollection();
         if (useFactory)
         {
-            services.AddDbContextFactory<SalesContext, CountingFactory>(o => o.UseSqlite(Db.ConnectionString));
+            services.AddDbContextFactory<SalesContext, CountingFactory>(o => Db.Database.Use(o));
         }
         else
         {
-            services.AddDbContext<SalesContext>(o => o.UseSqlite(Db.ConnectionString));
+            services.AddDbContext<SalesContext>(o => Db.Database.Use(o));
         }
 
         services.AddScoped<CurrentTenant>();

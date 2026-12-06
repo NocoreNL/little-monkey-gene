@@ -3,13 +3,14 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.Core.Tests;
 
-public sealed partial class ProjectionTests : IDisposable
+public sealed class ProjectionTests : IDisposable
 {
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity([new Claim("sub", "user")], "test"));
 
@@ -18,6 +19,15 @@ public sealed partial class ProjectionTests : IDisposable
     private ServiceProvider? _provider;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static Regex RowLimit { get; } = new(@"ROW_NUMBER\(\) OVER\(PARTITION BY", RegexOptions.None, TimeSpan.FromSeconds(5));
+
+    private static Regex LinesFilteredBeforeTheLimit { get; } = new(
+        $@"FROM {SqlPatterns.IdentifierPattern("OrderLines")} AS \W?(\w+)\W?\s+WHERE \W?\1\W?\.{SqlPatterns.IdentifierPattern("TenantId")} = @\w+\s+\) AS \W?\w+\W?\s+WHERE \W?\w+\W?\.{SqlPatterns.IdentifierPattern("row")} <= @\w+",
+        RegexOptions.None,
+        TimeSpan.FromSeconds(5));
+
+    private static Regex TenantLiteral { get; } = new($@"{SqlPatterns.IdentifierPattern("TenantId")}\s*=\s*\d", RegexOptions.None, TimeSpan.FromSeconds(5));
 
     private SalesDb Db { get; } = SalesDb.CreateSeeded();
 
@@ -126,7 +136,7 @@ public sealed partial class ProjectionTests : IDisposable
         result.IsSuccess.Should().BeTrue();
         var sql = _sql.Should().ContainSingle().Subject;
         sql.Should().Contain("@");
-        TenantLiteral().IsMatch(sql).Should().BeFalse(sql);
+        TenantLiteral.IsMatch(sql).Should().BeFalse(sql);
     }
 
     [Fact]
@@ -144,8 +154,8 @@ public sealed partial class ProjectionTests : IDisposable
         limited.Value.Single(o => o.Id == 3).Lines.Select(l => l.Id).Should().Equal(3, 5);
         limited.Value.Single(o => o.Id == 1).Lines.Select(l => l.Id).Should().Equal(1);
         var sql = _sql.Should().ContainSingle("the limited projection is one statement").Subject;
-        RowLimit().Matches(sql).Should().HaveCount(1, "the lines are limited in the database: " + sql);
-        LinesFilteredBeforeTheLimit().IsMatch(sql).Should().BeTrue("the lines' filter applies before the ranking: " + sql);
+        RowLimit.Matches(sql).Should().HaveCount(1, "the lines are limited in the database: " + sql);
+        LinesFilteredBeforeTheLimit.IsMatch(sql).Should().BeTrue("the lines' filter applies before the ranking: " + sql);
         sql.Should().NotMatchRegex(@"<=\s*2\b", "the limit is a parameter");
     }
 
@@ -163,22 +173,33 @@ public sealed partial class ProjectionTests : IDisposable
         ((Action)(() => Caller().Query<Order>().Project(OrdersWithLines(), collectionLimit: -1))).Should().Throw<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
+    [Fact(Skip = SkipReasons.SqliteLacksApply, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task On_sqlite_a_limited_collection_that_selects_a_navigation_does_not_translate()
     {
         // A limit above a navigation needs APPLY (or LATERAL), which SQLite lacks; the GraphQL adapter therefore does
         // not limit nested collections on SQLite by default. Recorded here so a provider change shows up.
-        var selection = Customers(
-            [M((Customer c) => c.Id)],
-            new NavigationSelection("Orders", Orders(
-                [M((Order o) => o.Id)],
-                new NavigationSelection("Lines", Lines([M((OrderLine l) => l.Id)])))));
+        var selection = NavigationBelowCollection();
 
         var limited = () => Caller().Query<Customer>().Project(selection, collectionLimit: 2).ToListAsync(Ct);
         var unlimited = await Caller().Query<Customer>().Project(selection).ToListAsync(Ct);
 
         await limited.Should().ThrowAsync<InvalidOperationException>().WithMessage("*APPLY*");
         unlimited.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    public async Task On_servers_a_limited_collection_that_selects_a_navigation_translates()
+    {
+        var selection = NavigationBelowCollection();
+
+        var limited = await Caller().Query<Customer>().Project(selection, collectionLimit: 2).ToListAsync(Ct);
+        var unlimited = await Caller().Query<Customer>().Project(selection).ToListAsync(Ct);
+
+        limited.IsSuccess.Should().BeTrue();
+        Flatten(limited.Value).Should().NotBeEmpty().And.Equal(Flatten(unlimited.Value));
+
+        static string[] Flatten(IEnumerable<Customer> customers) =>
+            [.. customers.OrderBy(c => c.Id).SelectMany(c => c.Orders.OrderBy(o => o.Id).SelectMany(o => o.Lines.OrderBy(l => l.Id).Select(l => $"{c.Id}/{o.Id}/{l.Id}")))];
     }
 
     [Fact]
@@ -258,6 +279,14 @@ public sealed partial class ProjectionTests : IDisposable
     private static EntitySelection Addresses(LambdaExpression[] members, params NavigationSelection[] navigations)
         => new(Create(() => new Address()), members, navigations);
 
+    // customers { id orders { id lines { id } } }
+    private static EntitySelection NavigationBelowCollection()
+        => Customers(
+            [M((Customer c) => c.Id)],
+            new NavigationSelection("Orders", Orders(
+                [M((Order o) => o.Id)],
+                new NavigationSelection("Lines", Lines([M((OrderLine l) => l.Id)])))));
+
     // orders { id lines { id productName } }
     private static EntitySelection OrdersWithLines()
         => Orders([M((Order o) => o.Id)], new NavigationSelection("Lines", Lines([M((OrderLine l) => l.Id), M((OrderLine l) => l.ProductName)])));
@@ -269,15 +298,6 @@ public sealed partial class ProjectionTests : IDisposable
             new NavigationSelection("Customer", Customers(
                 [M((Customer c) => c.Id), M((Customer c) => c.Name)],
                 new NavigationSelection("Address", Addresses([M((Address a) => a.Id), M((Address a) => a.City)])))));
-
-    [GeneratedRegex("ROW_NUMBER\\(\\) OVER\\(PARTITION BY")]
-    private static partial Regex RowLimit();
-
-    [GeneratedRegex("""FROM "OrderLines" AS "(\w+)"\s+WHERE "\1"\."TenantId" = @\w+\s+\) AS "\w+"\s+WHERE "\w+"\."row" <= @\w+""")]
-    private static partial Regex LinesFilteredBeforeTheLimit();
-
-    [GeneratedRegex("""TenantId"\s*=\s*\d""")]
-    private static partial Regex TenantLiteral();
 
     private async Task AddAsync(object entity)
     {
@@ -296,8 +316,7 @@ public sealed partial class ProjectionTests : IDisposable
         }
 
         var services = new ServiceCollection();
-        services.AddDbContext<SalesContext>(o => o
-            .UseSqlite(Db.ConnectionString)
+        services.AddDbContext<SalesContext>(o => Db.Database.Use(o)
             .LogTo(_sql.Enqueue, [RelationalEventId.CommandExecuted]));
         services.AddScoped<CurrentTenant>();
         services.AddScoped<TenantFilter>();

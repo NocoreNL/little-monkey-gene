@@ -407,7 +407,7 @@ public sealed class InProcessApiTests : IDisposable
         var services = new ServiceCollection();
         if (useFactory)
         {
-            services.AddDbContextFactory<SalesContext, RecordingFactory>(o => o.UseSqlite(Db.ConnectionString));
+            services.AddDbContextFactory<SalesContext, RecordingFactory>(o => Db.Database.Use(o));
         }
         else
         {
@@ -416,7 +416,7 @@ public sealed class InProcessApiTests : IDisposable
             services.AddDbContext<SalesContext>((sp, o) =>
             {
                 ContextTenants.Enqueue(sp.GetRequiredService<CurrentTenant>().Id);
-                o.UseSqlite(Db.ConnectionString);
+                Db.Database.Use(o);
             });
         }
 

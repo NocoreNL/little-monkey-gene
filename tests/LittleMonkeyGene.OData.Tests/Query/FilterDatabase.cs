@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.OData.Tests.Models;
-using Microsoft.Data.Sqlite;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LittleMonkeyGene.OData.Tests.Query;
 
 /// <summary>
-/// The shop on SQLite in memory, read through the in-process API with both navigations registered, a filter that
+/// The shop on the provider the test run selects, read through the in-process API with both navigations registered, a filter that
 /// hides the category <c>Hidden</c> and one that hides the product <c>Secret</c>. The same rows are available as
 /// objects, linked both ways, for running predicates in memory.
 /// </summary>
@@ -17,13 +17,13 @@ internal sealed class FilterDatabase : IAsyncDisposable
 {
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity([new Claim("sub", "user")], "test"));
 
-    private readonly SqliteConnection _connection;
+    private readonly TestDatabase _db;
     private readonly ServiceProvider _provider;
     private readonly List<string> _commands = [];
 
-    private FilterDatabase(SqliteConnection connection, ServiceProvider provider, List<string> commands)
+    private FilterDatabase(TestDatabase db, ServiceProvider provider, List<string> commands)
     {
-        _connection = connection;
+        _db = db;
         _provider = provider;
         _commands = commands;
     }
@@ -50,13 +50,12 @@ internal sealed class FilterDatabase : IAsyncDisposable
 
     public static async Task<FilterDatabase> CreateAsync()
     {
-        var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync(Ct);
+        var db = await TestDatabase.CreateAsync(Ct);
         var commands = new List<string>();
 
         var services = new ServiceCollection();
-        services.AddDbContext<ShopContext>(o => o
-            .UseSqlite(connection)
+        services.AddDbContext<ShopContext>(o => db
+            .Use(o, sharedConnection: true)
             .LogTo(
                 message =>
                 {
@@ -87,6 +86,7 @@ internal sealed class FilterDatabase : IAsyncDisposable
             }
 
             await context.SaveChangesAsync(Ct);
+            await db.ResetKeySequencesAsync(context, Ct);
         }
 
         lock (commands)
@@ -94,7 +94,7 @@ internal sealed class FilterDatabase : IAsyncDisposable
             commands.Clear();
         }
 
-        return new FilterDatabase(connection, provider, commands);
+        return new FilterDatabase(db, provider, commands);
     }
 
     public async Task<IReadOnlyList<T>> QueryAsync<T>(Expression<Func<T, bool>> predicate)
@@ -111,7 +111,7 @@ internal sealed class FilterDatabase : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _provider.DisposeAsync();
-        await _connection.DisposeAsync();
+        await _db.DisposeAsync();
     }
 
     private static List<Category> CreateCategories()

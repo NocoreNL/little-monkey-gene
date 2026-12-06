@@ -80,6 +80,8 @@ public sealed class RegistrationTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(new ApiModelBuilder().Entity<Widget>("Widgets", _ => { }).Build());
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WidgetContext>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddGraphQLApi<WidgetContext>(() =>
         {

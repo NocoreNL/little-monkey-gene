@@ -1,11 +1,11 @@
 using LittleMonkeyGene.Core.Tests.Shop;
-using Microsoft.Data.Sqlite;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Core.Tests.Ledger;
 
 /// <summary>
-/// A seeded SQLite in-memory ledger database that lives as long as this object: concurrency tokens (a CLR one on
+/// A seeded ledger database on the provider the test run selects that lives as long as this object, its contexts sharing one connection: concurrency tokens (a CLR one on
 /// accounts, a shadow one on postings, a DateTime one on journals), a composite key, an owned type, TPH inheritance two
 /// levels deep, a cascading and a restricting relationship.
 /// </summary>
@@ -19,16 +19,17 @@ public sealed class LedgerDb : IDisposable
 
     public static readonly Guid PremiumVersion = new("00000000-0000-0000-0000-000000000004");
 
-    public static readonly DateTime JournalStamp = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+    public static readonly DateTime JournalStamp = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly Action<string>? _log;
 
     private LedgerDb(Action<string>? log)
     {
         _log = log;
-        _connection.Open();
+        Database = TestDatabase.Create();
     }
+
+    public TestDatabase Database { get; }
 
     public static LedgerDb CreateSeeded(Action<string>? log = null)
     {
@@ -80,30 +81,27 @@ public sealed class LedgerDb : IDisposable
             new LineItem { OrderNo = 1, LineNo = 2, Text = "1-2" },
             new LineItem { OrderNo = 2, LineNo = 1, Text = "2-1" });
         context.Journals.Add(new Journal { Id = 1, Text = "Opened", Stamp = JournalStamp });
+        context.Vaults.Add(new Vault { Id = 1, Name = "Main" });
         foreach (var posting in context.ChangeTracker.Entries<Posting>())
         {
             posting.Property("Stamp").CurrentValue = posting.Entity.Id * 100L;
         }
 
         context.SaveChanges();
+        db.Database.ResetKeySequences(context);
         return db;
     }
 
     public LedgerContext NewContext(bool retrying = false) => NewContext(logged: true, retrying);
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => Database.Dispose();
 
     private LedgerContext NewContext(bool logged, bool retrying)
     {
-        var options = new DbContextOptionsBuilder<LedgerContext>().UseSqlite(
-            _connection,
-            sqlite =>
-            {
-                if (retrying)
-                {
-                    sqlite.ExecutionStrategy(dependencies => new RetryOnTransientTestException(dependencies));
-                }
-            });
+        var options = Database.Use(
+            new DbContextOptionsBuilder<LedgerContext>(),
+            sharedConnection: true,
+            executionStrategy: retrying ? dependencies => new RetryOnTransientTestException(dependencies) : null);
         if (logged && _log is not null)
         {
             options.LogTo(_log, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]);

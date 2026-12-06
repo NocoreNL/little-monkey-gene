@@ -119,7 +119,7 @@ public class ReadFilterTests
             .Build();
         using var db = Sales.SalesDb.CreateSeeded();
         var services = new ServiceCollection();
-        services.AddDbContext<Sales.SalesContext>(o => o.UseSqlite(db.ConnectionString));
+        services.AddDbContext<Sales.SalesContext>(o => db.Database.Use(o));
         services.AddSingleton(model);
         services.AddInProcessApi<Sales.SalesContext>();
         await using var provider = services.BuildServiceProvider();
@@ -138,7 +138,7 @@ public class ReadFilterTests
         using var db = Sales.SalesDb.CreateSeeded();
         var model = Sales.SalesModel.Build();
         var services = new ServiceCollection();
-        services.AddDbContext<Sales.SalesContext>(o => o.UseSqlite(db.ConnectionString));
+        services.AddDbContext<Sales.SalesContext>(o => db.Database.Use(o));
         services.AddScoped(_ => new Sales.CurrentTenant { Id = 1 });
         services.AddScoped<Sales.TenantFilter>();
         await using var provider = services.BuildServiceProvider();

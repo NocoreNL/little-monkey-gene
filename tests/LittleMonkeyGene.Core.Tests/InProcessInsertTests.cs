@@ -15,7 +15,7 @@ public sealed class InProcessInsertTests : IDisposable
     public InProcessInsertTests()
     {
         var services = new ServiceCollection();
-        services.AddDbContext<SalesContext>(o => o.UseSqlite(Db.ConnectionString));
+        services.AddDbContext<SalesContext>(o => Db.Database.Use(o));
         services.AddScoped<CurrentTenant>();
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();
@@ -199,7 +199,7 @@ public sealed class InProcessInsertTests : IDisposable
         var logs = new RecordingLoggerProvider();
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(logs));
-        services.AddDbContext<SalesContext>(o => o.UseSqlite(Db.ConnectionString));
+        services.AddDbContext<SalesContext>(o => Db.Database.Use(o));
         services.AddScoped<CurrentTenant>();
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();

@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+    <ProjectReference Include="..\LittleMonkeyGene.Testing\LittleMonkeyGene.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="AwesomeAssertions" />

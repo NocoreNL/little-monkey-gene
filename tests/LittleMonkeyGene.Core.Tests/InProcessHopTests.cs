@@ -165,7 +165,7 @@ public sealed class InProcessHopTests : IDisposable
         if (_provider is null)
         {
             var services = new ServiceCollection();
-            services.AddDbContext<SalesContext>(o => o.UseSqlite(Db.ConnectionString));
+            services.AddDbContext<SalesContext>(o => Db.Database.Use(o));
             services.AddScoped<CurrentTenant>();
             services.AddScoped<TenantFilter>();
             services.AddScoped<DenyCustomers>();

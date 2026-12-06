@@ -78,6 +78,13 @@ public class Journal
     public DateTime Stamp { get; set; }
 }
 
+public class Vault
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+}
+
 public class LineItem
 {
     public int OrderNo { get; set; }
@@ -101,6 +108,8 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
 
     public DbSet<Journal> Journals => Set<Journal>();
 
+    public DbSet<Vault> Vaults => Set<Vault>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Account>(account =>
@@ -115,6 +124,24 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
         modelBuilder.Entity<PremiumSavingsAccount>().Property(p => p.Revision).IsConcurrencyToken();
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<Journal>().Property(j => j.Stamp).IsConcurrencyToken();
+        ConfigureVault(modelBuilder.Entity<Vault>());
         modelBuilder.Entity<LineItem>().HasKey(l => new { l.OrderNo, l.LineNo });
+    }
+
+    // EF caches the model once per context type, so this runs once per process: a test run uses one provider throughout (LMG_TEST_PROVIDER), which makes
+    // the provider-specific shape safe without a custom model cache key.
+    private void ConfigureVault(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Vault> vault)
+    {
+        switch (Database.ProviderName)
+        {
+            case "Microsoft.EntityFrameworkCore.SqlServer":
+                vault.Property<byte[]>("RowVersion").IsRowVersion();
+                break;
+            case "Npgsql.EntityFrameworkCore.PostgreSQL":
+                vault.Property<uint>("xmin").HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+                break;
+            default:
+                break;
+        }
     }
 }

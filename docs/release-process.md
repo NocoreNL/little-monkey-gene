@@ -57,7 +57,7 @@ Deferred on 2026-12-03 until the first release. Nothing needs it before a `v*` t
 The repository is public, so the Free plan allows these.
 
 - [x] Environments `signing` (`main`, tags `v*`) and `nuget-org` (tags `v*`), created 2026-12-03.
-- [ ] The `main` ruleset and the tag ruleset below: not applied yet. (Checked 2026-12-05: a lighter ruleset, "Protect main branch", has been active since 2026-12-04. It blocks deletion and force pushes of the default branch, with bypass for organisation and repository admins; it requires neither a pull request nor a green `build`, and there is no tag ruleset.) With the `main` ruleset, every change to `main`, also by admins, needs a pull request and a green `build`.
+- [ ] The `main` ruleset and the tag ruleset below: not applied yet. (Checked 2026-12-05: a lighter ruleset, "Protect main branch", has been active since 2026-12-04. It blocks deletion and force pushes of the default branch, with bypass for organisation and repository admins; it requires neither a pull request nor a green `build`, and there is no tag ruleset.) With the `main` ruleset, every change to `main`, also by admins, needs a pull request and green `build`, `test-provider (sqlserver)` and `test-provider (postgres)` checks (the last two run the whole suite on SQL Server and PostgreSQL).
 
 The commands, to run once as a repository admin (the environment commands are already done):
 
@@ -77,7 +77,7 @@ gh api -X PUT "repos/$repo/environments/nuget-org" --input - <<'JSON'
 JSON
 gh api -X POST "repos/$repo/environments/nuget-org/deployment-branch-policies" -f name='v*' -f type=tag
 
-# main: changes through pull requests, the build must pass, no force pushes or deletion.
+# main: changes through pull requests, the build and the SQL Server and PostgreSQL test runs must pass, no force pushes or deletion.
 gh api -X POST "repos/$repo/rulesets" --input - <<'JSON'
 {
   "name": "main",
@@ -95,7 +95,9 @@ gh api -X POST "repos/$repo/rulesets" --input - <<'JSON'
         "required_review_thread_resolution": false } },
     { "type": "required_status_checks", "parameters": {
         "strict_required_status_checks_policy": false,
-        "required_status_checks": [ { "context": "build" } ] } }
+        "required_status_checks": [ { "context": "build" },
+                                 { "context": "test-provider (sqlserver)" },
+                                 { "context": "test-provider (postgres)" } ] } }
   ]
 }
 JSON

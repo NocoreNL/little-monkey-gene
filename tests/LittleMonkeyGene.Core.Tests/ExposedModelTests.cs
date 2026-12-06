@@ -213,6 +213,7 @@ public class ExposedModelTests
         public int Total { get; set; }
     }
 
+    // Model only: no query reaches the database, so the provider does not matter.
     private sealed class GaugeContext() : DbContext(new DbContextOptionsBuilder<GaugeContext>().UseSqlite("DataSource=:memory:").Options)
     {
         public DbSet<Gauge> Gauges => Set<Gauge>();
@@ -227,6 +228,7 @@ public class ExposedModelTests
             });
     }
 
+    // Model only: no query reaches the database, so the provider does not matter.
     private sealed class ExposureContext() : DbContext(new DbContextOptionsBuilder<ExposureContext>().UseSqlite("DataSource=:memory:").Options)
     {
         public DbSet<Category> Categories => Set<Category>();

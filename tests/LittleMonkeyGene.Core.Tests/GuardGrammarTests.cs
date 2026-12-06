@@ -150,7 +150,7 @@ public class GuardGrammarTests
 
     private static bool Same(Customer? left, Customer? right) => ReferenceEquals(left, right);
 
-    // Only the model is needed; the context never opens its connection.
+    // Model only: no query reaches the database, so the provider does not matter.
     private static SalesContext ModelOnlyContext()
         => new(new DbContextOptionsBuilder<SalesContext>().UseSqlite("DataSource=:memory:").Options);
 
@@ -189,7 +189,7 @@ public class Report
 }
 
 /// <summary>
-/// A model with a keyless entity type; only its model is ever used.
+/// A model with a keyless entity type; only its model is ever used. Model only: no query reaches the database, so the provider does not matter.
 /// </summary>
 public sealed class KeylessContext() : DbContext(new DbContextOptionsBuilder<KeylessContext>().UseSqlite("DataSource=:memory:").Options)
 {

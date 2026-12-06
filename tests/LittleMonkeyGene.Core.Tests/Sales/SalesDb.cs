@@ -1,25 +1,20 @@
-using Microsoft.Data.Sqlite;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace LittleMonkeyGene.Core.Tests.Sales;
 
 /// <summary>
-/// A seeded, shared-cache SQLite in-memory sales database. One connection keeps it alive for as long as this
-/// object lives, so that parallel contexts can each open a connection of their own.
+/// A seeded sales database on the provider the test run selects, a database of its own per instance. Parallel
+/// contexts each open a connection of their own through <see cref="ConnectionString"/>.
 /// </summary>
 public sealed class SalesDb : IDisposable
 {
-    private readonly SqliteConnection _keepAlive;
+    private SalesDb() => Database = TestDatabase.Create();
 
-    private SalesDb()
-    {
-        ConnectionString = $"DataSource=sales-{Guid.NewGuid()};Mode=Memory;Cache=Shared";
-        _keepAlive = new SqliteConnection(ConnectionString);
-        _keepAlive.Open();
-    }
+    public TestDatabase Database { get; }
 
-    public string ConnectionString { get; }
+    public string ConnectionString => Database.ConnectionString;
 
     public static SalesDb CreateSeeded()
     {
@@ -59,12 +54,13 @@ public sealed class SalesDb : IDisposable
             },
             new Order { Id = 4, Status = OrderStatus.Open });
         context.SaveChanges();
+        db.Database.ResetKeySequences(context);
         return db;
     }
 
     public SalesContext NewContext(Action<string>? log = null)
     {
-        var options = new DbContextOptionsBuilder<SalesContext>().UseSqlite(ConnectionString);
+        var options = Database.Use(new DbContextOptionsBuilder<SalesContext>());
         if (log is not null)
         {
             options.LogTo(log, [RelationalEventId.CommandExecuted]);
@@ -73,5 +69,5 @@ public sealed class SalesDb : IDisposable
         return new SalesContext(options.Options);
     }
 
-    public void Dispose() => _keepAlive.Dispose();
+    public void Dispose() => Database.Dispose();
 }

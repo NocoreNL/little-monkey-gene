@@ -44,7 +44,8 @@ internal abstract class QueryStep<T>
 
     /// <summary>
     /// An ordering key. When the key reads references that can be hidden, rows whose references are visible or
-    /// missing come first, always ascending, so a hidden value never decides a position; then the guarded key orders
+    /// missing come first, always ascending, so a hidden value never decides a position. When the key can be null,
+    /// null comes first ascending and last descending, whatever the provider's own rule. Then the guarded key orders
     /// in the direction the caller asked.
     /// </summary>
     /// <typeparam name="TKey">The type of the key, as the caller declared it.</typeparam>
@@ -61,21 +62,27 @@ internal abstract class QueryStep<T>
         {
             var guarded = session.GuardKey(key, basePath);
             var value = key.Update(guarded.KeyBody(typeof(TKey)), key.Parameters);
-            if (guarded.Rank is not { } rank)
+            var ordered = then ? (IOrderedQueryable<T>)source : null;
+            if (guarded.Rank is { } rank)
             {
-                return then
-                    ? Continue((IOrderedQueryable<T>)source, value)
-                    : descending ? QueryOperators.OrderByDescending(source, value) : QueryOperators.OrderBy(source, value);
+                ordered = Order(source, ordered, Expression.Lambda<Func<T, int>>(rank, key.Parameters), descending: false);
             }
 
-            var visibility = Expression.Lambda<Func<T, int>>(rank, key.Parameters);
-            var ordered = then
-                ? QueryOperators.ThenBy((IOrderedQueryable<T>)source, visibility)
-                : QueryOperators.OrderBy(source, visibility);
-            return Continue(ordered, value);
+            if (guarded.NullRank is { } nullRank)
+            {
+                ordered = Order(source, ordered, Expression.Lambda<Func<T, int>>(nullRank, key.Parameters), descending);
+            }
+
+            return Order(source, ordered, value, descending);
         }
 
-        private IOrderedQueryable<T> Continue(IOrderedQueryable<T> source, Expression<Func<T, TKey>> value)
-            => descending ? QueryOperators.ThenByDescending(source, value) : QueryOperators.ThenBy(source, value);
+        /// <summary>
+        /// Orders by one more key: starts the ordering when there is none yet, and continues it otherwise.
+        /// </summary>
+        private static IOrderedQueryable<T> Order<TValue>(
+            IQueryable<T> source, IOrderedQueryable<T>? ordered, Expression<Func<T, TValue>> key, bool descending)
+            => ordered is null
+                ? descending ? QueryOperators.OrderByDescending(source, key) : QueryOperators.OrderBy(source, key)
+                : descending ? QueryOperators.ThenByDescending(ordered, key) : QueryOperators.ThenBy(ordered, key);
     }
 }

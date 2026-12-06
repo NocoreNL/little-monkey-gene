@@ -1,6 +1,8 @@
+using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -122,7 +124,10 @@ public sealed class ConcurrencyTests : IDisposable
     public async Task Token_from_an_update_is_the_stored_one_when_the_store_changes_the_value()
     {
         var model = new ApiModelBuilder().Entity<Journal>("Journals", j => j.BeforeUpdate<StampJournal>()).Build();
-        var expected = ConcurrencyToken.From([LedgerDb.JournalStamp]);
+        await using var reader = _ledger.NewContext();
+
+        // The token a client read: the store may keep the stamp without its kind, so it is read back rather than assumed.
+        var expected = ConcurrencyToken.From([(await reader.Journals.AsNoTracking().SingleAsync(j => j.Id == 1, Ct)).Stamp]);
         var changes = new Changes<Journal>().Set(j => j.Text, "Once").List;
 
         var first = await RunLedger(typeof(Journal), model, (b, s) => b.UpdateAsync(1, changes, expected, s, null, Ct));
@@ -183,15 +188,73 @@ public sealed class ConcurrencyTests : IDisposable
         (await check.Products.SingleAsync(p => p.Id == 1, Ct)).Price.Should().Be(10);
     }
 
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    public async Task Database_token_is_read_and_changes_on_update()
+    {
+        await using var provider = VaultServices().BuildServiceProvider();
+        var vaults = provider.GetRequiredService<IApi<LedgerContext>>().For(new ClaimsPrincipal());
+        var read = (await vaults.Query<Vault>().WithConcurrencyTokens().FirstOrDefaultAsync(Ct)).Value!;
+
+        var updated = await vaults.UpdateAsync<Vault>(1, c => c.Set(v => v.Name, "Renamed"), read.Token, Ct);
+
+        read.Token.Should().NotBeNull();
+        updated.Problem.Should().BeNull();
+        updated.Value.Token.Should().NotBeNull().And.NotBe(read.Token);
+    }
+
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    public async Task Stale_database_token_is_PreconditionFailed()
+    {
+        await using var provider = VaultServices().BuildServiceProvider();
+        var vaults = provider.GetRequiredService<IApi<LedgerContext>>().For(new ClaimsPrincipal());
+        var read = (await vaults.Query<Vault>().WithConcurrencyTokens().FirstOrDefaultAsync(Ct)).Value!;
+        (await vaults.UpdateAsync<Vault>(1, c => c.Set(v => v.Name, "First"), read.Token, Ct)).Problem.Should().BeNull();
+
+        var stale = await vaults.UpdateAsync<Vault>(1, c => c.Set(v => v.Name, "Second"), read.Token, Ct);
+
+        stale.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
+        await using var context = _ledger.NewContext();
+        (await context.Vaults.AsNoTracking().SingleAsync(v => v.Id == 1, Ct)).Name.Should().Be("First");
+    }
+
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    public async Task Database_token_is_read_inside_a_projection()
+    {
+        await using var provider = VaultServices().BuildServiceProvider();
+        var vaults = provider.GetRequiredService<IApi<LedgerContext>>().For(new ClaimsPrincipal());
+
+        // The projection leaves the token out of the entity; the token is read beside it, from the row. A shadow token is never on the entity itself.
+        var selection = new EntitySelection(Create(() => new Vault()), [M((Vault v) => v.Id), M((Vault v) => v.Name)], []);
+
+        var whole = (await vaults.Query<Vault>().WithConcurrencyTokens().FirstOrDefaultAsync(Ct)).Value!;
+        var projected = (await vaults.Query<Vault>().Project(selection).WithConcurrencyTokens().ToListAsync(Ct)).Value.Should().ContainSingle().Subject;
+
+        projected.Item.Name.Should().Be("Main");
+        projected.Token.Should().NotBeNull().And.Be(whole.Token);
+    }
+
     private static IReadOnlyList<PropertyChange> Rename(string name) => new Changes<Account>().Set(a => a.Name, name).List;
 
     private static Account Item(string name)
         => new() { Id = 1, Name = name, Balance = 100, BranchId = 1, Address = new Address { City = "Amsterdam" } };
 
+    private static LambdaExpression M<T, TValue>(Expression<Func<T, TValue>> member) => member;
+
+    private static NewExpression Create<T>(Expression<Func<T>> create) => (NewExpression)create.Body;
+
     private async Task<Account> StoredAccount(int id)
     {
         await using var context = _ledger.NewContext();
         return await context.Accounts.AsNoTracking().SingleAsync(a => a.Id == id, Ct);
+    }
+
+    private ServiceCollection VaultServices()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _ledger.NewContext());
+        services.AddSingleton(new ApiModelBuilder().Entity<Vault>("Vaults", _ => { }).Build());
+        services.AddInProcessApi<LedgerContext>();
+        return services;
     }
 
     private Task<WriteResult> Run(Action<EntityBuilder<Account>> configure, Func<EntityBinding, OperationScope, Task<WriteResult>> write)

@@ -1,21 +1,22 @@
-using Microsoft.Data.Sqlite;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Core.Tests.Shop;
 
 /// <summary>
-/// A seeded SQLite in-memory shop database that lives as long as this object.
+/// A seeded shop database on the provider the test run selects that lives as long as this object, its contexts sharing one connection.
 /// </summary>
 public sealed class ShopDb : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly Action<string>? _log;
 
     private ShopDb(Action<string>? log)
     {
         _log = log;
-        _connection.Open();
+        Database = TestDatabase.Create();
     }
+
+    public TestDatabase Database { get; }
 
     public static ShopDb CreateSeeded(Action<string>? log = null)
     {
@@ -28,20 +29,16 @@ public sealed class ShopDb : IDisposable
         tools.Products.Add(new Product { Name = "Drill", TenantId = 2, Price = 30 });
         context.Categories.Add(tools);
         context.SaveChanges();
+        db.Database.ResetKeySequences(context);
         return db;
     }
 
     public ShopContext NewContext(bool logged = true, bool retrying = false)
     {
-        var options = new DbContextOptionsBuilder<ShopContext>().UseSqlite(
-            _connection,
-            sqlite =>
-            {
-                if (retrying)
-                {
-                    sqlite.ExecutionStrategy(dependencies => new RetryOnTransientTestException(dependencies));
-                }
-            });
+        var options = Database.Use(
+            new DbContextOptionsBuilder<ShopContext>(),
+            sharedConnection: true,
+            executionStrategy: retrying ? dependencies => new RetryOnTransientTestException(dependencies) : null);
         if (logged && _log is not null)
         {
             options.LogTo(_log, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]);
@@ -50,5 +47,5 @@ public sealed class ShopDb : IDisposable
         return new ShopContext(options.Options);
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => Database.Dispose();
 }

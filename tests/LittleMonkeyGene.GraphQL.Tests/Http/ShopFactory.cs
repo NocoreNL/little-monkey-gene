@@ -1,30 +1,31 @@
 using Autofac.Extensions.DependencyInjection;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
 /// <summary>
-/// Hosts the sample shop on a private SQLite database in memory, seeded with two tenants' data. The database lives
-/// as long as the factory, which holds a connection open to it.
+/// Hosts the sample shop on a private database of the provider the test run selects, seeded with two tenants' data.
+/// The database lives as long as the factory.
 /// </summary>
 public sealed class ShopFactory : WebApplicationFactory<Program>
 {
-    private readonly string _connectionString = $"Data Source=shop-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-    private readonly SqliteConnection _keepAlive;
+    private readonly TestDatabase _db;
     private readonly Action<IServiceCollection>? _services;
     private readonly TestContainer _container;
     private readonly bool _contextFactory;
 
-    private ShopFactory(Action<IServiceCollection>? services, TestContainer container, bool contextFactory)
+    private ShopFactory(TestDatabase db, Action<IServiceCollection>? services, TestContainer container, bool contextFactory)
     {
-        _keepAlive = new SqliteConnection(_connectionString);
+        _db = db;
         _services = services;
         _container = container;
         _contextFactory = contextFactory;
@@ -50,14 +51,22 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
         TestContainer container = TestContainer.Microsoft,
         bool contextFactory = false)
     {
-        var factory = new ShopFactory(services, container, contextFactory);
-        await factory._keepAlive.OpenAsync();
-        await using var scope = factory.Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
-        await context.Database.EnsureCreatedAsync();
-        ShopSeed.Add(context, bulkProducts);
-        await context.SaveChangesAsync();
-        return factory;
+        var factory = new ShopFactory(await TestDatabase.CreateAsync(), services, container, contextFactory);
+        try
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            await context.Database.EnsureCreatedAsync();
+            ShopSeed.Add(context, bulkProducts);
+            await context.SaveChangesAsync();
+            await factory._db.ResetKeySequencesAsync(context);
+            return factory;
+        }
+        catch
+        {
+            await factory.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>
@@ -85,7 +94,7 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
-        await _keepAlive.DisposeAsync();
+        await _db.DisposeAsync();
     }
 
     protected override IHost CreateHost(IHostBuilder builder)
@@ -101,14 +110,19 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder
-            .UseSetting("ConnectionStrings:Shop", _connectionString)
-            .UseSetting("Logging:LogLevel:Default", "Warning");
-        if (_contextFactory)
-        {
-            builder.ConfigureTestServices(services => services.AddDbContextFactory<ShopContext>(
-                options => options.UseSqlite(_connectionString),
-                ServiceLifetime.Scoped));
-        }
+            .UseSetting("ConnectionStrings:Shop", _db.ConnectionString)
+            .UseSetting("Logging:LogLevel:Default", "Warning")
+            .ConfigureTestServices(services =>
+            {
+                // The sample registers its context on SQLite; the test's database replaces it.
+                services.RemoveAll<IDbContextOptionsConfiguration<ShopContext>>();
+                services.RemoveAll<DbContextOptions<ShopContext>>();
+                services.AddDbContext<ShopContext>(o => _db.Use(o));
+                if (_contextFactory)
+                {
+                    services.AddDbContextFactory<ShopContext>(o => _db.Use(o), ServiceLifetime.Scoped);
+                }
+            });
 
         if (_services is not null)
         {

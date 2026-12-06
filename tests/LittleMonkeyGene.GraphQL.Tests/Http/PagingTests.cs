@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
@@ -253,8 +254,10 @@ public sealed class PagingTests
         without.ErrorList.Should().BeEmpty();
         with.ErrorList.Should().BeEmpty();
         withoutCommands.Should().Be(1);
-        host.Commands.Take(withoutCommands).Should().NotContain(c => c.Contains("COUNT(", StringComparison.Ordinal));
-        withCommands.Should().HaveCount(2).And.ContainSingle(c => c.Contains("COUNT(", StringComparison.Ordinal));
+
+        // The same counts on every provider; Npgsql writes count(*) in lower case.
+        host.Commands.Take(withoutCommands).Should().NotContain(c => c.Contains("COUNT(", StringComparison.OrdinalIgnoreCase));
+        withCommands.Should().HaveCount(2).And.ContainSingle(c => c.Contains("COUNT(", StringComparison.OrdinalIgnoreCase));
         with.Data.GetProperty("products").GetProperty("totalCount").GetInt32().Should().Be(2);
     }
 
@@ -275,10 +278,13 @@ public sealed class PagingTests
         required.ErrorList.Should().BeEmpty();
 
         // The rank puts null first ascending and last descending on every provider, not only SQLite.
+        // Identifiers are written as the provider quotes them (brackets on SQL Server, a bare alias on PostgreSQL).
         var suffix = direction == "DESC" ? " DESC" : string.Empty;
+        var column = SqlPatterns.IdentifierPattern("p") + @"\." + SqlPatterns.IdentifierPattern("ReplacedById");
+        var key = SqlPatterns.IdentifierPattern("p") + @"\." + SqlPatterns.IdentifierPattern("Id");
         var orderBy = nullableSql[nullableSql.IndexOf("ORDER BY", StringComparison.Ordinal)..];
         orderBy.Should().MatchRegex(
-            $@"^ORDER BY CASE\s+WHEN ""p""\.""ReplacedById"" IS NULL THEN 0\s+ELSE 1\s+END{suffix}, ""p""\.""ReplacedById""{suffix}, ""p""\.""Id""");
+            $@"^ORDER BY CASE\s+WHEN {column} IS NULL THEN 0\s+ELSE 1\s+END{suffix}, {column}{suffix}, {key}");
         requiredSql.Should().NotContain("CASE", "a column that cannot be null needs no rank");
     }
 
