@@ -8,13 +8,9 @@ namespace LittleMonkeyGene.Testing;
 /// <summary>SQL fragments as the current provider writes them, for tests that assert on generated SQL.</summary>
 public static class SqlPatterns
 {
-    // One per provider, in the order of TestProvider's values.
-    private static readonly Lazy<ISqlGenerationHelper>[] GenerationHelpers =
-    [
-        new(() => GenerationHelper(TestProvider.Sqlite)),
-        new(() => GenerationHelper(TestProvider.SqlServer)),
-        new(() => GenerationHelper(TestProvider.PostgreSql)),
-    ];
+    private static readonly Lazy<ISqlGenerationHelper> SqliteHelper = new(() => GenerationHelper(TestProvider.Sqlite));
+    private static readonly Lazy<ISqlGenerationHelper> SqlServerHelper = new(() => GenerationHelper(TestProvider.SqlServer));
+    private static readonly Lazy<ISqlGenerationHelper> PostgreSqlHelper = new(() => GenerationHelper(TestProvider.PostgreSql));
 
     /// <summary>Gets a regular expression that matches the clause the current provider limits a result with.</summary>
     public static string LimitClause => TestProviders.IsSqlServer ? "(TOP|FETCH NEXT)" : "LIMIT";
@@ -42,7 +38,7 @@ public static class SqlPatterns
     /// <param name="name">A plain identifier, escaped in the fragment.</param>
     /// <returns>The fragment.</returns>
     public static string IdentifierPattern(TestProvider provider, string name)
-        => Regex.Escape(GenerationHelpers[(int)provider].Value.DelimitIdentifier(name));
+        => Regex.Escape(HelperOf(provider).DelimitIdentifier(name));
 
     /// <summary>Quotes an identifier as the given provider does.</summary>
     /// <param name="provider">The provider.</param>
@@ -51,6 +47,15 @@ public static class SqlPatterns
     internal static string Quote(TestProvider provider, string name) => provider == TestProvider.SqlServer
         ? "[" + name.Replace("]", "]]", StringComparison.Ordinal) + "]"
         : "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
+    /// <summary>Gets the cached SQL generation helper of a provider.</summary>
+    private static ISqlGenerationHelper HelperOf(TestProvider provider) => provider switch
+    {
+        TestProvider.Sqlite => SqliteHelper.Value,
+        TestProvider.SqlServer => SqlServerHelper.Value,
+        TestProvider.PostgreSql => PostgreSqlHelper.Value,
+        _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown test provider."),
+    };
 
     /// <summary>
     /// Gets the SQL generation helper of a provider, from a context that has the provider and no model: the helper
@@ -63,7 +68,8 @@ public static class SqlPatterns
         {
             TestProvider.SqlServer => options.UseSqlServer(),
             TestProvider.PostgreSql => options.UseNpgsql(),
-            _ => options.UseSqlite(),
+            TestProvider.Sqlite => options.UseSqlite(),
+            _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown test provider."),
         };
         using var context = new DbContext(options.Options);
         return context.GetService<ISqlGenerationHelper>();

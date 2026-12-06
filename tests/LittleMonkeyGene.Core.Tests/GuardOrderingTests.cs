@@ -30,6 +30,7 @@ public class GuardOrderingTests
     {
         // Descending, the visible values come first, largest first: Cid 50 (3), Ann 30 (1); then O4, whose missing
         // customer gives NULL, which sorts last descending among the visible rows; Bob is hidden (2) and still last.
+        // It discriminates on PostgreSQL only: SQLite and SQL Server put NULL last descending without the null rank.
         (await Ordered(o => o.Customer!.Age, descending: true)).Should().Equal(3, 1, 4, 2);
     }
 
@@ -256,17 +257,16 @@ public class GuardOrderingTests
     public async Task Key_through_a_required_reference_adds_no_null_term()
     {
         // Every line has its order (OrderId is not nullable), and orders have no filters, so there is no rank at all.
-        // Paged, because an unpaged query has the IS NULL of a required column folded away.
         Expression<Func<OrderLine, OrderStatus>> statusKey = l => l.Order.Status;
         Expression<Func<OrderLine, int>> idKey = l => l.Order.Id;
-        var status = await OrderBySql(c => c.OrderLines, statusKey, paged: true);
-        var id = await OrderBySql(c => c.OrderLines, idKey, paged: true);
+        var status = await OrderBySql(c => c.OrderLines, statusKey);
+        var id = await OrderBySql(c => c.OrderLines, idKey);
 
         status.Should().NotContain("IS NULL").And.NotContain("CASE");
         id.Should().NotContain("IS NULL").And.NotContain("CASE");
 
-        // Entity Framework Core folds the boxed null test of a value read through an inner join even in a paged
-        // query, so the SQL alone would not show the term coming back; the guarded key does.
+        // Entity Framework Core folds the boxed null test of a value read through an inner join, paged or not, so the
+        // SQL alone would not show the term coming back; the guarded key does.
         await using var fixture = new Fixture();
         fixture.Session.Add(statusKey, []);
         fixture.Session.Add(idKey, []);
