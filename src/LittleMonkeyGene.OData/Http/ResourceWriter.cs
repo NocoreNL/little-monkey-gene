@@ -208,7 +208,7 @@ internal static class ResourceWriter
             if (branch.IsCollection)
             {
                 await writer.WriteStartAsync(new ODataResourceSet { Count = CountTable.Find(item, branch.Name) }).ConfigureAwait(false);
-                foreach (var child in (System.Collections.IEnumerable?)value ?? Array.Empty<object>())
+                foreach (var child in Window(branch.Selection, (System.Collections.IEnumerable?)value ?? Array.Empty<object>()))
                 {
                     await WriteExpandedAsync(writer, branch.Child, child).ConfigureAwait(false);
                 }
@@ -229,6 +229,26 @@ internal static class ResourceWriter
         }
 
         await writer.WriteEndAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gives the children a collection writes: all of them when the database applied the navigation's skip and take,
+    /// otherwise the window they ask for, skipped and then taken here, from the list Core ordered by key.
+    /// </summary>
+    private static IEnumerable<object> Window(NavigationSelection selection, System.Collections.IEnumerable children)
+    {
+        var all = children.Cast<object>();
+        if (selection.LimitInDatabase)
+        {
+            return all;
+        }
+
+        if (selection.Skip is { } skip)
+        {
+            all = all.Skip(skip);
+        }
+
+        return selection.Take is { } take ? all.Take(take) : all;
     }
 
     /// <summary>

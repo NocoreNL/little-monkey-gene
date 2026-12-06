@@ -93,6 +93,18 @@ public sealed class ODataOptions
     public int MaxExpandRows { get; set; } = 50_000;
 
     /// <summary>
+    /// Gets or sets whether an expanded collection that is limited (<c>$top</c>, <c>$skip</c> or a page) and has a
+    /// navigation below it is limited in the database, with <c>APPLY</c> or <c>LATERAL</c>, rather than in memory
+    /// while writing. The default, <see langword="null"/>, is in memory on SQLite, which lacks <c>APPLY</c>, and in
+    /// the database everywhere else.
+    /// </summary>
+    /// <remarks>
+    /// A limited collection with no navigation below it is always limited in the database. Forcing
+    /// <see langword="true"/> on SQLite makes a limited collection with a navigation below it fail with <c>500</c>.
+    /// </remarks>
+    public bool? LimitNestedCollectionsInDatabase { get; set; }
+
+    /// <summary>
     /// Gets or sets the most entities one response holds in all, nested ones included; a larger result is cut short
     /// at the top level and gets a next link. It must be at least <see cref="PageSize"/>. The default is 10,000.
     /// </summary>

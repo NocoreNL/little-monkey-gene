@@ -86,6 +86,8 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     private ODataSchema Build(TContext context)
     {
         ApiModelValidator.Validate(Model, context.Model);
-        return EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, Model.CanNavigate);
+        var schema = EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, Model.CanNavigate);
+        schema.ProviderName = context.Database.ProviderName;
+        return schema;
     }
 }

@@ -41,6 +41,12 @@ internal sealed class ODataSchema
     internal IEdmModel Model { get; }
 
     /// <summary>
+    /// Gets or sets EF Core's name of the database provider the schema was built from, or <see langword="null"/> when it is
+    /// not known.
+    /// </summary>
+    internal string? ProviderName { get; set; }
+
+    /// <summary>
     /// Gets what was left out of the model, and why; each was also logged as a warning.
     /// </summary>
     internal IReadOnlyList<string> Warnings { get; }

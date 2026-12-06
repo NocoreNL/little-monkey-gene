@@ -36,6 +36,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     private readonly string _prefix;
     private readonly Action<HttpContext, CallerValues<TContext>>? _values;
     private readonly ODataOptions _options;
+    private int _limitingLogged;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataRequestHandler{TContext}"/> class.
@@ -207,6 +208,19 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
+    // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
+    private void LogLimiting(ODataSchema schema)
+    {
+        if (Interlocked.Exchange(ref _limitingLogged, 1) == 0)
+        {
+            ODataLog.NestedCollectionsLimited(
+                _service.Logger,
+                ExpandTranslator.LimitsInDatabase(_options, schema),
+                schema.ProviderName ?? "unknown",
+                _options.LimitNestedCollectionsInDatabase?.ToString() ?? "default");
+        }
+    }
+
     private async Task DispatchAsync(HttpContext http)
     {
         var target = http.Request.GetEncodedPathAndQuery();
@@ -216,6 +230,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         var schema = await _service.GetSchemaAsync().ConfigureAwait(false);
+        LogLimiting(schema);
         var serviceRoot = ServiceRoot(http.Request);
         if (string.IsNullOrEmpty(http.GetRouteValue(PathRouteValue) as string))
         {

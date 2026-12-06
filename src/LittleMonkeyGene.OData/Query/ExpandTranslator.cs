@@ -14,6 +14,22 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class ExpandTranslator
 {
+    private const string SqliteProvider = "Microsoft.EntityFrameworkCore.Sqlite";
+
+    /// <summary>
+    /// Tells whether expanded collections that need <c>APPLY</c> are limited in the database: as the option says, and
+    /// where it is left at its default, everywhere but on SQLite, which lacks <c>APPLY</c>.
+    /// </summary>
+    /// <param name="options">The limits and defaults of the endpoint.</param>
+    /// <param name="schema">The schema, which knows the provider.</param>
+    /// <returns><see langword="true"/> when the database limits them, <see langword="false"/> when the writer does.</returns>
+    internal static bool LimitsInDatabase(ODataOptions options, ODataSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(schema);
+        return options.LimitNestedCollectionsInDatabase ?? schema.ProviderName != SqliteProvider;
+    }
+
     /// <summary>
     /// Translates the select and expand clause of a request.
     /// </summary>
@@ -23,7 +39,7 @@ internal static class ExpandTranslator
     /// <param name="set">The descriptor of the top-level entity type.</param>
     /// <param name="edmSet">The EDM set the top-level entities belong to.</param>
     /// <param name="clause">The parsed <c>$select</c> and <c>$expand</c>.</param>
-    /// <param name="limitInDatabase">Whether every expanded collection is limited in the database, rather than some in memory.</param>
+    /// <param name="limitInDatabase">Whether every expanded collection is limited in the database (<see cref="LimitsInDatabase"/>), rather than those with a navigation below it in memory.</param>
     /// <param name="budget">The navigations the request's filters may still use.</param>
     /// <returns>The tree.</returns>
     /// <exception cref="ODataRequestException">The clause asks for something that cannot be expanded.</exception>
@@ -43,7 +59,7 @@ internal static class ExpandTranslator
         ArgumentNullException.ThrowIfNull(edmSet);
         ArgumentNullException.ThrowIfNull(clause);
         ArgumentNullException.ThrowIfNull(budget);
-        var (selection, root) = Level(new Context(schema, options, budget), set, edmSet, clause);
+        var (selection, root) = Level(new Context(schema, options, budget, limitInDatabase), set, edmSet, clause);
         if (EntitySelection.PathDeeperThan(selection, options.MaxExpandDepth) is { } path)
         {
             throw ODataRequestException.BadRequest(
@@ -211,6 +227,7 @@ internal static class ExpandTranslator
                 Take = Clamp(item.TopOption),
                 Count = item.CountOption == true,
             };
+            navigation = navigation with { LimitInDatabase = context.LimitInDatabase || !ProjectionBuilder.NeedsLateralJoin(navigation) };
             return new ExpandBranch(name, isCollection, level, navigation, item, int.MaxValue);
         }
 
@@ -233,5 +250,5 @@ internal static class ExpandTranslator
     /// <summary>
     /// What a translation needs at every level.
     /// </summary>
-    private sealed record Context(ODataSchema Schema, ODataOptions Options, FilterBudget Budget);
+    private sealed record Context(ODataSchema Schema, ODataOptions Options, FilterBudget Budget, bool LimitInDatabase);
 }
