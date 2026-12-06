@@ -14,20 +14,30 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class ExpandTranslator
 {
-    private const string SqliteProvider = "Microsoft.EntityFrameworkCore.Sqlite";
-
     /// <summary>
-    /// Tells whether expanded collections that need <c>APPLY</c> are limited in the database: as the option says, and
-    /// where it is left at its default, everywhere but on SQLite, which lacks <c>APPLY</c>.
+    /// Tells whether expanded collections that need <c>APPLY</c> or <c>LATERAL</c> are limited in the database: as
+    /// <see cref="ODataOptions.LimitNestedCollectionsInDatabase"/> says where it is set, and otherwise exactly when
+    /// the provider is one of <see cref="ODataOptions.LateralJoinProviders"/>; an unknown provider is limited in memory.
     /// </summary>
     /// <param name="options">The limits and defaults of the endpoint.</param>
-    /// <param name="schema">The schema, which knows the provider.</param>
+    /// <param name="providerName">The EF Core provider's name, <c>DbContext.Database.ProviderName</c>, or <see langword="null"/> when it is not known.</param>
     /// <returns><see langword="true"/> when the database limits them, <see langword="false"/> when the writer does.</returns>
-    internal static bool LimitsInDatabase(ODataOptions options, ODataSchema schema)
+    internal static bool LimitsInDatabase(ODataOptions options, string? providerName)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(schema);
-        return options.LimitNestedCollectionsInDatabase ?? schema.ProviderName != SqliteProvider;
+        return options.LimitNestedCollectionsInDatabase ?? IsLateralJoinProvider(options, providerName);
+    }
+
+    /// <summary>
+    /// Tells whether a provider is one of <see cref="ODataOptions.LateralJoinProviders"/>; an unknown one is not.
+    /// </summary>
+    /// <param name="options">The limits and defaults of the endpoint.</param>
+    /// <param name="providerName">The EF Core provider's name, or <see langword="null"/> when it is not known.</param>
+    /// <returns><see langword="true"/> when the provider is listed.</returns>
+    internal static bool IsLateralJoinProvider(ODataOptions options, string? providerName)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return providerName is not null && options.LateralJoinProviders.Contains(providerName);
     }
 
     /// <summary>
@@ -39,7 +49,7 @@ internal static class ExpandTranslator
     /// <param name="set">The descriptor of the top-level entity type.</param>
     /// <param name="edmSet">The EDM set the top-level entities belong to.</param>
     /// <param name="clause">The parsed <c>$select</c> and <c>$expand</c>.</param>
-    /// <param name="limitInDatabase">Whether every expanded collection is limited in the database (<see cref="LimitsInDatabase"/>), rather than those with a navigation below it in memory.</param>
+    /// <param name="limitInDatabase">Whether every expanded collection is limited in the database (<see cref="LimitsInDatabase(ODataOptions, string)"/>), rather than those with a navigation below it in memory.</param>
     /// <param name="budget">The navigations the request's filters may still use.</param>
     /// <returns>The tree.</returns>
     /// <exception cref="ODataRequestException">The clause asks for something that cannot be expanded.</exception>
@@ -164,6 +174,17 @@ internal static class ExpandTranslator
             ?? throw ODataRequestException.BadRequest(
                 $"$expand: {typeof(T).Name} cannot be expanded: it has no constructor without parameters that the generated code can call.");
         var properties = ODataQueryOptions.Selection(schema, set, edmSet.EntityType, clause);
+
+        // The key is always selected, so leaving it out with $select is no way around a key the projection cannot set.
+        foreach (var key in edmSet.EntityType.Key())
+        {
+            if (properties.FirstOrDefault(p => p.Name == key.Name) is { CanProject: false } property)
+            {
+                throw ODataRequestException.BadRequest(
+                    $"$expand: {typeof(T).Name} cannot be expanded: its key {typeof(T).Name}.{property.Name} has no setter, so it cannot be projected.");
+            }
+        }
+
         foreach (var property in properties)
         {
             if (!property.CanProject)
@@ -221,6 +242,11 @@ internal static class ExpandTranslator
             where TChild : class
         {
             var name = descriptor.Name;
+            if (descriptor.ProjectionProblem is { } problem)
+            {
+                throw ODataRequestException.BadRequest($"$expand: {typeof(TParent).Name}.{name} cannot be expanded: {problem}.");
+            }
+
             var set = context.Schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
                 ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
             if (!isCollection && HasCollectionOptions(item))

@@ -116,21 +116,52 @@ public sealed class ODataOptions
     /// <summary>
     /// Gets or sets whether an expanded collection that is limited (<c>$top</c>, <c>$skip</c> or a page) and has a
     /// navigation below it is limited in the database, with <c>APPLY</c> or <c>LATERAL</c>, rather than in memory
-    /// while writing. The default, <see langword="null"/>, is in memory on SQLite, which lacks <c>APPLY</c>, and in
-    /// the database everywhere else.
+    /// while writing, for the whole endpoint. The default, <see langword="null"/>, decides by provider: in the
+    /// database when the EF Core provider's name is one of <see cref="LateralJoinProviders"/> (SQL Server and
+    /// PostgreSQL by default), in memory otherwise, which includes SQLite, any provider not listed there and a
+    /// provider whose name is not known.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A limited collection with no navigation below it is always limited in the database. Forcing
-    /// <see langword="true"/> on SQLite makes a limited collection with a navigation below it fail with <c>500</c>.
+    /// <see langword="true"/> or <see langword="false"/> takes precedence over <see cref="LateralJoinProviders"/>. A
+    /// limited collection with no navigation below it is always limited in the database. Forcing
+    /// <see langword="true"/> on a provider without <c>APPLY</c> or <c>LATERAL</c>, such as SQLite, makes a limited
+    /// collection with a navigation below it fail with <c>500</c>.
     /// </para>
     /// <para>
-    /// In memory, as on SQLite by default, the read of such a collection is unbounded: every related row of every
-    /// parent is read, and <see cref="MaxExpandRows"/> does not bound it. In the database, the limit bounds the rows
-    /// returned, not the rows scanned: index the foreign key of every collection that is expanded.
+    /// In memory, as on SQLite or an unlisted provider by default, the read of such a collection is unbounded: every
+    /// related row of every parent is read, and <see cref="MaxExpandRows"/> does not bound it. In the database, the
+    /// limit bounds the rows returned, not the rows scanned: index the foreign key of every collection that is
+    /// expanded.
     /// </para>
     /// </remarks>
     public bool? LimitNestedCollectionsInDatabase { get; set; }
+
+    /// <summary>
+    /// Gets the EF Core providers, by their name as <c>DbContext.Database.ProviderName</c> gives it and compared
+    /// case-sensitively, known to translate a limited collection with a navigation below it, with <c>APPLY</c> or
+    /// <c>LATERAL</c>. Where <see cref="LimitNestedCollectionsInDatabase"/> is <see langword="null"/>, the default,
+    /// such collections are limited in the database on these providers and in memory on every other. The default
+    /// holds <c>Microsoft.EntityFrameworkCore.SqlServer</c> and <c>Npgsql.EntityFrameworkCore.PostgreSQL</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Add a provider that translates them, such as <c>options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql")</c>
+    /// for MySQL 8.0.14 or later, or remove one to have it limited in memory. An entry must not be
+    /// <see langword="null"/> or blank.
+    /// </para>
+    /// <para>
+    /// A provider that is not listed, SQLite among them, is limited in memory: correct on every provider, but the read
+    /// of such a collection is unbounded, as <see cref="LimitNestedCollectionsInDatabase"/> describes. A listed
+    /// provider that cannot translate them fails with <c>500</c> on such a collection.
+    /// <see cref="LimitNestedCollectionsInDatabase"/>, when set, takes precedence over this set.
+    /// </para>
+    /// </remarks>
+    public ISet<string> LateralJoinProviders { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Microsoft.EntityFrameworkCore.SqlServer",
+        "Npgsql.EntityFrameworkCore.PostgreSQL",
+    };
 
     /// <summary>
     /// Gets or sets the most entities one response holds in all, nested ones included; a larger result is cut short
@@ -150,11 +181,18 @@ public sealed class ODataOptions
     public long MaxBodySize { get; set; } = 1024 * 1024;
 
     /// <summary>
-    /// Checks that every limit is positive and the page size at most <see cref="MaxPageSize"/>.
+    /// Checks that every limit is positive, the page size at most <see cref="MaxPageSize"/>, and no entry of
+    /// <see cref="LateralJoinProviders"/> blank.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A limit is zero or negative, or the page size too large.</exception>
+    /// <exception cref="ArgumentException">An entry of <see cref="LateralJoinProviders"/> is <see langword="null"/> or blank.</exception>
     internal void Validate()
     {
+        if (LateralJoinProviders.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("An entry of ODataOptions.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.", nameof(LateralJoinProviders));
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(PageSize, MaxPageSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxUrlLength);

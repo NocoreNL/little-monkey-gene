@@ -51,8 +51,8 @@ internal static class ODataDescriptorBuilder
                 navigations[i] = entry.Navigations[i].Accept(NavigationBuilder<T>.Instance);
             }
 
-            // The expression form: inserts use it compiled, projections ($expand) its constructor call.
-            return new ODataEntitySet<T>(entry.Name, entry.Create, properties, navigations);
+            // Inserts use the precompiled factory, projections ($expand) the expression's constructor call.
+            return new ODataEntitySet<T>(entry.Name, entry.Create, entry.CreateInstance, properties, navigations);
         }
     }
 

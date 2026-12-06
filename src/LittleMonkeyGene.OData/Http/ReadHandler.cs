@@ -176,7 +176,7 @@ internal static class ReadHandler
             return null;
         }
 
-        var tree = ExpandTranslator.Translate(request.Schema, request.Options, target.Set, target.EdmSet, clause, limitInDatabase: ExpandTranslator.LimitsInDatabase(request.Options, request.Schema), request.Filters);
+        var tree = ExpandTranslator.Translate(request.Schema, request.Options, target.Set, target.EdmSet, clause, limitInDatabase: ExpandTranslator.LimitsInDatabase(request.Options, request.Schema.ProviderName), request.Filters);
         if (target.Navigations + tree.Selection.Depth > request.Options.MaxPathNavigations)
         {
             throw ODataRequestException.BadRequest(

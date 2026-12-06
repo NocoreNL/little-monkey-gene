@@ -15,13 +15,13 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     private readonly Dictionary<string, ODataNavigation<T>> _navigations;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ODataEntitySet{T}"/> class.
+    /// Initializes a new instance of the <see cref="ODataEntitySet{T}"/> class from a factory expression alone, which
+    /// is compiled for inserts and whose parameterless constructor call is kept for projections.
     /// </summary>
     /// <param name="name">The name of the entity set, as it appears in URLs.</param>
     /// <param name="create">
-    /// Creates a new, empty entity, such as <c>() =&gt; new T()</c>: compiled for inserts, and its parameterless
-    /// constructor call kept for projections. <see langword="null"/> if the entity type has no constructor the
-    /// generated code can call, which makes every insert into the set a <c>400 Bad Request</c>.
+    /// Creates a new, empty entity, such as <c>() =&gt; new T()</c>. <see langword="null"/> if the entity type has no
+    /// constructor the generated code can call, which makes every insert into the set a <c>400 Bad Request</c>.
     /// </param>
     /// <param name="properties">The descriptors of the entity's scalar and owned-reference properties.</param>
     /// <param name="navigations">The descriptors of the entity's navigations.</param>
@@ -31,11 +31,38 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
         Expression<Func<T>>? create,
         IReadOnlyList<ODataProperty<T>> properties,
         IReadOnlyList<ODataNavigation<T>> navigations)
+        : this(name, create, create?.Compile(), properties, navigations)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ODataEntitySet{T}"/> class.
+    /// </summary>
+    /// <param name="name">The name of the entity set, as it appears in URLs.</param>
+    /// <param name="create">
+    /// The expression that creates a new, empty entity, such as <c>() =&gt; new T()</c>, whose parameterless
+    /// constructor call projections ($expand) build their entities with; <see langword="null"/> if there is none,
+    /// which makes every expansion that reaches the type a <c>400 Bad Request</c>.
+    /// </param>
+    /// <param name="createInstance">
+    /// Creates a new, empty entity for inserts, such as the generator's precompiled factory; <see langword="null"/> if
+    /// the entity type has no constructor the generated code can call, which makes every insert into the set a
+    /// <c>400 Bad Request</c>.
+    /// </param>
+    /// <param name="properties">The descriptors of the entity's scalar and owned-reference properties.</param>
+    /// <param name="navigations">The descriptors of the entity's navigations.</param>
+    /// <exception cref="ArgumentException">Two descriptors share a name.</exception>
+    internal ODataEntitySet(
+        string name,
+        Expression<Func<T>>? create,
+        Func<T>? createInstance,
+        IReadOnlyList<ODataProperty<T>> properties,
+        IReadOnlyList<ODataNavigation<T>> navigations)
         : base(name)
     {
         ArgumentNullException.ThrowIfNull(properties);
         ArgumentNullException.ThrowIfNull(navigations);
-        Create = create?.Compile();
+        Create = createInstance;
         CreateExpression = create?.Body is NewExpression { Arguments.Count: 0 } created && created.Type == typeof(T) ? created : null;
         Properties = properties;
         Navigations = navigations;

@@ -215,8 +215,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         {
             ODataLog.NestedCollectionsLimited(
                 _service.Logger,
-                ExpandTranslator.LimitsInDatabase(_options, schema),
+                ExpandTranslator.LimitsInDatabase(_options, schema.ProviderName),
                 schema.ProviderName ?? "unknown",
+                ExpandTranslator.IsLateralJoinProvider(_options, schema.ProviderName) ? "is in" : "is not in",
                 _options.LimitNestedCollectionsInDatabase?.ToString() ?? "default");
         }
     }

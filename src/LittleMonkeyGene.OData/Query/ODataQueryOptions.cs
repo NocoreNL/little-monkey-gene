@@ -82,8 +82,10 @@ internal static class ODataQueryOptions
 
     /// <summary>
     /// Works out which properties a select and expand clause asks for, at the top level or inside an expansion; the
-    /// key is always among them. Expanded navigations, and navigations named in <c>$select</c>, select no property:
-    /// a navigation is written only when it is expanded.
+    /// key is always among them. Expanded navigations, and navigations named in <c>$select</c> that the same clause
+    /// expands, select no property: a navigation is written only when it is expanded. A navigation named in
+    /// <c>$select</c> without being expanded is refused, as before <c>$expand</c> was supported. The <c>$ref</c> and
+    /// <c>$count</c> forms of <c>$expand</c> are left to the expansion, which refuses them in its own words.
     /// </summary>
     /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="schema">The schema of the set.</param>
@@ -109,8 +111,9 @@ internal static class ODataQueryOptions
             {
                 case WildcardSelectItem:
                     return exposed;
-                case ExpandedNavigationSelectItem:
-                case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: NavigationPropertySegment } }:
+                case ExpandedReferenceSelectItem:
+                    break;
+                case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: NavigationPropertySegment navigation } } when Expands(clause, navigation.NavigationProperty):
                     break;
                 case PathSelectItem { SelectedPath: { Count: 1, FirstSegment: PropertySegment property } }:
                     names.Add(property.Property.Name);
@@ -125,4 +128,13 @@ internal static class ODataQueryOptions
 
         return [.. exposed.Where(p => names.Contains(p.Name))];
     }
+
+    /// <summary>
+    /// Tells whether a clause expands a navigation by its name alone, in any form: the <c>$ref</c> and <c>$count</c>
+    /// forms count too, so that the expansion refuses them rather than <c>$select</c>. In ODataLib, an expanded
+    /// navigation and the <c>$count</c> form both derive from <see cref="ExpandedReferenceSelectItem"/>.
+    /// </summary>
+    private static bool Expands(SelectExpandClause clause, IEdmNavigationProperty navigation)
+        => clause.SelectedItems.OfType<ExpandedReferenceSelectItem>().Any(item =>
+            item.PathToNavigationProperty is { Count: 1, FirstSegment: NavigationPropertySegment segment } && segment.NavigationProperty == navigation);
 }
