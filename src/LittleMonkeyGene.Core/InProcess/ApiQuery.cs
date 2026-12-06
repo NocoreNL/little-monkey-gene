@@ -290,6 +290,34 @@ public sealed class ApiQuery<T>
             cancellationToken);
 
     /// <summary>
+    /// Gives the same description on another caller, so that its terminal call runs there, such as inside an operation.
+    /// </summary>
+    /// <param name="caller">The caller to run on.</param>
+    /// <returns>A new description.</returns>
+    internal ApiQuery<T> On(IApiCaller caller)
+        => new(caller, _source, _filters, _ordering, _skip, _take, _projection, _collectionLimit);
+
+    /// <summary>
+    /// Runs the guard of the query as one operation of its caller and gives the guarded, filtered query instead of its
+    /// rows, for a caller that composes it further in the same scope, such as the collection of a bound operation.
+    /// </summary>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The query, or the problem that stopped the operation.</returns>
+    /// <exception cref="InvalidOperationException">The query is projected.</exception>
+    internal Task<ApiResult<IQueryable<T>>> BuildQueryAsync(CancellationToken cancellationToken)
+    {
+        if (_projection is not null)
+        {
+            throw new InvalidOperationException("A projected query cannot be composed further.");
+        }
+
+        return _caller.RunAsync(
+            (model, session) => Analyse(model, session, first: false),
+            async (model, scope, session, ct) => (await BuildAsync(model, scope, session, first: false, ct).ConfigureAwait(false)).Rows,
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Orders the query by a key, picking <see cref="OrderBy{TKey}"/>, <see cref="OrderByDescending{TKey}"/>,
     /// <see cref="ThenBy{TKey}"/> or <see cref="ThenByDescending{TKey}"/>, for callers that hold the direction as data.
     /// </summary>

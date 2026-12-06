@@ -241,24 +241,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         where T : class
     {
         ArgumentNullException.ThrowIfNull(entity);
-
-        // The tokens of T, the set's type, as a read through its set gives them, whatever the entity's own type.
-        var type = EntityModelIndex.For(_runner.EntityModel).FindEntityType(typeof(T))
-            ?? throw new ArgumentException($"{typeof(T).Name} is not an entity type of {typeof(TContext).Name}.", nameof(entity));
-        var tokens = ConcurrencyTokens.Of(type);
-        if (tokens.Count == 0)
-        {
-            throw new ArgumentException($"{type.ClrType.Name} has no concurrency token.", nameof(entity));
-        }
-
-        if (tokens.FirstOrDefault(t => t.IsShadowProperty()) is { } shadow)
-        {
-            throw new InvalidOperationException(
-                $"The concurrency token '{shadow.Name}' of {type.ClrType.Name} is a shadow property, which the entity does not carry; "
-                + "read the entity with WithConcurrencyTokens to get its token.");
-        }
-
-        return ConcurrencyToken.From([.. tokens.Select(t => t.GetGetter().GetClrValue(entity))]);
+        return ConcurrencyTokens.TokenOf(_runner.EntityModel, entity, typeof(TContext).Name);
     }
 
     /// <inheritdoc/>
@@ -267,6 +250,15 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken)
         => _runner.RunAsync(_user, _values, analyse, execute, cancellationToken);
+
+    /// <inheritdoc/>
+    Task<ApiResult<OperationOutcome>> IApiCaller.InvokeAsync(OperationCall call, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return call.Operation.Kind == OperationKind.Function
+            ? FunctionRunner.RunAsync(this, call, cancellationToken)
+            : throw new NotSupportedException($"The action {call.Operation.Name} cannot be invoked yet.");
+    }
 
     /// <summary>
     /// Enters the request scope of a caller created for a request, without running an operation: the caller becomes

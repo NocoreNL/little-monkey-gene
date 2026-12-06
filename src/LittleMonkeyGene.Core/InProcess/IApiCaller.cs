@@ -75,6 +75,15 @@ internal interface IApiCaller
         where T : class;
 
     /// <summary>
+    /// Invokes a function or an action as one operation: authorized, bound, run and its result shaped, as
+    /// <see cref="FunctionRunner"/> describes for a function. Adapters invoke every operation here.
+    /// </summary>
+    /// <param name="call">The operation, its arguments and what it is bound to.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>The materialised result, or the problem that stopped the operation.</returns>
+    Task<ApiResult<OperationOutcome>> InvokeAsync(OperationCall call, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Runs one operation in a new scope, as described on <see cref="OperationRunner{TContext}"/>.
     /// </summary>
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>

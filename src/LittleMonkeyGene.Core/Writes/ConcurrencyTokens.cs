@@ -26,6 +26,41 @@ internal static class ConcurrencyTokens
     }
 
     /// <summary>
+    /// Gives the concurrency token of an entity from its own properties, without touching the database: the tokens of
+    /// <typeparamref name="T"/>, the set's type, as a read through its set gives them, whatever the entity's own type.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set the token is for.</typeparam>
+    /// <param name="model">The Entity Framework Core model.</param>
+    /// <param name="entity">The entity.</param>
+    /// <param name="contextName">The name of the database context, for the message.</param>
+    /// <returns>The token.</returns>
+    /// <exception cref="ArgumentException">
+    /// <typeparamref name="T"/> is not an entity type of the model, or has no concurrency tokens.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">A concurrency token of <typeparamref name="T"/> is a shadow property.</exception>
+    internal static ConcurrencyToken TokenOf<T>(IModel model, T entity, string contextName)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        var type = EntityModelIndex.For(model).FindEntityType(typeof(T))
+            ?? throw new ArgumentException($"{typeof(T).Name} is not an entity type of {contextName}.", nameof(entity));
+        var tokens = Of(type);
+        if (tokens.Count == 0)
+        {
+            throw new ArgumentException($"{type.ClrType.Name} has no concurrency token.", nameof(entity));
+        }
+
+        if (tokens.FirstOrDefault(t => t.IsShadowProperty()) is { } shadow)
+        {
+            throw new InvalidOperationException(
+                $"The concurrency token '{shadow.Name}' of {type.ClrType.Name} is a shadow property, which the entity does not carry; "
+                + "read the entity with WithConcurrencyTokens to get its token.");
+        }
+
+        return ConcurrencyToken.From([.. tokens.Select(t => t.GetGetter().GetClrValue(entity))]);
+    }
+
+    /// <summary>
     /// Builds <c>e =&gt; new TokenValues(EF.Property&lt;object&gt;(e, "N1"), new TokenValues(...))</c>, which reads the
     /// given tokens in the database, without generic instantiation or dynamic code at run time.
     /// </summary>

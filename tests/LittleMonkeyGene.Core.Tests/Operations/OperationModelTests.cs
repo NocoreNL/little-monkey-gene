@@ -53,6 +53,18 @@ public sealed class OperationModelTests
     }
 
     [Fact]
+    public void Classification_starts_over_each_time()
+    {
+        var model = Builder().Function<Op<Product>, NoArgs, Product>("Entity").Build();
+        var operation = model.FindOperation("Entity", null)!;
+
+        operation.Classify(new HashSet<Type>());
+
+        operation.Shape.Should().Be(ResultShape.Value);
+        operation.ResultEntityType.Should().BeNull();
+    }
+
+    [Fact]
     public void Two_operations_with_the_same_name_and_binding_are_refused()
     {
         var builder = Builder()

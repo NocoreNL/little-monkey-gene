@@ -16,12 +16,12 @@ public sealed class ActionContext : FunctionContext
     /// <summary>
     /// Gets the reads and writes of the API, run for the caller of the action inside its unit of work.
     /// </summary>
-    public new IActionApi Api => OperationState.Require(State.ActionApi, nameof(Api));
+    public new IActionApi Api => State.Require(State.Api as IActionApi, nameof(Api));
 
     /// <summary>
     /// Gets the database context of the action.
     /// </summary>
-    public DbContext Db => OperationState.Require(State.Db, nameof(Db));
+    public DbContext Db => State.Require(State.Db, nameof(Db));
 
     /// <summary>
     /// Registers a callback that runs after the action's unit of work has committed.
@@ -30,6 +30,6 @@ public sealed class ActionContext : FunctionContext
     public void AfterCommit(Func<CancellationToken, ValueTask> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
-        OperationState.Require(State.AfterCommit, nameof(AfterCommit))(callback);
+        State.Require(State.AfterCommit, nameof(AfterCommit))(callback);
     }
 }

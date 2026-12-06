@@ -46,6 +46,8 @@ internal abstract class OperationBinding(
     /// <param name="entityTypes">The exposed entity types.</param>
     internal void Classify(IReadOnlySet<Type> entityTypes)
     {
+        // A model may classify again; nothing from an earlier classification survives.
+        (Shape, ResultEntityType) = (ResultShape.Value, null);
         if (ResultType == typeof(NoResult))
         {
             Shape = ResultShape.None;

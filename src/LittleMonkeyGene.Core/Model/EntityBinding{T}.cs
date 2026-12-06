@@ -107,17 +107,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             return predicates;
         }
 
-        var context = new ReadContext
-        {
-            User = scope.User,
-            DbContext = scope.DbContext,
-            EntityType = typeof(T),
-            CancellationToken = cancellationToken,
-            Items = scope.Items,
-            Invocation = scope.Invocation,
-            Path = path,
-            Operation = operation,
-        };
+        var context = NewReadContext(path, operation, scope, cancellationToken);
 
         // Synchronous filters first, then the asynchronous ones, awaited one at a time.
         foreach (var isAsync in SyncThenAsync)
@@ -129,6 +119,40 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                     predicates.Add(await filter.GetPredicate(scope.Services, context).ConfigureAwait(false));
                 }
             }
+        }
+
+        return predicates;
+    }
+
+    /// <summary>
+    /// Collects the predicates of the synchronous filters that apply at a place, for a caller that cannot await.
+    /// </summary>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <returns>The predicates, for <see cref="ApplyFilters"/>.</returns>
+    /// <exception cref="InvalidOperationException">An asynchronous filter applies at the place.</exception>
+    internal List<Expression<Func<T, bool>>> CollectSyncFilters(
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope)
+    {
+        var applying = Filters.Where(f => f.Scope.Applies(path)).ToList();
+        if (applying.Any(f => f.IsAsync))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} has asynchronous filters; use SetAsync<{typeof(T).Name}>().");
+        }
+
+        var context = NewReadContext(path, operation, scope, CancellationToken.None);
+        var predicates = new List<Expression<Func<T, bool>>>();
+        foreach (var filter in applying)
+        {
+            // A synchronous filter's predicate is always complete: it is wrapped, never awaited.
+            var predicate = filter.GetPredicate(scope.Services, context);
+            predicates.Add(predicate.IsCompletedSuccessfully
+                ? predicate.Result
+                : throw new InvalidOperationException($"The filter {filter.HookType.Name} did not complete synchronously."));
         }
 
         return predicates;
@@ -179,6 +203,16 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     /// </summary>
     internal override IQueryable Query(DbContext dbContext) => QueryOperators.AsNoTracking(dbContext.Set<T>());
 
+    internal override TResult Accept<TResult>(IEntityBindingVisitor<TResult> visitor) => visitor.Visit(this);
+
+    internal override Task<IReadOnlyList<object>> RereadAsync(
+        IReadOnlyList<object?> items,
+        OperationScope scope,
+        int cap,
+        string operationName,
+        CancellationToken cancellationToken)
+        => EntityReread<T>.RunAsync(this, items, scope, cap, operationName, cancellationToken);
+
     internal override IQueryable ApplyFilters(IQueryable source, object predicates)
     {
         var query = (IQueryable<T>)source;
@@ -209,6 +243,23 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
+
+    private static ReadContext NewReadContext(
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope,
+        CancellationToken cancellationToken)
+        => new()
+        {
+            User = scope.User,
+            DbContext = scope.DbContext,
+            EntityType = typeof(T),
+            CancellationToken = cancellationToken,
+            Items = scope.Items,
+            Invocation = scope.Invocation,
+            Path = path,
+            Operation = operation,
+        };
 
     private static Type? FirstOf<THook>(OrderedHooks<THook> hooks)
         => hooks.Entries.Select(static entry => entry.HookType).FirstOrDefault();

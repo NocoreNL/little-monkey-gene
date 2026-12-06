@@ -31,6 +31,10 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     /// <param name="scope">The operation's services, database context and caller.</param>
     /// <param name="model">The API model, to tell whether a derived entity has a set of its own.</param>
     /// <param name="ct">The cancellation token.</param>
+    /// <param name="tracked">
+    /// Whether to track the target, as a write needs; a function's locate reads it untracked, its token values read
+    /// beside it in the database.
+    /// </param>
     /// <returns>
     /// The target; or a <see cref="ProblemKind.NotFound"/> problem when no visible entity has the key, an
     /// <see cref="ProblemKind.Invalid"/> one when the entity is of a type derived from <typeparamref name="T"/> that has,
@@ -49,7 +53,8 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         Operation operation,
         OperationScope scope,
         ApiModel model,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool tracked = true)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(scope);
@@ -66,11 +71,24 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
                 nameof(expected));
         }
 
-        // A tracking query: the write changes the entity it loads. The filters come first, as in a read.
+        // A tracking query for a write, which changes the entity it loads; an untracked one for a read, which reads the
+        // token values beside the entity, as the tracker is not there to give them. The filters come first, as in a read.
         var filters = await binding.CollectFiltersAsync(path, operation, scope, ct).ConfigureAwait(false);
-        var query = (IQueryable<T>)binding.ApplyFilters(db.Set<T>(), filters);
+        var source = tracked ? db.Set<T>() : (IQueryable<T>)binding.Query(db);
+        var query = (IQueryable<T>)binding.ApplyFilters(source, filters);
         query = QueryOperators.Where(query, KeyPredicate.For<T>(type.FindPrimaryKey()!.Properties, values));
-        var target = await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
+        T? target;
+        TokenValues? read = null;
+        if (tracked)
+        {
+            target = await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var row = await QueryOperators.FirstOrDefaultAsync(EntityRow<T>.Select(query, tokens), ct).ConfigureAwait(false);
+            (target, read) = (row?.Item, row?.Tokens);
+        }
+
         if (target is null)
         {
             return (KeyText.NotFound(binding.SetName, key), null);
@@ -93,8 +111,10 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         // The tokens are those of T, as a read through the set gives them, whatever the entity's own type.
         if (expected is not null)
         {
-            var entry = db.Entry(target);
-            if (!expected.Equals(ConcurrencyToken.From([.. tokens.Select(t => entry.Property(t).CurrentValue)])))
+            var current = tracked
+                ? ConcurrencyToken.From([.. tokens.Select(t => db.Entry(target).Property(t).CurrentValue)])
+                : ConcurrencyToken.From(read?.ToList() ?? []);
+            if (!expected.Equals(current))
             {
                 return (WriteRunner.ChangedSinceRead, null);
             }

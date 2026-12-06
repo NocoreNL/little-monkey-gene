@@ -15,12 +15,12 @@ public class FunctionContext
     /// <summary>
     /// Gets the reads of the API, run for the caller of the function.
     /// </summary>
-    public IFunctionApi Api => OperationState.Require(_state.FunctionApi, nameof(Api));
+    public IFunctionApi Api => _state.Require(_state.Api, nameof(Api));
 
     /// <summary>
     /// Gets the entity sets, with the filters and read authorization of the API applied.
     /// </summary>
-    public IApiQuery Query => OperationState.Require(_state.Query, nameof(Query));
+    public IApiQuery Query => _state.Require(_state.Query, nameof(Query));
 
     /// <summary>
     /// Gets the caller on whose behalf the function runs.
