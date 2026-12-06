@@ -386,7 +386,7 @@ public sealed class ProjectionTests : IDisposable
         };
     }
 
-    private static LambdaExpression Filter<T>(Expression<Func<T, bool>> filter) => filter;
+    private static Expression<Func<T, bool>> Filter<T>(Expression<Func<T, bool>> filter) => filter;
 
     // customers { id orders { id lines { id } } }
     private static EntitySelection NavigationBelowCollection()

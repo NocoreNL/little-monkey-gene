@@ -211,7 +211,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
     private void LogLimiting(ODataSchema schema)
     {
-        if (Interlocked.Exchange(ref _limitingLogged, 1) == 0)
+        if (Interlocked.Exchange(ref _limitingLogged, 1) == 0 && _service.Logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information))
         {
             ODataLog.NestedCollectionsLimited(
                 _service.Logger,

@@ -257,7 +257,7 @@ internal sealed class ExpandLinks(ODataOptions options, Uri serviceRoot, string 
         private static SingleValueNode Single(SingleValueNode node, ResourceRangeVariable it)
             => (SingleValueNode)Rewrite(node, it);
 
-        private static QueryNode Lambda(LambdaNode lambda, ResourceRangeVariable it, Func<LambdaNode> create)
+        private static LambdaNode Lambda(LambdaNode lambda, ResourceRangeVariable it, Func<LambdaNode> create)
         {
             var source = (CollectionNode)Rewrite(lambda.Source, it);
             var body = Single(lambda.Body, it);
