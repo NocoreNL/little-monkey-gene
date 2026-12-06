@@ -19,6 +19,6 @@ internal static partial class GraphQLLog
     [LoggerMessage(EventId = 203, Level = LogLevel.Error, Message = "GraphQL field {Path} failed")]
     internal static partial void FieldFailed(ILogger logger, Exception exception, string path);
 
-    [LoggerMessage(EventId = 205, Level = LogLevel.Information, Message = "GraphQL schema: nested lists limited in the database: {Limited} (provider {Provider}, LimitNestedCollectionsInDatabase {Option})")]
-    internal static partial void NestedListLimit(ILogger logger, bool limited, string provider, string option);
+    [LoggerMessage(EventId = 205, Level = LogLevel.Information, Message = "GraphQL schema: nested lists limited in the database: {Limited} (provider {Provider} {Listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {Option})")]
+    internal static partial void NestedListLimit(ILogger logger, bool limited, string provider, string listed, string option);
 }
