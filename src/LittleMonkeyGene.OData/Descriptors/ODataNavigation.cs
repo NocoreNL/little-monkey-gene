@@ -45,13 +45,6 @@ internal abstract class ODataNavigation<TParent> : INavigationDescriptor
     /// </summary>
     internal abstract LambdaExpression? ReferencePath { get; }
 
-    /// <summary>
-    /// Gets why a projection cannot set this navigation on the entities it builds, as Core's projection decides it
-    /// (<see cref="ProjectionBuilder.NavigationProblem"/>), or <see langword="null"/> when it can; such a navigation
-    /// can be read through a path but not expanded.
-    /// </summary>
-    internal abstract string? ProjectionProblem { get; }
-
     /// <inheritdoc/>
     Expression INavigationDescriptor.Access(Expression instance) => Access(instance);
 

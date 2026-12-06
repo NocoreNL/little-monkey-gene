@@ -211,6 +211,13 @@ internal static class ExpandTranslator
                 ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
             var target = item.NavigationSource as IEdmEntitySetBase
                 ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
+
+            // Asked of Core's registration at startup, the template the projection reads, so the two cannot disagree.
+            if (schema.ProjectionProblem(set, name) is { } problem)
+            {
+                throw ODataRequestException.BadRequest($"$expand: {typeof(T).Name}.{name} cannot be expanded: {problem}.");
+            }
+
             var branch = navigation.Accept(new BranchBuilder<T>(context, target, item));
             navigations.Add(branch.Selection);
             branches.Add(branch);
@@ -242,11 +249,6 @@ internal static class ExpandTranslator
             where TChild : class
         {
             var name = descriptor.Name;
-            if (descriptor.ProjectionProblem is { } problem)
-            {
-                throw ODataRequestException.BadRequest($"$expand: {typeof(TParent).Name}.{name} cannot be expanded: {problem}.");
-            }
-
             var set = context.Schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
                 ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
             if (!isCollection && HasCollectionOptions(item))

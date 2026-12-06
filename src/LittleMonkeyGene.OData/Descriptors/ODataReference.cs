@@ -26,7 +26,6 @@ internal sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimmi
         ArgumentNullException.ThrowIfNull(template);
         Template = template;
         _get = get ?? template.Compile();
-        ProjectionProblem = ProjectionBuilder.NavigationProblem(template.Body, template.Parameters[0], null);
     }
 
     /// <inheritdoc/>
@@ -39,9 +38,6 @@ internal sealed class ODataReference<TParent, [DynamicallyAccessedMembers(Trimmi
     /// Gets the navigation as an expression.
     /// </summary>
     internal Expression<Func<TParent, TChild?>> Template { get; }
-
-    /// <inheritdoc/>
-    internal override string? ProjectionProblem { get; }
 
     /// <inheritdoc/>
     internal override LambdaExpression ReferencePath => Template;
