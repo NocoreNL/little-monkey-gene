@@ -98,8 +98,15 @@ public sealed class ExpandCoverageTests
     {
         await using var host = await SalesHost.StartAsync(o => o.ExpandPageSize = 1);
 
-        var addresses = await FollowAsync(host, "/odata/Customers(1)?$expand=Addresses");
-        var lines = await FollowAsync(host, "/odata/Orders(1)?$expand=Lines($expand=Allocations)");
+        var pages = new List<(string Url, int Rows, bool HasNext)>();
+        var addresses = await FollowAsync(host, "/odata/Customers(1)?$expand=Addresses", pages);
+        var lines = await FollowAsync(host, "/odata/Orders(1)?$expand=Lines($expand=Allocations)", pages);
+
+        // A hidden row past the last visible one must not leave a next link on the last page, which would lead to an
+        // empty one: every page a link leads to has rows, and each chain ends on a page without a next link.
+        pages.Should().NotBeEmpty().And.AllSatisfy(page => page.Rows.Should().BePositive(page.Url));
+        pages.Last(page => page.Url.Contains("/Addresses?", StringComparison.Ordinal)).HasNext.Should().BeFalse();
+        pages.Last(page => page.Url.Contains("/Allocations?", StringComparison.Ordinal)).HasNext.Should().BeFalse();
 
         addresses.Where(e => e.TryGetProperty("City", out _)).Select(e => e.GetProperty("City").GetString())
             .Should().Equal("Amsterdam", "Utrecht");
@@ -113,9 +120,10 @@ public sealed class ExpandCoverageTests
 
     /// <summary>
     /// Reads the response and every nested next link it carries, transitively, and returns every JSON object in all
-    /// of the bodies.
+    /// of the bodies. Each page a link leads to is added to <paramref name="pages"/>, with its number of rows and
+    /// whether it has a next link of its own.
     /// </summary>
-    private static async Task<List<JsonElement>> FollowAsync(SalesHost host, string firstUrl)
+    private static async Task<List<JsonElement>> FollowAsync(SalesHost host, string firstUrl, List<(string Url, int Rows, bool HasNext)> pages)
     {
         var objects = new List<JsonElement>();
         var pending = new Queue<string>([firstUrl]);
@@ -126,6 +134,11 @@ public sealed class ExpandCoverageTests
 
             // The documents stay alive for the elements; the test is short.
             var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+            if (!ReferenceEquals(url, firstUrl))
+            {
+                pages.Add((url, json.RootElement.GetProperty("value").GetArrayLength(), json.RootElement.TryGetProperty("@odata.nextLink", out _)));
+            }
+
             Walk(json.RootElement, objects, pending);
         }
 

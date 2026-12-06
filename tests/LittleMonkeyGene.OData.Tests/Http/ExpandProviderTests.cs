@@ -15,6 +15,11 @@ public sealed class ExpandProviderTests
 
     private const string ReferenceBelow = "/odata/Customers(1)?$expand=Orders($orderby=Number desc;$skip=2;$top=5;$expand=Lines)";
 
+    private static readonly Regex LimitPosition = new(
+        @"(?:<=|\bTOP\s*\(|\bFETCH\s+NEXT|\bLIMIT)\s*(?<operand>@?\w+)",
+        RegexOptions.None,
+        TimeSpan.FromSeconds(5));
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -111,10 +116,30 @@ public sealed class ExpandProviderTests
         message.Should().Contain($"provider {host.ProviderName}");
     }
 
-    // The limit is in the text or a parameter: a ROW_NUMBER bound, or TOP, FETCH NEXT or LIMIT in an APPLY or LATERAL.
+    [Theory]
+    [InlineData("SELECT TOP(@p1) x FROM t", true)]
+    [InlineData("SELECT x FROM t ORDER BY x OFFSET 0 ROWS FETCH NEXT @p1 ROWS ONLY", true)]
+    [InlineData("SELECT x FROM t ORDER BY x LIMIT @p1", true)]
+    [InlineData("SELECT x FROM w WHERE w.row <= @p1", true)]
+    [InlineData("SELECT x FROM w WHERE w.row <= 10", true)]
+    [InlineData("SELECT x FROM t WHERE t.Id = @p1", false)]
+    [InlineData("SELECT x FROM w WHERE w.row < 10", false)]
+    [InlineData("SELECT TOP(@p2) x FROM t WHERE t.Id = @p1", false)]
+    public void Limit_is_matched_only_in_a_limit_position(string sql, bool expected)
+        => ReachesSqlAsLimit(new CapturedCommand(sql, [("@p1", 10), ("@p2", 3)]), 10).Should().Be(expected);
+
+    // The limit is in a limit position, as a literal or as a parameter whose value it is: a ROW_NUMBER bound (<=), or
+    // TOP, FETCH NEXT or LIMIT in an APPLY or LATERAL. A parameter with the value used elsewhere does not count.
     private static bool ReachesSqlAsLimit(CapturedCommand command, int limit)
-        => command.Parameters.Any(p => p.Value is { } v && Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) == limit.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            || Regex.IsMatch(command.Text, @"(<=|<|TOP\s*\(?|FETCH NEXT|LIMIT)\s*\(?" + limit + @"\b");
+    {
+        var text = limit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return LimitPosition.Matches(command.Text).Any(match =>
+        {
+            var operand = match.Groups["operand"].Value;
+            return operand == text
+                || command.Parameters.Any(p => p.Name == operand && Convert.ToString(p.Value, System.Globalization.CultureInfo.InvariantCulture) == text);
+        });
+    }
 
     private static bool WindowPartitionedBy(string sql, string foreignKey)
         => Regex.IsMatch(sql, @"ROW_NUMBER\(\) OVER\(PARTITION BY [^,)]*" + SqlPatterns.IdentifierPattern(foreignKey));

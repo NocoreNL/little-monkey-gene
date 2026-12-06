@@ -115,11 +115,11 @@ public sealed class ParityTests
             .ToList();
 
         fromOData.Select(c => c.Id).Should().Equal(1, 2);
-        fromOData.Single(c => c.Id == 1).Names.Split('|').Should().HaveCount(18);
-        fromGraphQL.Should().Equal(fromOData);
+        fromOData.Single(c => c.Id == 1).Names.Should().HaveCount(18);
+        fromGraphQL.Should().BeEquivalentTo(fromOData, o => o.WithStrictOrdering());
     }
 
-    private static string Sorted(IEnumerable<string?> names) => string.Join('|', names.Order(StringComparer.Ordinal));
+    private static List<string?> Sorted(IEnumerable<string?> names) => [.. names.Order(StringComparer.Ordinal)];
 
     private static async Task<ShopFactory> StartAsync()
     {
