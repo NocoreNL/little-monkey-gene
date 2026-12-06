@@ -11,4 +11,7 @@ public static class SkipReasons
 
     /// <summary>For tests that need a database-generated concurrency token.</summary>
     public const string ServerOnly = "Needs a database-generated concurrency token, which SQLite lacks.";
+
+    /// <summary>For tests that drop a server database.</summary>
+    public const string DropsServerDatabase = "Drops a server database, which SQLite does not have.";
 }
