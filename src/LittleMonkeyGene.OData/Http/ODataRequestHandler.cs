@@ -155,6 +155,19 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         parser.ParseCount();
     }
 
+    private static void RefuseExpandForms(HttpRequest request)
+    {
+        // Matched like the other system options, case-insensitively, before ODataLib parses what it would turn into
+        // something else (* is the expansion of every navigation) or refuse without naming the option ($levels).
+        foreach (var (name, values) in request.Query)
+        {
+            if (string.Equals(name, "$expand", StringComparison.OrdinalIgnoreCase))
+            {
+                ExpandText.Refuse(values);
+            }
+        }
+    }
+
     private static void CheckSegments(ODataPath path)
     {
         if (path.Count == 0)
@@ -212,6 +225,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         var parser = new ODataUriParser(schema.Model, serviceRoot, new Uri(http.Request.GetEncodedUrl()));
+
+        // A backstop one above the limits: the translator checks them itself, and names the path or option it refuses.
+        parser.Settings.MaximumExpansionDepth = _options.MaxExpandDepth + 1;
+        parser.Settings.MaximumExpansionCount = _options.MaxExpandCount + 1;
         var path = Parse(http.Request, schema, parser);
         if (path.LastSegment is MetadataSegment)
         {
@@ -265,6 +282,11 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             if (path.LastSegment is not MetadataSegment)
             {
                 CheckFilterDepth(request, schema);
+                if (HttpMethods.IsGet(request.Method))
+                {
+                    RefuseExpandForms(request);
+                }
+
                 ParseQueryOptions(parser);
             }
 

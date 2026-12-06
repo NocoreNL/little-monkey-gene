@@ -64,6 +64,41 @@ public sealed class ODataOptions
     public int MaxPathNavigations { get; set; } = 4;
 
     /// <summary>
+    /// Gets or sets the most navigations one <c>$expand</c> may nest, so <c>Orders($expand=Lines)</c> is two deep; a
+    /// deeper expansion is refused with <c>400</c> naming its path. The default is 3.
+    /// </summary>
+    /// <remarks>
+    /// The request's own path counts too: its navigations and the expansion's depth together may not exceed
+    /// <see cref="MaxPathNavigations"/>, because the next links of a nested expansion address paths that long.
+    /// </remarks>
+    public int MaxExpandDepth { get; set; } = 3;
+
+    /// <summary>
+    /// Gets or sets the most navigations one <c>$expand</c> may expand in all, nested ones included, so
+    /// <c>Orders($expand=Lines),Addresses</c> is three; an expansion with more is refused with <c>400</c>. The default is 8.
+    /// </summary>
+    public int MaxExpandCount { get; set; } = 8;
+
+    /// <summary>
+    /// Gets or sets the most related entities one expanded collection writes per parent, at most <see cref="PageSize"/>;
+    /// a collection with more gets its own next link. The default is 20.
+    /// </summary>
+    public int ExpandPageSize { get; set; } = 20;
+
+    /// <summary>
+    /// Gets or sets the most rows one expanded read may take from the database, all levels together. The default is
+    /// 50,000, which holds 101 x 21 x 21 = 44,541 rows: a page of the default size with two nested levels of
+    /// the default expanded page size.
+    /// </summary>
+    public int MaxExpandRows { get; set; } = 50_000;
+
+    /// <summary>
+    /// Gets or sets the most entities one response holds in all, nested ones included; a larger result is cut short
+    /// at the top level and gets a next link. It must be at least <see cref="PageSize"/>. The default is 10,000.
+    /// </summary>
+    public int MaxEntitiesPerResponse { get; set; } = 10_000;
+
+    /// <summary>
     /// Gets or sets the largest request body, in bytes; a larger one is refused with <c>413</c>. The default is 1 MiB.
     /// </summary>
     /// <remarks>
@@ -86,5 +121,10 @@ public sealed class ODataOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNavigationCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxBodySize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxPathNavigations);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxExpandDepth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxExpandCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ExpandPageSize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxExpandRows);
+        ArgumentOutOfRangeException.ThrowIfLessThan(MaxEntitiesPerResponse, PageSize);
     }
 }

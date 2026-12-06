@@ -262,6 +262,39 @@ public sealed class SkeletonTests
     }
 
     [Theory]
+    [InlineData("MaxExpandDepth", 0)]
+    [InlineData("MaxExpandCount", 0)]
+    [InlineData("ExpandPageSize", 0)]
+    [InlineData("MaxExpandRows", 0)]
+    [InlineData("MaxEntitiesPerResponse", 99)]
+    public async Task Invalid_expand_options_are_refused_when_mapping(string option, int value)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o =>
+        {
+            switch (option)
+            {
+                case "MaxExpandDepth":
+                    o.MaxExpandDepth = value;
+                    break;
+                case "MaxExpandCount":
+                    o.MaxExpandCount = value;
+                    break;
+                case "ExpandPageSize":
+                    o.ExpandPageSize = value;
+                    break;
+                case "MaxExpandRows":
+                    o.MaxExpandRows = value;
+                    break;
+                default:
+                    o.MaxEntitiesPerResponse = value;
+                    break;
+            }
+        });
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     public async Task Invalid_path_navigation_limit_is_refused_when_mapping(int limit)

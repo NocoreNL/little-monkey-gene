@@ -169,16 +169,21 @@ internal static class ReadHandler
     private static ExpandTree? Expansion<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
         where TContext : DbContext
         where T : class
-        => request.Parser.ParseSelectAndExpand() is { } clause && clause.SelectedItems.OfType<ExpandedNavigationSelectItem>().Any()
-            ? ExpandTranslator.Translate(
-                request.Schema,
-                request.Options,
-                target.Set,
-                target.EdmSet,
-                clause,
-                limitInDatabase: true,
-                new FilterBudget(request.Options.MaxFilterNavigationCount))
-            : null;
+    {
+        if (request.Parser.ParseSelectAndExpand() is not { } clause || !clause.SelectedItems.Any(item => item is not (PathSelectItem or WildcardSelectItem)))
+        {
+            return null;
+        }
+
+        var tree = ExpandTranslator.Translate(request.Schema, request.Options, target.Set, target.EdmSet, clause, limitInDatabase: true, request.Filters);
+        if (target.Navigations + tree.Selection.Depth > request.Options.MaxPathNavigations)
+        {
+            throw ODataRequestException.BadRequest(
+                $"$expand: the path has {target.Navigations} navigations and the expansion {tree.Selection.Depth} more; at most {request.Options.MaxPathNavigations} are allowed together (ODataOptions.MaxPathNavigations).");
+        }
+
+        return tree;
+    }
 
     /// <summary>
     /// Writes what a read path addresses with its expansions: a collection with its paging, or the one entity, whose
@@ -246,7 +251,7 @@ internal static class ReadHandler
         where TContext : DbContext
         where T : class
         => request.Parser.ParseFilter() is { } filter
-            ? query.Where(FilterTranslator.Translate(filter, set, request.Schema, request.Options.MaxFilterNodeCount, request.Options.MaxFilterNavigationCount))
+            ? query.Where(FilterTranslator.Translate(filter, set, request.Schema, request.Options.MaxFilterNodeCount, request.Filters, nested: false))
             : query;
 
     private static ApiQuery<T> OrderBy<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)

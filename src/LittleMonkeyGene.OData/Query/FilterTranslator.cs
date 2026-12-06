@@ -42,7 +42,7 @@ internal static class FilterTranslator
         => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigationCount);
 
     /// <summary>
-    /// Translates a filter.
+    /// Translates a filter with its own budget of navigations.
     /// </summary>
     /// <typeparam name="T">The entity type of the set the filter applies to.</typeparam>
     /// <param name="filter">The parsed filter.</param>
@@ -60,18 +60,46 @@ internal static class FilterTranslator
         int maxNavigationCount)
         where T : class
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNavigationCount);
+        return Translate(filter, set, schema, maxNodeCount, new FilterBudget(maxNavigationCount), nested: false);
+    }
+
+    /// <summary>
+    /// Translates a filter, spending the navigations it uses from a budget that the request's other filters draw from too.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set the filter applies to.</typeparam>
+    /// <param name="filter">The parsed filter.</param>
+    /// <param name="set">The entity set the filter applies to.</param>
+    /// <param name="schema">The schema the filter was parsed against.</param>
+    /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
+    /// <param name="budget">The navigations (single-valued, and <c>any</c> or <c>all</c> over a collection) the request's filters may still use.</param>
+    /// <param name="nested">
+    /// Whether the filter is the nested <c>$filter</c> of an expansion. Its <c>$it</c> is then the entity the request
+    /// started from, which is refused; the expanded entity is its <c>$this</c>, or a property named without a prefix.
+    /// </param>
+    /// <returns>The predicate.</returns>
+    /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
+    internal static Expression<Func<T, bool>> Translate<T>(
+        FilterClause filter,
+        ODataEntitySet<T> set,
+        ODataSchema schema,
+        int maxNodeCount,
+        FilterBudget budget,
+        bool nested)
+        where T : class
+    {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(budget);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNodeCount);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNavigationCount);
         if (schema.FindSet(typeof(T)) != set)
         {
             throw new ArgumentException($"The entity set '{set.Name}' is not part of the schema.", nameof(set));
         }
 
         var parameter = Expression.Parameter(typeof(T), filter.RangeVariable.Name);
-        var translation = new Translation(schema, maxNodeCount, maxNavigationCount);
+        var translation = new Translation(schema, maxNodeCount, budget, nested ? filter.RangeVariable : null);
         var body = translation.Bound(filter.RangeVariable.Name, parameter, filter.Expression);
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
@@ -92,11 +120,10 @@ internal static class FilterTranslator
     /// <summary>
     /// One translation: the range variables in scope and the numbers of nodes and navigations visited so far.
     /// </summary>
-    private sealed class Translation(ODataSchema schema, int maxNodeCount, int maxNavigationCount)
+    private sealed class Translation(ODataSchema schema, int maxNodeCount, FilterBudget budget, RangeVariable? nestedVariable)
     {
         private readonly Dictionary<string, ParameterExpression> _variables = new(StringComparer.Ordinal);
         private int _nodes;
-        private int _navigations;
 
         /// <summary>
         /// Translates a condition with a range variable bound to a parameter.
@@ -202,8 +229,8 @@ internal static class FilterTranslator
                 ConstantNode constant => Constant(constant),
                 SingleValuePropertyAccessNode property => Property(property).Access,
                 SingleNavigationNode navigation => Navigate(navigation),
-                ResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
-                NonResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable.Name),
+                ResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable),
+                NonResourceRangeVariableReferenceNode variable => Variable(variable.RangeVariable),
                 SingleValueFunctionCallNode function => Function(function),
                 AnyNode any => Quantifier(any, all: false),
                 AllNode all => Quantifier(all, all: true),
@@ -222,10 +249,7 @@ internal static class FilterTranslator
         private void CountNavigation()
         {
             // Each navigation is a join in SQL; a long chain stays under the node limit but over a provider's join limit.
-            if (++_navigations > maxNavigationCount)
-            {
-                throw ODataRequestException.BadRequest($"$filter: the expression has more than {maxNavigationCount} navigations.");
-            }
+            budget.Spend(1);
         }
 
         private Expression Navigate(SingleNavigationNode navigation)
@@ -405,8 +429,27 @@ internal static class FilterTranslator
         private ODataEntitySet SetOf(Expression instance)
             => schema.FindSet(instance.Type) ?? throw Unsupported($"a member of {instance.Type.Name}, which has no entity set,");
 
-        private ParameterExpression Variable(string name)
-            => _variables.TryGetValue(name, out var parameter) ? parameter : throw Unsupported($"the range variable '{name}'");
+        private ParameterExpression Variable(RangeVariable variable)
+        {
+            var name = variable.Name;
+            if (nestedVariable is not null)
+            {
+                // A nested filter's implicit variable is named $it, as is the request's outer entity ($it/Number), which
+                // ODataLib binds to a variable of its own: told apart by identity, never by name.
+                if (ReferenceEquals(variable, nestedVariable) || string.Equals(name, "$this", StringComparison.Ordinal))
+                {
+                    return _variables[nestedVariable.Name];
+                }
+
+                if (string.Equals(name, nestedVariable.Name, StringComparison.Ordinal))
+                {
+                    throw ODataRequestException.BadRequest(
+                        "$expand: $it in a nested $filter is the entity the request started from, which is not supported; use $this, or a property name without a prefix, for the expanded entity.");
+                }
+            }
+
+            return _variables.TryGetValue(name, out var parameter) ? parameter : throw Unsupported($"the range variable '{name}'");
+        }
 
         private Expression Function(SingleValueFunctionCallNode node)
         {

@@ -1,0 +1,58 @@
+using Microsoft.OData.UriParser;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Measures how deeply a bound <c>$filter</c> is nested, for the nested filters of an expansion, which reach the
+/// translator already parsed. The top-level filter is limited by the syntactic parser instead, on its text.
+/// </summary>
+internal static class FilterDepth
+{
+    /// <summary>
+    /// Measures a filter's nesting in the levels <see cref="ODataOptions.MaxFilterDepth"/> counts: each operator,
+    /// function call, <c>not</c>, <c>any</c> and <c>all</c> inside another is a level, as each pair of parentheses is
+    /// in the text, and a filter without any nesting, such as <c>Quantity gt 1</c>, has none.
+    /// </summary>
+    /// <remarks>
+    /// A chain of one operator written without parentheses, <c>a and b and c</c>, binds to the left and is as deep as
+    /// <c>a and b</c>, as it is in the text.
+    /// </remarks>
+    /// <param name="filter">The bound filter expression.</param>
+    /// <returns>The number of levels.</returns>
+    internal static int Of(SingleValueNode filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return Math.Max(0, Levels(filter, continuesChain: false) - 1);
+    }
+
+    private static QueryNode Unwrap(QueryNode node)
+    {
+        while (node is ConvertNode conversion)
+        {
+            node = conversion.Source;
+        }
+
+        return node;
+    }
+
+    private static int Levels(QueryNode node, bool continuesChain)
+    {
+        switch (node)
+        {
+            case BinaryOperatorNode binary:
+                var left = Unwrap(binary.Left);
+                var chained = left is BinaryOperatorNode other && other.OperatorKind == binary.OperatorKind;
+                return (continuesChain ? 0 : 1) + Math.Max(Levels(left, chained), Levels(binary.Right, continuesChain: false));
+            case UnaryOperatorNode unary:
+                return 1 + Levels(unary.Operand, continuesChain: false);
+            case ConvertNode conversion:
+                return Levels(conversion.Source, continuesChain: false);
+            case SingleValueFunctionCallNode function:
+                return 1 + function.Parameters.Select(p => Levels(p, continuesChain: false)).DefaultIfEmpty(0).Max();
+            case LambdaNode lambda:
+                return 1 + (lambda.Body is { } body ? Levels(body, continuesChain: false) : 0);
+            default:
+                return 0;
+        }
+    }
+}

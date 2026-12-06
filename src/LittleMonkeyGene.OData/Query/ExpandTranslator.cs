@@ -42,20 +42,87 @@ internal static class ExpandTranslator
         ArgumentNullException.ThrowIfNull(edmSet);
         ArgumentNullException.ThrowIfNull(clause);
         ArgumentNullException.ThrowIfNull(budget);
-        var (selection, root) = Level(schema, set, edmSet, clause);
+        var (selection, root) = Level(new Context(schema, options, budget), set, edmSet, clause);
+        if (EntitySelection.PathDeeperThan(selection, options.MaxExpandDepth) is { } path)
+        {
+            throw ODataRequestException.BadRequest(
+                $"$expand: the expansion '{path}' is more than {options.MaxExpandDepth} navigations deep (ODataOptions.MaxExpandDepth).");
+        }
+
+        if (Count(root) > options.MaxExpandCount)
+        {
+            throw ODataRequestException.BadRequest(
+                $"$expand: the request expands more than {options.MaxExpandCount} navigations in all (ODataOptions.MaxExpandCount).");
+        }
+
         return new ExpandTree(selection, root);
     }
+
+    /// <summary>
+    /// Counts the expanded navigations below a level, nested ones included.
+    /// </summary>
+    private static int Count(ExpandLevel level) => level.Branches.Sum(branch => 1 + Count(branch.Child));
+
+    /// <summary>
+    /// Refuses the parts of an expansion that are not supported, which are items of the clause other than a navigation
+    /// to expand, and options a navigation carries that the adapter does not apply.
+    /// </summary>
+    private static void CheckItems(SelectExpandClause clause)
+    {
+        foreach (var item in clause.SelectedItems)
+        {
+            switch (item)
+            {
+                case ExpandedNavigationSelectItem expanded:
+                    CheckOptions(expanded);
+                    break;
+                case ExpandedCountSelectItem count:
+                    throw ODataRequestException.BadRequest($"$expand: '{PathText(count.PathToNavigationProperty)}/$count' is not supported; use $count inside the expansion's options.");
+                case ExpandedReferenceSelectItem reference:
+                    throw ODataRequestException.BadRequest($"$expand: '{PathText(reference.PathToNavigationProperty)}/$ref' is not supported; expand the navigation itself.");
+            }
+        }
+    }
+
+    private static void CheckOptions(ExpandedNavigationSelectItem item)
+    {
+        var name = PathText(item.PathToNavigationProperty);
+        if (item.LevelsOption is not null)
+        {
+            throw ODataRequestException.BadRequest($"$expand: $levels on '{name}' is not supported; name each navigation to expand.");
+        }
+
+        var refused = item switch
+        {
+            { SearchOption: not null } => "$search",
+            { ComputeOption: not null } => "$compute",
+            { ApplyOption: not null } => "$apply",
+            _ => null,
+        };
+        if (refused is not null)
+        {
+            throw ODataRequestException.BadRequest($"$expand: {refused} on '{name}' is not supported.");
+        }
+    }
+
+    private static string PathText(ODataPath path) => string.Join('/', path.Select(segment => segment.Identifier));
 
     /// <summary>
     /// Translates one level: its properties, its tokens and, through the navigation visitor, each expanded navigation.
     /// </summary>
     private static (EntitySelection Selection, ExpandLevel Level) Level<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataSchema schema,
+        Context context,
         ODataEntitySet<T> set,
         IEdmEntitySetBase edmSet,
         SelectExpandClause? clause)
         where T : class
     {
+        var schema = context.Schema;
+        if (clause is not null)
+        {
+            CheckItems(clause);
+        }
+
         var create = set.CreateExpression
             ?? throw ODataRequestException.BadRequest(
                 $"$expand: {typeof(T).Name} cannot be expanded: it has no constructor without parameters that the generated code can call.");
@@ -76,7 +143,9 @@ internal static class ExpandTranslator
             if (item.PathToNavigationProperty is not { Count: 1, FirstSegment: NavigationPropertySegment segment })
             {
                 throw ODataRequestException.BadRequest(
-                    $"$expand: '{string.Join('/', item.PathToNavigationProperty.Select(s => s.Identifier))}' is not supported; expand a navigation by its name.");
+                    item.PathToNavigationProperty.Any(s => s is TypeSegment)
+                        ? $"$expand: '{PathText(item.PathToNavigationProperty)}' is a type cast, which is not supported; expand the navigation without it."
+                        : $"$expand: '{PathText(item.PathToNavigationProperty)}' is not supported; expand a navigation by its name.");
             }
 
             var name = segment.NavigationProperty.Name;
@@ -84,7 +153,7 @@ internal static class ExpandTranslator
                 ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
             var target = item.NavigationSource as IEdmEntitySetBase
                 ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
-            var branch = navigation.Accept(new BranchBuilder<T>(schema, target, item));
+            var branch = navigation.Accept(new BranchBuilder<T>(context, target, item));
             navigations.Add(branch.Selection);
             branches.Add(branch);
         }
@@ -99,7 +168,7 @@ internal static class ExpandTranslator
     /// Translates an expanded navigation at its child type.
     /// </summary>
     /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-    private sealed class BranchBuilder<TParent>(ODataSchema schema, IEdmEntitySetBase edmSet, ExpandedNavigationSelectItem item)
+    private sealed class BranchBuilder<TParent>(Context context, IEdmEntitySetBase edmSet, ExpandedNavigationSelectItem item)
         : IODataNavigationVisitor<TParent, ExpandBranch>
         where TParent : class
     {
@@ -114,10 +183,35 @@ internal static class ExpandTranslator
         private ExpandBranch Branch<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(string name, bool isCollection)
             where TChild : class
         {
-            var set = schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
+            var set = context.Schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
                 ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
-            var (selection, level) = Level(schema, set, edmSet, item.SelectAndExpand);
+            if (item.FilterOption is { } filter)
+            {
+                CheckFilter(filter, set);
+            }
+
+            var (selection, level) = Level(context, set, edmSet, item.SelectAndExpand);
             return new ExpandBranch(name, isCollection, level, new NavigationSelection(name, selection), item, int.MaxValue);
         }
+
+        /// <summary>
+        /// Checks a nested filter against the limits and the grammar of every filter, and spends its navigations from the request's budget.
+        /// </summary>
+        private void CheckFilter<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(FilterClause filter, ODataEntitySet<TChild> set)
+            where TChild : class
+        {
+            if (FilterDepth.Of(filter.Expression) > context.Options.MaxFilterDepth)
+            {
+                throw ODataRequestException.BadRequest($"The $filter is nested deeper than {context.Options.MaxFilterDepth} levels.");
+            }
+
+            // The predicate itself is built where the filter is applied; here it is built to refuse what cannot be.
+            _ = FilterTranslator.Translate(filter, set, context.Schema, context.Options.MaxFilterNodeCount, context.Budget, nested: true);
+        }
     }
+
+    /// <summary>
+    /// What a translation needs at every level.
+    /// </summary>
+    private sealed record Context(ODataSchema Schema, ODataOptions Options, FilterBudget Budget);
 }

@@ -29,6 +29,12 @@ internal sealed record ODataRequest<[DynamicallyAccessedMembers(Trimming.Context
     where TContext : DbContext
 {
     /// <summary>
+    /// Gets the navigations the request's filters may still use: one budget for the top-level <c>$filter</c> and every
+    /// nested one, from <see cref="ODataOptions.MaxFilterNavigationCount"/>.
+    /// </summary>
+    internal FilterBudget Filters { get; } = new(Options.MaxFilterNavigationCount);
+
+    /// <summary>
     /// Makes the URI as the writers need it: the service root, the path and the parsed <c>$select</c>.
     /// </summary>
     /// <returns>The URI.</returns>
