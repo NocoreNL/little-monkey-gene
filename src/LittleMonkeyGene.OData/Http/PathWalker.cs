@@ -9,8 +9,8 @@ namespace LittleMonkeyGene;
 /// Walks a read path from its entity set through its keys and navigations into one <see cref="ODataReadTarget{T}"/>,
 /// and has <see cref="ReadHandler.ReadTargetAsync{TContext, T}"/> write it. Each hop closes the entity type of the next
 /// place through the descriptor visitors, so that no type is made at run time. The query of each place is chained onto
-/// the one before, so each place gets its own filters; each key not at the end becomes the anchor whose existence
-/// decides <c>404</c>.
+/// the one before, so each place gets its own filters; each key and each reference not at the end becomes the anchor
+/// whose existence decides <c>404</c>.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 /// <param name="request">The request.</param>
@@ -56,7 +56,7 @@ internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMem
 
     /// <summary>
     /// Goes on from a collection place, an entity set or a collection navigation, at the segment with the given index:
-    /// a key narrows it to one entity, which is the anchor unless the path ends there; a navigation after the key hops.
+    /// a key narrows it to one entity, which is the anchor unless the path ends there.
     /// </summary>
     private Task PlaceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataEntitySet<T> set,
@@ -79,7 +79,19 @@ internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMem
             return EndAsync(set, edmSet, query, ODataReadEnd.Key, key, anchor);
         }
 
-        anchor = new PathAnchor(query.AnyAsync, KeyText.NotFound(set.Name, _request.Schema.KeyOf(set, key)));
+        return HopAsync(set, query, index, new PathAnchor(query.AnyAsync, KeyText.NotFound(set.Name, _request.Schema.KeyOf(set, key))));
+    }
+
+    /// <summary>
+    /// Hops from a single entity, reached by a key or a reference, along the navigation at the given index.
+    /// </summary>
+    private Task HopAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataEntitySet<T> set,
+        ApiQuery<T> query,
+        int index,
+        PathAnchor anchor)
+        where T : class
+    {
         var segment = (NavigationPropertySegment)_segments[index];
         var name = segment.NavigationProperty.Name;
         var navigation = _request.Schema.Navigation(set, name) as ODataNavigation<T>
@@ -116,13 +128,18 @@ internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMem
         public Task VisitReferenceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
             where TChild : class
         {
-            if (index != walker._segments.Count)
+            var child = ChildSet<TChild>(walker._request.Schema);
+            var query = parents.Select(reference.Template);
+            if (index == walker._segments.Count)
             {
-                throw ODataRequestException.BadRequest(
-                    $"The path '{walker._request.Http.Request.Path}' is not supported; a navigation to a single entity can only end a path.");
+                return walker.EndAsync(child, edmSet, query, ODataReadEnd.Reference, null, anchor);
             }
 
-            return walker.EndAsync(ChildSet<TChild>(walker._request.Schema), edmSet, parents.Select(reference.Template), ODataReadEnd.Reference, null, anchor);
+            // A reference has no key to name, so a hidden or null one names the path up to it, as the client wrote it.
+            var notFound = new Problem(
+                ProblemKind.NotFound,
+                $"The path '{ODataPaths.Text(walker._request.Path, index)}' addresses no visible entity.");
+            return walker.HopAsync(child, query, index, new PathAnchor(query.AnyAsync, notFound));
         }
 
         public Task VisitCollectionAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataCollection<TParent, TChild> collection)

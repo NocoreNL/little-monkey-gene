@@ -1,6 +1,8 @@
+using System.Linq.Expressions;
 using System.Net;
 using System.Text.Json;
 using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
 
@@ -61,6 +63,17 @@ public sealed class NavigationPathTests
     }
 
     [Fact]
+    public async Task Missing_upper_key_is_404_naming_the_deepest_key()
+    {
+        await using var host = await LedgerHost.StartAsync(seed: Wider);
+
+        var response = await host.Client.GetAsync("/odata/Branches(99)/Accounts(1)/Postings", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("There is no Accounts with key 1.");
+    }
+
+    [Fact]
     public async Task Hidden_middle_entity_is_404_like_a_missing_one()
     {
         await using var host = await LedgerHost.StartAsync(seed: Wider);
@@ -97,7 +110,9 @@ public sealed class NavigationPathTests
         var option = await host.Client.GetAsync("/odata/Branches(1)/Accounts(3)/Postings?$count=true", Ct);
 
         segment.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(segment)).Message.Should().Be("There is no Accounts with key 3.");
         option.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(option)).Message.Should().Be("There is no Accounts with key 3.");
     }
 
     [Fact]
@@ -158,6 +173,134 @@ public sealed class NavigationPathTests
         }
     }
 
+    [Fact]
+    public async Task Reference_at_the_end_of_a_path()
+    {
+        await using var host = await LedgerHost.StartAsync(seed: Wider);
+
+        var response = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings(1)/Account", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.ETag.Should().NotBeNull();
+        using var json = await Json(response);
+        json.RootElement.GetProperty("Id").GetInt32().Should().Be(1);
+        json.RootElement.GetProperty("Name").GetString().Should().Be("First");
+    }
+
+    [Fact]
+    public async Task Reference_in_the_middle_of_a_path()
+    {
+        await using var host = await LedgerHost.StartAsync(seed: Wider);
+
+        var response = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings(1)/Account/Postings", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Ids(json).Order().Should().Equal(1, 2);
+    }
+
+    [Fact]
+    public async Task Hidden_reference_at_the_end_is_204()
+    {
+        await using var host = await StartWithAccountFilterAsync<AccountHiddenViaPostingFilter>();
+
+        var response = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings(1)/Account", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await response.Content.ReadAsStringAsync(Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Hidden_reference_in_the_middle_is_404_naming_the_path()
+    {
+        await using var host = await StartWithAccountFilterAsync<AccountHiddenViaPostingFilter>();
+
+        var response = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings(1)/Account/Postings", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("The path 'Branches(1)/Accounts(1)/Postings(1)/Account' addresses no visible entity.");
+    }
+
+    [Fact]
+    public async Task Missing_key_before_a_reference_at_the_end_is_404()
+    {
+        await using var host = await LedgerHost.StartAsync(seed: Wider);
+
+        var response = await host.Client.GetAsync("/odata/Postings(99)/Account", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("There is no Postings with key 99.");
+    }
+
+    [Fact]
+    public async Task Type_hidden_at_the_root_is_reachable_through_its_parent()
+    {
+        await using var host = await StartWithAccountFilterAsync<AccountHiddenAtRootFilter>();
+
+        var root = await host.Client.GetAsync("/odata/Accounts(1)", Ct);
+        var throughBranch = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings", Ct);
+        var throughPosting = await host.Client.GetAsync("/odata/Postings(1)/Account", Ct);
+
+        root.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        throughBranch.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(throughBranch))
+        {
+            Ids(json).Order().Should().Equal(1, 2);
+        }
+
+        throughPosting.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(throughPosting))
+        {
+            json.RootElement.GetProperty("Id").GetInt32().Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task Filter_of_the_last_hop_applies_at_every_depth()
+    {
+        await using var host = await StartWithPostingFilterAsync<PostingHiddenViaAccountFilter>();
+
+        var list = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings", Ct);
+        var key = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings(2)", Ct);
+        var count = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings/$count", Ct);
+        var root = await host.Client.GetAsync("/odata/Postings(2)", Ct);
+
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(list))
+        {
+            Ids(json).Should().Equal(1);
+        }
+
+        key.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(key)).Message.Should().Be("There is no Postings with key 2.");
+        count.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await count.Content.ReadAsStringAsync(Ct)).Should().Be("1");
+        root.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Path_that_revisits_a_type()
+    {
+        await using var host = await StartWithPostingFilterAsync<PostingHiddenViaAccountFilter>();
+
+        var hidden = await host.Client.GetAsync("/odata/Postings(1)/Account/Postings(2)/Account", Ct);
+        var visible = await host.Client.GetAsync("/odata/Postings(2)/Account/Postings(1)/Account", Ct);
+
+        hidden.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(hidden)).Message.Should().Be("There is no Postings with key 2.");
+        visible.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(visible);
+        json.RootElement.GetProperty("Id").GetInt32().Should().Be(1);
+    }
+
+    private static Task<LedgerHost> StartWithAccountFilterAsync<TFilter>()
+        where TFilter : class, IFilter<Account>, IScoped<Account>
+        => LedgerHost.StartAsync(seed: Wider, account: a => a.ScopedFilter<TFilter>(), services: s => s.AddScoped<TFilter>());
+
+    private static Task<LedgerHost> StartWithPostingFilterAsync<TFilter>()
+        where TFilter : class, IFilter<Posting>, IScoped<Posting>
+        => LedgerHost.StartAsync(seed: Wider, posting: p => p.ScopedFilter<TFilter>(), services: s => s.AddScoped<TFilter>());
+
     /// <summary>
     /// Adds a hidden account in branch 1 and a visible account in no branch, each with a posting, with explicit keys.
     /// </summary>
@@ -186,4 +329,34 @@ public sealed class NavigationPathTests
         var error = json.RootElement.GetProperty("error");
         return (error.GetProperty("code").GetString(), error.GetProperty("message").GetString());
     }
+}
+
+/// <summary>
+/// Hides account 1 only where it is reached through <c>Posting.Account</c>.
+/// </summary>
+public sealed class AccountHiddenViaPostingFilter : IFilter<Account>, IScoped<Account>
+{
+    public static void Scope(FilterScope<Account> scope) => scope.Via<Posting>(p => p.Account);
+
+    public Expression<Func<Account, bool>> Filter(ReadContext context) => a => a.Id != 1;
+}
+
+/// <summary>
+/// Hides account 1 only at the root: visible through its branch and through its postings.
+/// </summary>
+public sealed class AccountHiddenAtRootFilter : IFilter<Account>, IScoped<Account>
+{
+    public static void Scope(FilterScope<Account> scope) => scope.AtRoot();
+
+    public Expression<Func<Account, bool>> Filter(ReadContext context) => a => a.Id != 1;
+}
+
+/// <summary>
+/// Hides posting 2 only where it is reached through <c>Account.Postings</c>.
+/// </summary>
+public sealed class PostingHiddenViaAccountFilter : IFilter<Posting>, IScoped<Posting>
+{
+    public static void Scope(FilterScope<Posting> scope) => scope.Via<Account>(a => a.Postings);
+
+    public Expression<Func<Posting, bool>> Filter(ReadContext context) => p => p.Id != 2;
 }
