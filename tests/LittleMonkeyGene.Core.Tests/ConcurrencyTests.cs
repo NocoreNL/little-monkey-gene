@@ -188,7 +188,7 @@ public sealed class ConcurrencyTests : IDisposable
         (await check.Products.SingleAsync(p => p.Id == 1, Ct)).Price.Should().Be(10);
     }
 
-    [Fact(Skip = SkipReasons.ServerOnly, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task Database_token_is_read_and_changes_on_update()
     {
         await using var provider = VaultServices().BuildServiceProvider();
@@ -202,7 +202,7 @@ public sealed class ConcurrencyTests : IDisposable
         updated.Value.Token.Should().NotBeNull().And.NotBe(read.Token);
     }
 
-    [Fact(Skip = SkipReasons.ServerOnly, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task Stale_database_token_is_PreconditionFailed()
     {
         await using var provider = VaultServices().BuildServiceProvider();
@@ -217,7 +217,7 @@ public sealed class ConcurrencyTests : IDisposable
         (await context.Vaults.AsNoTracking().SingleAsync(v => v.Id == 1, Ct)).Name.Should().Be("First");
     }
 
-    [Fact(Skip = SkipReasons.ServerOnly, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task Database_token_is_read_inside_a_projection()
     {
         await using var provider = VaultServices().BuildServiceProvider();

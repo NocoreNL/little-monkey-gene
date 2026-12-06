@@ -148,7 +148,7 @@ public sealed class ConcurrencyTokenFieldTests
             .Should().NotBeNullOrEmpty();
     }
 
-    [Fact(Skip = SkipReasons.ServerOnly, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task Database_generated_token_round_trips()
     {
         await using var host = await LedgerHost.StartAsync();

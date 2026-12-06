@@ -35,8 +35,8 @@ public sealed class EndToEndTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await _provider.DisposeAsync();
-        await _db.DisposeAsync();
+        await (_provider?.DisposeAsync() ?? ValueTask.CompletedTask);
+        await (_db?.DisposeAsync() ?? ValueTask.CompletedTask);
     }
 
     [Fact]

@@ -29,6 +29,9 @@ summary=""
 failed=0
 for provider in $providers; do
   echo "==> ${provider}"
+  if [[ "$provider" == "sqlserver" && -z "${CI:-}" ]]; then
+    echo "note: local runs use the SQL Server 2022 image because 2025 does not run under Rosetta on Apple Silicon (CI uses 2025)."
+  fi
   LMG_TEST_PROVIDER="$provider" "$dotnet_cmd" test --max-parallel-test-modules 1 ${1+"$@"}
   code=$?
   if [[ $code -eq 0 ]]; then

@@ -187,7 +187,7 @@ public sealed class ProjectionTests : IDisposable
         unlimited.IsSuccess.Should().BeTrue();
     }
 
-    [Fact(Skip = SkipReasons.ServersOnly, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task On_servers_a_limited_collection_that_selects_a_navigation_translates()
     {
         var selection = NavigationBelowCollection();

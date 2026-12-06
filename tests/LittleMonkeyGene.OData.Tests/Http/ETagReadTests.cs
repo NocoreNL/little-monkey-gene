@@ -118,7 +118,7 @@ public sealed class ETagReadTests
         json.RootElement.GetProperty(Annotation).GetString().Should().Be(header);
     }
 
-    [Fact(Skip = SkipReasons.ServerOnly, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task Database_generated_token_gives_an_etag_that_changes_on_update()
     {
         await using var host = await LedgerHost.StartAsync();
@@ -131,7 +131,7 @@ public sealed class ETagReadTests
         second.Should().NotBe(first);
     }
 
-    [Fact(Skip = SkipReasons.ServerOnly, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.NeedsDatabaseGeneratedToken, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task Stale_database_generated_token_is_412()
     {
         await using var host = await LedgerHost.StartAsync();

@@ -92,7 +92,6 @@ public sealed class TestDatabase : IDisposable, IAsyncDisposable
                 InitialCatalog = name,
                 Pooling = false,
                 TrustServerCertificate = true,
-                MultipleActiveResultSets = true,
             }.ConnectionString
             : new NpgsqlConnectionStringBuilder(server) { Database = name, Pooling = false }.ConnectionString;
         return new TestDatabase(provider, connectionString, server, name);

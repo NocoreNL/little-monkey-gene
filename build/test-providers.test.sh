@@ -57,4 +57,13 @@ unset STUB_FAIL_FOR
 run sqlite -- --filter-class "*ProjectionTests"
 check "extra arguments reach dotnet unchanged" "$(eq "$calls" "sqlite test --max-parallel-test-modules 1 --filter-class *ProjectionTests")"
 
+# the SQL Server image note
+note="local runs use the SQL Server 2022 image"
+( unset CI; run sqlserver; check "sqlserver without CI prints the image note" "$(has "$note" "$out")" ; echo "$failures" > "$tmp/f1" )
+failures=$(cat "$tmp/f1")
+CI=true run sqlserver
+check "sqlserver with CI prints no image note" "$(eq "$(has "$note" "$out")" no)"
+( unset CI; run postgres; check "postgres prints no image note" "$(eq "$(has "$note" "$out")" no)"; echo "$failures" > "$tmp/f1" )
+failures=$(cat "$tmp/f1")
+
 exit "$failures"
