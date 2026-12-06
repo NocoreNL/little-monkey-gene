@@ -216,15 +216,44 @@ public sealed class ExpandCapTests
         new Uri(cut.RootElement.GetProperty("@odata.nextLink").GetString()!).Query.Should().EndWith("$skip=1");
     }
 
+    [Fact]
+    public void The_depth_limit_is_enforced_before_the_translator_goes_deeper()
+    {
+        // The parser is given more room than the endpoint's cap of 3, as a request that got past it would have. The
+        // deepest level carries $levels, which the translator refuses when it reaches it: refused for its depth
+        // first, the translator never gets that far (nor, at this depth, can it run out of stack on the way).
+        var text = string.Concat(Enumerable.Repeat("Orders($expand=Customer($expand=", 100)) + "Orders($expand=Customer($top=1))" + new string(')', 200);
+
+        var act = () => Tree($"Customers?$expand={text}", parserDepth: 500);
+
+        act.Should().Throw<ODataRequestException>()
+            .Which.Message.Should().Be("$expand: the expansion 'Orders/Customer/Orders/Customer' is more than 3 navigations deep (ODataOptions.MaxExpandDepth).");
+    }
+
+    [Fact]
+    public void The_expansion_count_is_enforced_while_translating()
+    {
+        var act = () => Tree("Customers?$expand=Orders($expand=Lines),Addresses,Gizmos", o => o.MaxExpandCount = 2);
+
+        act.Should().Throw<ODataRequestException>()
+            .Which.Message.Should().Be("$expand: the request expands more than 2 navigations in all (ODataOptions.MaxExpandCount).");
+    }
+
     /// <summary>
     /// Translates the <c>$select</c> and <c>$expand</c> of a request on <c>Customers</c>, at the default options unless
     /// told otherwise.
     /// </summary>
-    private static ExpandTree Tree(string relative, Action<ODataOptions>? configure = null)
+    private static ExpandTree Tree(string relative, Action<ODataOptions>? configure = null, int? parserDepth = null)
     {
         var schema = EdmModelFactory.Build(ModelOf.Build<SalesContext>(), SalesOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
         var root = new Uri("http://localhost/odata/");
-        var clause = new ODataUriParser(schema.Model, root, new Uri(root, relative)).ParseSelectAndExpand();
+        var parser = new ODataUriParser(schema.Model, root, new Uri(root, relative));
+        if (parserDepth is { } depth)
+        {
+            parser.Settings.MaximumExpansionDepth = depth;
+        }
+
+        var clause = parser.ParseSelectAndExpand();
         var options = new ODataOptions();
         configure?.Invoke(options);
         return ExpandTranslator.Translate(

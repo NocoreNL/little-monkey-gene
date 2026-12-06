@@ -69,26 +69,9 @@ internal static class ExpandTranslator
         ArgumentNullException.ThrowIfNull(edmSet);
         ArgumentNullException.ThrowIfNull(clause);
         ArgumentNullException.ThrowIfNull(budget);
-        var (selection, root) = Level(new Context(schema, options, budget, limitInDatabase), set, edmSet, clause);
-        if (EntitySelection.PathDeeperThan(selection, options.MaxExpandDepth) is { } path)
-        {
-            throw ODataRequestException.BadRequest(
-                $"$expand: the expansion '{path}' is more than {options.MaxExpandDepth} navigations deep (ODataOptions.MaxExpandDepth).");
-        }
-
-        if (Count(root) > options.MaxExpandCount)
-        {
-            throw ODataRequestException.BadRequest(
-                $"$expand: the request expands more than {options.MaxExpandCount} navigations in all (ODataOptions.MaxExpandCount).");
-        }
-
+        var (selection, root) = Level(new Context(schema, options, budget, limitInDatabase), set, edmSet, clause, depth: 0, path: string.Empty);
         return new ExpandTree(selection, root);
     }
-
-    /// <summary>
-    /// Counts the expanded navigations below a level, nested ones included.
-    /// </summary>
-    private static int Count(ExpandLevel level) => level.Branches.Sum(branch => 1 + Count(branch.Child));
 
     /// <summary>
     /// Refuses the parts of an expansion that are not supported, which are items of the clause other than a navigation
@@ -156,12 +139,16 @@ internal static class ExpandTranslator
 
     /// <summary>
     /// Translates one level: its properties, its tokens and, through the navigation visitor, each expanded navigation.
+    /// The depth and the number of expansions are checked as the walk goes, before a navigation is translated, so a
+    /// clause that is too deep or too wide is refused without being walked to its end.
     /// </summary>
     private static (EntitySelection Selection, ExpandLevel Level) Level<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         Context context,
         ODataEntitySet<T> set,
         IEdmEntitySetBase edmSet,
-        SelectExpandClause? clause)
+        SelectExpandClause? clause,
+        int depth,
+        string path)
         where T : class
     {
         var schema = context.Schema;
@@ -212,13 +199,26 @@ internal static class ExpandTranslator
             var target = item.NavigationSource as IEdmEntitySetBase
                 ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
 
+            var branchPath = path.Length == 0 ? navigation.Name : $"{path}/{navigation.Name}";
+            if (depth + 1 > context.Options.MaxExpandDepth)
+            {
+                throw ODataRequestException.BadRequest(
+                    $"$expand: the expansion '{branchPath}' is more than {context.Options.MaxExpandDepth} navigations deep (ODataOptions.MaxExpandDepth).");
+            }
+
+            if (++context.Expansions > context.Options.MaxExpandCount)
+            {
+                throw ODataRequestException.BadRequest(
+                    $"$expand: the request expands more than {context.Options.MaxExpandCount} navigations in all (ODataOptions.MaxExpandCount).");
+            }
+
             // Asked of Core's registration at startup, the template the projection reads, so the two cannot disagree.
             if (schema.ProjectionProblem(set, name) is { } problem)
             {
                 throw ODataRequestException.BadRequest($"$expand: {typeof(T).Name}.{name} cannot be expanded: {problem}.");
             }
 
-            var branch = navigation.Accept(new BranchBuilder<T>(context, target, item));
+            var branch = navigation.Accept(new BranchBuilder<T>(context, target, item, depth + 1, branchPath));
             navigations.Add(branch.Selection);
             branches.Add(branch);
         }
@@ -233,7 +233,7 @@ internal static class ExpandTranslator
     /// Translates an expanded navigation at its child type.
     /// </summary>
     /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
-    private sealed class BranchBuilder<TParent>(Context context, IEdmEntitySetBase edmSet, ExpandedNavigationSelectItem item)
+    private sealed class BranchBuilder<TParent>(Context context, IEdmEntitySetBase edmSet, ExpandedNavigationSelectItem item, int depth, string path)
         : IODataNavigationVisitor<TParent, ExpandBranch>
         where TParent : class
     {
@@ -258,7 +258,7 @@ internal static class ExpandTranslator
             }
 
             var predicate = item.FilterOption is { } filter ? CheckFilter(filter, set) : null;
-            var (selection, level) = Level(context, set, edmSet, item.SelectAndExpand);
+            var (selection, level) = Level(context, set, edmSet, item.SelectAndExpand, depth, path);
 
             // A collection reads one more than its page, to learn whether a next link follows; a reference is not paged.
             var pageSize = isCollection ? PageSize(context.Options, Clamp(item.TopOption)) : int.MaxValue;
@@ -293,5 +293,11 @@ internal static class ExpandTranslator
     /// <summary>
     /// What a translation needs at every level.
     /// </summary>
-    private sealed record Context(ODataSchema Schema, ODataOptions Options, FilterBudget Budget, bool LimitInDatabase);
+    private sealed record Context(ODataSchema Schema, ODataOptions Options, FilterBudget Budget, bool LimitInDatabase)
+    {
+        /// <summary>
+        /// Gets or sets the navigations expanded so far in the request, which the walk counts against <see cref="ODataOptions.MaxExpandCount"/>.
+        /// </summary>
+        public int Expansions { get; set; }
+    }
 }
