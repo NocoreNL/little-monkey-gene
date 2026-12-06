@@ -182,17 +182,17 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build -c Release
 
-      # --minimum-expected-tests counts every test the run reports, skipped ones included (a local PostgreSQL run
-      # reported 1800 total, 1753 passed, 47 skipped, and passed with a minimum of 1760). The total is the same on both
-      # providers, only the skip lists differ. 1790 is that total of 1800 minus a margin of 10.
-      # Raise it when tests are added, so a module that silently discovers nothing still fails the job.
+      # --minimum-expected-tests is checked against the total across all test modules, which is 1810 on every
+      # provider: Microsoft.Testing.Platform counts skipped tests, and only the skip lists differ per provider.
+      # The value is that total minus 10. Raise it when tests are added, so that a module that silently
+      # discovers nothing still fails the job.
       - name: Test on ${{ matrix.provider }}
         run: >
           dotnet test -c Release --no-build
           --max-parallel-test-modules 1
           --results-directory TestResults
           --report-trx
-          --minimum-expected-tests 1790
+          --minimum-expected-tests 1800
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

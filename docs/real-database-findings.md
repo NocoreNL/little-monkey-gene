@@ -178,6 +178,8 @@ The two provider jobs run in parallel with `build` and with each other. Both are
 
 All three together take about 4.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container.
 
+The review fixes after these runs added 10 tests (6 on guarded ordering's null rank, 3 on the shared container start, 1 on the server-level connection string), so the suite now has 1810 tests on every provider, 10 more passed than in the tables above, and the CI minimum is 1800.
+
 ## Skips per provider
 
 Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is in the tables above; here they are by provider. Generators.Tests has none.
