@@ -80,6 +80,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
             Items = scope.Items,
+            Invocation = scope.Invocation,
             Operation = operation,
         };
         foreach (var resolve in Authorizers)
@@ -113,6 +114,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             EntityType = typeof(T),
             CancellationToken = cancellationToken,
             Items = scope.Items,
+            Invocation = scope.Invocation,
             Path = path,
             Operation = operation,
         };

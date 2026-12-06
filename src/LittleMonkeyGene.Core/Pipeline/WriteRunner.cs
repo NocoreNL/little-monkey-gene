@@ -63,6 +63,7 @@ internal static class WriteRunner
             EntityType = typeof(T),
             CancellationToken = ct,
             Items = scope.Items,
+            Invocation = scope.Invocation,
             Operation = operation.Operation,
         };
 

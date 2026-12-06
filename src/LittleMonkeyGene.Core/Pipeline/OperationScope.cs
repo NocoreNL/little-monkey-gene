@@ -12,6 +12,11 @@ namespace LittleMonkeyGene;
 internal sealed record OperationScope(IServiceProvider Services, DbContext DbContext, ClaimsPrincipal User)
 {
     /// <summary>
+    /// Gets the operation the call runs inside, or <see langword="null"/> outside an operation. Hook contexts carry it as <see cref="HookContext.Invocation"/>.
+    /// </summary>
+    public Invocation? Invocation { get; init; }
+
+    /// <summary>
     /// Gets the bag every hook of this operation shares through <see cref="HookContext.Items"/>.
     /// </summary>
     public IDictionary<object, object?> Items { get; init; } = new Dictionary<object, object?>();
