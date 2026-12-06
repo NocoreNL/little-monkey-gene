@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
+using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Sales;
 using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,9 @@ public sealed class NestedOptionTests : IDisposable
     private readonly ConcurrentQueue<string> _sql = new();
 
     private ServiceProvider? _provider;
+
+    private LedgerDb? _ledger;
+    private ServiceProvider? _ledgerProvider;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -223,9 +227,66 @@ public sealed class NestedOptionTests : IDisposable
         Ids(unordered, 3).Should().Equal(3, 5, 6);
     }
 
+    [Fact]
+    public async Task Nested_count_ignores_skip_and_take_but_not_filters()
+    {
+        var result = await CustomersWithLinesAsync(new NavigationSelection("Lines", LineNames()) { Count = true, Skip = 0, Take = 0 });
+
+        var orders = result.Value.SelectMany(c => c.Orders).ToList();
+        CountTable.Find(orders.Single(o => o.Id == 3), "Lines").Should().Be(1, "Secret is hidden by the tenant filter");
+        CountTable.Find(orders.Single(o => o.Id == 1), "Lines").Should().Be(1);
+        orders.SelectMany(o => o.Lines).Should().BeEmpty();
+
+        Expression<Func<OrderLine, bool>> atLeastTwo = l => l.Quantity >= 2;
+        var filtered = await CustomersWithLinesAsync(
+            new NavigationSelection("Lines", LineNames()) { Count = true, Skip = 0, Take = 0, Filter = atLeastTwo });
+
+        var filteredOrders = filtered.Value.SelectMany(c => c.Orders).ToList();
+        CountTable.Find(filteredOrders.Single(o => o.Id == 1), "Lines").Should().Be(0);
+        CountTable.Find(filteredOrders.Single(o => o.Id == 3), "Lines").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Count_is_absent_when_not_asked()
+    {
+        var result = await CustomersWithLinesAsync(new NavigationSelection("Lines", LineNames()));
+
+        result.Value.SelectMany(c => c.Orders).Should().NotBeEmpty().And.AllSatisfy(o => CountTable.Find(o, "Lines").Should().BeNull());
+    }
+
+    [Fact]
+    public async Task Count_and_tokens_both_attach()
+    {
+        _ledger = LedgerDb.CreateSeeded();
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _ledger.NewContext());
+        services.AddSingleton(new ApiModelBuilder()
+            .Entity<Account>("Accounts", _ => { })
+            .Entity<Posting>("Postings", _ => { })
+            .Collection<Account, Posting>("Postings", a => a.Postings)
+            .Build());
+        services.AddInProcessApi<LedgerContext>();
+        _ledgerProvider = services.BuildServiceProvider();
+        var postings = new EntitySelection(Create(() => new Posting()), [M((Posting p) => p.Id)], []);
+        var accounts = new EntitySelection(
+            Create(() => new Account()),
+            [M((Account a) => a.Id)],
+            [new NavigationSelection("Postings", postings) { Count = true }],
+            readsTokens: true);
+
+        var result = await _ledgerProvider.GetRequiredService<IApi<LedgerContext>>().For(User).Query<Account>().OrderBy(a => a.Id).Project(accounts).ToListAsync(Ct);
+
+        var first = result.Value.Single(a => a.Id == 1);
+        TokenTable.Find(first).Should().Be(ConcurrencyToken.From([LedgerDb.FirstVersion]));
+        CountTable.Find(first, "Postings").Should().Be(2);
+        CountTable.Find(result.Value.Single(a => a.Id == 3), "Postings").Should().Be(0);
+    }
+
     public void Dispose()
     {
         _provider?.Dispose();
+        _ledgerProvider?.Dispose();
+        _ledger?.Dispose();
         Db.Dispose();
     }
 
@@ -255,6 +316,12 @@ public sealed class NestedOptionTests : IDisposable
 
         throw new InvalidOperationException("The window is not closed: " + sql);
     }
+
+    // customers { id orders { id lines { ... } } }
+    private async Task<ApiResult<IReadOnlyList<Customer>>> CustomersWithLinesAsync(NavigationSelection lines)
+        => await Caller().Query<Customer>()
+            .Project(Customers([M((Customer c) => c.Id)], new NavigationSelection("Orders", Orders([M((Order o) => o.Id)], lines))))
+            .ToListAsync(Ct);
 
     // orders { id lines { ... } } with Customer reads denied
     private async Task<ApiResult<IReadOnlyList<Order>>> DeniedCustomers(NavigationSelection lines)

@@ -28,6 +28,7 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
     private static readonly MethodInfo OrderByDescendingMethod = ((MethodCallExpression)OrderByDescendingTemplate().Body).Method;
     private static readonly MethodInfo ThenByMethod = ((MethodCallExpression)ThenByTemplate().Body).Method;
     private static readonly MethodInfo ThenByDescendingMethod = ((MethodCallExpression)ThenByDescendingTemplate().Body).Method;
+    private static readonly MethodInfo CountMethod = ((MethodCallExpression)CountTemplate().Body).Method;
     private static readonly MethodInfo SkipMethod = MethodOf(source => source.Skip(0));
     private static readonly MethodInfo TakeMethod = MethodOf(source => source.Take(0));
 
@@ -125,6 +126,9 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
         return Expression.Call(ToListMethod, projected);
     }
 
+    internal override Expression CountCollection(Expression collection, LambdaExpression? filter)
+        => Expression.Call(CountMethod, filter is null ? collection : FilterCollection(collection, filter));
+
     internal override LambdaExpression GuardFilter(GuardSession session, LambdaExpression filter, IReadOnlyList<NavigationHop> path)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -136,6 +140,8 @@ internal sealed class NavigationBinding<TParent, TChild> : NavigationBinding
 
     internal override LambdaExpression ChildProjection(ParameterExpression child, Expression body)
         => Expression.Lambda<Func<TChild, TChild>>(body, child);
+
+    private static Expression<Func<IEnumerable<TChild>, int>> CountTemplate() => source => source.Count();
 
     private static Expression<Func<IEnumerable<TChild>, List<TChild>>> ToListTemplate() => source => source.ToList();
 

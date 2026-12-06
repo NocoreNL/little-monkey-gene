@@ -14,6 +14,11 @@ internal static class ProjectionBuilder
     // TokenTable.Attach, closed by the compiler in a C# expression template, so that it is found without reflection.
     private static readonly MethodInfo AttachMethod = ((MethodCallExpression)AttachTemplate.Body).Method;
 
+    // CountTable.Attach, closed the same way.
+    private static readonly MethodInfo AttachCountMethod = ((MethodCallExpression)AttachCountTemplate.Body).Method;
+
+    private static Expression<Func<object, string, int, object>> AttachCountTemplate => (entity, navigation, count) => CountTable.Attach(entity, navigation, count);
+
     private static Expression<Func<object, TokenValues?, object>> AttachTemplate => (entity, tokens) => TokenTable.Attach(entity, tokens);
 
     /// <summary>
@@ -166,6 +171,7 @@ internal static class ProjectionBuilder
             }
         }
 
+        var counts = new List<(string Name, Expression Count)>();
         foreach (var navigation in selection.Navigations)
         {
             var binding = Navigation(model, selection.EntityType, navigation);
@@ -185,6 +191,12 @@ internal static class ProjectionBuilder
                 var child = Expression.Parameter(binding.ChildType, "x" + path.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 var projection = binding.ChildProjection(child, Shape(navigation.Child, child, session, path, model, collectionLimit));
                 var shape = CollectionShapeOf(navigation, binding, session, path, filter, collectionLimit);
+                if (navigation.Count)
+                {
+                    // The count respects the hook and client filters of the shape and ignores its skip and take.
+                    counts.Add((navigation.Name, binding.CountCollection(access, shape.Filter)));
+                }
+
                 value = binding.ProjectCollection(access, shape, session.KeyNames(binding.ChildType), projection);
                 if (!property.PropertyType.IsAssignableFrom(value.Type))
                 {
@@ -211,7 +223,14 @@ internal static class ProjectionBuilder
             bindings.Add(Expression.Bind(property, value));
         }
 
-        var created = Expression.MemberInit(selection.Create, bindings);
+        Expression created = Expression.MemberInit(selection.Create, bindings);
+        foreach (var (name, count) in counts)
+        {
+            created = Expression.Convert(
+                Expression.Call(AttachCountMethod, created, Expression.Constant(name), count),
+                selection.EntityType);
+        }
+
         if (!selection.ReadsTokens)
         {
             return created;

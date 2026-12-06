@@ -64,6 +64,14 @@ internal abstract class NavigationBinding
         LambdaExpression childProjection);
 
     /// <summary>
+    /// Counts the elements of a collection reached through this navigation that a filter accepts.
+    /// </summary>
+    /// <param name="collection">An expression of the collection, typed as a sequence of the child type.</param>
+    /// <param name="filter">The combined filter of the collection, <c>Func&lt;TChild, bool&gt;</c>, or <see langword="null"/> for none.</param>
+    /// <returns><c>Enumerable.Count(source)</c> of type <see cref="int"/>, where <c>source</c> is the collection filtered with <c>Where</c> when there is a filter.</returns>
+    internal abstract Expression CountCollection(Expression collection, LambdaExpression? filter);
+
+    /// <summary>
     /// Places the filters of every entity a caller's filter over the child type reaches inside it, as for a root
     /// <c>Where</c>.
     /// </summary>
