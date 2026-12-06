@@ -164,7 +164,8 @@ internal static class ReadHandler
 
     /// <summary>
     /// Translates the request's <c>$expand</c>, or gives <see langword="null"/> when it expands nothing, so that a read
-    /// without one keeps its own path.
+    /// without one keeps its own path. A translation whose worst case is over <see cref="ODataOptions.MaxExpandRows"/>
+    /// is refused here, before any operation runs.
     /// </summary>
     private static ExpandTree? Expansion<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
         where TContext : DbContext
@@ -182,6 +183,9 @@ internal static class ReadHandler
                 $"$expand: the path has {target.Navigations} navigations and the expansion {tree.Selection.Depth} more; at most {request.Options.MaxPathNavigations} are allowed together (ODataOptions.MaxPathNavigations).");
         }
 
+        // Before the anchor's check, so that a shape too wide for any anchor is refused before any operation runs.
+        var rootTake = target.End == ODataReadEnd.Collection ? ODataWindow.From(request).PageSize(request.Options.PageSize) + 1 : 1;
+        ExpandReader.CheckWorstCase(request.Options, tree, rootTake);
         return tree;
     }
 

@@ -80,6 +80,19 @@ public sealed class ExpandCapTests
     }
 
     [Fact]
+    public async Task Shape_over_the_worst_case_is_refused_before_the_anchor_is_read()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.MaxExpandRows = 1_000);
+
+        var response = await host.Client.GetAsync("/odata/Customers(999)/Orders?$expand=Lines", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync(Ct));
+        var message = await MessageOf(response);
+        message.Should().StartWith("$expand:").And.Contain("2121").And.Contain("MaxExpandRows (1000)");
+        host.Sql.Should().BeEmpty("a refusal is given before any SQL runs, the anchor's check included");
+    }
+
+    [Fact]
     public async Task Over_the_entity_cap_the_top_level_page_is_cut_short()
     {
         await using var host = await SalesHost.StartAsync(o =>

@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// read without <c>$expand</c> applies them, is projected through Core's guarded projection, which reads every
 /// expanded navigation in the same operation with the filters of each expanded type at its place, and the concurrency
 /// tokens of every versioned level. The result goes to <see cref="ResourceWriter"/>. A shape that could read more than
-/// <see cref="ODataOptions.MaxExpandRows"/> rows is refused before the query, and a response never writes more than
+/// <see cref="ODataOptions.MaxExpandRows"/> rows is refused before any operation (<see cref="CheckWorstCase"/>), and a response never writes more than
 /// <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities: a page that would is cut short at the top level.
 /// </summary>
 internal static class ExpandReader
@@ -27,7 +27,7 @@ internal static class ExpandReader
     /// <param name="filtered">The collection with its <c>$filter</c>, for the count.</param>
     /// <param name="ordered">The collection with its <c>$filter</c> and <c>$orderby</c>, for the page.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The shape could read more than <see cref="ODataOptions.MaxExpandRows"/> rows, or the first entity alone is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities.</exception>
+    /// <exception cref="ODataRequestException">The first entity alone is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities.</exception>
     internal static async Task WriteCollectionAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> filtered, ApiQuery<T> ordered)
         where TContext : DbContext
         where T : class
@@ -38,7 +38,6 @@ internal static class ExpandReader
         ArgumentNullException.ThrowIfNull(ordered);
         var window = ODataWindow.From(request);
         var size = window.PageSize(request.Options.PageSize);
-        CheckWorstCase(request.Options, tree, size + 1);
         long? count = null;
         if (window.Count)
         {
@@ -78,7 +77,7 @@ internal static class ExpandReader
     /// <param name="query">The query that yields the entity.</param>
     /// <param name="notFound">Writes the answer when the query yields no visible entity: <c>404</c> for a key, <c>204</c> for a reference.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The shape could read more than <see cref="ODataOptions.MaxExpandRows"/> rows, or the entity is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities with its expansions.</exception>
+    /// <exception cref="ODataRequestException">The entity is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities with its expansions.</exception>
     internal static async Task WriteSingleAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> query, Func<Task> notFound)
         where TContext : DbContext
         where T : class
@@ -87,7 +86,6 @@ internal static class ExpandReader
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(notFound);
-        CheckWorstCase(request.Options, tree, rootTake: 1);
         var result = await query.Project(tree.Selection).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
@@ -107,10 +105,17 @@ internal static class ExpandReader
 
     /// <summary>
     /// Refuses a shape whose worst case (<see cref="ExpandCost.WorstCase"/>) is more than
-    /// <see cref="ODataOptions.MaxExpandRows"/> rows, before anything is read.
+    /// <see cref="ODataOptions.MaxExpandRows"/> rows. <see cref="ReadHandler"/> calls it with the translation of
+    /// <c>$expand</c>, before anything is read, the anchor's check included.
     /// </summary>
-    private static void CheckWorstCase(ODataOptions options, ExpandTree tree, int rootTake)
+    /// <param name="options">The limits of the endpoint.</param>
+    /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
+    /// <param name="rootTake">The most top-level entities the read takes: the page size and one more for a collection, one for an entity.</param>
+    /// <exception cref="ODataRequestException">The shape could read more than <see cref="ODataOptions.MaxExpandRows"/> rows.</exception>
+    internal static void CheckWorstCase(ODataOptions options, ExpandTree tree, int rootTake)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(tree);
         var rows = ExpandCost.WorstCase(tree, rootTake);
         if (rows > options.MaxExpandRows)
         {
