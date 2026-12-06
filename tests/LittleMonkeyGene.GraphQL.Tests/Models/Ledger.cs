@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Models;
 
@@ -115,6 +116,25 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
             memo.Property(m => m.Priority).HasDefaultValue(3);
         });
         modelBuilder.Entity<LineItem>().HasKey(nameof(LineItem.OrderNo), nameof(LineItem.LineNo));
+        ConfigureBranchToken(modelBuilder.Entity<Branch>());
+    }
+
+    // EF caches the model once per context type, so this runs once per process: a test run uses one provider throughout (LMG_TEST_PROVIDER), which makes
+    // the provider-specific shape safe without a custom model cache key. Branch carries the database-generated token because, of the entities that
+    // are updatable, it is the one the other tests do not assert to be tokenless (Memo is).
+    private void ConfigureBranchToken(EntityTypeBuilder<Branch> branch)
+    {
+        switch (Database.ProviderName)
+        {
+            case "Microsoft.EntityFrameworkCore.SqlServer":
+                branch.Property<byte[]>("RowVersion").IsRowVersion();
+                break;
+            case "Npgsql.EntityFrameworkCore.PostgreSQL":
+                branch.Property<uint>("xmin").HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+                break;
+            default:
+                break;
+        }
     }
 }
 

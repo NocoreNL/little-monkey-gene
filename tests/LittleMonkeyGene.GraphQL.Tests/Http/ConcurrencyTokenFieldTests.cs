@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
@@ -145,6 +146,24 @@ public sealed class ConcurrencyTokenFieldTests
         account.ErrorList.Should().BeEmpty();
         account.Data.GetProperty("createAccount").GetProperty("account").GetProperty("concurrencyToken").GetString()
             .Should().NotBeNullOrEmpty();
+    }
+
+    [Fact(Skip = SkipReasons.ServerOnly, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    public async Task Database_generated_token_round_trips()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        const string Update = "mutation($t: String) { updateBranch(input: { id: 1, name: \"x\", concurrencyToken: $t }) { branch { concurrencyToken } } }";
+        var lookup = await host.QueryAsync("{ branch(id: 1) { concurrencyToken } }");
+        lookup.ErrorList.Should().BeEmpty();
+        var first = lookup.Data.GetProperty("branch").GetProperty("concurrencyToken").GetString();
+        first.Should().NotBeNullOrEmpty();
+
+        var updated = await host.QueryAsync(Update, new { t = first });
+        var stale = await host.QueryAsync(Update, new { t = first });
+
+        updated.ErrorList.Should().BeEmpty();
+        updated.Data.GetProperty("updateBranch").GetProperty("branch").GetProperty("concurrencyToken").GetString().Should().NotBe(first);
+        stale.ErrorCodes.Should().Equal("PRECONDITION_FAILED");
     }
 
     private static async Task<string?> AccountTokenAsync(LedgerHost host, int id)

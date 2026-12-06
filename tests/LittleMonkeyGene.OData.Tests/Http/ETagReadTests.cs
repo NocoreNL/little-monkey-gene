@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using LittleMonkeyGene.Testing;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
 
@@ -115,6 +116,38 @@ public sealed class ETagReadTests
         header.Should().StartWith("W/\"");
         using var json = await Json(response);
         json.RootElement.GetProperty(Annotation).GetString().Should().Be(header);
+    }
+
+    [Fact(Skip = SkipReasons.ServerOnly, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    public async Task Database_generated_token_gives_an_etag_that_changes_on_update()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var first = ETagOf(await host.Client.GetAsync("/odata/Branches(1)", Ct));
+
+        var patched = await PatchAsync(host, "/odata/Branches(1)", """{"Name":"Renamed"}""", first);
+        var second = ETagOf(await host.Client.GetAsync("/odata/Branches(1)", Ct));
+
+        patched.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.NoContent);
+        second.Should().NotBe(first);
+    }
+
+    [Fact(Skip = SkipReasons.ServerOnly, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    public async Task Stale_database_generated_token_is_412()
+    {
+        await using var host = await LedgerHost.StartAsync();
+        var first = ETagOf(await host.Client.GetAsync("/odata/Branches(1)", Ct));
+        (await PatchAsync(host, "/odata/Branches(1)", """{"Name":"Renamed"}""", first)).IsSuccessStatusCode.Should().BeTrue();
+
+        var stale = await PatchAsync(host, "/odata/Branches(1)", """{"Name":"Again"}""", first);
+
+        stale.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+    }
+
+    private static async Task<HttpResponseMessage> PatchAsync(LedgerHost host, string url, string json, string ifMatch)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Patch, url) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        request.Headers.TryAddWithoutValidation("If-Match", ifMatch).Should().BeTrue();
+        return await host.Client.SendAsync(request, Ct);
     }
 
     private static string ETagOf(HttpResponseMessage response)
