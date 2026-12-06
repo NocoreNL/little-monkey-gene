@@ -12,4 +12,7 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit.v3.extensibility.core" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="LittleMonkeyGene.Core.Tests" />
+  </ItemGroup>
 </Project>

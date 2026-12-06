@@ -10,11 +10,14 @@ namespace LittleMonkeyGene.Testing;
 /// </summary>
 internal static class TestServers
 {
-    private static readonly Lazy<Task<string>> SqlServer = new(StartSqlServerAsync);
+    private static readonly SharedStart SqlServer = new(StartSqlServerAsync);
 
-    private static readonly Lazy<Task<string>> PostgreSql = new(StartPostgreSqlAsync);
+    private static readonly SharedStart PostgreSql = new(StartPostgreSqlAsync);
 
-    /// <summary>Returns a connection string to the server of a provider, starting its container on first use.</summary>
+    /// <summary>
+    /// Returns a connection string to the server of a provider, starting its container on first use, and again on the next use after
+    /// a start failed.
+    /// </summary>
     /// <param name="provider">SQL Server or PostgreSQL.</param>
     /// <param name="ct">Cancels the wait, not the container start, which other tests may share.</param>
     /// <returns>A connection string to the server's administrative database.</returns>
@@ -25,10 +28,10 @@ internal static class TestServers
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "SQLite has no server."),
     };
 
-    private static Task<string> FromVariableOr(string variable, Lazy<Task<string>> container, CancellationToken ct)
+    private static Task<string> FromVariableOr(string variable, SharedStart container, CancellationToken ct)
     {
         var configured = Environment.GetEnvironmentVariable(variable);
-        return string.IsNullOrEmpty(configured) ? container.Value.WaitAsync(ct) : Task.FromResult(configured);
+        return string.IsNullOrEmpty(configured) ? container.GetAsync().WaitAsync(ct) : Task.FromResult(configured);
     }
 
     private static async Task<string> StartSqlServerAsync()
