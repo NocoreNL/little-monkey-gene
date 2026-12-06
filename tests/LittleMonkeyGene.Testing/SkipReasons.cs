@@ -23,4 +23,7 @@ public static class SkipReasons
 
     /// <summary>For tests that assert how nested-list limits behave on SQLite.</summary>
     public const string SqliteNestedLimitBehaviour = "Asserts how nested-list limits behave on SQLite, which lacks APPLY.";
+
+    /// <summary>For tests that filter on a DateTimeOffset with a non-UTC offset, until the library decides on it.</summary>
+    public const string NonUtcOffsetLiteralBug = "Non-UTC DateTimeOffset filter literals reach the provider unchanged: Npgsql refuses them and SQLite compares them as text; see https://github.com/NocoreNL/little-monkey-gene/issues/16.";
 }

@@ -70,8 +70,8 @@ public sealed class ProviderHostTests
 
         foreach (var bug in bugs)
         {
-            ((string)bug.GetRawConstantValue()!).Should().Contain(
-                "https://github.com/NocoreNL/little-monkey-gene/issues/", $"{bug.Name} is a skip for a library bug");
+            ((string)bug.GetRawConstantValue()!).Should().MatchRegex(
+                @"https://github\.com/NocoreNL/little-monkey-gene/issues/\d+", $"{bug.Name} is a skip for a library bug");
         }
     }
 

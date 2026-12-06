@@ -158,7 +158,7 @@ public sealed class ScalarTests
     }
 
     [Fact(
-        Skip = "Non-UTC DateTimeOffset literals: Npgsql refuses them and SQLite compares them as text, so the same instant does not match; issue to be filed in task 5.",
+        Skip = SkipReasons.NonUtcOffsetLiteralBug,
         SkipUnless = nameof(TestProviders.IsSqlServer),
         SkipType = typeof(TestProviders))]
     public async Task Where_on_when_accepts_a_non_utc_offset()
