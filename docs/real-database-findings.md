@@ -98,11 +98,11 @@ Candidates checked explicitly on the servers, with no change needed:
 
 | Provider | Wall-clock (already built) | Tests | Passed | Skipped | Failed |
 | --- | --- | --- | --- | --- | --- |
-| SQLite (in memory) | about 3 s | 590 | 562 | 28 | 0 |
-| SQL Server 2022 | about 38 s | 590 | 565 | 25 | 0 |
-| PostgreSQL 18.7 | about 10 s | 590 | 564 | 26 | 0 |
+| SQLite (in memory) | about 3 s | 598 | 570 | 28 | 0 |
+| SQL Server 2022 | about 37 s | 598 | 573 | 25 | 0 |
+| PostgreSQL 18.7 | about 10 s | 598 | 572 | 26 | 0 |
 
-The figures are those of the run after the `$expand` work (the 461 tests of the first whole-suite run grew with the ETag, navigation-path and `$expand` tests). The first whole-suite run on each server was already green (460 tests before `ProviderHostTests.Bug_skip_reasons_link_an_issue` was added; SQL Server 35 s, PostgreSQL 9 s).
+The figures are those of the run after the fixes of the final `$expand` review (the 461 tests of the first whole-suite run grew with the ETag, navigation-path and `$expand` tests). The first whole-suite run on each server was already green (460 tests before `ProviderHostTests.Bug_skip_reasons_link_an_issue` was added; SQL Server 35 s, PostgreSQL 9 s).
 
 ### Skips
 
@@ -176,17 +176,17 @@ The two provider jobs run in parallel with `build` and with each other. Both are
 
 ### Local
 
-`build/test-providers.sh all` on the machine described at the top (SQL Server 2022-CU27 under Rosetta, PostgreSQL 18.7, projects already built), run on 2026-12-06 after the `$expand` work (2006 tests on every provider), the test run's own duration per provider:
+`build/test-providers.sh all` on the machine described at the top (SQL Server 2022-CU27 under Rosetta, PostgreSQL 18.7, projects already built), run on 2026-12-06 after the fixes of the final `$expand` review (2014 tests on every provider), the test run's own duration per provider:
 
 | Provider | Duration | Passed | Skipped | Failed |
 | --- | --- | --- | --- | --- |
-| SQLite (in memory) | 28 s | 1943 | 63 | 0 |
-| SQL Server 2022 | 2 min 5 s | 1944 | 62 | 0 |
-| PostgreSQL 18.7 | 42 s | 1942 | 64 | 0 |
+| SQLite (in memory) | 23 s | 1951 | 63 | 0 |
+| SQL Server 2022 | 1 min 59 s | 1952 | 62 | 0 |
+| PostgreSQL 18.7 | 41 s | 1950 | 64 | 0 |
 
-All three together take about 3.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container. These local timings are not comparable with CI's: CI runs SQL Server 2025 natively on x64 runners, while the local runs use SQL Server 2022 under Rosetta on Apple Silicon.
+All three together take about 3 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container. These local timings are not comparable with CI's: CI runs SQL Server 2025 natively on x64 runners, while the local runs use SQL Server 2022 under Rosetta on Apple Silicon.
 
-The review fixes after these runs added 10 tests (6 on guarded ordering's null rank, 3 on the shared container start, 1 on the server-level connection string), the follow-ups after the merge added 5 more (1 on descending guarded ordering through a missing reference, 3 on `SqlPatterns` quoting reserved words and escaping, 1 on `ConcurrencyTokenOf` refusing a database-generated shadow token), and the OData expand work (multi-hop `ApiQuery`, nested options and counts, and the probes of which nested limits SQLite translates and the servers limit in SQL) added 61 more. The OData navigation paths (reads through keys, collections and references of any length, and `ODataOptions.MaxPathNavigations`) then added 26 more, with no new skip on any provider, so the suite had 1902 tests on every provider. The `$expand` work (nested options, refusals, the SQLite in-memory fallback, paging with nested next links, the caps, and the filter-coverage, parity and smoke tests) added 104 more, so the suite now has 2006 tests on every provider. The local runs above passed everything: SQLite 1943 passed and 63 skipped, SQL Server 2022 1944 and 62, PostgreSQL 18.7 1942 and 64. The CI minimum is 1996, the total minus 10.
+The review fixes after these runs added 10 tests (6 on guarded ordering's null rank, 3 on the shared container start, 1 on the server-level connection string), the follow-ups after the merge added 5 more (1 on descending guarded ordering through a missing reference, 3 on `SqlPatterns` quoting reserved words and escaping, 1 on `ConcurrencyTokenOf` refusing a database-generated shadow token), and the OData expand work (multi-hop `ApiQuery`, nested options and counts, and the probes of which nested limits SQLite translates and the servers limit in SQL) added 61 more. The OData navigation paths (reads through keys, collections and references of any length, and `ODataOptions.MaxPathNavigations`) then added 26 more, with no new skip on any provider, so the suite had 1902 tests on every provider. The `$expand` work (nested options, refusals, the SQLite in-memory fallback, paging with nested next links, the caps, and the filter-coverage, parity and smoke tests) added 104 more, so the suite had 2006 tests on every provider. The fixes of the final `$expand` review (`$this` in nested next links, the outer `$it` in a nested `$orderby`, the worst-case check before the anchor, a nested link with `$skip` and `$top`, and the archived category through `Product.Category`) added 8 more, with no new skip on any provider, so the suite now has 2014 tests on every provider. The local runs above passed everything: SQLite 1951 passed and 63 skipped, SQL Server 2022 1952 and 62, PostgreSQL 18.7 1950 and 64. The CI minimum is 2004, the total minus 10.
 
 ## Skips per provider
 
