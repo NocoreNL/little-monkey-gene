@@ -1,24 +1,24 @@
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
 
 /// <summary>
-/// Hosts the sample shop on a private SQLite database in memory, seeded with two tenants' data. The database lives
-/// as long as the factory, which holds a connection open to it.
+/// Hosts the sample shop on a private database of the provider the test run selects, seeded with two tenants' data.
+/// The database lives as long as the factory.
 /// </summary>
 public sealed class ShopFactory : WebApplicationFactory<Program>
 {
-    private readonly string _connectionString = $"Data Source=shop-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-    private readonly SqliteConnection _keepAlive;
+    private readonly TestDatabase _db;
 
-    private ShopFactory()
-    {
-        _keepAlive = new SqliteConnection(_connectionString);
-    }
+    private ShopFactory(TestDatabase db) => _db = db;
 
     /// <summary>
     /// Starts the sample on a new seeded database.
@@ -30,14 +30,22 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
     /// <returns>The factory.</returns>
     public static async Task<ShopFactory> StartAsync(int bulkProducts = 0)
     {
-        var factory = new ShopFactory();
-        await factory._keepAlive.OpenAsync();
-        await using var scope = factory.Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
-        await context.Database.EnsureCreatedAsync();
-        ShopSeed.Add(context, bulkProducts);
-        await context.SaveChangesAsync();
-        return factory;
+        var factory = new ShopFactory(await TestDatabase.CreateAsync());
+        try
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            await context.Database.EnsureCreatedAsync();
+            ShopSeed.Add(context, bulkProducts);
+            await context.SaveChangesAsync();
+            await factory._db.ResetKeySequencesAsync(context);
+            return factory;
+        }
+        catch
+        {
+            await factory.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>
@@ -65,11 +73,17 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
-        await _keepAlive.DisposeAsync();
+        await _db.DisposeAsync();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
         => builder
-            .UseSetting("ConnectionStrings:Shop", _connectionString)
-            .UseSetting("Logging:LogLevel:Default", "Warning");
+            .UseSetting("ConnectionStrings:Shop", _db.ConnectionString)
+            .UseSetting("Logging:LogLevel:Default", "Warning")
+            .ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IDbContextOptionsConfiguration<ShopContext>>();
+                services.RemoveAll<DbContextOptions<ShopContext>>();
+                services.AddDbContext<ShopContext>(o => _db.Use(o));
+            });
 }

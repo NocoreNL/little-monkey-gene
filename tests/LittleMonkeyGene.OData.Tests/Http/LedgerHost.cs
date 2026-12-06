@@ -1,8 +1,8 @@
 using LittleMonkeyGene.OData.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,25 +10,24 @@ namespace LittleMonkeyGene.OData.Tests.Http;
 
 /// <summary>
 /// A minimal web application on <see cref="TestServer"/> that serves the seeded <see cref="LedgerContext"/> over
-/// OData, with the hand-written descriptor table and SQLite in memory.
+/// OData, with the hand-written descriptor table, on the provider the test run selects.
 /// </summary>
 public sealed class LedgerHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
-    private readonly SqliteConnection _connection;
+    private readonly TestDatabase _db;
 
-    private LedgerHost(WebApplication app, SqliteConnection connection)
+    private LedgerHost(WebApplication app, TestDatabase db)
     {
         _app = app;
-        _connection = connection;
+        _db = db;
     }
 
     public HttpClient Client { get; private set; } = null!;
 
     public static async Task<LedgerHost> StartAsync(Action<ApiModelBuilder>? model = null)
     {
-        var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
+        var db = await TestDatabase.CreateAsync();
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -44,7 +43,7 @@ public sealed class LedgerHost : IAsyncDisposable
             .Reference<Posting, Account>("Account", p => p.Account);
         model?.Invoke(apiModel);
         builder.Services.AddSingleton(apiModel.Build());
-        builder.Services.AddDbContext<LedgerContext>(o => o.UseSqlite(connection));
+        builder.Services.AddDbContext<LedgerContext>(o => db.Use(o, sharedConnection: true));
         builder.Services.AddScoped<AccountVersionStamp>();
         builder.Services.AddScoped<PostingStamp>();
         builder.Services.AddScoped<HiddenAccountFilter>();
@@ -60,6 +59,7 @@ public sealed class LedgerHost : IAsyncDisposable
                 await context.Database.EnsureCreatedAsync();
                 LedgerSeed.Add(context);
                 await context.SaveChangesAsync();
+                await db.ResetKeySequencesAsync(context);
             }
 
             await app.StartAsync();
@@ -67,11 +67,11 @@ public sealed class LedgerHost : IAsyncDisposable
         catch
         {
             await app.DisposeAsync();
-            await connection.DisposeAsync();
+            await db.DisposeAsync();
             throw;
         }
 
-        var host = new LedgerHost(app, connection) { Client = app.GetTestClient() };
+        var host = new LedgerHost(app, db) { Client = app.GetTestClient() };
         return host;
     }
 
@@ -91,6 +91,6 @@ public sealed class LedgerHost : IAsyncDisposable
     {
         Client.Dispose();
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
+        await _db.DisposeAsync();
     }
 }

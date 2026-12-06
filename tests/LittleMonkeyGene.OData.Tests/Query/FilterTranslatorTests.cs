@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using LittleMonkeyGene.OData.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
@@ -9,7 +10,7 @@ namespace LittleMonkeyGene.OData.Tests.Query;
 
 /// <summary>
 /// Parses <c>$filter</c> expressions against the shop schema, translates them, and runs the predicates both in memory
-/// and through <see cref="ApiQuery{T}.Where"/> over SQLite, where the guard rewriter places the hooks' filters inside
+/// and through <see cref="ApiQuery{T}.Where"/> over the test provider, where the guard rewriter places the hooks' filters inside
 /// them. <see cref="FilterDatabase"/> hides the category <c>Hidden</c> and the product <c>Secret</c>.
 /// </summary>
 public sealed class FilterTranslatorTests
@@ -77,7 +78,7 @@ public sealed class FilterTranslatorTests
 
         (await db.QueryAsync(Translate(Products, "Name eq 'Saw'"))).Select(p => p.Name).Should().Equal("Saw");
 
-        var command = db.Commands.Should().ContainSingle(c => c.Contains("\"Products\"", StringComparison.Ordinal)).Subject;
+        var command = db.Commands.Should().ContainSingle(c => c.Contains(SqlPatterns.Identifier("Products"), StringComparison.Ordinal)).Subject;
         command.Should().Contain("@").And.NotContain("'Saw'");
     }
 

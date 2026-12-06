@@ -2,12 +2,12 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using LittleMonkeyGene.OData.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -101,17 +101,17 @@ public sealed class UserContext(SeenUser seen) : ICallerContext<ClaimsPrincipal>
 
 /// <summary>
 /// A minimal web application on <see cref="TestServer"/> that serves <see cref="ShopContext"/> over OData, with the
-/// hand-written descriptor table and SQLite in memory.
+/// hand-written descriptor table, on the provider the test run selects.
 /// </summary>
 public sealed class ODataTestHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
-    private readonly SqliteConnection _connection;
+    private readonly TestDatabase _db;
 
-    private ODataTestHost(WebApplication app, SqliteConnection connection, LogCollector logs)
+    private ODataTestHost(WebApplication app, TestDatabase db, LogCollector logs)
     {
         _app = app;
-        _connection = connection;
+        _db = db;
         Logs = logs;
     }
 
@@ -138,7 +138,7 @@ public sealed class ODataTestHost : IAsyncDisposable
     {
         Client.Dispose();
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
+        await _db.DisposeAsync();
     }
 
     internal static async Task<ODataTestHost> StartAsync(
@@ -150,8 +150,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         IReadOnlyList<ODataEntitySet>? sets = null,
         Action<EntityBuilder<Product>>? products = null)
     {
-        var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
+        var db = await TestDatabase.CreateAsync();
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -163,7 +162,7 @@ public sealed class ODataTestHost : IAsyncDisposable
             .Entity<Product>("Products", p => products?.Invoke(p));
         model?.Invoke(apiModel);
         builder.Services.AddSingleton(apiModel.Build());
-        builder.Services.AddDbContext<ShopContext>(o => o.UseSqlite(connection));
+        builder.Services.AddDbContext<ShopContext>(o => db.Use(o, sharedConnection: true));
         builder.Services.AddScoped<CurrentTenant>();
         builder.Services.AddScoped<TenantContext>();
         builder.Services.AddScoped<SeenUser>();
@@ -182,7 +181,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         }
 
         var app = builder.Build();
-        var host = new ODataTestHost(app, connection, logs);
+        var host = new ODataTestHost(app, db, logs);
         app.Use(async (http, next) =>
         {
             await next(http);
@@ -213,7 +212,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         catch
         {
             await app.DisposeAsync();
-            await connection.DisposeAsync();
+            await db.DisposeAsync();
             throw;
         }
 

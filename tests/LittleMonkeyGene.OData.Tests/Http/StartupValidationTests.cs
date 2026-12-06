@@ -72,6 +72,8 @@ public sealed class StartupValidationTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddOData<WaresContext>();
         await using var app = builder.Build();
@@ -88,6 +90,8 @@ public sealed class StartupValidationTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<NestedDb>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddOData<NestedDb>();
         await using var app = builder.Build();
@@ -136,6 +140,8 @@ public sealed class StartupValidationTests
                     new ReferenceEntry<Product, Category>("Category", e => e.Category, e => e.Category),
                 ]),
         ]));
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddOData<WaresContext>();
         await using var app = builder.Build();
@@ -158,6 +164,8 @@ public sealed class StartupValidationTests
             .Entity<Product>("Products", _ => { });
         navigations(model);
         builder.Services.AddSingleton(model.Build());
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddOData<WaresContext>(() => Sets);
         var app = builder.Build();
