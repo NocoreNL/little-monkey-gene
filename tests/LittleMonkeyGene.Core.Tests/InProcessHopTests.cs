@@ -141,6 +141,17 @@ public sealed class InProcessHopTests : IDisposable
     }
 
     [Fact]
+    public async Task The_middle_hop_type_is_authorized()
+    {
+        var result = await Api(order: o => o.Authorize<DenyOrders>()).For(User).With(new Tenant(1))
+            .Query<OrderLine>().Select(l => l.Order).Select(o => o.Customer).ToListAsync(Ct);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
+        result.Problem.Message.Should().Be("No orders for you");
+    }
+
+    [Fact]
     public async Task Filters_see_the_full_path_at_depth_two()
     {
         var api = Api(customer: c => c.Filter<RecordingCustomerFilter>());
@@ -202,7 +213,7 @@ public sealed class InProcessHopTests : IDisposable
         return [.. result.Value.Select(l => l.ProductName).Order()];
     }
 
-    private IApi<SalesContext> Api(Action<EntityBuilder<Customer>>? customer = null)
+    private IApi<SalesContext> Api(Action<EntityBuilder<Customer>>? customer = null, Action<EntityBuilder<Order>>? order = null)
     {
         if (_provider is null)
         {
@@ -211,14 +222,15 @@ public sealed class InProcessHopTests : IDisposable
             services.AddScoped<CurrentTenant>();
             services.AddScoped<TenantFilter>();
             services.AddScoped<DenyCustomers>();
+            services.AddScoped<DenyOrders>();
             services.AddScoped<RecordingCustomerFilter>();
             services.AddScoped<TenantContext>();
             services.AddSingleton(Recorder);
-            services.AddSingleton(SalesModel.Build(customer: customer, extra: b => b.CallerContext<Tenant, TenantContext>()));
+            services.AddSingleton(SalesModel.Build(customer: customer, order: order, extra: b => b.CallerContext<Tenant, TenantContext>()));
             services.AddInProcessApi<SalesContext>();
             _provider = services.BuildServiceProvider();
         }
-        else if (customer is not null)
+        else if (customer is not null || order is not null)
         {
             throw new InvalidOperationException("The provider of this test is already built; configure it in the first Api call.");
         }

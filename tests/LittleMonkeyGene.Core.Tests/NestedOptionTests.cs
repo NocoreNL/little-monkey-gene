@@ -30,6 +30,12 @@ public sealed class NestedOptionTests : IDisposable
         RegexOptions.None,
         TimeSpan.FromSeconds(5));
 
+    // The final ORDER BY: the order key, then the key of the lines; without it the lines come in no stated order.
+    private static Regex OrderedByLineKeyLast { get; } = new(
+        $@"ORDER BY \W?\w+\W?\.{SqlPatterns.IdentifierPattern("Id")}, \W?\w+\W?\.{SqlPatterns.IdentifierPattern("Id")}\s*$",
+        RegexOptions.None,
+        TimeSpan.FromSeconds(5));
+
     private SalesDb Db { get; } = SalesDb.CreateSeeded();
 
     [Fact]
@@ -225,6 +231,11 @@ public sealed class NestedOptionTests : IDisposable
         var unordered = await OrdersAsync(new NavigationSelection("Lines", LineNames()) { LimitInDatabase = false, Skip = 1, Take = 1 });
 
         Ids(unordered, 3).Should().Equal(3, 5, 6);
+
+        // The database would return the lines in key order anyway, so the order itself does not show that the
+        // lines are ordered: the SQL must order them by the line key after the order key.
+        sql = _sql.Should().ContainSingle().Subject;
+        OrderedByLineKeyLast.IsMatch(sql).Should().BeTrue("a page left to the caller still orders the lines by key: " + sql);
     }
 
     [Fact]
