@@ -84,7 +84,8 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// <param name="predicate">The predicate from <see cref="Where"/>, or <see langword="null"/> for every entity.</param>
     /// <param name="columns">
     /// The ordering's columns, properties of <see cref="ClrType"/> from the schema model, ending with the key properties,
-    /// each with its direction and whether the EF Core model allows it to be null (which orders it by its null rank first).
+    /// each with its direction. Core's guarded ordering orders a column the EF Core model allows to be null by its null
+    /// rank first.
     /// </param>
     /// <param name="ordered">How many of the first columns to order by; the rest are the key, which Core appends.</param>
     /// <param name="after">The values of a cursor, one per column, or <see langword="null"/> for the first page.</param>
@@ -100,7 +101,7 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     internal abstract Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
-        IReadOnlyList<(IGraphQLProperty Property, bool Descending, bool Nullable)> columns,
+        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
         int ordered,
         IReadOnlyList<object?>? after,
         EntitySelection selection,

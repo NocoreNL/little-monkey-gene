@@ -49,20 +49,20 @@ The first whole-suite run on each provider was already green, because the earlie
 
 ### Skips
 
-| Test | Runs on | Reason |
+| Test | Skipped on | Reason |
 | --- | --- | --- |
-| `ProjectionTests.On_sqlite_a_limited_collection_that_selects_a_navigation_does_not_translate` | SQLite | SQLite lacks APPLY; pinned so a provider change shows up. |
-| `ProjectionTests.On_servers_a_limited_collection_that_selects_a_navigation_translates` | SQL Server, PostgreSQL | The server sibling of the test above: the limited collection translates there. |
-| `ConcurrencyTests.Database_token_is_read_and_changes_on_update`, `Database_token_is_read_inside_a_projection`, `Stale_database_token_is_PreconditionFailed` | SQL Server, PostgreSQL | They need a database-generated concurrency token (`rowversion`, `xmin`), which SQLite lacks. |
-| `TestDatabaseTests.Drop_succeeds_with_an_open_connection` | SQL Server, PostgreSQL | It drops a server database, which SQLite does not have. |
+| `ProjectionTests.On_sqlite_a_limited_collection_that_selects_a_navigation_does_not_translate` | SQL Server, PostgreSQL | SQLite lacks APPLY; pinned so a provider change shows up. |
+| `ProjectionTests.On_servers_a_limited_collection_that_selects_a_navigation_translates` | SQLite | The server sibling of the test above: the limited collection translates there. |
+| `ConcurrencyTests.Database_token_is_read_and_changes_on_update`, `Database_token_is_read_inside_a_projection`, `Stale_database_token_is_PreconditionFailed`, `Shadow_token_is_refused_by_ConcurrencyTokenOf` | SQLite | They need a database-generated concurrency token (`rowversion`, `xmin`), which SQLite lacks. |
+| `TestDatabaseTests.Drop_succeeds_with_an_open_connection` | SQLite | It drops a server database, which SQLite does not have. |
 
 No test is skipped for a library bug, so no issue was needed.
 
 ### Per-provider expectations
 
-- SQL text checks (`EfTranslationTests`, `ProjectionTests`) build their patterns from `SqlPatterns.IdentifierPattern`: SQL Server quotes with brackets, SQLite and PostgreSQL with double quotes, and Npgsql leaves an identifier bare when it needs no quoting (EF's lower-case table aliases such as `a`), so on PostgreSQL such a name is matched unquoted. The row-limit check matches `ROW_NUMBER() OVER(PARTITION BY`, which all three providers emit for a limited collection inside a projection.
+- SQL text checks (`EfTranslationTests`, `ProjectionTests`) build their patterns from `SqlPatterns.IdentifierPattern`: SQL Server quotes with brackets, SQLite and PostgreSQL with double quotes, and Npgsql leaves an identifier bare when it needs no quoting (EF's lower-case table aliases such as `a`), so on PostgreSQL such a name is matched unquoted. The pattern takes the quoting from the provider's own `ISqlGenerationHelper.DelimitIdentifier`, so a lower-case reserved word such as `order` or `user` is quoted on PostgreSQL too. The row-limit check matches `ROW_NUMBER() OVER(PARTITION BY`, which all three providers emit for a limited collection inside a projection.
 - The ledger's journal stamp is a UTC `DateTime`, because Npgsql writes only UTC values to `timestamp with time zone`. SQLite and SQL Server do not keep the kind: the value comes back as `Unspecified`, so a concurrency token built from the UTC value (its round-trip text ends in `Z`) never equals the token of the stored value. `ConcurrencyTests.Token_from_an_update_is_the_stored_one_when_the_store_changes_the_value` therefore reads the token a client would have read from the store rather than building it from the constant; it still checks that the token returned by an update is the stored one. This is a provider difference, not a library bug: a client always sends back a token it read.
-- On the servers the `Vault` entity of the ledger model has a database-generated shadow token (`rowversion` on SQL Server, `xmin` on PostgreSQL). The tests read it with `WithConcurrencyTokens`; `ConcurrencyTokenOf` refuses shadow tokens by design.
+- On the servers the `Vault` entity of the ledger model has a database-generated shadow token (`rowversion` on SQL Server, `xmin` on PostgreSQL). The tests read it with `WithConcurrencyTokens`; `ConcurrencyTokenOf` refuses shadow tokens by design, which `InProcessUpdateDeleteTests.ConcurrencyTokenOf_refuses_a_shadow_token` already pins on every provider (`Posting`'s shadow `Stamp`) and `ConcurrencyTests.Shadow_token_is_refused_by_ConcurrencyTokenOf` pins on the servers for the database-generated token (an `InvalidOperationException` that names the token and points to `WithConcurrencyTokens`).
 
 ### Library fixes
 
@@ -176,17 +176,17 @@ The two provider jobs run in parallel with `build` and with each other. Both are
 | SQL Server 2022 | 2 min 25 s | 1754 | 46 | 0 |
 | PostgreSQL 18.7 | 1 min 24 s | 1753 | 47 | 0 |
 
-All three together take about 4.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container.
+All three together take about 4.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container. These local timings are not comparable with CI's: CI runs SQL Server 2025 natively on x64 runners, while the local runs use SQL Server 2022 under Rosetta on Apple Silicon.
 
-The review fixes after these runs added 10 tests (6 on guarded ordering's null rank, 3 on the shared container start, 1 on the server-level connection string), so the suite now has 1810 tests on every provider, 10 more passed than in the tables above, and the CI minimum is 1800.
+The review fixes after these runs added 10 tests (6 on guarded ordering's null rank, 3 on the shared container start, 1 on the server-level connection string), and the follow-ups after the merge added 5 more (1 on descending guarded ordering through a missing reference, 3 on `SqlPatterns` quoting reserved words and escaping, 1 on `ConcurrencyTokenOf` refusing a database-generated shadow token, beside the existing every-provider test on `Posting`'s shadow `Stamp`), so the suite now has 1815 tests on every provider, 15 more than in the tables above (15 more passed on the servers, 14 on SQLite, which skips the shadow-token test), and the CI minimum is 1805.
 
 ## Skips per provider
 
-Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is in the tables above; here they are by provider. Generators.Tests has none.
+Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is listed in the Skips tables of the Core, OData and GraphQL sections; here they are by provider. Generators.Tests has none.
 
 | Provider | Skips | Where |
 | --- | --- | --- |
-| SQLite | 47 | Core 5 (the server-only tests: 3 concurrency, the server-sibling of the projection test, `Drop_succeeds_with_an_open_connection`); OData 24 (22 smoke cases, 2 database-generated ETag tests); GraphQL 18 (12 smoke cases, the token round trip, 4 ordering cases on `TimeSpan` and `DateTimeOffset`, the non-UTC offset filter) |
+| SQLite | 48 | Core 6 (the server-only tests: 4 concurrency, the server-sibling of the projection test, `Drop_succeeds_with_an_open_connection`); OData 24 (22 smoke cases, 2 database-generated ETag tests); GraphQL 18 (12 smoke cases, the token round trip, 4 ordering cases on `TimeSpan` and `DateTimeOffset`, the non-UTC offset filter) |
 | SQL Server | 46 | Core 1 (the SQLite projection pin); OData 22 (smoke); GraphQL 23 (12 smoke, 2 SQLite ordering refusals, 9 nested-list SQLite behaviour cases) |
 | PostgreSQL | 47 | Core 1; OData 22; GraphQL 24 (the 23 of SQL Server and the non-UTC offset filter) |
 

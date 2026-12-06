@@ -15,7 +15,6 @@ internal sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
     private readonly Expression<Func<T, TValue>> _template;
     private readonly Func<T, TValue> _get;
     private readonly Action<T, TValue>? _set;
-    private readonly Expression<Func<T, int>>? _nullRank;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphQLProperty{T, TValue}"/> class.
@@ -36,19 +35,6 @@ internal sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
         // What EntitySelection accepts as a member: a property with a setter, read on the template's own parameter.
         CanProject = template.Body is MemberExpression { Member: PropertyInfo { SetMethod: not null } } read
             && read.Expression == template.Parameters[0];
-
-        // The null rank of a value that can be null, e => e.Property == null ? 0 : 1, ordered before the property
-        // itself so that every provider puts null where the keyset predicate expects it. Its constants are fixed
-        // ranks, not argument values.
-        if (!typeof(TValue).IsValueType || Nullable.GetUnderlyingType(typeof(TValue)) is not null)
-        {
-            _nullRank = Expression.Lambda<Func<T, int>>(
-                Expression.Condition(
-                    Expression.Equal(template.Body, Expression.Constant(null, typeof(TValue))),
-                    Expression.Constant(0),
-                    Expression.Constant(1)),
-                template.Parameters);
-        }
     }
 
     /// <inheritdoc/>
@@ -75,16 +61,9 @@ internal sealed class GraphQLProperty<T, TValue> : GraphQLProperty<T>
         => Literals.Of(Convert(value)); // A closure of Literals, not of this class: its type must not name the entity type.
 
     /// <inheritdoc/>
-    internal override ApiQuery<T> Order(ApiQuery<T> query, bool descending, bool then, bool nullable)
+    internal override ApiQuery<T> Order(ApiQuery<T> query, bool descending, bool then)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (nullable && _nullRank is not null)
-        {
-            // The rank in the property's direction: null (0) first ascending, last descending.
-            query = query.Sort(_nullRank, descending, then);
-            then = true;
-        }
-
         return query.Sort(_template, descending, then);
     }
 

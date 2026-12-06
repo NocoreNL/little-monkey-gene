@@ -26,6 +26,15 @@ public class GuardOrderingTests
     }
 
     [Fact]
+    public async Task Hidden_reference_sorts_last_descending_too()
+    {
+        // Descending, the visible values come first, largest first: Cid 50 (3), Ann 30 (1); then O4, whose missing
+        // customer gives NULL, which sorts last descending among the visible rows; Bob is hidden (2) and still last.
+        // It discriminates on PostgreSQL only: SQLite and SQL Server put NULL last descending without the null rank.
+        (await Ordered(o => o.Customer!.Age, descending: true)).Should().Equal(3, 1, 4, 2);
+    }
+
+    [Fact]
     public async Task String_key_is_guarded()
         => (await Ordered(o => o.Customer!.Name)).Should().Equal(4, 1, 3, 2);
 
@@ -212,7 +221,9 @@ public class GuardOrderingTests
     [Fact]
     public async Task Required_string_key_adds_no_null_term()
     {
-        var sql = await OrderBySql(c => c.Customers, (Customer c) => c.Name);
+        // Paged, because Entity Framework Core folds the IS NULL of a required column away in an unpaged query, so
+        // only a paged one shows whether the term was added.
+        var sql = await OrderBySql(c => c.Customers, (Customer c) => c.Name, paged: true);
 
         sql.Should().NotContain("IS NULL", "a required column cannot be null, so its null rank would only keep an index from serving the sort");
         sql.Should().MatchRegex($@"^ORDER BY {Column("c", "Name")}, {Column("c", "Id")}");
@@ -246,11 +257,22 @@ public class GuardOrderingTests
     public async Task Key_through_a_required_reference_adds_no_null_term()
     {
         // Every line has its order (OrderId is not nullable), and orders have no filters, so there is no rank at all.
-        var status = await OrderBySql(c => c.OrderLines, (OrderLine l) => l.Order.Status);
-        var id = await OrderBySql(c => c.OrderLines, (OrderLine l) => l.Order.Id);
+        Expression<Func<OrderLine, OrderStatus>> statusKey = l => l.Order.Status;
+        Expression<Func<OrderLine, int>> idKey = l => l.Order.Id;
+        var status = await OrderBySql(c => c.OrderLines, statusKey);
+        var id = await OrderBySql(c => c.OrderLines, idKey);
 
         status.Should().NotContain("IS NULL").And.NotContain("CASE");
         id.Should().NotContain("IS NULL").And.NotContain("CASE");
+
+        // Entity Framework Core folds the boxed null test of a value read through an inner join, paged or not, so the
+        // SQL alone would not show the term coming back; the guarded key does.
+        await using var fixture = new Fixture();
+        fixture.Session.Add(statusKey, []);
+        fixture.Session.Add(idKey, []);
+        (await fixture.Session.PrepareAsync(TestContext.Current.CancellationToken)).Should().BeNull();
+        fixture.Session.GuardKey(statusKey, []).NullRank.Should().BeNull();
+        fixture.Session.GuardKey(idKey, []).NullRank.Should().BeNull();
     }
 
     [Fact]
@@ -286,10 +308,11 @@ public class GuardOrderingTests
 
     /// <summary>
     /// Applies one guarded key to a set of tenant 1 through the typed ordering step and gives the ORDER BY clause of
-    /// the query it runs, from <c>ORDER BY</c> to the end of the command.
+    /// the query it runs, from <c>ORDER BY</c> to the end of the command; <paramref name="paged"/> runs it through
+    /// <c>Skip</c> and <c>Take</c>.
     /// </summary>
     private static async Task<string> OrderBySql<TEntity, TKey>(
-        Func<SalesContext, IQueryable<TEntity>> set, Expression<Func<TEntity, TKey>> key)
+        Func<SalesContext, IQueryable<TEntity>> set, Expression<Func<TEntity, TKey>> key, bool paged = false)
         where TEntity : class
     {
         var services = new ServiceCollection();
@@ -307,7 +330,8 @@ public class GuardOrderingTests
 
         var ordered = (IOrderedQueryable<TEntity>)new QueryStep<TEntity>.Ordering<TKey>(key, descending: false, then: false)
             .Apply(set(context), session, []);
-        await KeyOrdering.ThenByKey(ordered, ["Id"]).ToListAsync(TestContext.Current.CancellationToken);
+        var byKey = KeyOrdering.ThenByKey(ordered, ["Id"]);
+        await (paged ? byKey.Skip(1).Take(2) : byKey).ToListAsync(TestContext.Current.CancellationToken);
         var sql = commands.Should().ContainSingle().Subject;
         return sql[sql.IndexOf("ORDER BY", StringComparison.Ordinal)..];
     }
