@@ -223,6 +223,43 @@ public sealed class ExpandRefusalTests
     }
 
     [Fact]
+    public async Task Navigation_expanded_twice_is_expanded_once()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        // ODataLib merges the duplicate terms into one before the translator sees the clause.
+        var top = await host.Client.GetAsync("/odata/Customers(1)?$expand=Orders,Orders", Ct);
+        var nested = await host.Client.GetAsync("/odata/Orders(1)?$expand=Lines($expand=Allocations,Allocations)", Ct);
+
+        top.StatusCode.Should().Be(HttpStatusCode.OK, await top.Content.ReadAsStringAsync(Ct));
+        using var topJson = await JsonDocument.ParseAsync(await top.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        topJson.RootElement.GetProperty("@odata.context").GetString().Should().EndWith("#Customers(Orders())/$entity");
+        topJson.RootElement.GetProperty("Orders").GetArrayLength().Should().Be(20);
+        nested.StatusCode.Should().Be(HttpStatusCode.OK, await nested.Content.ReadAsStringAsync(Ct));
+        using var nestedJson = await JsonDocument.ParseAsync(await nested.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        nestedJson.RootElement.GetProperty("Lines")[0].GetProperty("Allocations").GetArrayLength().Should().Be(20);
+    }
+
+    [Fact]
+    public async Task Navigation_expanded_twice_with_other_options_keeps_the_last_term()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        // ODataLib keeps the options of the last duplicate term; pinned so that a change in ODataLib shows up.
+        var top = await host.Client.GetAsync("/odata/Customers(1)?$expand=Orders($top=1),Orders($top=2)", Ct);
+        var nested = await host.Client.GetAsync("/odata/Orders(1)?$expand=Lines($top=1),Lines($select=Id)", Ct);
+
+        top.StatusCode.Should().Be(HttpStatusCode.OK, await top.Content.ReadAsStringAsync(Ct));
+        using var topJson = await JsonDocument.ParseAsync(await top.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        topJson.RootElement.GetProperty("Orders").GetArrayLength().Should().Be(2);
+        nested.StatusCode.Should().Be(HttpStatusCode.OK, await nested.Content.ReadAsStringAsync(Ct));
+        using var nestedJson = await JsonDocument.ParseAsync(await nested.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        var lines = nestedJson.RootElement.GetProperty("Lines");
+        lines.GetArrayLength().Should().Be(3);
+        lines[0].EnumerateObject().Select(p => p.Name).Should().Equal("Id");
+    }
+
+    [Fact]
     public async Task Too_deep_is_refused()
     {
         var message = await RefusedAsync("Customers?$expand=Orders($expand=Lines($expand=Allocations($expand=Line)))", "Orders/Lines/Allocations/Line");

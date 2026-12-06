@@ -270,6 +270,26 @@ public sealed class SkeletonTests
     }
 
     [Fact]
+    public async Task Navigation_registered_with_a_template_the_projection_cannot_set_is_refused_by_expand()
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products.Where(p => p.Price > 0)).Reference<Product, Category>("Category", p => p.Category));
+        var inserted = await host.Client.PostAsync(
+            "/odata/Categories",
+            new StringContent("""{"Name":"Tools"}""", System.Text.Encoding.UTF8, "application/json"),
+            Ct);
+        inserted.StatusCode.Should().Be(HttpStatusCode.Created, await inserted.Content.ReadAsStringAsync(Ct));
+
+        var expanded = await host.Client.GetAsync("/odata/Categories(1)?$expand=Products", Ct);
+        var plain = await host.Client.GetAsync("/odata/Categories(1)/Products", Ct);
+
+        expanded.StatusCode.Should().Be(HttpStatusCode.BadRequest, await expanded.Content.ReadAsStringAsync(Ct));
+        (await ErrorOf(expanded)).Message.Should().Be(
+            "$expand: Category.Products cannot be expanded: it is not registered as a property read on its parent.");
+        plain.StatusCode.Should().Be(HttpStatusCode.OK, await plain.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
     public async Task Malformed_filter_is_400_with_the_parser_message()
     {
         await using var host = await ODataTestHost.StartAsync();
