@@ -57,36 +57,64 @@ internal static class OrderByTranslator
     private static NavigationOrdering Key<T>(ODataSchema schema, ODataEntitySet<T> set, OrderByClause clause)
         where T : class
     {
-        var descending = clause.Direction == OrderByDirection.Descending;
-        switch (clause.Expression)
-        {
-            case SingleValuePropertyAccessNode { Source: ResourceRangeVariableReferenceNode } property:
-                return Sortable(schema, set, property.Property.Name).OrderingKey<T>(Identity<T>(), property.Property.Name, descending);
-            case SingleValuePropertyAccessNode { Source: SingleNavigationNode { Source: ResourceRangeVariableReferenceNode } navigation } property
-                when schema.Navigation(set, navigation.NavigationProperty.Name) is ODataNavigation<T> { ReferencePath: { } path } reference
-                    && schema.FindSet(reference.TargetType) is { } target:
-                return Sortable(schema, target, property.Property.Name).OrderingKey<T>(path, property.Property.Name, descending);
-            default:
-                throw ODataRequestException.BadRequest(
-                    "$orderby: only a property, or a property of a single-valued navigation, is supported.");
-        }
+        var (sortable, path, property) = Term(schema, set, clause, clause.RangeVariable);
+        return sortable.OrderingKey<T>(path, property, clause.Direction == OrderByDirection.Descending);
     }
 
     private static ApiQuery<T> Order<T>(ODataSchema schema, ODataEntitySet<T> set, ApiQuery<T> query, OrderByClause clause, bool then)
         where T : class
     {
-        var descending = clause.Direction == OrderByDirection.Descending;
+        var (sortable, path, property) = Term(schema, set, clause, nestedVariable: null);
+        return sortable.Order(query, path, property, clause.Direction == OrderByDirection.Descending, then);
+    }
+
+    /// <summary>
+    /// Reads what a clause orders by: the set whose property it is, the path from the entity to that set, and the
+    /// property's name.
+    /// </summary>
+    /// <param name="schema">The schema the request was parsed against.</param>
+    /// <param name="set">The set's descriptor.</param>
+    /// <param name="clause">The clause.</param>
+    /// <param name="nestedVariable">
+    /// The implicit variable of a nested <c>$orderby</c>, or <see langword="null"/> for a top-level one. A nested
+    /// clause may name its entity by that variable or by <c>$this</c>; ODataLib binds the request's outer <c>$it</c> to
+    /// another variable of the same name, told apart by identity, which is refused.
+    /// </param>
+    private static (ODataEntitySet Set, LambdaExpression Path, string Property) Term<T>(
+        ODataSchema schema,
+        ODataEntitySet<T> set,
+        OrderByClause clause,
+        RangeVariable? nestedVariable)
+        where T : class
+    {
         switch (clause.Expression)
         {
-            case SingleValuePropertyAccessNode { Source: ResourceRangeVariableReferenceNode } property:
-                return Sortable(schema, set, property.Property.Name).Order(query, Identity<T>(), property.Property.Name, descending, then);
-            case SingleValuePropertyAccessNode { Source: SingleNavigationNode { Source: ResourceRangeVariableReferenceNode } navigation } property
-                when schema.Navigation(set, navigation.NavigationProperty.Name) is ODataNavigation<T> { ReferencePath: { } path } reference
-                    && schema.FindSet(reference.TargetType) is { } target:
-                return Sortable(schema, target, property.Property.Name).Order(query, path, property.Property.Name, descending, then);
-            default:
-                throw ODataRequestException.BadRequest(
-                    "$orderby: only a property, or a property of a single-valued navigation, is supported.");
+            case SingleValuePropertyAccessNode { Source: ResourceRangeVariableReferenceNode variable } property:
+                InScope(variable.RangeVariable, nestedVariable);
+                return (Sortable(schema, set, property.Property.Name), Identity<T>(), property.Property.Name);
+            case SingleValuePropertyAccessNode { Source: SingleNavigationNode { Source: ResourceRangeVariableReferenceNode variable } navigation } property:
+                InScope(variable.RangeVariable, nestedVariable);
+                if (schema.Navigation(set, navigation.NavigationProperty.Name) is ODataNavigation<T> { ReferencePath: { } path } reference
+                    && schema.FindSet(reference.TargetType) is { } target)
+                {
+                    return (Sortable(schema, target, property.Property.Name), path, property.Property.Name);
+                }
+
+                break;
+        }
+
+        throw ODataRequestException.BadRequest(
+            "$orderby: only a property, or a property of a single-valued navigation, is supported.");
+    }
+
+    private static void InScope(RangeVariable variable, RangeVariable? nestedVariable)
+    {
+        if (nestedVariable is not null
+            && !ReferenceEquals(variable, nestedVariable)
+            && !string.Equals(variable.Name, "$this", StringComparison.Ordinal))
+        {
+            throw ODataRequestException.BadRequest(
+                "$expand: $it in a nested $orderby is the entity the request started from, which is not supported; use $this, or a property name without a prefix, for the expanded entity.");
         }
     }
 

@@ -91,6 +91,34 @@ public sealed class ExpandRefusalTests
         => await RefusedAsync($"Orders(1)?$expand=Lines($filter={Uri.EscapeDataString("Allocations/any(a: a/Quantity gt $it/Id)")})", "$it");
 
     [Fact]
+    public async Task Outer_it_in_nested_orderby_is_refused()
+        => await RefusedAsync($"Orders(1)?$expand=Lines($orderby={Uri.EscapeDataString("$it/Id desc")})", "$it");
+
+    [Fact]
+    public async Task Outer_it_naming_a_property_only_the_outer_type_has_in_nested_orderby_is_refused()
+    {
+        var message = await RefusedAsync($"Orders(1)?$expand=Lines($orderby={Uri.EscapeDataString("$it/Number")})", "$it");
+
+        message.Should().StartWith("$expand:").And.Contain("$orderby");
+    }
+
+    [Fact]
+    public async Task Outer_it_through_a_reference_in_nested_orderby_is_refused()
+        => await RefusedAsync($"Orders(1)?$expand=Lines($orderby={Uri.EscapeDataString("$it/Customer/Name")})", "$it");
+
+    [Fact]
+    public async Task This_in_nested_orderby_is_accepted()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var response = await host.Client.GetAsync($"/odata/Orders(1)?$expand=Lines($orderby={Uri.EscapeDataString("$this/Id desc")})", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        json.RootElement.GetProperty("Lines").EnumerateArray().Select(l => l.GetProperty("Id").GetInt32()).Should().Equal(3, 2, 1);
+    }
+
+    [Fact]
     public async Task This_in_nested_filter_is_accepted()
     {
         await using var host = await SalesHost.StartAsync();
