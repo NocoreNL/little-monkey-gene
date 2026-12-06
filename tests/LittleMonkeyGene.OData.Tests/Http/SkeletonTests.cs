@@ -153,6 +153,7 @@ public sealed class SkeletonTests
     [InlineData("/odata/Products/$count", "GET")]
     [InlineData("/odata/Categories(1)/Products", "GET")]
     [InlineData("/odata/Products(1)/Category", "GET")]
+    [InlineData("/odata/Products(1)/Category/Products", "GET")]
     public async Task Post_outside_an_entity_set_is_405_allowing_the_methods_of_the_path(string url, params string[] allow)
     {
         await using var host = await ODataTestHost.StartAsync(
@@ -163,6 +164,24 @@ public sealed class SkeletonTests
         response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
         response.Content.Headers.Allow.Should().Equal(allow);
         (await ErrorOf(response)).Code.Should().Be("MethodNotAllowed");
+    }
+
+    [Theory]
+    [InlineData("PATCH")]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task Writes_through_a_multi_hop_path_are_400(string method)
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category));
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/odata/Categories(1)/Products(1)/Category")
+        {
+            Content = method == "DELETE" ? null : new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+        };
+        var response = await host.Client.SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -238,6 +257,16 @@ public sealed class SkeletonTests
     public async Task Invalid_body_size_limit_is_refused_when_mapping(long size)
     {
         var act = async () => await ODataTestHost.StartAsync(configure: o => o.MaxBodySize = size);
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Invalid_path_navigation_limit_is_refused_when_mapping(int limit)
+    {
+        var act = async () => await ODataTestHost.StartAsync(configure: o => o.MaxPathNavigations = limit);
 
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }

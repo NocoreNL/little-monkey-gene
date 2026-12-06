@@ -293,6 +293,32 @@ public sealed class NavigationPathTests
         json.RootElement.GetProperty("Id").GetInt32().Should().Be(1);
     }
 
+    [Fact]
+    public async Task Path_at_the_limit_is_read_and_one_more_is_400()
+    {
+        await using var host = await LedgerHost.StartAsync(seed: Wider);
+
+        var atLimit = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings(1)/Account/Postings", Ct);
+        var beyond = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings(1)/Account/Postings(1)/Account", Ct);
+
+        atLimit.StatusCode.Should().Be(HttpStatusCode.OK);
+        beyond.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(beyond)).Message.Should().Be("The path has 5 navigations; at most 4 are allowed (ODataOptions.MaxPathNavigations).");
+    }
+
+    [Fact]
+    public async Task Lower_limit_refuses_two_hops()
+    {
+        await using var host = await LedgerHost.StartAsync(seed: Wider, configure: o => o.MaxPathNavigations = 1);
+
+        var one = await host.Client.GetAsync("/odata/Accounts(1)/Postings", Ct);
+        var two = await host.Client.GetAsync("/odata/Branches(1)/Accounts(1)/Postings", Ct);
+
+        one.StatusCode.Should().Be(HttpStatusCode.OK);
+        two.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(two)).Message.Should().Be("The path has 2 navigations; at most 1 are allowed (ODataOptions.MaxPathNavigations).");
+    }
+
     private static Task<LedgerHost> StartWithAccountFilterAsync<TFilter>()
         where TFilter : class, IFilter<Account>, IScoped<Account>
         => LedgerHost.StartAsync(seed: Wider, account: a => a.ScopedFilter<TFilter>(), services: s => s.AddScoped<TFilter>());

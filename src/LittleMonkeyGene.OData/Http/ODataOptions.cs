@@ -53,6 +53,17 @@ public sealed class ODataOptions
     public int MaxFilterNavigationCount { get; set; } = 16;
 
     /// <summary>
+    /// Gets or sets the most navigation segments a request path may have, each reference and each collection
+    /// navigation counted, so <c>/Branches(1)/Accounts(1)/Postings(2)/Account</c> has three; a path with more is
+    /// refused with <c>400</c>. The default is 4.
+    /// </summary>
+    /// <remarks>
+    /// Each navigation of a path is a join in SQL. The next links of a nested <c>$expand</c> address paths as long as
+    /// the request's path and its expand depth together, so the limit bounds those too.
+    /// </remarks>
+    public int MaxPathNavigations { get; set; } = 4;
+
+    /// <summary>
     /// Gets or sets the largest request body, in bytes; a larger one is refused with <c>413</c>. The default is 1 MiB.
     /// </summary>
     /// <remarks>
@@ -74,5 +85,6 @@ public sealed class ODataOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodeCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNavigationCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxBodySize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxPathNavigations);
     }
 }

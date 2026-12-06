@@ -28,6 +28,13 @@ internal static class ReadHandler
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(request);
+        var navigations = ODataPaths.Navigations(request.Path);
+        if (navigations > request.Options.MaxPathNavigations)
+        {
+            throw ODataRequestException.BadRequest(
+                $"The path has {navigations} navigations; at most {request.Options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).");
+        }
+
         var all = request.Path.ToList();
         var countOnly = all is [.., CountSegment];
         var segments = countOnly ? all[..^1] : all;
