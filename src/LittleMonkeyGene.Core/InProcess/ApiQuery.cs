@@ -135,7 +135,8 @@ public sealed class ApiQuery<T>
     /// <summary>
     /// Continues the query at the related entity of a reference navigation: one row per parent that has a visible
     /// related entity, duplicates kept, never <see langword="null"/>. The filters of the related entity apply at the
-    /// navigation's place, and its read authorization is part of the operation.
+    /// navigation's place, and its read authorization is part of the operation. Hops can be chained, each filtered at
+    /// its own place.
     /// </summary>
     /// <typeparam name="TChild">The entity type the navigation leads to.</typeparam>
     /// <param name="navigation">A registered reference navigation read on the lambda's parameter, such as <c>o => o.Customer</c>.</param>
