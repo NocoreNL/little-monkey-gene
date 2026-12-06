@@ -103,11 +103,53 @@ public sealed class InProcessHopTests : IDisposable
             .Value.Should().Be(2);
 
     [Fact]
-    public void Second_hop_throws()
+    public async Task Second_hop_places_filters_at_each_place()
     {
-        var lines = Api().For(User).Query<Order>().SelectMany(o => o.Lines);
+        // A tenant 1 line on Bob's order: visible itself, only Bob (tenant 2) hides it.
+        await AddAsync(new OrderLine { Id = 5, OrderId = 2, ProductName = "Nail", Quantity = 1, TenantId = 1 });
 
-        ((Action)(() => lines.Select(l => l.Order))).Should().Throw<NotSupportedException>().WithMessage("*one navigation hop*");
+        var result = await Api().For(User).With(new Tenant(1)).Query<Customer>()
+            .SelectMany(c => c.Orders).SelectMany(o => o.Lines).ToListAsync(Ct);
+
+        result.Value.Select(l => l.ProductName).Order().Should().Equal("Hammer", "Saw");
+    }
+
+    [Fact]
+    public async Task Keyed_middle_hop()
+        => (await Products(q => q.Query<Customer>().Where(c => c.Id == 3)
+            .SelectMany(c => c.Orders).Where(o => o.Id == 3).SelectMany(o => o.Lines)))
+            .Should().Equal("Saw");
+
+    [Fact]
+    public async Task Hidden_middle_entity_hides_everything_beyond_it()
+    {
+        // Address 3 (Cid's, tenant 2) is visible itself and would leak if the middle place (Cid, tenant 1) were not filtered.
+        var result = await Api().For(User).With(new Tenant(2)).Query<Order>()
+            .Select(o => o.Customer).Select(c => c.Address).ToListAsync(Ct);
+
+        result.Value.Select(a => a.Id).Should().Equal(2);
+    }
+
+    [Fact]
+    public async Task Every_hop_type_is_authorized()
+    {
+        var result = await Api(customer: c => c.Authorize<DenyCustomers>()).For(User).With(new Tenant(1))
+            .Query<OrderLine>().Select(l => l.Order).Select(o => o.Customer).ToListAsync(Ct);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
+    }
+
+    [Fact]
+    public async Task Filters_see_the_full_path_at_depth_two()
+    {
+        var api = Api(customer: c => c.Filter<RecordingCustomerFilter>());
+
+        var result = await api.For(User).With(new Tenant(1)).Query<OrderLine>()
+            .Select(l => l.Order).Select(o => o.Customer).ToListAsync(Ct);
+
+        result.IsSuccess.Should().BeTrue();
+        Recorder.Events.Should().Equal("filter Order/Customer");
     }
 
     [Fact]

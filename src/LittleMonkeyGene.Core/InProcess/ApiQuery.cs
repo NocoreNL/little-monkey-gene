@@ -141,7 +141,7 @@ public sealed class ApiQuery<T>
     /// <param name="navigation">A registered reference navigation read on the lambda's parameter, such as <c>o => o.Customer</c>.</param>
     /// <returns>A new description over the related entities.</returns>
     /// <exception cref="NotSupportedException">
-    /// The lambda is not a registered reference navigation of <typeparamref name="T"/>, or the query already followed a navigation.
+    /// The lambda is not a registered reference navigation of <typeparamref name="T"/>.
     /// </exception>
     /// <exception cref="InvalidOperationException">The query is already ordered or paged.</exception>
     public ApiQuery<TChild> Select<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(Expression<Func<T, TChild?>> navigation)
@@ -150,13 +150,14 @@ public sealed class ApiQuery<T>
 
     /// <summary>
     /// Continues the query at the related entities of a collection navigation. The filters of the related entity
-    /// apply at the navigation's place, and its read authorization is part of the operation.
+    /// apply at the navigation's place, and its read authorization is part of the operation. Hops can be chained, each
+    /// filtered at its own place.
     /// </summary>
     /// <typeparam name="TChild">The entity type the navigation leads to.</typeparam>
     /// <param name="navigation">A registered collection navigation read on the lambda's parameter, such as <c>o => o.Lines</c>.</param>
     /// <returns>A new description over the related entities.</returns>
     /// <exception cref="NotSupportedException">
-    /// The lambda is not a registered collection navigation of <typeparamref name="T"/>, or the query already followed a navigation.
+    /// The lambda is not a registered collection navigation of <typeparamref name="T"/>.
     /// </exception>
     /// <exception cref="InvalidOperationException">The query is already ordered or paged.</exception>
     public ApiQuery<TChild> SelectMany<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(Expression<Func<T, IEnumerable<TChild>>> navigation)
@@ -315,11 +316,6 @@ public sealed class ApiQuery<T>
     {
         ArgumentNullException.ThrowIfNull(navigation);
         var binding = FindNavigation(navigation, collection, typeof(TChild));
-        if (_source.Path.Count > 0)
-        {
-            throw new NotSupportedException($"'{navigation}' is not supported: one navigation hop is supported per query.");
-        }
-
         if (_ordering.Length > 0 || IsPaged || _projection is not null)
         {
             throw new InvalidOperationException($"{method} must come before ordering, Skip, Take and Project.");
