@@ -46,6 +46,31 @@ dotnet build
 dotnet test
 ```
 
+## Running the tests against SQL Server and PostgreSQL
+
+`dotnet test` on its own runs on SQLite and needs no container runtime. To run the whole suite on a real database, set `LMG_TEST_PROVIDER` to `sqlserver` or `postgres`, or use the script, which runs the providers one after another and prints a summary for each:
+
+```bash
+LMG_TEST_PROVIDER=postgres dotnet test --max-parallel-test-modules 1
+
+build/test-providers.sh [sqlite|sqlserver|postgres|all] [-- <extra dotnet test arguments>]
+build/test-providers.sh postgres -- --filter-class "*ProjectionTests"
+```
+
+The script defaults to `all` and exits `0` when every provider passed, `1` when a test failed and `2` on a usage or setup error. Each test project starts its own server, so from an IDE run one test project at a time with a real provider.
+
+The real providers start containers through Testcontainers, so they need a running Docker-compatible runtime; no `docker` CLI is required. With Podman on macOS:
+
+- the Podman machine must be rootful: `podman machine set --rootful`;
+- `/var/run/docker.sock` must link to the machine, which Podman's `podman-mac-helper` does;
+- check with `ls -l /var/run/docker.sock` and `podman machine inspect`.
+
+SQL Server's image is x64 only, so on Apple Silicon it runs under Rosetta and the machine needs at least 2 GB of memory. SQL Server 2025 does not start under Rosetta (an AVX assertion, exit 133), so a local run, with the `CI` environment variable unset, uses the SQL Server 2022 image; CI uses 2025 on native x64. The pinned image tags are in `tests/LittleMonkeyGene.Testing/TestImages.cs`.
+
+To use a server that already runs instead of a container, set `LMG_TEST_SQLSERVER` or `LMG_TEST_POSTGRES` to a server-level connection string. The tests then create and drop their own `lmg_*` databases in it.
+
+CI runs the whole suite on SQLite in the `build` job and on SQL Server and PostgreSQL in the `test-provider` matrix job, on every pull request and push, and publishing waits for all of them. `docs/real-database-findings.md` lists the differences between providers and the skipped tests.
+
 ## Coverage
 
 The tests run on Microsoft.Testing.Platform, so coverage comes from the Microsoft code coverage extension; `--collect:"XPlat Code Coverage"` does not apply.
