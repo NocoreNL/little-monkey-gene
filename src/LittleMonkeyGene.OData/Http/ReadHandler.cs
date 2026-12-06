@@ -108,15 +108,9 @@ internal static class ReadHandler
         {
             await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, request.ParsedUri(), target.EdmSet, properties, item).ConfigureAwait(false);
         }
-        else if (target.End == ODataReadEnd.Key)
-        {
-            await ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!))).ConfigureAwait(false);
-        }
         else
         {
-            // A null reference and a hidden target look the same.
-            request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
-            ODataHeaders.SetVersion(request.Http.Response);
+            await WriteMissingAsync(request, target).ConfigureAwait(false);
         }
     }
 
@@ -141,6 +135,31 @@ internal static class ReadHandler
         }
 
         return KeyPredicate.Of<T>(parts);
+    }
+
+    /// <summary>
+    /// Counts the rows of a collection for <c>$count</c> or <c>@odata.count</c>, as an operation of its own over the
+    /// filtered rows without paging, and writes the problem that stopped it.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <typeparam name="T">The entity type of the collection.</typeparam>
+    /// <param name="request">The request.</param>
+    /// <param name="filtered">The collection with its <c>$filter</c>.</param>
+    /// <returns>The count, or <see langword="null"/> when the count failed and its problem has been written.</returns>
+    internal static async Task<long?> CountAsync<TContext, T>(ODataRequest<TContext> request, ApiQuery<T> filtered)
+        where TContext : DbContext
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(filtered);
+        var counted = await filtered.CountAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        if (counted.Problem is { } problem)
+        {
+            await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
+            return null;
+        }
+
+        return counted.Value;
     }
 
     /// <summary>
@@ -179,16 +198,25 @@ internal static class ReadHandler
             return ExpandReader.WriteCollectionAsync(request, tree, filtered, ordered);
         }
 
-        Func<Task> notFound = target.End == ODataReadEnd.Key
-            ? () => ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!)))
-            : () =>
-            {
-                // A null reference and a hidden target look the same.
-                request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
-                ODataHeaders.SetVersion(request.Http.Response);
-                return Task.CompletedTask;
-            };
-        return ExpandReader.WriteSingleAsync(request, tree, target.Query, notFound);
+        return ExpandReader.WriteSingleAsync(request, tree, target.Query, () => WriteMissingAsync(request, target));
+    }
+
+    /// <summary>
+    /// Answers a read of one entity that found no visible entity: <c>404</c> naming the key for an entity by key,
+    /// <c>204</c> for a single-valued navigation, whose null target and hidden target look the same.
+    /// </summary>
+    private static Task WriteMissingAsync<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
+        where TContext : DbContext
+        where T : class
+    {
+        if (target.End == ODataReadEnd.Key)
+        {
+            return ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!)));
+        }
+
+        request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
+        ODataHeaders.SetVersion(request.Http.Response);
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -249,14 +277,11 @@ internal static class ReadHandler
         long? count = null;
         if (countOnly || window.Count)
         {
-            var counted = await filtered.CountAsync(request.Http.RequestAborted).ConfigureAwait(false);
-            if (counted.Problem is { } countProblem)
+            count = await CountAsync(request, filtered).ConfigureAwait(false);
+            if (count is null)
             {
-                await ODataErrors.WriteProblemAsync(request.Http, countProblem).ConfigureAwait(false);
                 return;
             }
-
-            count = counted.Value;
         }
 
         if (countOnly)
@@ -269,29 +294,21 @@ internal static class ReadHandler
         }
 
         var size = window.PageSize(request.Options.PageSize);
-        var page = ordered;
-        if (window.Skip > 0)
-        {
-            page = page.Skip(window.Skip);
-        }
-
-        var result = await ODataRows.ListAsync(page.Take(size + 1), versioned, request.Http.RequestAborted).ConfigureAwait(false);
+        var result = await ODataRows.ListAsync(window.Page(ordered, size), versioned, request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
             return;
         }
 
-        var rows = result.Value;
-        var more = rows.Count > size && (window.Top is not { } top || top > size);
-        var next = more ? window.NextLink(request.Http.Request, size) : null;
+        var (rows, next) = window.Cut(result.Value, size, request.Http.Request);
         await ResourceWriter.WriteFeedAsync(
             request.Http,
             request.Schema,
             request.ParsedUri(),
             edmSet,
             properties,
-            rows.Count > size ? [.. rows.Take(size)] : rows,
+            rows,
             window.Count ? count : null,
             next).ConfigureAwait(false);
     }

@@ -12,8 +12,8 @@ internal static class ExpandReader
 {
     /// <summary>
     /// Writes a collection with its expansions: a page of entities with <c>@odata.count</c> when asked for and a next
-    /// link when more remain. The count is an operation of its own, over the filtered rows without paging; the rows
-    /// are one more than the page, to learn whether another page follows.
+    /// link when more remain, counted and paged by the same rules as a read without <c>$expand</c>
+    /// (<see cref="ReadHandler.CountAsync"/>, <see cref="ODataWindow.Page"/> and <see cref="ODataWindow.Cut"/>).
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the collection.</typeparam>
@@ -34,39 +34,28 @@ internal static class ExpandReader
         long? count = null;
         if (window.Count)
         {
-            var counted = await filtered.CountAsync(request.Http.RequestAborted).ConfigureAwait(false);
-            if (counted.Problem is { } countProblem)
+            count = await ReadHandler.CountAsync(request, filtered).ConfigureAwait(false);
+            if (count is null)
             {
-                await ODataErrors.WriteProblemAsync(request.Http, countProblem).ConfigureAwait(false);
                 return;
             }
-
-            count = counted.Value;
         }
 
         var size = window.PageSize(request.Options.PageSize);
-        var page = ordered;
-        if (window.Skip > 0)
-        {
-            page = page.Skip(window.Skip);
-        }
-
-        var result = await page.Take(size + 1).Project(tree.Selection).ToListAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        var result = await window.Page(ordered, size).Project(tree.Selection).ToListAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
             return;
         }
 
-        var rows = result.Value;
-        var more = rows.Count > size && (window.Top is not { } top || top > size);
-        var next = more ? window.NextLink(request.Http.Request, size) : null;
+        var (rows, next) = window.Cut<object>(result.Value, size, request.Http.Request);
         await ResourceWriter.WriteExpandedFeedAsync(
             request.Http,
             request.Schema,
             request.ParsedUri(),
             tree.Root,
-            rows.Count > size ? [.. rows.Take(size)] : rows,
+            rows,
             count,
             next,
             links: null).ConfigureAwait(false);
