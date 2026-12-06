@@ -57,7 +57,7 @@ Deferred on 2026-12-03 until the first release. Nothing needs it before a `v*` t
 The repository is public, so the Free plan allows these.
 
 - [x] Environments `signing` (`main`, tags `v*`) and `nuget-org` (tags `v*`), created 2026-12-03.
-- [ ] The `main` ruleset and the tag ruleset below: not applied yet. (Checked 2026-12-05: a lighter ruleset, "Protect main branch", has been active since 2026-12-04. It blocks deletion and force pushes of the default branch, with bypass for organisation and repository admins; it requires neither a pull request nor a green `build`, and there is no tag ruleset.) With the `main` ruleset, every change to `main`, also by admins, needs a pull request and green `build`, `test-provider (sqlserver)` and `test-provider (postgres)` checks (the last two run the whole suite on SQL Server and PostgreSQL).
+- [ ] The `main` ruleset and the tag ruleset below: not applied yet. (Checked 2026-12-05: a lighter ruleset, "Protect main branch", has been active since 2026-12-04. It blocks deletion and force pushes of the default branch, with bypass for organisation and repository admins; it requires neither a pull request nor a green `build`, and there is no tag ruleset.) With the `main` ruleset, every change to `main`, also by admins, needs a pull request and passing `build`, `test-provider (sqlserver)` and `test-provider (postgres)` checks (the last two run the whole suite on SQL Server and PostgreSQL).
 
 The commands, to run once as a repository admin (the environment commands are already done):
 

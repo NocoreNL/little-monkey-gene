@@ -48,7 +48,7 @@ dotnet test
 
 ## Running the tests against SQL Server and PostgreSQL
 
-`dotnet test` on its own runs on SQLite and needs no container runtime. To run the whole suite on a real database, set `LMG_TEST_PROVIDER` to `sqlserver` or `postgres`, or use the script, which runs the providers one after another and prints a summary for each:
+`dotnet test` on its own runs on SQLite and needs no container runtime. To run the whole suite on a real database, set `LMG_TEST_PROVIDER` to `sqlserver` or `postgres`, or use the script, which runs the providers one after another and prints a summary for each. `--max-parallel-test-modules 1` runs the test projects one at a time, so only one server container runs at once (each test project starts its own):
 
 ```bash
 LMG_TEST_PROVIDER=postgres dotnet test --max-parallel-test-modules 1
