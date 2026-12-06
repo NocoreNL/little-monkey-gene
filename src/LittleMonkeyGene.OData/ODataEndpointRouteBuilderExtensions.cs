@@ -14,8 +14,9 @@ public static class ODataEndpointRouteBuilderExtensions
 {
     /// <summary>
     /// Serves <typeparamref name="TContext"/> as an OData service at <paramref name="prefix"/>: the service document,
-    /// <c>$metadata</c>, and the entity sets, all through one catch-all route for <c>GET</c> and <c>POST</c>. Every
-    /// operation runs in the request's scope as the request's user, with the values <paramref name="values"/> adds.
+    /// <c>$metadata</c>, and the entity sets, all through one catch-all route for <c>GET</c>, <c>POST</c>, <c>PATCH</c>,
+    /// <c>PUT</c> and <c>DELETE</c>. Every operation runs in the request's scope as the request's user, with the values
+    /// <paramref name="values"/> adds.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="endpoints">The endpoints of the application.</param>
@@ -59,7 +60,7 @@ public static class ODataEndpointRouteBuilderExtensions
 
         var handler = new ODataRequestHandler<TContext>(service, trimmed, values, options);
         var group = endpoints.MapGroup(trimmed);
-        group.MapMethods("{**path}", [HttpMethods.Get, HttpMethods.Post], new RequestDelegate(handler.HandleAsync));
+        group.MapMethods("{**path}", [HttpMethods.Get, HttpMethods.Post, HttpMethods.Patch, HttpMethods.Put, HttpMethods.Delete], new RequestDelegate(handler.HandleAsync));
         return group;
     }
 }

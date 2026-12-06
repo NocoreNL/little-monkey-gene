@@ -1,7 +1,10 @@
+using System.Xml;
+using System.Xml.Linq;
 using LittleMonkeyGene.OData.Tests.Models;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData.Edm;
+using Microsoft.OData.Edm.Csdl;
 using Microsoft.OData.Edm.Validation;
 
 namespace LittleMonkeyGene.OData.Tests;
@@ -57,16 +60,16 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
-    public void Generated_keys_are_set_by_the_server()
+    public void Generated_keys_are_computed()
     {
         var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
         var stock = Build(ModelOf.Build<StockContext>(), StockOData.Sets);
 
         var products = shop.FindSet(typeof(Product))!;
-        shop.IsSetByServer(products, "Id").Should().BeTrue();
-        shop.IsSetByServer(products, "Name").Should().BeFalse();
+        shop.IsComputed(products, "Id").Should().BeTrue();
+        shop.IsComputed(products, "Name").Should().BeFalse();
         var levels = stock.FindSet(typeof(StockLevel))!;
-        stock.IsSetByServer(levels, "ProductId").Should().BeFalse("a composite key is not generated");
+        stock.IsComputed(levels, "ProductId").Should().BeFalse("a composite key is not generated");
     }
 
     [Fact]
@@ -253,6 +256,115 @@ public sealed class EdmModelFactoryTests
         var act = () => Build(ModelOf.Build<BoxContext>(), BoxOData.Sets);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*Box*generic*");
+    }
+
+    [Fact]
+    public void Concurrency_annotation_lists_exposed_tokens()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        IEnumerable<XElement>? Concurrency(string set)
+            => csdl.Descendants(edm + "EntitySet").Single(e => (string?)e.Attribute("Name") == set)
+                .Elements(edm + "Annotation")
+                .SingleOrDefault(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.OptimisticConcurrency")
+                ?.Element(edm + "Collection")!.Elements();
+
+        Concurrency("Accounts").Should().NotBeNull();
+        Concurrency("Accounts")!.Select(p => (p.Name.LocalName, p.Value)).Should().Equal(("PropertyPath", "Version"));
+        Concurrency("Postings").Should().NotBeNull().And.BeEmpty("its token is a shadow property OData cannot name");
+        Concurrency("Memos").Should().BeNull();
+        var accounts = schema.FindSet(typeof(Account))!;
+        schema.HasConcurrency(accounts).Should().BeTrue();
+        schema.IsComputed(accounts, "Version").Should().BeTrue();
+        schema.IsComputed(accounts, "Name").Should().BeFalse();
+        schema.HasConcurrency(schema.FindSet(typeof(Memo))!).Should().BeFalse();
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Tokens_and_generated_properties_are_computed()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        bool Computed(string type, string property)
+            => csdl.Descendants(edm + "EntityType").Single(e => (string?)e.Attribute("Name") == type)
+                .Elements(edm + "Property").Single(p => (string?)p.Attribute("Name") == property)
+                .Elements(edm + "Annotation")
+                .Any(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.Computed" && (string?)a.Attribute("Bool") == "true");
+
+        Computed("Account", "Version").Should().BeTrue("it is a concurrency token");
+        Computed("Memo", "Revision").Should().BeTrue("the database generates it");
+        Computed("Account", "Name").Should().BeFalse();
+        Computed("Memo", "Text").Should().BeFalse();
+        Computed("Account", "Id").Should().BeTrue("EF Core marks a single integer key as generated");
+        Computed("LineItem", "OrderNo").Should().BeFalse("the client gives a composite key");
+        Computed("Branch", "Region").Should().BeFalse("it has no setter, but the database does not set it");
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Generated_properties_carry_the_core_term_of_their_write_rule()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        IEnumerable<string> Terms(string type, string property)
+            => csdl.Descendants(edm + "EntityType").Single(e => (string?)e.Attribute("Name") == type)
+                .Elements(edm + "Property").Single(p => (string?)p.Attribute("Name") == property)
+                .Elements(edm + "Annotation")
+                .Where(a => (string?)a.Attribute("Bool") == "true")
+                .Select(a => (string)a.Attribute("Term")!);
+
+        Terms("Memo", "Revision").Should().Equal("Org.OData.Core.V1.Computed");
+        Terms("Memo", "Priority").Should().BeEquivalentTo("Org.OData.Core.V1.ComputedDefaultValue", "Org.OData.Core.V1.Immutable");
+        Terms("Memo", "Stamped").Should().Equal("Org.OData.Core.V1.Immutable");
+        Terms("Memo", "Text").Should().BeEmpty();
+        Terms("Memo", "Id").Should().Equal("Org.OData.Core.V1.Computed");
+        Terms("Branch", "Region").Should().BeEmpty("a client cannot provide a value for a property without a setter, database default or not");
+        var memos = schema.FindSet(typeof(Memo))!;
+        schema.IsComputed(memos, "Priority").Should().BeFalse("an insert takes a value for a database default");
+        schema.IsComputed(memos, "Stamped").Should().BeFalse("an insert takes a value generated only on update");
+        schema.IsIgnoredOnUpdate(memos, "Priority").Should().BeTrue();
+        schema.IsIgnoredOnUpdate(memos, "Stamped").Should().BeTrue();
+        schema.IsIgnoredOnUpdate(memos, "Text").Should().BeFalse();
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Properties_without_a_setter_are_read_only()
+    {
+        var schema = Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets);
+
+        var csdl = Csdl(schema.Model);
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        IEnumerable<string> Permissions(string type, string property)
+            => csdl.Descendants(edm + "EntityType").Single(e => (string?)e.Attribute("Name") == type)
+                .Elements(edm + "Property").Single(p => (string?)p.Attribute("Name") == property)
+                .Elements(edm + "Annotation")
+                .Where(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.Permissions")
+                .Select(a => (string?)a.Attribute("EnumMember") ?? a.Element(edm + "EnumMember")?.Value ?? string.Empty);
+
+        Permissions("Branch", "Region").Should().Equal("Org.OData.Core.V1.Permission/Read");
+        Permissions("Branch", "Name").Should().BeEmpty();
+        Permissions("Account", "Version").Should().BeEmpty("a token has a setter; it is computed, not read-only");
+        schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    private static XDocument Csdl(IEdmModel model)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = XmlWriter.Create(stream))
+        {
+            CsdlWriter.TryWriteCsdl(model, writer, out var errors).Should().BeTrue(string.Join("; ", errors));
+        }
+
+        stream.Position = 0;
+        return XDocument.Load(stream);
     }
 
     private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)

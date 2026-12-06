@@ -60,6 +60,8 @@ public class Posting
 
     public int AccountId { get; set; }
 
+    public Account Account { get; set; } = null!;
+
     public decimal Amount { get; set; }
 }
 
@@ -105,7 +107,7 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
         {
             account.Property(a => a.Version).IsConcurrencyToken();
             account.OwnsOne(a => a.Address);
-            account.HasMany(a => a.Postings).WithOne().HasForeignKey(p => p.AccountId)
+            account.HasMany(a => a.Postings).WithOne(p => p.Account).HasForeignKey(p => p.AccountId)
                 .OnDelete(DeleteBehavior.Cascade);
             account.HasOne(a => a.Branch).WithMany(b => b.Accounts).HasForeignKey(a => a.BranchId)
                 .OnDelete(DeleteBehavior.Restrict);

@@ -45,9 +45,41 @@ public sealed class Changes<T>
         }
 
         path.Reverse();
+        return Append(path, value, nameof(member));
+    }
+
+    /// <summary>
+    /// Sets a property, named by its path of member names from the entity, to a new value, as an adapter that reads
+    /// the changes from a request does. The value is not checked here; the update checks it against the property.
+    /// </summary>
+    /// <param name="path">The property's path, such as <c>["Address", "City"]</c>.</param>
+    /// <param name="value">The new value.</param>
+    /// <returns>These changes.</returns>
+    /// <exception cref="ArgumentException">The path is empty, or the property is already set.</exception>
+    internal Changes<T> Add(IReadOnlyList<string> path, object? value)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (path.Count == 0)
+        {
+            throw new ArgumentException("A change must name a property.", nameof(path));
+        }
+
+        return Append(path, value, nameof(path));
+    }
+
+    /// <summary>
+    /// Adds a change unless its property is already set.
+    /// </summary>
+    /// <param name="path">The property's path, not empty.</param>
+    /// <param name="value">The new value.</param>
+    /// <param name="parameterName">The name of the public caller's parameter that names the property, for the exception.</param>
+    /// <returns>These changes.</returns>
+    /// <exception cref="ArgumentException">The property is already set.</exception>
+    private Changes<T> Append(IReadOnlyList<string> path, object? value, string parameterName)
+    {
         if (_list.Exists(c => c.Path.SequenceEqual(path, StringComparer.Ordinal)))
         {
-            throw new ArgumentException($"The property '{string.Join('.', path)}' is already set.", nameof(member));
+            throw new ArgumentException($"The property '{string.Join('.', path)}' is already set.", parameterName);
         }
 
         _list.Add(new PropertyChange(path, value));

@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.OData.Edm;
+using Microsoft.OData.Edm.Csdl;
+using Microsoft.OData.Edm.Vocabularies;
+using Microsoft.OData.Edm.Vocabularies.V1;
 
 namespace LittleMonkeyGene;
 
@@ -13,6 +16,12 @@ internal sealed class EdmModelFactory
 {
     private const string DefaultNamespace = "Default";
     private const string ContainerName = "Container";
+
+    private const string ComputedDefaultValueTerm = "Org.OData.Core.V1.ComputedDefaultValue";
+
+    // The Core vocabulary declares the term, but CoreVocabularyModel has no field for it.
+    private static readonly IEdmTerm ComputedDefaultValue = CoreVocabularyModel.Instance.FindDeclaredTerm(ComputedDefaultValueTerm)
+        ?? throw new InvalidOperationException($"The Core vocabulary has no term {ComputedDefaultValueTerm}.");
 
     private readonly EdmModel _edm = new();
     private readonly string _namespace;
@@ -91,11 +100,15 @@ internal sealed class EdmModelFactory
             {
                 // The rules refused every property without an EDM type, so each one has one here.
                 var type = _types.Reference(property.Property.ClrType, property.Property.IsNullable)!;
-                structural[property.Property.Name] = edmType.AddStructuralProperty(property.Property.Name, type);
+                var edmProperty = edmType.AddStructuralProperty(property.Property.Name, type);
+                structural[property.Property.Name] = edmProperty;
+                AnnotateWrites(edmProperty, property);
             }
 
             edmType.AddKeys(entity.Keys.Select(k => structural[k.Property.Name]));
-            edm[entity] = (edmType, container.AddEntitySet(entity.Set.Name, edmType));
+            var edmSet = container.AddEntitySet(entity.Set.Name, edmType);
+            AnnotateConcurrency(edmSet, entity, structural);
+            edm[entity] = (edmType, edmSet);
         }
 
         foreach (var entity in exposed.Entities)
@@ -115,6 +128,75 @@ internal sealed class EdmModelFactory
         }
 
         return new ODataSchema(_edm, exposed, exposed.Warnings);
+    }
+
+    /// <summary>
+    /// Marks a set whose entity type has concurrency tokens with <c>Core.OptimisticConcurrency</c>, which tells clients
+    /// that its entities carry ETags. It names the token properties when every one of them is exposed; otherwise the
+    /// collection is empty, which the Core vocabulary reads as an ETag computed in a way the service does not describe.
+    /// </summary>
+    private void AnnotateConcurrency(
+        EdmEntitySet edmSet,
+        ExposedEntity<IPropertyDescriptor, INavigationDescriptor> entity,
+        Dictionary<string, EdmStructuralProperty> structural)
+    {
+        var tokens = ConcurrencyTokens.Of(entity.EntityType);
+        if (tokens.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<IEdmStructuralProperty> properties = tokens.All(t => structural.ContainsKey(t.Name))
+            ? [.. tokens.Select(t => structural[t.Name])]
+            : [];
+        _edm.SetOptimisticConcurrencyAnnotation(edmSet, properties, EdmVocabularyAnnotationSerializationLocation.Inline);
+    }
+
+    /// <summary>
+    /// Marks how the service treats a property's value on a write. <c>Core.Computed</c>: a concurrency token, a key the
+    /// database generates, or a property it generates on insert and update or computes; inserts and updates ignore a
+    /// value the body gives it (OData 4.01 §11.4.2, §11.4.3). <c>Core.ComputedDefaultValue</c> and
+    /// <c>Core.Immutable</c>: a property with a database default, which an insert takes and generates when the body
+    /// gives none, and which updates ignore, since the core refuses to change it. <c>Core.Immutable</c>: a property
+    /// the database generates on update only, which an insert takes and updates ignore. A property without a setter is
+    /// marked read-only with <c>Core.Permissions</c> <c>Read</c> only (and <c>Core.Computed</c> if it is computed), since
+    /// the other two say a client may provide a value; inserts and updates ignore its value.
+    /// </summary>
+    private void AnnotateWrites(EdmStructuralProperty edmProperty, ExposedProperty<IPropertyDescriptor> property)
+    {
+        var generated = property.Property.ValueGenerated;
+
+        // ComputedDefaultValue and Immutable say a client may provide a value, which it cannot without a setter.
+        var writable = property.Descriptor.CanWrite;
+        if (ODataSchema.IsComputed(property))
+        {
+            AnnotateTag(edmProperty, CoreVocabularyModel.ComputedTerm);
+        }
+        else if (writable && generated == ValueGenerated.OnAdd)
+        {
+            AnnotateTag(edmProperty, ComputedDefaultValue);
+            AnnotateTag(edmProperty, CoreVocabularyModel.ImmutableTerm);
+        }
+        else if (writable && generated != ValueGenerated.Never)
+        {
+            AnnotateTag(edmProperty, CoreVocabularyModel.ImmutableTerm);
+        }
+
+        if (!writable)
+        {
+            var permission = (IEdmEnumType)CoreVocabularyModel.PermissionsTerm.Type.Definition;
+            var read = permission.Members.Single(m => string.Equals(m.Name, "Read", StringComparison.Ordinal));
+            Annotate(new EdmVocabularyAnnotation(edmProperty, CoreVocabularyModel.PermissionsTerm, new EdmEnumMemberExpression(read)));
+        }
+    }
+
+    private void AnnotateTag(EdmStructuralProperty edmProperty, IEdmTerm term)
+        => Annotate(new EdmVocabularyAnnotation(edmProperty, term, new EdmBooleanConstant(true)));
+
+    private void Annotate(EdmVocabularyAnnotation annotation)
+    {
+        annotation.SetSerializationLocation(_edm, EdmVocabularyAnnotationSerializationLocation.Inline);
+        _edm.SetVocabularyAnnotation(annotation);
     }
 
     private string ReserveName(Type clrType)

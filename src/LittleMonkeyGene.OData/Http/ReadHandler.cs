@@ -13,7 +13,8 @@ namespace LittleMonkeyGene;
 /// Reads an entity set, an entity by key, or a navigation of an entity by key, through the request's caller, so that
 /// every filter and authorizer of the hook pipeline applies. <c>$filter</c> and <c>$orderby</c> become
 /// <see cref="ApiQuery{T}"/> steps; <c>$select</c> only shapes the response. Every construct that is refused is
-/// refused before any operation runs.
+/// refused before any operation runs. The entities of a set with concurrency tokens are read with them, so that each
+/// carries its ETag.
 /// </summary>
 internal static class ReadHandler
 {
@@ -72,7 +73,7 @@ internal static class ReadHandler
         var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
         var filtered = Filter(request, set, request.Caller.Query<T>());
         var ordered = OrderBy(request, set, filtered);
-        await WriteCollectionAsync(request, edmSet, properties, filtered, ordered, countOnly).ConfigureAwait(false);
+        await WriteCollectionAsync(request, edmSet, properties, filtered, ordered, request.Schema.HasConcurrency(set), countOnly).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -94,7 +95,10 @@ internal static class ReadHandler
         where T : class
     {
         var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
-        var result = await request.Caller.Query<T>().Where(ByKey(request.Schema, set, key)).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        var result = await ODataRows.FirstOrDefaultAsync(
+            request.Caller.Query<T>().Where(ByKey(request.Schema, set, key)),
+            request.Schema.HasConcurrency(set),
+            request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
@@ -105,7 +109,7 @@ internal static class ReadHandler
         }
         else
         {
-            await NotFoundAsync(request.Http, set).ConfigureAwait(false);
+            await NotFoundAsync(request, set, key).ConfigureAwait(false);
         }
     }
 
@@ -137,7 +141,7 @@ internal static class ReadHandler
         var edmSet = segment.NavigationSource as IEdmEntitySetBase
             ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
         var parents = request.Caller.Query<TParent>().Where(ByKey(request.Schema, set, key));
-        return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, parents, edmSet, countOnly));
+        return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, key, parents, edmSet, countOnly));
     }
 
     /// <summary>
@@ -163,8 +167,14 @@ internal static class ReadHandler
         return KeyPredicate.Of<T>(parts);
     }
 
-    private static Task NotFoundAsync(HttpContext http, ODataEntitySet set)
-        => ODataErrors.WriteAsync(http, StatusCodes.Status404NotFound, "NotFound", $"No visible entity of '{set.Name}' has that key.");
+    /// <summary>
+    /// Answers a key that no visible entity has with <c>404</c> and the message a write by key gives, the key formatted
+    /// as the core formats it.
+    /// </summary>
+    private static Task NotFoundAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, KeySegment key)
+        where TContext : DbContext
+        where T : class
+        => ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(set.Name, request.Schema.KeyOf(set, key)));
 
     private static ApiQuery<T> Filter<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
         where TContext : DbContext
@@ -183,7 +193,8 @@ internal static class ReadHandler
     /// <summary>
     /// Writes a collection: the count alone for <c>$count</c>, otherwise a page of rows with <c>@odata.count</c> when
     /// asked for and a next link when more remain. The count is an operation of its own, over the filtered rows
-    /// without paging; the rows are one more than the page, to learn whether another page follows.
+    /// without paging; the rows are one more than the page, to learn whether another page follows. With
+    /// <paramref name="versioned"/>, each row is read with its concurrency token.
     /// </summary>
     private static async Task WriteCollectionAsync<TContext, T>(
         ODataRequest<TContext> request,
@@ -191,6 +202,7 @@ internal static class ReadHandler
         IReadOnlyList<ODataProperty<T>> properties,
         ApiQuery<T> filtered,
         ApiQuery<T> ordered,
+        bool versioned,
         bool countOnly)
         where TContext : DbContext
         where T : class
@@ -225,7 +237,7 @@ internal static class ReadHandler
             page = page.Skip(window.Skip);
         }
 
-        var result = await page.Take(size + 1).ToListAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        var result = await ODataRows.ListAsync(page.Take(size + 1), versioned, request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
@@ -277,6 +289,7 @@ internal static class ReadHandler
     private sealed class NavigationReader<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, TParent>(
         ODataRequest<TContext> request,
         ODataEntitySet<TParent> set,
+        KeySegment key,
         ApiQuery<TParent> parents,
         IEdmEntitySetBase edmSet,
         bool countOnly) : IODataNavigationVisitor<TParent>
@@ -286,13 +299,17 @@ internal static class ReadHandler
         public async Task VisitReferenceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
             where TChild : class
         {
-            var properties = ODataQueryOptions.Selection(request, ChildSet<TChild>(request.Schema), edmSet.EntityType);
+            var child = ChildSet<TChild>(request.Schema);
+            var properties = ODataQueryOptions.Selection(request, child, edmSet.EntityType);
             if (!await ParentIsVisibleAsync().ConfigureAwait(false))
             {
                 return;
             }
 
-            var result = await parents.Select(reference.Template).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
+            var result = await ODataRows.FirstOrDefaultAsync(
+                parents.Select(reference.Template),
+                request.Schema.HasConcurrency(child),
+                request.Http.RequestAborted).ConfigureAwait(false);
             if (result.Problem is { } problem)
             {
                 await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
@@ -321,7 +338,7 @@ internal static class ReadHandler
                 return;
             }
 
-            await WriteCollectionAsync(request, edmSet, properties, filtered, ordered, countOnly).ConfigureAwait(false);
+            await WriteCollectionAsync(request, edmSet, properties, filtered, ordered, request.Schema.HasConcurrency(children), countOnly).ConfigureAwait(false);
         }
 
         private async Task<bool> ParentIsVisibleAsync()
@@ -335,7 +352,7 @@ internal static class ReadHandler
 
             if (!result.Value)
             {
-                await NotFoundAsync(request.Http, set).ConfigureAwait(false);
+                await NotFoundAsync(request, set, key).ConfigureAwait(false);
                 return false;
             }
 

@@ -80,8 +80,18 @@ internal sealed class GraphQLSchemaBuilder
             {
                 ReserveTypeName(entity.InsertInputTypeName, $"the insert input type of entity type {entity.TypeName}");
                 ReserveTypeName(entity.InsertPayloadTypeName, $"the insert payload type of entity type {entity.TypeName}");
-                CheckPayloadFields(entity);
+                CheckPayloadFields(entity, entity.InsertPayloadTypeName, "new");
             }
+
+            if (entity.CanUpdate)
+            {
+                ReserveTypeName(entity.UpdateInputTypeName, $"the update input type of entity type {entity.TypeName}");
+                ReserveTypeName(entity.UpdatePayloadTypeName, $"the update payload type of entity type {entity.TypeName}");
+                CheckPayloadFields(entity, entity.UpdatePayloadTypeName, "updated");
+            }
+
+            ReserveTypeName(entity.DeleteInputTypeName, $"the delete input type of entity type {entity.TypeName}");
+            ReserveTypeName(entity.DeletePayloadTypeName, $"the delete payload type of entity type {entity.TypeName}");
         }
 
         // The operation filter input types are named after the scalars and enums the properties have.
@@ -90,11 +100,12 @@ internal sealed class GraphQLSchemaBuilder
             ReserveTypeName(GraphQLNames.OperationFilter(typeName), $"the operation filter input type of {typeName}");
         }
 
-        CheckRootFields(entities.Select(e => e.Entity));
+        CheckRootFields([.. entities.Select(e => e.Entity)]);
         var byExposed = entities.ToDictionary(e => e.Exposed, e => e.Entity);
         foreach (var (entity, exposedEntity) in entities)
         {
             entity.SetNavigations(BuildNavigations(entity, exposedEntity, byExposed));
+            CheckConcurrencyTokenField(entity);
         }
 
         WarnAboutUnfilterableMembers(entities.Select(e => e.Entity).ToList());
@@ -110,13 +121,71 @@ internal sealed class GraphQLSchemaBuilder
         }
     }
 
-    private static void CheckPayloadFields(Entity entity)
+    private static void CheckPayloadFields(Entity entity, string payloadTypeName, string which)
     {
         // The payload holds the key fields and the entity under its lookup field's name.
         if (entity.Keys.FirstOrDefault(k => k.FieldName == entity.LookupField) is { } key)
         {
             throw new InvalidOperationException(
-                $"The key property '{key.Name}' of entity type {entity.TypeName} has the field name '{key.FieldName}', which {entity.InsertPayloadTypeName} gives the new {entity.TypeName}; rename the property or the type.");
+                $"The key property '{key.Name}' of entity type {entity.TypeName} has the field name '{key.FieldName}', which {payloadTypeName} gives the {which} {entity.TypeName}; rename the property or the type.");
+        }
+    }
+
+    private static void CheckRootFields(IReadOnlyList<Entity> entities)
+    {
+        // The query fields and the mutation fields are fields of two types, so each type's are checked on their own.
+        CheckFields(entities, e => [e.ListField, e.LookupField], "root field");
+        CheckFields(entities, MutationFields, "mutation field");
+    }
+
+    private static string[] MutationFields(Entity entity)
+    {
+        var fields = new List<string>(3);
+        if (entity.CanInsert)
+        {
+            fields.Add(entity.InsertField);
+        }
+
+        if (entity.CanUpdate)
+        {
+            fields.Add(entity.UpdateField);
+        }
+
+        fields.Add(entity.DeleteField);
+        return [.. fields];
+    }
+
+    private static void CheckFields(IReadOnlyList<Entity> entities, Func<Entity, string[]> fieldsOf, string what)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entity in entities)
+        {
+            foreach (var field in fieldsOf(entity))
+            {
+                if (!fields.TryAdd(field, entity.Set.Name))
+                {
+                    throw new InvalidOperationException(
+                        $"The {what} '{field}' of entity set '{fields[field]}' and the {what} '{field}' of entity set '{entity.Set.Name}' have the same name; rename a set or an entity type.");
+                }
+            }
+        }
+    }
+
+    private static void CheckConcurrencyTokenField(Entity entity)
+    {
+        // The token field is added beside the members, so neither a scalar nor a navigation can take its name.
+        if (!entity.HasConcurrency)
+        {
+            return;
+        }
+
+        var member = entity.Scalars.Where(s => s.FieldName == GraphQLNames.ConcurrencyToken).Select(s => s.Name)
+            .Concat(entity.Navigations.Where(n => n.FieldName == GraphQLNames.ConcurrencyToken).Select(n => n.Name))
+            .FirstOrDefault();
+        if (member is not null)
+        {
+            throw new InvalidOperationException(
+                $"Entity type {entity.TypeName} has concurrency, and its member '{member}' has the field name '{GraphQLNames.ConcurrencyToken}' the token field takes; rename the member.");
         }
     }
 
@@ -143,22 +212,34 @@ internal sealed class GraphQLSchemaBuilder
         var entity = exposed.EntityType.ClrType.Name;
         var scalars = new List<Scalar>();
         var inserts = new List<Scalar>();
+        var updates = new List<Scalar>();
+        var tokens = ConcurrencyTokens.Of(exposed.EntityType).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var fields = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in exposed.Properties)
         {
             var scalar = BuildScalar(property);
             AddField(fields, entity, property.Property.Name, scalar.FieldName);
             scalars.Add(scalar);
-            if (property.Descriptor.CanWrite && !property.IsSetByServer)
+
+            // The database or a host hook supplies a concurrency token, and the database always sets a generated key and
+            // a property it generates on insert and update or computes, so an insert takes none of them. It takes a
+            // property with a database default, which applies when the input leaves it out, and one generated on update.
+            if (property.Descriptor.CanWrite && !property.IsSetByServer && !tokens.Contains(scalar.Name))
             {
                 inserts.Add(scalar);
+            }
+
+            // The core refuses to change a key, a concurrency token or a generated property, so an update takes none.
+            if (property.Descriptor.CanWrite && !property.IsKey && !scalar.IsGenerated && !tokens.Contains(scalar.Name))
+            {
+                updates.Add(scalar);
             }
         }
 
         var keys = exposed.Keys.Select(k => scalars.Single(s => s.Name == k.Property.Name)).ToList();
 
         // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
-        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts);
+        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts, updates, tokens);
     }
 
     private Scalar BuildScalar(ExposedProperty<IGraphQLProperty> exposed)
@@ -168,7 +249,7 @@ internal sealed class GraphQLSchemaBuilder
         var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         var enumType = type.IsEnum ? _rules.EnumOf(type)! : null;
         var typeName = enumType?.Name ?? GraphQLNames.ScalarOf(type)!;
-        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, exposed.Descriptor);
+        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, property.ValueGenerated != ValueGenerated.Never, exposed.Descriptor);
     }
 
     private void WarnAboutUnfilterableMembers(List<Entity> entities)
@@ -218,22 +299,6 @@ internal sealed class GraphQLSchemaBuilder
         {
             throw new InvalidOperationException(
                 $"The GraphQL schema names {what} {name}, which another type of the schema already has; rename the entity set or the type.");
-        }
-    }
-
-    private void CheckRootFields(IEnumerable<Entity> entities)
-    {
-        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var entity in entities)
-        {
-            foreach (var field in new[] { entity.ListField, entity.LookupField })
-            {
-                if (!fields.TryAdd(field, entity.Set.Name))
-                {
-                    throw new InvalidOperationException(
-                        $"The root field '{field}' of entity set '{fields[field]}' and the root field '{field}' of entity set '{entity.Set.Name}' have the same name; rename a set or an entity type.");
-                }
-            }
         }
     }
 

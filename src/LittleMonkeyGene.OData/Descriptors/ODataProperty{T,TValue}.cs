@@ -36,6 +36,12 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
     internal override Type ValueType => typeof(TValue);
 
     /// <inheritdoc/>
+    internal override bool IsValueType => typeof(TValue).IsValueType;
+
+    /// <inheritdoc/>
+    internal override object? DefaultValue => default(TValue);
+
+    /// <inheritdoc/>
     internal override bool CanWrite => _set is not null;
 
     /// <inheritdoc/>
@@ -48,6 +54,9 @@ internal sealed class ODataProperty<T, TValue> : ODataProperty<T>
     /// <inheritdoc/>
     internal override Expression Literal(object? value)
         => Literals.Of(Convert(value)); // A closure of Literals, not of this class: its type must not name the entity type.
+
+    /// <inheritdoc/>
+    internal override object? ClrValue(object? value) => Convert(value);
 
     /// <inheritdoc/>
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, bool descending, bool then)

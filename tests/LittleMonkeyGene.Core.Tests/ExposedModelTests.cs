@@ -125,6 +125,29 @@ public class ExposedModelTests
             "Entity set 'Things' is for Thing, which the EF Core model does not map as an entity type.");
     }
 
+    [Theory]
+    [InlineData("Id", true)]
+    [InlineData("Plain", false)]
+    [InlineData("Defaulted", false)]
+    [InlineData("Stamped", false)]
+    [InlineData("Revision", true)]
+    [InlineData("Total", true)]
+    public void Set_by_server_is_what_the_database_always_sets_on_insert(string property, bool setByServer)
+    {
+        var gauges = new TestSet(
+            "Gauges",
+            typeof(Gauge),
+            [new("Id", typeof(int)), new("Plain", typeof(int)), new("Defaulted", typeof(int)), new("Stamped", typeof(int)), new("Revision", typeof(int)), new("Total", typeof(int))],
+            []);
+        using var context = new GaugeContext();
+
+        var exposed = ExposedModelBuilder.Build(context.Model, [gauges], new TestRules([], []), null);
+
+        // A generated key, a property generated on insert and update, and a computed column are always set by the
+        // database; a non-key database default and a property generated only on update take an insert's value.
+        exposed.Find(typeof(Gauge))!.Properties.Single(p => p.Property.Name == property).IsSetByServer.Should().Be(setByServer);
+    }
+
     private static ExposedModel<TestProperty, TestNavigation> Build(
         IReadOnlyList<TestSet> sets,
         TestRules? rules = null,
@@ -173,6 +196,35 @@ public class ExposedModelTests
     public class Thing
     {
         public int Id { get; set; }
+    }
+
+    public class Gauge
+    {
+        public int Id { get; set; }
+
+        public int Plain { get; set; }
+
+        public int Defaulted { get; set; }
+
+        public int Stamped { get; set; }
+
+        public int Revision { get; set; }
+
+        public int Total { get; set; }
+    }
+
+    private sealed class GaugeContext() : DbContext(new DbContextOptionsBuilder<GaugeContext>().UseSqlite("DataSource=:memory:").Options)
+    {
+        public DbSet<Gauge> Gauges => Set<Gauge>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Gauge>(gauge =>
+            {
+                gauge.Property(g => g.Defaulted).HasDefaultValue(3);
+                gauge.Property(g => g.Stamped).ValueGeneratedOnUpdate();
+                gauge.Property(g => g.Revision).ValueGeneratedOnAddOrUpdate();
+                gauge.Property(g => g.Total).HasComputedColumnSql("Plain * 2");
+            });
     }
 
     private sealed class ExposureContext() : DbContext(new DbContextOptionsBuilder<ExposureContext>().UseSqlite("DataSource=:memory:").Options)

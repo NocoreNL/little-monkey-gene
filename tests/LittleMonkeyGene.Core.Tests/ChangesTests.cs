@@ -32,7 +32,18 @@ public class ChangesTests
 
         var again = () => changes.Set(p => p.Price, 2.0);
 
-        again.Should().Throw<ArgumentException>().WithMessage("*Price*");
+        again.Should().Throw<ArgumentException>().WithMessage("*Price*").Which.ParamName.Should().Be("member");
+    }
+
+    [Fact]
+    public void Add_refuses_a_path_set_twice()
+    {
+        var changes = new Changes<Product>().Set(p => p.Price, 1.0);
+
+        var again = () => changes.Add(["Price"], 2.0);
+
+        again.Should().Throw<ArgumentException>().WithMessage("The property 'Price' is already set.*");
+        changes.Add(["Name"], "Saw").List.Should().HaveCount(2);
     }
 
     [Fact]

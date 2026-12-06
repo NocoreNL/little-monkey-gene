@@ -10,7 +10,7 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Serves every request under one OData prefix: checks the URL length, parses the URL against the EDM model,
-/// builds the caller from the request and the host's values, dispatches on the kind of the last path segment, and
+/// builds the caller from the request and the host's values, dispatches on the path and the method, and
 /// turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
 /// refuses is <c>400</c>, a method the path does not support <c>405</c>, a body that is too large <c>413</c>, a body that
 /// is not OData JSON <c>415</c>, an
@@ -21,6 +21,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     where TContext : DbContext
 {
     private const string PathRouteValue = "path";
+
+    // The methods an entity set and an entity by key accept, as the Allow header of a 405 lists them.
+    private const string SetMethods = "GET, POST";
+    private const string KeyMethods = "GET, PATCH, PUT, DELETE";
 
     // The syntactic parser spends about eight recursion steps per level of parentheses, function call or lambda.
     private const int RecursionStepsPerLevel = 8;
@@ -174,6 +178,22 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
     }
 
+    /// <summary>
+    /// Refuses a <c>PATCH</c>, <c>PUT</c> or <c>DELETE</c> of a path that goes on past an entity set and a key, before
+    /// its segments are checked, so that the answer gives the reason: a navigation after the key, or any other segment,
+    /// such as a property.
+    /// </summary>
+    private static void CheckWritePath(ODataPath path, string method)
+    {
+        var write = HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
+        if (write && path is [EntitySetSegment, KeySegment, var next, ..])
+        {
+            throw ODataRequestException.BadRequest(next is NavigationPropertySegment
+                ? "Writes through a navigation are not supported; address the entity through its own entity set."
+                : "Only an entity set and a key accept PATCH, PUT and DELETE.");
+        }
+    }
+
     private async Task DispatchAsync(HttpContext http)
     {
         var target = http.Request.GetEncodedPathAndQuery();
@@ -193,15 +213,33 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
         var parser = new ODataUriParser(schema.Model, serviceRoot, new Uri(http.Request.GetEncodedUrl()));
         var path = Parse(http.Request, schema, parser);
-        switch (path.LastSegment)
+        if (path.LastSegment is MetadataSegment)
         {
-            case MetadataSegment:
-                RequireGet(http, "$metadata");
-                await ODataDocuments.WriteMetadataAsync(http, schema).ConfigureAwait(false);
-                return;
-            case EntitySetSegment when HttpMethods.IsPost(http.Request.Method):
+            RequireGet(http, "$metadata");
+            await ODataDocuments.WriteMetadataAsync(http, schema).ConfigureAwait(false);
+            return;
+        }
+
+        var method = http.Request.Method;
+        var write = HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
+        switch (path)
+        {
+            case [EntitySetSegment] when HttpMethods.IsPost(method):
                 await InsertHandler.InsertAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger)).ConfigureAwait(false);
                 return;
+            case [EntitySetSegment set] when write:
+                throw ODataRequestException.MethodNotAllowed(SetMethods, $"The entity set '{set.Identifier}' supports {SetMethods} only.");
+            case [EntitySetSegment, KeySegment] when HttpMethods.IsPatch(method):
+                await UpdateHandler.UpdateAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger), replace: false).ConfigureAwait(false);
+                return;
+            case [EntitySetSegment, KeySegment] when HttpMethods.IsPut(method):
+                await UpdateHandler.UpdateAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger), replace: true).ConfigureAwait(false);
+                return;
+            case [EntitySetSegment, KeySegment] when HttpMethods.IsDelete(method):
+                await DeleteHandler.DeleteAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger)).ConfigureAwait(false);
+                return;
+            case [EntitySetSegment set, KeySegment] when !HttpMethods.IsGet(method):
+                throw ODataRequestException.MethodNotAllowed(KeyMethods, $"An entity of '{set.Identifier}' by key supports {KeyMethods} only.");
         }
 
         RequireGet(http, $"The path '{path.LastSegment.Identifier}'");
@@ -222,6 +260,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         try
         {
             var path = parser.ParsePath();
+            CheckWritePath(path, request.Method);
             CheckSegments(path);
             if (path.LastSegment is not MetadataSegment)
             {

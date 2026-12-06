@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using HotChocolate;
 using HotChocolate.Language;
 using HotChocolate.Resolvers;
-using HotChocolate.Types;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -13,22 +12,20 @@ namespace LittleMonkeyGene;
 /// input through the descriptors of the schema model and inserts it as one operation of the request's caller, through
 /// <see cref="OperationGate"/>, so that the insert hooks, the item-only rule and the core's transaction apply; what
 /// stops the insert is one error on the mutation field. Once the insert has committed, the mutation field never fails:
-/// the payload's key fields come from the inserted entity, and the payload's entity field re-reads the entity by key
-/// as one more operation, through the read pipeline, so that it holds only what the caller may see. Any failure of the
-/// re-read is one error on that field alone, which is then null; a failed mutation would invite a retry, and a retry
-/// would insert a duplicate.
+/// the payload (<see cref="MutationPayloads"/>) holds the inserted entity's key, and its entity field re-reads the
+/// entity; a failed mutation would invite a retry, and a retry would insert a duplicate.
 /// </summary>
 internal static class InsertResolver
 {
     /// <summary>
     /// The argument of an insert mutation that holds the new entity's values.
     /// </summary>
-    internal const string Input = "input";
+    internal const string Input = MutationInputs.Argument;
 
     /// <summary>
-    /// Gives the resolver of an insert mutation, which answers an <see cref="InsertPayload"/>. Everything that can be
-    /// refused without the database is refused before the insert, so that nothing is written: the input's values, and
-    /// the depth of what the payload's entity field selects.
+    /// Gives the resolver of an insert mutation, which answers a <see cref="MutationPayloads.Payload"/>. Everything that
+    /// can be refused without the database is refused before the insert, so that nothing is written: the input's
+    /// values, and the depth of what the payload's entity field selects.
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The entity type to insert, which <see cref="GraphQLSchemaModel.Entity.CanInsert"/>.</param>
@@ -41,18 +38,7 @@ internal static class InsertResolver
         => context => ReadResolvers.ResolveAsync(context, logger, async state =>
         {
             state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-
-            // The payload's selection is checked now, so that a selection too deep is refused before anything is
-            // written; its re-read builds the same selection again.
-            var payload = (ObjectType)context.Selection.Type.NamedType();
-            foreach (var child in context.GetSelections(payload, context.Selection))
-            {
-                if (child.Field.Name == entity.LookupField)
-                {
-                    SelectionBuilder.Build(entity, child, context, schema.Options.MaxSelectionDepth);
-                }
-            }
-
+            MutationPayloads.CheckSelection(schema, entity, context);
             var item = entity.Set.CreateItem(Values(entity, context.ArgumentLiteral<IValueNode>(Input)));
             var caller = state.Caller(context.Path);
             var result = await OperationGate.RunAsync(
@@ -60,39 +46,9 @@ internal static class InsertResolver
                 () => entity.Set.InsertAsync(caller, item, context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             return result.IsSuccess
-                ? new InsertPayload(result.Value)
+                ? MutationPayloads.Of(entity, result.Value)
                 : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
         });
-
-    /// <summary>
-    /// Gives the resolver of the payload's entity field: the inserted entity re-read by key, with what the field
-    /// selects, as an operation of its own; <see langword="null"/> when the caller cannot see it.
-    /// </summary>
-    /// <param name="schema">The schema model, whose options apply when the field runs.</param>
-    /// <param name="entity">The inserted entity's type.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate ReRead(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
-        => context => ReadResolvers.ResolveAsync(context, logger, async state =>
-        {
-            var options = schema.Options;
-            var inserted = context.Parent<InsertPayload>().Item;
-            IReadOnlyList<(IGraphQLProperty, object?)> key = [.. entity.Keys.Select(k => (k.Descriptor, k.Descriptor.GetValue(inserted)))];
-            var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
-            var caller = state.Caller(context.Path);
-            return await ReadResolvers.FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);
-        });
-
-    /// <summary>
-    /// Gives the resolver of a key field of the payload, which reads the key from the inserted entity.
-    /// </summary>
-    /// <param name="key">The key property.</param>
-    /// <returns>The resolver.</returns>
-    internal static PureFieldDelegate Key(GraphQLSchemaModel.Scalar key)
-    {
-        var descriptor = key.Descriptor;
-        return context => descriptor.GetValue(context.Parent<InsertPayload>().Item);
-    }
 
     /// <summary>
     /// Reads the input's fields as the properties they set, refusing <c>null</c> for a property that cannot be null.
@@ -100,11 +56,7 @@ internal static class InsertResolver
     /// </summary>
     private static List<(IGraphQLProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, IValueNode input)
     {
-        if (input is not ObjectValueNode fields)
-        {
-            throw new GraphQLBadRequestException($"The argument '{Input}' must be an object of {entity.InsertInputTypeName}.");
-        }
-
+        var fields = MutationInputs.Object(entity, input, entity.InsertInputTypeName);
         var values = new List<(IGraphQLProperty, object?)>();
         foreach (var field in fields.Fields)
         {
@@ -121,11 +73,4 @@ internal static class InsertResolver
 
         return values;
     }
-
-    /// <summary>
-    /// What an insert mutation answers: the inserted entity, as the core returned it after the commit, from which the
-    /// payload's key fields are read and its entity field re-reads.
-    /// </summary>
-    /// <param name="Item">The inserted entity.</param>
-    internal sealed record InsertPayload(object Item);
 }

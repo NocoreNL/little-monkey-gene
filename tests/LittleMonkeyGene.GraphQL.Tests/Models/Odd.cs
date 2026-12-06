@@ -91,6 +91,21 @@ public class TagContext(DbContextOptions<TagContext> options) : DbContext(option
         => modelBuilder.Entity<Tag>().Property(t => t.Code);
 }
 
+/// <summary>
+/// A voucher without concurrency, with an ordinary property named like the token field.
+/// </summary>
+public class Voucher
+{
+    public int Id { get; set; }
+
+    public string? ConcurrencyToken { get; set; }
+}
+
+public class VoucherContext(DbContextOptions<VoucherContext> options) : DbContext(options)
+{
+    public DbSet<Voucher> Vouchers => Set<Voucher>();
+}
+
 public class Book
 {
     public int Id { get; set; }
@@ -251,4 +266,44 @@ public class GizmoContext(DbContextOptions<GizmoContext> options) : DbContext(op
     public DbSet<Gizmo> Gizmos => Set<Gizmo>();
 
     public DbSet<CreateGizmoPayload> Payloads => Set<CreateGizmoPayload>();
+}
+
+/// <summary>
+/// Has concurrency and a property named like the token field.
+/// </summary>
+public class Ticket
+{
+    public int Id { get; set; }
+
+    public string ConcurrencyToken { get; set; } = string.Empty;
+
+    public int Revision { get; set; }
+}
+
+/// <summary>
+/// Has concurrency and a navigation named like the token field.
+/// </summary>
+public class Lane
+{
+    public int Id { get; set; }
+
+    public int Revision { get; set; }
+
+    public int? ConcurrencyTokenId { get; set; }
+
+    public Ticket? ConcurrencyToken { get; set; }
+}
+
+public class ClashContext(DbContextOptions<ClashContext> options) : DbContext(options)
+{
+    public DbSet<Ticket> Tickets => Set<Ticket>();
+
+    public DbSet<Lane> Lanes => Set<Lane>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Ticket>().Property(t => t.Revision).IsConcurrencyToken();
+        modelBuilder.Entity<Lane>().Property(l => l.Revision).IsConcurrencyToken();
+        modelBuilder.Entity<Lane>().HasOne(l => l.ConcurrencyToken).WithMany().HasForeignKey(l => l.ConcurrencyTokenId);
+    }
 }

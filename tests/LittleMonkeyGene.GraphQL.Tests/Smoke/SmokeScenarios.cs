@@ -14,7 +14,8 @@ namespace LittleMonkeyGene.GraphQL.Tests.Smoke;
 /// xUnit reads the skip conditions (<c>Reachable</c>, <c>DataScenarios</c>, <c>AotScenario</c>) from the test class
 /// that runs, so every derived class hides the three static properties below with its own; these defaults only satisfy
 /// the analyzer and skip everything. The scenarios only add to tenant 3, which none of them reads back except through
-/// what it wrote, so they can run again against the same database, after the OData smoke tests or before them.
+/// what it wrote, and add a supplier with a new <c>smoke-</c> code each run, which they archive again, so they can run
+/// again against the same database, after the OData smoke tests or before them.
 /// </remarks>
 public abstract class SmokeScenarios
 {
@@ -251,6 +252,44 @@ public abstract class SmokeScenarios
         // The sample's tenant context is required: without the header the field fails closed, never rows of every tenant.
         missing.ErrorCodes.Should().Equal("INTERNAL");
         missing.Data.GetProperty("products").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Update_and_delete_with_the_concurrency_token()
+    {
+        var code = $"smoke-{Guid.NewGuid():N}";
+        const string Update =
+            "mutation ($code: String!, $name: String!, $token: String) { updateSupplier(input: { code: $code, name: $name, concurrencyToken: $token }) { supplier { name concurrencyToken } } }";
+
+        var created = await QueryAsync(
+            "mutation ($code: String!) { createSupplier(input: { code: $code, name: \"Smoke Supplies\" }) { code } }", new { code });
+        created.ErrorList.Should().BeEmpty();
+
+        var read = await QueryAsync("query ($code: String!) { supplier(code: $code) { concurrencyToken } }", new { code });
+        read.ErrorList.Should().BeEmpty();
+        var token = read.Data.GetProperty("supplier").GetProperty("concurrencyToken").GetString();
+        token.Should().NotBeNullOrEmpty();
+
+        var updated = await QueryAsync(Update, new { code, name = "Renamed Supplies", token });
+        var stale = await QueryAsync(Update, new { code, name = "Stale Supplies", token });
+
+        updated.ErrorList.Should().BeEmpty();
+        var supplier = updated.Data.GetProperty("updateSupplier").GetProperty("supplier");
+        supplier.GetProperty("name").GetString().Should().Be("Renamed Supplies");
+        var newToken = supplier.GetProperty("concurrencyToken").GetString();
+        newToken.Should().NotBe(token);
+        stale.ErrorCodes.Should().Equal("PRECONDITION_FAILED");
+        stale.Data.GetProperty("updateSupplier").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var deleted = await QueryAsync(
+            "mutation ($code: String!, $token: String) { deleteSupplier(input: { code: $code, concurrencyToken: $token }) { code } }",
+            new { code, token = newToken });
+        var gone = await QueryAsync("query ($code: String!) { supplier(code: $code) { code } }", new { code });
+
+        deleted.ErrorList.Should().BeEmpty();
+        deleted.Data.GetProperty("deleteSupplier").GetProperty("code").GetString().Should().Be(code);
+        gone.ErrorList.Should().BeEmpty();
+        gone.Data.GetProperty("supplier").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     private static List<string?> Names(JsonElement array)

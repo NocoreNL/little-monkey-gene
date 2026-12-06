@@ -6,7 +6,9 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Writes entities as OData JSON with the asynchronous writer: a feed or a single resource, with
-/// <c>@odata.context</c>, holding only the given properties, read with the descriptors' typed getters.
+/// <c>@odata.context</c>, holding only the given properties, read with the descriptors' typed getters. Each entity
+/// read with a concurrency token carries its ETag as <c>@odata.etag</c>, whether or not the token's properties are
+/// selected.
 /// </summary>
 internal static class ResourceWriter
 {
@@ -19,7 +21,7 @@ internal static class ResourceWriter
     /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
     /// <param name="set">The entity set the entities belong to.</param>
     /// <param name="properties">The properties to write: the selected ones and the key.</param>
-    /// <param name="items">The entities.</param>
+    /// <param name="items">The entities, each with its concurrency token, or none when the set has none.</param>
     /// <param name="count">The total number of entities for <c>@odata.count</c>, or <see langword="null"/> to leave it out.</param>
     /// <param name="nextLink">The link to the next page, or <see langword="null"/> when this is the last.</param>
     /// <returns>A task that completes when the feed is written.</returns>
@@ -29,7 +31,7 @@ internal static class ResourceWriter
         ODataUri uri,
         IEdmEntitySetBase set,
         IReadOnlyList<ODataProperty<T>> properties,
-        IReadOnlyList<T> items,
+        IReadOnlyList<Versioned<T>> items,
         long? count = null,
         Uri? nextLink = null)
         where T : class
@@ -52,7 +54,8 @@ internal static class ResourceWriter
     }
 
     /// <summary>
-    /// Writes a single entity, with status <c>200</c> unless another is given.
+    /// Writes a single entity, with status <c>200</c> unless another is given, and its ETag in the <c>ETag</c> header
+    /// when it has a concurrency token.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="http">The request; its response must not have started.</param>
@@ -60,7 +63,7 @@ internal static class ResourceWriter
     /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
     /// <param name="set">The entity set the entity belongs to.</param>
     /// <param name="properties">The properties to write: the selected ones and the key.</param>
-    /// <param name="item">The entity.</param>
+    /// <param name="item">The entity, with its concurrency token, or none when the set has none.</param>
     /// <param name="status">The status code.</param>
     /// <returns>A task that completes when the entity is written.</returns>
     internal static async Task WriteEntityAsync<T>(
@@ -69,11 +72,16 @@ internal static class ResourceWriter
         ODataUri uri,
         IEdmEntitySetBase set,
         IReadOnlyList<ODataProperty<T>> properties,
-        T item,
+        Versioned<T> item,
         int status = StatusCodes.Status200OK)
         where T : class
     {
         http.Response.StatusCode = status;
+        if (item.Token is { } token)
+        {
+            http.Response.Headers.ETag = ETags.Format(token);
+        }
+
         var messageWriter = CreateWriter(http, schema, uri);
         await using (messageWriter.ConfigureAwait(false))
         {
@@ -110,10 +118,11 @@ internal static class ResourceWriter
         return new ODataMessageWriter(new ODataHttpResponseMessage(http.Response), settings, schema.Model);
     }
 
-    private static ODataResource Resource<T>(T item, IReadOnlyList<ODataProperty<T>> properties)
+    private static ODataResource Resource<T>(Versioned<T> item, IReadOnlyList<ODataProperty<T>> properties)
         where T : class
         => new()
         {
-            Properties = [.. properties.Select(p => new ODataProperty { Name = p.Name, Value = Value(p.Get(item)) })],
+            Properties = [.. properties.Select(p => new ODataProperty { Name = p.Name, Value = Value(p.Get(item.Item)) })],
+            ETag = item.Token is { } token ? ETags.Format(token) : null,
         };
 }

@@ -41,7 +41,45 @@ public sealed class ReadTests
         }
 
         otherTenant.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await ErrorOf(otherTenant)).Code.Should().Be("NotFound");
+        var error = await ErrorOf(otherTenant);
+        error.Code.Should().Be("NotFound");
+        error.Message.Should().Be("There is no Products with key 3.");
+    }
+
+    [Fact]
+    public async Task Missing_composite_and_string_keys_name_the_key()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var composite = await client.GetAsync("/odata/StockLevels(ProductId=1,Warehouse='Nowhere')", Ct);
+        var reordered = await client.GetAsync("/odata/StockLevels(Warehouse='Nowhere',ProductId=1)", Ct);
+        var text = await client.GetAsync("/odata/Suppliers('Nobody')", Ct);
+
+        composite.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(composite)).Message.Should().Be("There is no StockLevels with key (1, Nowhere).");
+        (await ErrorOf(reordered)).Message.Should().Be("There is no StockLevels with key (1, Nowhere).");
+        (await ErrorOf(text)).Message.Should().Be("There is no Suppliers with key Nobody.");
+    }
+
+    [Fact]
+    public async Task Metadata_marks_generated_keys_computed_and_setterless_properties_read_only()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var metadata = await host.Client.GetStringAsync("/odata/$metadata", Ct);
+
+        var csdl = System.Xml.Linq.XDocument.Parse(metadata);
+        System.Xml.Linq.XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        IEnumerable<System.Xml.Linq.XElement> Annotations(string type, string property)
+            => csdl.Descendants(edm + "EntityType").Single(e => (string?)e.Attribute("Name") == type)
+                .Elements(edm + "Property").Single(p => (string?)p.Attribute("Name") == property)
+                .Elements(edm + "Annotation");
+
+        Annotations("Account", "Id").Should().Contain(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.Computed");
+        var permissions = Annotations("Branch", "Region").Single(a => (string?)a.Attribute("Term") == "Org.OData.Core.V1.Permissions");
+        ((string?)permissions.Attribute("EnumMember") ?? (string?)permissions.Element(edm + "EnumMember")).Should().Be("Org.OData.Core.V1.Permission/Read");
+        Annotations("LineItem", "OrderNo").Should().BeEmpty();
     }
 
     [Fact]
@@ -102,6 +140,7 @@ public sealed class ReadTests
         }
 
         missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(missing)).Message.Should().Be("There is no Categories with key 99.");
     }
 
     [Fact]
@@ -133,6 +172,7 @@ public sealed class ReadTests
         }
 
         hiddenParent.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(hiddenParent)).Message.Should().Be("There is no Products with key 3.");
     }
 
     [Fact]

@@ -125,6 +125,18 @@ public class Supplier
     /// Gets or sets the name.
     /// </summary>
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets a value indicating whether the supplier is archived: deleted, kept in the database, and hidden from every
+    /// read (<see cref="SupplierArchive"/> and <see cref="ArchivedSupplierFilter"/>). It has no public setter, so that
+    /// OData and GraphQL cannot write it: only a delete, through its hooks and authorizers, archives a supplier.
+    /// </summary>
+    public bool Archived { get; private set; }
+
+    /// <summary>
+    /// Archives the supplier, which <see cref="SupplierArchive"/> does instead of removing it.
+    /// </summary>
+    public void Archive() => Archived = true;
 }
 
 /// <summary>
@@ -201,6 +213,10 @@ public partial class ShopContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Supplier>().HasKey(s => s.Code);
+
+        // A shadow version, so that the class stays free of it: SupplierVersionStamp gives it a new value on every
+        // insert and update, and the OData adapter sends it as the supplier's ETag.
+        modelBuilder.Entity<Supplier>().Property<Guid>(SupplierVersionStamp.VersionProperty).IsConcurrencyToken();
 
         // By name: an anonymous-type key selector compiles to Expression.New with members, which the trimmer flags.
         modelBuilder.Entity<StockLevel>().HasKey(nameof(StockLevel.ProductId), nameof(StockLevel.Warehouse));

@@ -275,8 +275,15 @@ internal static class ExposedModelBuilder
         }
     }
 
+    /// <summary>
+    /// Decides whether the database always sets a property's value on insert, so that an insert takes none: a key it
+    /// generates, or a property it generates on insert and update or computes. A property it generates only on insert
+    /// that is not a key has a database default, which applies when the insert gives no value; one it generates only
+    /// on update takes the insert's value.
+    /// </summary>
     private static bool IsSetByServer(IProperty property)
-        => (property.ValueGenerated & ValueGenerated.OnAdd) != 0
+        => (property.IsPrimaryKey() && (property.ValueGenerated & ValueGenerated.OnAdd) != 0)
+            || (property.ValueGenerated & ValueGenerated.OnAddOrUpdate) == ValueGenerated.OnAddOrUpdate
             || property.FindAnnotation(ComputedColumnSqlAnnotation)?.Value is not null;
 
     private static bool IsOwnership(INavigation navigation) => navigation.ForeignKey.IsOwnership && !navigation.IsOnDependent;

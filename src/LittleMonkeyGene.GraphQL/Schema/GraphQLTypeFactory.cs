@@ -10,11 +10,11 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Builds the Hot Chocolate types of a schema model: the scalars it uses beyond the specification's, an object type per
-/// entity type with its scalar and navigation fields, a connection (with <c>totalCount</c>) and an edge type (with
-/// <c>cursor</c>) per entity set, the shared <c>PageInfo</c>, an enum type per CLR enum, the filter input types of
-/// <see cref="FilterInputFactory"/>, the sort input types of <see cref="SortInputFactory"/>, and a <c>Query</c> type
-/// with a root list field (with <c>where</c>, <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per
-/// entity set.
+/// entity type with its scalar and navigation fields (and <c>concurrencyToken</c> when it has concurrency), a
+/// connection (with <c>totalCount</c>) and an edge type (with <c>cursor</c>) per entity set, the shared
+/// <c>PageInfo</c>, an enum type per CLR enum, the filter input types of <see cref="FilterInputFactory"/>, the sort
+/// input types of <see cref="SortInputFactory"/>, and a <c>Query</c> type with a root list field (with <c>where</c>,
+/// <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per entity set.
 /// </summary>
 /// <remarks>
 /// Root fields are nullable, so that a root field that fails is null on its own instead of nulling every other root
@@ -47,7 +47,7 @@ internal static class GraphQLTypeFactory
         var query = new ObjectTypeConfiguration("Query");
         foreach (var entity in schema.Entities)
         {
-            types.Add(ObjectType.CreateUnsafe(Entity(entity, schema.Options)));
+            types.Add(ObjectType.CreateUnsafe(Entity(entity, schema.Options, logger)));
             types.Add(ObjectType.CreateUnsafe(Connection(entity)));
             types.Add(ObjectType.CreateUnsafe(Edge(entity, logger)));
             query.Fields.Add(List(schema, entity, logger));
@@ -112,7 +112,7 @@ internal static class GraphQLTypeFactory
         return field;
     }
 
-    private static ObjectTypeConfiguration Entity(GraphQLSchemaModel.Entity entity, GraphQLOptions options)
+    private static ObjectTypeConfiguration Entity(GraphQLSchemaModel.Entity entity, GraphQLOptions options, ILogger logger)
     {
         var type = new ObjectTypeConfiguration(entity.TypeName, runtimeType: entity.ClrType);
         foreach (var scalar in entity.Scalars)
@@ -143,8 +143,30 @@ internal static class GraphQLTypeFactory
             type.Fields.Add(field);
         }
 
+        if (entity.HasConcurrency)
+        {
+            type.Fields.Add(new ObjectFieldConfiguration(
+                GraphQLNames.ConcurrencyToken,
+                $"The concurrency token of the {entity.TypeName} as it was read, which an update or a delete can send to change it only if nobody else did in between.",
+                TypeReference.Parse("String!"),
+                pureResolver: Guarded(logger, ConcurrencyToken)));
+        }
+
         return type;
     }
+
+    /// <summary>
+    /// Resolves the <c>concurrencyToken</c> field of an entity type with concurrency: the token the projection read
+    /// beside the entity and attached to it, which <see cref="SelectionBuilder"/> asks for at every level whose
+    /// selection names the field. The token is the one read when the entity object was projected: an entity object that
+    /// a field added by the host caches and serves again carries the token from that read, however old. An entity
+    /// object materialized outside a projection has no token attached; its <c>concurrencyToken</c> is then an
+    /// <c>INTERNAL</c> error on the field, as a missing token is a fault of the server, not of the request.
+    /// </summary>
+    private static object? ConcurrencyToken(IResolverContext context)
+        => TokenTable.Find(context.Parent<object>())?.ToString()
+            ?? throw new InvalidOperationException(
+                $"The {context.ObjectType.Name} at {context.Path} was not read with its concurrency token.");
 
     private static ObjectTypeConfiguration Connection(GraphQLSchemaModel.Entity entity)
     {
