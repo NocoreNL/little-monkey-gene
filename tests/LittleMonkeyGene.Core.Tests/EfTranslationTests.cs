@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Linq.Expressions;
-using System.Text.RegularExpressions;
 using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -18,12 +17,8 @@ public sealed class EfTranslationTests : IDisposable
 
     public EfTranslationTests() => Db = LedgerDb.CreateSeeded(_sql.Enqueue);
 
-    // Npgsql leaves the lower-case table aliases EF generates unquoted.
-    private static string Alias { get; }
-        = TestProviders.IsPostgreSql ? "a" : Regex.Escape(SqlPatterns.Identifier("a"));
-
     private static string KeyComparison { get; }
-        = "WHERE " + Alias + @"\." + Regex.Escape(SqlPatterns.Identifier("Id")) + " = ";
+        = "WHERE " + SqlPatterns.IdentifierPattern("a") + @"\." + SqlPatterns.IdentifierPattern("Id") + " = ";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -6,6 +6,9 @@ public static class SkipReasons
     /// <summary>For tests that need APPLY.</summary>
     public const string SqliteLacksApply = "SQLite lacks APPLY; pinned so a provider change shows up.";
 
+    /// <summary>For tests that assert behaviour of a server provider.</summary>
+    public const string ServersOnly = "Asserts server behaviour: SQLite lacks APPLY.";
+
     /// <summary>For tests that assert SQLite behaviour.</summary>
     public const string SqliteOnly = "Asserts SQLite behaviour.";
 

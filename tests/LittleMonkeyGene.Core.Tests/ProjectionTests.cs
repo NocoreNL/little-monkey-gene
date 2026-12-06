@@ -23,11 +23,11 @@ public sealed class ProjectionTests : IDisposable
     private static Regex RowLimit { get; } = new(@"ROW_NUMBER\(\) OVER\(PARTITION BY", RegexOptions.None, TimeSpan.FromSeconds(5));
 
     private static Regex LinesFilteredBeforeTheLimit { get; } = new(
-        $@"FROM {Q("OrderLines")} AS {Alias(@"(\w+)")}\s+WHERE {Alias(@"\1")}\.{Q("TenantId")} = @\w+\s+\) AS {Alias(@"\w+")}\s+WHERE {Alias(@"\w+")}\.{Alias("row")} <= @\w+",
+        $@"FROM {SqlPatterns.IdentifierPattern("OrderLines")} AS \W?(\w+)\W?\s+WHERE \W?\1\W?\.{SqlPatterns.IdentifierPattern("TenantId")} = @\w+\s+\) AS \W?\w+\W?\s+WHERE \W?\w+\W?\.{SqlPatterns.IdentifierPattern("row")} <= @\w+",
         RegexOptions.None,
         TimeSpan.FromSeconds(5));
 
-    private static Regex TenantLiteral { get; } = new($@"{Q("TenantId")}\s*=\s*\d", RegexOptions.None, TimeSpan.FromSeconds(5));
+    private static Regex TenantLiteral { get; } = new($@"{SqlPatterns.IdentifierPattern("TenantId")}\s*=\s*\d", RegexOptions.None, TimeSpan.FromSeconds(5));
 
     private SalesDb Db { get; } = SalesDb.CreateSeeded();
 
@@ -187,7 +187,7 @@ public sealed class ProjectionTests : IDisposable
         unlimited.IsSuccess.Should().BeTrue();
     }
 
-    [Fact(Skip = "Asserts server behaviour: SQLite lacks APPLY.", SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.ServersOnly, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task On_servers_a_limited_collection_that_selects_a_navigation_translates()
     {
         var selection = NavigationBelowCollection();
@@ -298,21 +298,6 @@ public sealed class ProjectionTests : IDisposable
             new NavigationSelection("Customer", Customers(
                 [M((Customer c) => c.Id), M((Customer c) => c.Name)],
                 new NavigationSelection("Address", Addresses([M((Address a) => a.Id), M((Address a) => a.City)])))));
-
-    // The provider's quoting of an identifier, as a regular expression.
-    private static string Q(string identifier) => Regex.Escape(SqlPatterns.Identifier(identifier));
-
-    // A table alias, given as a regular expression: Npgsql leaves the lower-case aliases EF generates unquoted.
-    private static string Alias(string pattern)
-    {
-        if (TestProviders.IsPostgreSql)
-        {
-            return pattern;
-        }
-
-        var quoted = SqlPatterns.Identifier("x");
-        return Regex.Escape(quoted[..1]) + pattern + Regex.Escape(quoted[^1..]);
-    }
 
     private async Task AddAsync(object entity)
     {
