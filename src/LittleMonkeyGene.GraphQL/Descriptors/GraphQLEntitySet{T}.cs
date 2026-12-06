@@ -111,7 +111,7 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
     internal override async Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
-        IReadOnlyList<(IGraphQLProperty Property, bool Descending, bool Nullable)> columns,
+        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
         int ordered,
         IReadOnlyList<object?>? after,
         EntitySelection selection,
@@ -132,7 +132,7 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
 
         for (var i = 0; i < ordered; i++)
         {
-            query = typed[i].Column.Order(query, typed[i].Descending, then: i > 0, nullable: columns[i].Nullable);
+            query = typed[i].Column.Order(query, typed[i].Descending, then: i > 0);
         }
 
         var result = await query

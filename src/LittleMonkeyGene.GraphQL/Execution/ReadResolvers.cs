@@ -84,7 +84,7 @@ internal static class ReadResolvers
                         var loaded = await entity.Set.ListAsync(
                             caller,
                             predicate,
-                            [.. columns.Select(c => (c.Column.Descriptor, c.Descending, c.Column.IsNullable))],
+                            [.. columns.Select(c => (c.Column.Descriptor, c.Descending))],
                             ordered,
                             after,
                             selection,
