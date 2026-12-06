@@ -65,6 +65,34 @@ public sealed class OperationModelTests
     }
 
     [Fact]
+    public void Value_results_that_can_carry_entities_are_refused()
+    {
+        Refused<ICollection<Product>>("ICollection<Product>");
+        Refused<IList<Product>>("IList<Product>");
+        Refused<IReadOnlyCollection<Product>>("IReadOnlyCollection<Product>");
+        Refused<HashSet<Product>>("HashSet<Product>");
+        Refused<Dictionary<int, Product>>("Dictionary<Int32, Product>");
+        Refused<object>("Object");
+        Refused<ITenantOwned>("ITenantOwned");
+        Refused<SpecialProduct>("SpecialProduct");
+        Refused<Holder>("Holder");
+        Refused<ListHolder>("ListHolder");
+    }
+
+    [Fact]
+    public void Value_results_without_entities_are_accepted()
+    {
+        var model = Builder()
+            .Function<Op<IReadOnlyList<string>>, NoArgs, IReadOnlyList<string>>("Names")
+            .Function<Op<int?>, NoArgs, int?>("Maybe")
+            .Function<Op<Summary[]>, NoArgs, Summary[]>("Summaries")
+            .Function<Op<Dictionary<string, decimal>>, NoArgs, Dictionary<string, decimal>>("Totals")
+            .Build();
+
+        model.Operations.Should().HaveCount(4);
+    }
+
+    [Fact]
     public void Two_operations_with_the_same_name_and_binding_are_refused()
     {
         var builder = Builder()
@@ -140,7 +168,20 @@ public sealed class OperationModelTests
 
     private static ResultShape Shape(ApiModel model, string name) => model.FindOperation(name, null)!.Shape;
 
+    private static void Refused<TResult>(string typeName)
+        => Builder().Function<Op<TResult>, NoArgs, TResult>("Leak")
+            .Invoking(b => b.Build()).Should().Throw<InvalidOperationException>()
+            .Which.Message.Should().Contain(
+                $"The operation Leak returns {typeName}, which can carry entities without their filters; "
+                + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead");
+
     private sealed record Summary(int Count);
+
+    private sealed record Holder(int Count, Product Product);
+
+    private sealed record ListHolder(string Name, List<Product> Products);
+
+    private sealed class SpecialProduct : Product;
 
     private sealed class Cheap : IFunction<NoArgs, int>
     {

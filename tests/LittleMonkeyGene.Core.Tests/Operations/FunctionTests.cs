@@ -19,6 +19,8 @@ public sealed class FunctionTests : IDisposable
     private readonly Recorder _recorder = new();
     private readonly List<ServiceProvider> _providers = [];
 
+    private interface IMarker;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose()
@@ -133,6 +135,81 @@ public sealed class FunctionTests : IDisposable
 
         await call.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("The operation ByIds returned 3 entities; at most 1 can be returned.");
+    }
+
+    [Fact]
+    public async Task Lazy_list_result_is_read_no_further_than_past_the_cap()
+    {
+        var caller = Caller(b => b.Function<Endless, NoArgs, IEnumerable<Product>>("Endless"));
+
+        var call = () => Invoke(caller, "Endless", null, NoArgs.Value, c => c with { ResultCap = 1 });
+
+        await call.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("The operation Endless returned 2 entities; at most 1 can be returned.");
+    }
+
+    [Fact]
+    public async Task Value_result_carrying_an_entity_is_refused_at_run_time()
+    {
+        var caller = Caller(b => b
+            .Function<Marked, NoArgs, IMarker>("Marked")
+            .Function<MarkedList, NoArgs, IReadOnlyList<IMarker>>("MarkedList"));
+
+        var one = () => Invoke(caller, "Marked", null, NoArgs.Value);
+        var list = () => Invoke(caller, "MarkedList", null, NoArgs.Value);
+
+        await one.Should().ThrowAsync<InvalidOperationException>().WithMessage(
+            "The operation Marked returns IMarker, which can carry entities without their filters; "
+            + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead.");
+        await list.Should().ThrowAsync<InvalidOperationException>().WithMessage(
+            "The operation MarkedList returns IReadOnlyList<IMarker>, which can carry entities without their filters; "
+            + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead.");
+    }
+
+    [Fact]
+    public async Task Entity_result_is_filtered_without_the_invocation()
+    {
+        var caller = Caller(
+            b => b.Function<ReadById, IdArgs, Product>("ReadById"),
+            p => p.Filter<RelaxedInsideOperation>(),
+            tenantFilter: false);
+
+        var result = await Invoke(caller, "ReadById", null, new IdArgs(Drill));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Value.Should().BeNull();
+        _recorder.Events.Should().Equal("relaxed ReadById", "read Drill", "relaxed none");
+    }
+
+    [Fact]
+    public async Task Entity_list_result_is_filtered_without_the_invocation()
+    {
+        var caller = Caller(
+            b => b.Function<ReadAll, NoArgs, IReadOnlyList<Product>>("ReadAll"),
+            p => p.Filter<RelaxedInsideOperation>(),
+            tenantFilter: false);
+
+        var result = await Invoke(caller, "ReadAll", null, NoArgs.Value);
+
+        result.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>()
+            .Which.Select(p => p.Name).Should().Equal("Hammer", "Saw");
+        _recorder.Events.Should().Equal("relaxed ReadAll", "read 3", "relaxed none");
+    }
+
+    [Fact]
+    public async Task Collection_call_with_a_path_and_no_collection_is_refused()
+    {
+        var caller = Caller(b => b.CollectionFunction<CountProducts, Product, NoArgs, int>("Count"));
+
+        var call = () => Invoke(
+            caller,
+            "Count",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Path = [new NavigationHop(typeof(Category), "Products")] });
+
+        await call.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("A collection-bound call addresses its collection through Collection, not Path.");
     }
 
     [Fact]
@@ -268,13 +345,20 @@ public sealed class FunctionTests : IDisposable
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }
 
-    private ApiCaller<ShopContext> Caller(Action<ApiModelBuilder> operations, Action<EntityBuilder<Product>>? product = null)
+    private ApiCaller<ShopContext> Caller(
+        Action<ApiModelBuilder> operations,
+        Action<EntityBuilder<Product>>? product = null,
+        bool tenantFilter = true)
     {
         var builder = new ApiModelBuilder()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", p =>
             {
-                p.BaseFilter<ITenantOwned, TenantFilter>();
+                if (tenantFilter)
+                {
+                    p.BaseFilter<ITenantOwned, TenantFilter>();
+                }
+
                 product?.Invoke(p);
             })
             .CallerContext<ShopTenant, CountingTenantContext>();
@@ -302,6 +386,12 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<CountProducts>();
         services.AddScoped<AsyncCountProducts>();
         services.AddScoped<Leaky>();
+        services.AddScoped<Endless>();
+        services.AddScoped<Marked>();
+        services.AddScoped<MarkedList>();
+        services.AddScoped<ReadById>();
+        services.AddScoped<ReadAll>();
+        services.AddScoped<RelaxedInsideOperation>();
         services.AddSingleton(_recorder);
         services.AddSingleton(model);
         services.AddInProcessApi<ShopContext>();
@@ -404,6 +494,58 @@ public sealed class FunctionTests : IDisposable
             FunctionContext context,
             CancellationToken cancellationToken)
             => await entities.CountAsync(cancellationToken);
+    }
+
+    private sealed class MarkedProduct : Product, IMarker;
+
+    private sealed class Endless : IFunction<NoArgs, IEnumerable<Product>>
+    {
+        public IEnumerable<Product> Invoke(NoArgs args, FunctionContext context)
+        {
+            for (var id = 1; ; id++)
+            {
+                yield return new Product { Id = id };
+            }
+        }
+    }
+
+    private sealed class Marked : IFunction<NoArgs, IMarker>
+    {
+        public IMarker Invoke(NoArgs args, FunctionContext context) => new MarkedProduct { Id = Hammer };
+    }
+
+    private sealed class MarkedList : IFunction<NoArgs, IReadOnlyList<IMarker>>
+    {
+        public IReadOnlyList<IMarker> Invoke(NoArgs args, FunctionContext context) => [new MarkedProduct { Id = Hammer }];
+    }
+
+    private sealed class ReadById(Recorder recorder) : IFunction<IdArgs, Product>
+    {
+        public Product Invoke(IdArgs args, FunctionContext context)
+        {
+            var product = context.Query.Set<Product>().Single(p => p.Id == args.Id);
+            recorder.Events.Add($"read {product.Name}");
+            return product;
+        }
+    }
+
+    private sealed class ReadAll(Recorder recorder) : IFunction<NoArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context)
+        {
+            var products = context.Query.Set<Product>().OrderBy(p => p.Id).ToList();
+            recorder.Events.Add($"read {products.Count}");
+            return products;
+        }
+    }
+
+    private sealed class RelaxedInsideOperation(Recorder recorder) : IFilter<Product>
+    {
+        public Expression<Func<Product, bool>> Filter(ReadContext context)
+        {
+            recorder.Events.Add($"relaxed {context.Invocation?.Name ?? "none"}");
+            return context.Invocation is not null ? p => true : p => p.Id != Drill;
+        }
     }
 
     private sealed class FirstAccount : IFunction<NoArgs, IReadOnlyList<Account>>

@@ -34,4 +34,19 @@ internal sealed record OperationCall(OperationBinding Operation, object Args)
     /// Gets the largest number of entities a list result may hold; a longer list is a programming mistake.
     /// </summary>
     public int ResultCap { get; init; } = 10_000;
+
+    /// <summary>
+    /// Checks that the call addresses what the operation is bound to in the way its binding needs.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// A collection-bound call gives a path but no collection: the collection at a path is given as
+    /// <see cref="Collection"/>, so a path alone would silently address the root set.
+    /// </exception>
+    internal void Validate()
+    {
+        if (Operation.Binding == BindingKind.Collection && Collection is null && Path.Count > 0)
+        {
+            throw new ArgumentException("A collection-bound call addresses its collection through Collection, not Path.");
+        }
+    }
 }

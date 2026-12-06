@@ -43,6 +43,8 @@ internal static class FunctionRunner
             throw new ArgumentException($"The function {operation.Name} returns a query; compose it instead.", nameof(call));
         }
 
+        call.Validate();
+
         var result = await outer.RunAsync(
             static (_, _) => null,
             (model, scope, _, ct) => ExecuteAsync(model, scope, call, ct),
@@ -124,7 +126,10 @@ internal static class FunctionRunner
         var operation = call.Operation;
         if (operation.Shape is not (ResultShape.Entity or ResultShape.EntityList))
         {
-            return ApiResult<OperationOutcome>.Success(new OperationOutcome(value));
+            // The model refuses value types that could hold an entity; this catches one that slipped past the declared type.
+            return EntityCarriage.Carries(model, value)
+                ? throw new InvalidOperationException(EntityCarriage.Message(operation))
+                : ApiResult<OperationOutcome>.Success(new OperationOutcome(value));
         }
 
         var binding = model.FindEntity(operation.ResultEntityType!)
@@ -145,7 +150,12 @@ internal static class FunctionRunner
             return ApiResult<OperationOutcome>.Success(new OperationOutcome(null));
         }
 
-        var items = ((IEnumerable)value).Cast<object?>().ToList();
+        // A collection in memory is counted whole, so the message gives its size; a lazy sequence is read no further than
+        // one past the cap, so the cap bounds the work, and its count in the message is that bound.
+        var sequence = ((IEnumerable)value).Cast<object?>();
+        var items = value is ICollection or IReadOnlyCollection<object?>
+            ? sequence.ToList()
+            : [.. sequence.Take(call.ResultCap < int.MaxValue ? call.ResultCap + 1 : int.MaxValue)];
         return ApiResult<OperationOutcome>.Success(
             new OperationOutcome(await binding.RereadAsync(items, scope, call.ResultCap, operation.Name, ct).ConfigureAwait(false)));
     }
