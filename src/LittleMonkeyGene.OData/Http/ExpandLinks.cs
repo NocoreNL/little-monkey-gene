@@ -13,12 +13,11 @@ namespace LittleMonkeyGene;
 /// as top-level options, so that following it as given returns the next page of the same collection, filtered,
 /// ordered, selected and expanded as it was.
 /// </summary>
-/// <param name="schema">The schema, whose descriptors read the keys of the entities on the way.</param>
 /// <param name="options">The limits of the endpoint, of which <see cref="ODataOptions.MaxUrlLength"/> bounds every link.</param>
 /// <param name="serviceRoot">The service root, ending in a slash.</param>
 /// <param name="requestPath">The request's resource path as the client wrote it, encoded, without the service root: <c>Customers(1)/Orders</c>.</param>
 /// <param name="requestIsCollection">Whether the request addresses a collection, so that each top-level entity adds its key to the path.</param>
-internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri serviceRoot, string requestPath, bool requestIsCollection)
+internal sealed class ExpandLinks(ODataOptions options, Uri serviceRoot, string requestPath, bool requestIsCollection)
 {
     // A path segment keeps these as they are (RFC 3986 pchar: unreserved, sub-delims, ':' and '@'); anything else is
     // percent-encoded.
@@ -33,16 +32,19 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
     /// Writes the key of an entity as the suffix of a path segment, each value an OData literal: <c>(1)</c>,
     /// <c>('O''Brien')</c>, or <c>(OrderNo=1,LineNo=2)</c> for a composite key.
     /// </summary>
+    /// <param name="set">
+    /// The descriptor of the entity set the entity was read from, whose typed getters read the key; the entity's
+    /// runtime type is not looked up, so an instance of a type derived from the set's type is read as the set's type.
+    /// </param>
     /// <param name="type">The entity's EDM type, whose key it is.</param>
-    /// <param name="entity">The entity, an instance of a type of the schema.</param>
+    /// <param name="entity">The entity, an instance of the set's type.</param>
     /// <returns>The parenthesised key, percent-encoded where a path segment needs it.</returns>
-    /// <exception cref="InvalidOperationException">The entity's type has no entity set, or a key property no descriptor.</exception>
-    internal string KeySegment(IEdmEntityType type, object entity)
+    /// <exception cref="InvalidOperationException">A key property has no descriptor.</exception>
+    internal static string KeySegment(ODataEntitySet set, IEdmEntityType type, object entity)
     {
+        ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(entity);
-        var set = schema.FindSet(entity.GetType())
-            ?? throw new InvalidOperationException($"{entity.GetType().Name} has no entity set.");
         var keys = type.Key().ToList();
         var parts = keys.Select(key => (key.Name, Literal: Literal(key, set.Accept(new KeyValue(entity, key.Name))))).ToList();
         var text = parts.Count == 1
@@ -68,10 +70,15 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
         ArgumentNullException.ThrowIfNull(branch);
         var path = $"{requestPath}{string.Concat(segments)}/{branch.Name}";
         var item = branch.Item;
+
+        // The path only gives the options' clauses a type to be written against; the link's own path is the one above.
+        var set = branch.Child.EdmSet as IEdmEntitySet
+            ?? throw new InvalidOperationException(
+                $"The expanded navigation '{branch.Name}' leads to {branch.Child.EdmSet.GetType().Name} '{branch.Child.EdmSet.Name}', not to an entity set, so its next link cannot be written.");
         var uri = new ODataUri
         {
             ServiceRoot = serviceRoot,
-            Path = branch.Child.EdmSet is IEdmEntitySet set ? new ODataPath(new EntitySetSegment(set)) : null,
+            Path = new ODataPath(new EntitySetSegment(set)),
             SelectAndExpand = item.SelectAndExpand,
             Filter = ThisToIt.Filter(item.FilterOption),
             OrderBy = ThisToIt.OrderBy(item.OrderByOption),
@@ -127,9 +134,12 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
     /// Rewrites a nested <c>$filter</c> or <c>$orderby</c> for a top-level option: <c>$this</c>, the expanded entity
     /// in a nested option, is not in scope at the top level, where the same entity is the clause's own implicit
     /// variable, which ODataLib writes without a prefix (<c>startswith($this/Number,'A')</c> becomes
-    /// <c>startswith(Number,'A')</c>). A clause without <c>$this</c> is given back as it is. Only the nodes a nested
-    /// option can hold once translated are rebuilt (<see cref="FilterTranslator"/>, <see cref="OrderByTranslator"/>);
-    /// any other node is given back as it is.
+    /// <c>startswith(Number,'A')</c>). A clause without <c>$this</c> is given back as it is. The nodes rewritten are
+    /// those a nested option can hold once translated, and no others: the cases of <c>FilterTranslator.Value</c> (and
+    /// the collection navigation an <c>any</c> or <c>all</c> ranges over, <c>FilterTranslator.Quantifier</c>), of
+    /// which <see cref="OrderByTranslator"/> accepts a subset. A node of any other kind is a bug, since the translators
+    /// refused it with <c>400</c> before the read, and throws rather than reaching a link unchanged, where a
+    /// <c>$this</c> inside it would be out of scope.
     /// </summary>
     private static class ThisToIt
     {
@@ -170,12 +180,18 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
                 : new OrderByClause(thenBy, expression, clause.Direction, it);
         }
 
+        // Keep the cases in step with FilterTranslator.Value: each kind it accepts is either a leaf, given back as it
+        // is, or rebuilt here from its rewritten children.
         private static QueryNode Rewrite(QueryNode node, ResourceRangeVariable it)
         {
             switch (node)
             {
-                case ResourceRangeVariableReferenceNode variable when string.Equals(variable.Name, This, StringComparison.Ordinal):
-                    return new ResourceRangeVariableReferenceNode(it.Name, it);
+                case ResourceRangeVariableReferenceNode variable:
+                    return string.Equals(variable.Name, This, StringComparison.Ordinal)
+                        ? new ResourceRangeVariableReferenceNode(it.Name, it)
+                        : node;
+                case ConstantNode or NonResourceRangeVariableReferenceNode:
+                    return node;
                 case BinaryOperatorNode binary:
                 {
                     var left = Single(binary.Left, it);
@@ -203,10 +219,22 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
                     return ReferenceEquals(source, property.Source) ? node : new SingleValuePropertyAccessNode(source, property.Property);
                 }
 
-                case SingleNavigationNode navigation when Rewrite(navigation.Source, it) is SingleResourceNode source && !ReferenceEquals(source, navigation.Source):
-                    return new SingleNavigationNode(source, navigation.NavigationProperty, navigation.BindingPath);
-                case CollectionNavigationNode navigation when Rewrite(navigation.Source, it) is SingleResourceNode source && !ReferenceEquals(source, navigation.Source):
-                    return new CollectionNavigationNode(source, navigation.NavigationProperty, navigation.BindingPath);
+                case SingleNavigationNode navigation:
+                {
+                    var source = (SingleResourceNode)Rewrite(navigation.Source, it);
+                    return ReferenceEquals(source, navigation.Source)
+                        ? node
+                        : new SingleNavigationNode(source, navigation.NavigationProperty, navigation.BindingPath);
+                }
+
+                case CollectionNavigationNode navigation:
+                {
+                    var source = (SingleResourceNode)Rewrite(navigation.Source, it);
+                    return ReferenceEquals(source, navigation.Source)
+                        ? node
+                        : new CollectionNavigationNode(source, navigation.NavigationProperty, navigation.BindingPath);
+                }
+
                 case SingleValueFunctionCallNode function:
                 {
                     var parameters = function.Parameters.ToList();
@@ -221,7 +249,8 @@ internal sealed class ExpandLinks(ODataSchema schema, ODataOptions options, Uri 
                 case AllNode all:
                     return Lambda(all, it, () => new AllNode(all.RangeVariables, all.CurrentRangeVariable));
                 default:
-                    return node;
+                    throw new InvalidOperationException(
+                        $"A nested option holds a {node.Kind} node ({node.GetType().Name}), which the translators do not accept, so its next link cannot be written.");
             }
         }
 

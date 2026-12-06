@@ -47,8 +47,8 @@ public sealed class DescriptorTests
         var category = new Category { Name = "c" };
         var product = new Product { Category = category };
 
-        Products.NavigationValue(product, "Category").Should().BeSameAs(category);
-        ((ODataEntitySet<Category>)ShopOData.Sets[0]).NavigationValue(category, "Products").Should().BeAssignableTo<IEnumerable<Product>>();
+        Products.FindNavigation("Category")!.GetBoxed(product).Should().BeSameAs(category);
+        ((ODataEntitySet<Category>)ShopOData.Sets[0]).FindNavigation("Products")!.GetBoxed(category).Should().BeAssignableTo<IEnumerable<Product>>();
     }
 
     [Fact]

@@ -78,16 +78,6 @@ internal abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescripto
         where TRoot : class;
 
     /// <summary>
-    /// Reads a navigation of an entity of this set: the related entity or <see langword="null"/> for a reference, the
-    /// sequence of related entities for a collection.
-    /// </summary>
-    /// <param name="item">An entity of this set's entity type.</param>
-    /// <param name="navigation">The name of the navigation.</param>
-    /// <returns>The navigation's value.</returns>
-    /// <exception cref="InvalidOperationException">The navigation has no descriptor.</exception>
-    internal abstract object? NavigationValue(object item, string navigation);
-
-    /// <summary>
     /// Calls the visitor with this set at its entity type.
     /// </summary>
     /// <param name="visitor">The visitor.</param>

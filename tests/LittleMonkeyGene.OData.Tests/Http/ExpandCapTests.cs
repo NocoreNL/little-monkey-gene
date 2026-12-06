@@ -131,15 +131,102 @@ public sealed class ExpandCapTests
         message.Should().StartWith("$expand:").And.Contain("one Customers").And.Contain("MaxEntitiesPerResponse (10)");
     }
 
+    [Fact]
+    public async Task One_entity_read_by_key_over_the_cap_is_refused()
+    {
+        await using var host = await SalesHost.StartAsync(o =>
+        {
+            o.PageSize = 10;
+            o.MaxEntitiesPerResponse = 10;
+        });
+
+        // Ada, 10 orders and the 3 lines of order 1: 14 entities.
+        var response = await host.Client.GetAsync("/odata/Customers(1)?$expand=Orders($expand=Lines)", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var message = await MessageOf(response);
+        message.Should().Be(
+            "$expand: one Customers with its expansions is more than MaxEntitiesPerResponse (10) entities; use a smaller nested $top or a narrower $expand.");
+    }
+
+    [Fact]
+    public void Worst_case_saturates_at_the_largest_long()
+    {
+        // Five collections of 10,001 rows each per parent are 10^20 rows, more than a long holds, before the root's.
+        var tree = Tree(
+            "Customers?$expand=Orders($expand=Lines($expand=Allocations)),Addresses($expand=Customer($expand=Orders))",
+            o =>
+            {
+                o.PageSize = ODataOptions.MaxPageSize;
+                o.ExpandPageSize = ODataOptions.MaxPageSize;
+            });
+
+        ExpandCost.WorstCase(tree, rootTake: 1).Should().Be(long.MaxValue);
+        ExpandCost.WorstCase(tree, rootTake: ODataOptions.MaxPageSize + 1).Should().Be(long.MaxValue);
+    }
+
+    [Fact]
+    public async Task Cut_page_with_the_clients_top_links_to_the_rest_of_the_top()
+    {
+        await using var host = await SalesHost.StartAsync(o =>
+        {
+            o.PageSize = 25;
+            o.MaxEntitiesPerResponse = 25;
+        });
+
+        // Ada with 20 orders and 3 lines is 24 entities; Bob would make 26, so the page ends after Ada.
+        using var first = await GetAsync(host, "/odata/Customers?$top=2&$expand=Orders($expand=Lines)");
+
+        first.RootElement.GetProperty("value").EnumerateArray().Select(c => c.GetProperty("Name").GetString()).Should().Equal("Ada");
+        var link = first.RootElement.GetProperty("@odata.nextLink").GetString()!;
+        new Uri(link).Query.Should().EndWith("&$skip=1&$top=1");
+
+        using var second = await GetAsync(host, link);
+        second.RootElement.GetProperty("value").EnumerateArray().Select(c => c.GetProperty("Name").GetString()).Should().Equal("Bob");
+        second.RootElement.TryGetProperty("@odata.nextLink", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Entity_the_cap_cuts_away_does_not_need_a_nested_link_that_fits()
+    {
+        // Each ':' of a timestamp is %3A in the nested link but bare in the request, so the link outgrows the request.
+        var placed = string.Join(" and ", Enumerable.Range(1, 8).Select(n => $"Placed ne 2026-01-{n:D2}T00:00:00Z"));
+        var url = $"/odata/Customers?$orderby=Name desc&$expand=Orders($filter={placed};$select=Number)";
+        int requestLength, linkLength;
+        await using (var host = await SalesHost.StartAsync(o => o.PageSize = 10))
+        {
+            using var json = await GetAsync(host, url);
+            var ada = json.RootElement.GetProperty("value")[1];
+            requestLength = new Uri(host.Client.BaseAddress!, url).PathAndQuery.Length;
+            linkLength = new Uri(ada.GetProperty("Orders@odata.nextLink").GetString()!).PathAndQuery.Length;
+        }
+
+        linkLength.Should().BeGreaterThan(requestLength);
+        await using var limited = await SalesHost.StartAsync(o =>
+        {
+            o.PageSize = 10;
+            o.MaxEntitiesPerResponse = 10;
+            o.MaxUrlLength = (requestLength + linkLength) / 2;
+        });
+
+        // Bob and his order are 2 entities; Ada and 10 orders would make 13, so she is cut away with her too-long link.
+        using var cut = await GetAsync(limited, url);
+
+        cut.RootElement.GetProperty("value").EnumerateArray().Select(c => c.GetProperty("Name").GetString()).Should().Equal("Bob");
+        new Uri(cut.RootElement.GetProperty("@odata.nextLink").GetString()!).Query.Should().EndWith("$skip=1");
+    }
+
     /// <summary>
-    /// Translates the <c>$select</c> and <c>$expand</c> of a request on <c>Customers</c> at the default options.
+    /// Translates the <c>$select</c> and <c>$expand</c> of a request on <c>Customers</c>, at the default options unless
+    /// told otherwise.
     /// </summary>
-    private static ExpandTree Tree(string relative)
+    private static ExpandTree Tree(string relative, Action<ODataOptions>? configure = null)
     {
         var schema = EdmModelFactory.Build(ModelOf.Build<SalesContext>(), SalesOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
         var root = new Uri("http://localhost/odata/");
         var clause = new ODataUriParser(schema.Model, root, new Uri(root, relative)).ParseSelectAndExpand();
         var options = new ODataOptions();
+        configure?.Invoke(options);
         return ExpandTranslator.Translate(
             schema,
             options,

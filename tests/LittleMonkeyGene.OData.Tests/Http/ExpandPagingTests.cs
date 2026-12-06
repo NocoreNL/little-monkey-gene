@@ -1,10 +1,12 @@
 using System.Net;
 using System.Text.Json;
 using LittleMonkeyGene.OData.Tests.Models;
+using LittleMonkeyGene.OData.Tests.Models.Sales;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData.Edm;
+using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
 
@@ -80,6 +82,74 @@ public sealed class ExpandPagingTests
     }
 
     [Fact]
+    public async Task Nested_link_with_this_through_a_navigation_in_the_orderby_keeps_the_order()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.ExpandPageSize = 1);
+
+        // Line 3 has no item, which orders first; line 1's item is Bolt; line 2's item is hidden, which ranks last.
+        var options = Uri.EscapeDataString("$orderby=$this/Item/Name");
+        using var first = await GetAsync(host, $"/odata/Orders(1)?$expand=Lines({options})");
+        var ids = first.RootElement.GetProperty("Lines").EnumerateArray().Select(l => l.GetProperty("Id").GetInt32()).ToList();
+        var link = NextLink(first.RootElement, "Lines");
+        while (true)
+        {
+            Uri.UnescapeDataString(PathAndQuery(link)).Should().Contain("$orderby=Item/Name").And.NotContain("$this");
+            using var next = await GetAsync(host, link);
+            ids.AddRange(Ids(next));
+            if (!next.RootElement.TryGetProperty("@odata.nextLink", out var more))
+            {
+                break;
+            }
+
+            link = more.GetString()!;
+        }
+
+        ids.Should().Equal(3, 1, 2);
+    }
+
+    [Fact]
+    public async Task Nested_link_with_this_inside_a_lambda_in_the_filter_leads_to_the_next_page()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        // Order 1 has lines, all of its own; orders 2 and 3 have none and are not above 3: 23 orders remain.
+        var options = Uri.EscapeDataString("$filter=Lines/any(l: l/OrderId eq $this/Id) or $this/Id gt 3");
+        using var first = await GetAsync(host, $"/odata/Customers(1)?$expand=Orders({options})");
+        var link = NextLink(first.RootElement, "Orders");
+        using var next = await GetAsync(host, link);
+
+        first.RootElement.GetProperty("Orders").EnumerateArray().Select(o => o.GetProperty("Id").GetInt32())
+            .Should().Equal([1, .. Enumerable.Range(4, 19)]);
+        Uri.UnescapeDataString(PathAndQuery(link)).Should().NotContain("$this").And.Contain("$it/Id");
+        Ids(next).Should().Equal(23, 24, 25);
+        next.RootElement.TryGetProperty("@odata.nextLink", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Nested_option_with_a_node_the_translators_refuse_fails_loudly_rather_than_writing_this_into_a_link()
+    {
+        var schema = EdmModelFactory.Build(ModelOf.Build<SalesContext>(), SalesOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
+        var root = new Uri("http://localhost/odata/");
+        var options = new ODataOptions();
+        var tree = ExpandTranslator.Translate(
+            schema,
+            options,
+            (ODataEntitySet<Order>)schema.FindSet(typeof(Order))!,
+            schema.Model.EntityContainer.FindEntitySet("Orders"),
+            new ODataUriParser(schema.Model, root, new Uri(root, "Orders?$expand=Lines")).ParseSelectAndExpand(),
+            limitInDatabase: true,
+            new FilterBudget(options.MaxFilterNavigationCount));
+
+        // $this inside an 'in', which FilterTranslator refuses with 400 before any read, so no request gets here.
+        var clause = new ODataUriParser(schema.Model, root, new Uri(root, $"Orders?$expand=Lines($filter={Uri.EscapeDataString("$this/Id in (1,2)")})"))
+            .ParseSelectAndExpand();
+        var branch = tree.Root.Branches.Single() with { Item = clause.SelectedItems.OfType<ExpandedNavigationSelectItem>().Single() };
+        var act = () => new ExpandLinks(options, root, "Orders(1)", requestIsCollection: false).Next([], branch, skip: 0, written: 20);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*In*");
+    }
+
+    [Fact]
     public async Task Every_nested_next_link_leads_to_the_next_page_until_the_end()
     {
         await using var host = await SalesHost.StartAsync();
@@ -141,15 +211,52 @@ public sealed class ExpandPagingTests
     }
 
     [Fact]
+    public async Task Nested_link_of_a_request_path_with_a_trailing_slash_has_no_empty_segment()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        using var json = await GetAsync(host, "/odata/Customers/?$expand=Orders");
+
+        var link = NextLink(json.RootElement.GetProperty("value")[0], "Orders");
+        PathAndQuery(link).Should().Be("/odata/Customers(1)/Orders?$skip=20");
+        using var next = await GetAsync(host, link);
+        Numbers(next.RootElement.GetProperty("value")).Should().Equal("A-21", "A-22", "A-23", "A-24", "A-25");
+    }
+
+    [Theory]
+    [InlineData("/odata/Customers", "Customers")]
+    [InlineData("/odata/Customers/", "Customers")]
+    [InlineData("/odata/Customers(1)/Orders", "Customers(1)/Orders")]
+    public void Resource_path_is_the_request_path_after_the_service_root(string path, string expected)
+        => ExpandReader.ResourcePath(new Uri("http://localhost/odata/"), path).Should().Be(expected);
+
+    [Fact]
+    public void Resource_path_outside_the_service_root_throws()
+    {
+        var act = () => ExpandReader.ResourcePath(new Uri("http://localhost/odata/"), "/other/Customers");
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'/other/Customers'*'/odata/'*");
+    }
+
+    [Fact]
     public void Composite_keys_are_written_as_name_value_pairs()
     {
         var ledger = EdmModelFactory.Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
         var widgets = EdmModelFactory.Build(ModelOf.Build<WidgetContext>(), KeyedWidgetOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
 
-        Links(ledger).KeySegment(EntityType(ledger, "LineItems"), new LineItem { OrderNo = 1, LineNo = 2 })
+        ExpandLinks.KeySegment(ledger.FindSet(typeof(LineItem))!, EntityType(ledger, "LineItems"), new LineItem { OrderNo = 1, LineNo = 2 })
             .Should().Be("(OrderNo=1,LineNo=2)");
-        Links(widgets).KeySegment(EntityType(widgets, "Widgets"), new Widget { Code = "O'Brien" })
+        ExpandLinks.KeySegment(widgets.FindSet(typeof(Widget))!, EntityType(widgets, "Widgets"), new Widget { Code = "O'Brien" })
             .Should().Be("('O''Brien')");
+    }
+
+    [Fact]
+    public void Key_of_an_instance_of_a_derived_type_is_read_as_the_set_type()
+    {
+        var widgets = EdmModelFactory.Build(ModelOf.Build<WidgetContext>(), KeyedWidgetOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
+
+        ExpandLinks.KeySegment(widgets.FindSet(typeof(Widget))!, EntityType(widgets, "Widgets"), new SpecialWidget { Code = "W1" })
+            .Should().Be("('W1')");
     }
 
     [Fact]
@@ -227,9 +334,6 @@ public sealed class ExpandPagingTests
         error.RootElement.GetProperty("error").GetProperty("message").GetString().Should().Contain($"longer than {limit}");
     }
 
-    private static ExpandLinks Links(ODataSchema schema)
-        => new(schema, new ODataOptions(), new Uri("http://localhost/odata/"), "Anything", requestIsCollection: true);
-
     private static IEdmEntityType EntityType(ODataSchema schema, string set)
         => schema.Model.EntityContainer.FindEntitySet(set).EntityType;
 
@@ -305,5 +409,12 @@ public sealed class ExpandPagingTests
                 ],
                 []),
         ];
+    }
+
+    /// <summary>
+    /// A type derived from <see cref="Widget"/> that has no entity set of its own.
+    /// </summary>
+    private sealed class SpecialWidget : Widget
+    {
     }
 }

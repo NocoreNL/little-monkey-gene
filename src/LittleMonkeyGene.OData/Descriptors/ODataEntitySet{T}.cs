@@ -104,15 +104,6 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     }
 
     /// <inheritdoc/>
-    internal override object? NavigationValue(object item, string navigation)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        var descriptor = FindNavigation(navigation)
-            ?? throw new InvalidOperationException($"The navigation '{navigation}' of '{Name}' has no descriptor.");
-        return descriptor.GetBoxed(item);
-    }
-
-    /// <inheritdoc/>
     internal override Task AcceptAsync(IODataSetVisitor visitor)
     {
         ArgumentNullException.ThrowIfNull(visitor);

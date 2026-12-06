@@ -104,6 +104,10 @@ internal static class ExpandTranslator
     private static void CheckOptions(ExpandedNavigationSelectItem item)
     {
         var name = PathText(item.PathToNavigationProperty);
+
+        // A backstop: ExpandText refuses $levels in the text of a GET before parsing, and a write refuses $expand as a
+        // whole, so no request reaches this today. It stays so that a new way into the translator cannot expand one
+        // level where $levels asked for more and answer as if it had.
         if (item.LevelsOption is not null)
         {
             throw ODataRequestException.BadRequest($"$expand: $levels on '{name}' is not supported; name each navigation to expand.");
@@ -207,15 +211,16 @@ internal static class ExpandTranslator
     {
         public ExpandBranch VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
             where TChild : class
-            => Branch<TChild>(reference.Name, isCollection: false);
+            => Branch<TChild>(reference, isCollection: false);
 
         public ExpandBranch VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataCollection<TParent, TChild> collection)
             where TChild : class
-            => Branch<TChild>(collection.Name, isCollection: true);
+            => Branch<TChild>(collection, isCollection: true);
 
-        private ExpandBranch Branch<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(string name, bool isCollection)
+        private ExpandBranch Branch<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataNavigation<TParent> descriptor, bool isCollection)
             where TChild : class
         {
+            var name = descriptor.Name;
             var set = context.Schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
                 ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
             if (!isCollection && HasCollectionOptions(item))
@@ -238,7 +243,7 @@ internal static class ExpandTranslator
                 Count = item.CountOption == true,
             };
             navigation = navigation with { LimitInDatabase = context.LimitInDatabase || !ProjectionBuilder.NeedsLateralJoin(navigation) };
-            return new ExpandBranch(name, isCollection, level, navigation, item, pageSize);
+            return new ExpandBranch(name, isCollection, level, navigation, item, pageSize, descriptor.GetBoxed);
         }
 
         /// <summary>

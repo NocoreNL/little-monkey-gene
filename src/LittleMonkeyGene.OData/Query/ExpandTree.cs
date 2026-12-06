@@ -45,10 +45,15 @@ internal sealed record ExpandLevel(
 /// <param name="Selection">The navigation as Core's projection reads it.</param>
 /// <param name="Item">The parsed expansion, with its nested options.</param>
 /// <param name="PageSize">The most related entities a collection writes per parent, before its next link; <see cref="int.MaxValue"/> for a reference, which is not paged.</param>
+/// <param name="Get">
+/// Reads the navigation from a parent of the level's type, through its typed descriptor, resolved once for the branch:
+/// the related entity or <see langword="null"/> for a reference, the sequence of related entities for a collection.
+/// </param>
 internal sealed record ExpandBranch(
     string Name,
     bool IsCollection,
     ExpandLevel Child,
     NavigationSelection Selection,
     ExpandedNavigationSelectItem Item,
-    int PageSize);
+    int PageSize,
+    Func<object, object?> Get);

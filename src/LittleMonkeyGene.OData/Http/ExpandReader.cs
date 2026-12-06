@@ -56,14 +56,17 @@ internal static class ExpandReader
         }
 
         var (rows, next) = window.Cut<object>(result.Value, size, request.Http.Request);
-        var pages = ResourceWriter.ExpandPages.Plan(tree.Root, rows, Links(request, requestIsCollection: true));
-        var fit = Fit(request.Options, tree.Root, rows, pages);
+
+        // The pages are counted without links first, so that an entity the cap cuts away never has its links built:
+        // a nested link of an entity the response does not write must not turn the cut page into a 400.
+        var fit = Fit(request.Options, tree.Root, rows, ExpandPages.Plan(tree.Root, rows, links: null));
         if (fit < rows.Count)
         {
             rows = [.. rows.Take(fit)];
             next = window.NextLink(request.Http.Request, fit);
         }
 
+        var pages = ExpandPages.Plan(tree.Root, rows, Links(request, requestIsCollection: true));
         await ResourceWriter.WriteExpandedFeedAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, rows, count, next, pages).ConfigureAwait(false);
     }
 
@@ -93,8 +96,10 @@ internal static class ExpandReader
         }
         else if (result.Value is { } item)
         {
-            var pages = ResourceWriter.ExpandPages.Plan(tree.Root, [item], Links(request, requestIsCollection: false));
-            Fit(request.Options, tree.Root, [item], pages);
+            // A single entity is never cut, only refused: Fit throws when the one entity does not fit, and its
+            // result is then always one.
+            _ = Fit(request.Options, tree.Root, [item], ExpandPages.Plan(tree.Root, [item], links: null));
+            var pages = ExpandPages.Plan(tree.Root, [item], Links(request, requestIsCollection: false));
             await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages).ConfigureAwait(false);
         }
         else
@@ -126,12 +131,30 @@ internal static class ExpandReader
     }
 
     /// <summary>
+    /// Gives the resource path of a request, relative to the service root, without a trailing slash, so that a key
+    /// or a navigation can be appended to it: <c>/odata/Orders/</c> under <c>/odata/</c> is <c>Orders</c>.
+    /// </summary>
+    /// <param name="serviceRoot">The service root, ending in a slash, which the handler takes from the request's own path.</param>
+    /// <param name="path">The request's path, encoded, the path base included.</param>
+    /// <returns>The resource path.</returns>
+    /// <exception cref="InvalidOperationException">The path does not start with the service root's path.</exception>
+    internal static string ResourcePath(Uri serviceRoot, string path)
+    {
+        ArgumentNullException.ThrowIfNull(serviceRoot);
+        ArgumentNullException.ThrowIfNull(path);
+        var root = serviceRoot.AbsolutePath;
+        return path.StartsWith(root, StringComparison.Ordinal)
+            ? path[root.Length..].TrimEnd('/')
+            : throw new InvalidOperationException($"The request path '{path}' does not start with the service root '{root}'.");
+    }
+
+    /// <summary>
     /// Gives how many of the top-level entities fit in one response: those whose entities, each counted with what is
-    /// written below it (<see cref="ResourceWriter.ExpandPages.Count"/>), stay within
+    /// written below it (<see cref="ExpandPages.Count"/>), stay within
     /// <see cref="ODataOptions.MaxEntitiesPerResponse"/> together.
     /// </summary>
     /// <exception cref="ODataRequestException">The first entity alone does not fit.</exception>
-    private static int Fit(ODataOptions options, ExpandLevel root, IReadOnlyList<object> items, ResourceWriter.ExpandPages pages)
+    private static int Fit(ODataOptions options, ExpandLevel root, IReadOnlyList<object> items, ExpandPages pages)
     {
         var total = 0L;
         for (var i = 0; i < items.Count; i++)
@@ -163,6 +186,6 @@ internal static class ExpandReader
     {
         var serviceRoot = request.Parser.ServiceRoot;
         var path = (request.Http.Request.PathBase + request.Http.Request.Path).ToUriComponent();
-        return new ExpandLinks(request.Schema, request.Options, serviceRoot, path[serviceRoot.AbsolutePath.Length..], requestIsCollection);
+        return new ExpandLinks(request.Options, serviceRoot, ResourcePath(serviceRoot, path), requestIsCollection);
     }
 }
