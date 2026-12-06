@@ -29,9 +29,10 @@ internal static class ProjectionBuilder
     /// type that has none.
     /// </exception>
     /// <exception cref="NotSupportedException">
-    /// A member is not a mapped scalar property, or a navigation is not registered in the API model or does not lead
-    /// to the entity type of its selection.
+    /// A member is not a mapped scalar property, a navigation is not registered in the API model or does not lead
+    /// to the entity type of its selection, or a reference carries options.
     /// </exception>
+    /// <exception cref="ArgumentException">A filter or ordering key is not a lambda over the navigation's entity, or a filter does not return a bool.</exception>
     internal static void Analyse(EntitySelection selection, GuardSession session, IReadOnlyList<NavigationHop> basePath, ApiModel model)
     {
         var type = selection.EntityType;
@@ -62,6 +63,7 @@ internal static class ProjectionBuilder
             var binding = Navigation(model, type, navigation);
             IReadOnlyList<NavigationHop> path = [.. basePath, new NavigationHop(binding.ParentType, binding.Name)];
             session.AddOccurrence(binding.ChildType, path);
+            AnalyseOptions(navigation, binding, session, path);
             Analyse(navigation.Child, session, path, model);
         }
     }
@@ -99,6 +101,47 @@ internal static class ProjectionBuilder
 
         var entity = Expression.Parameter(typeof(T), "e");
         return Expression.Lambda<Func<T, T>>(Shape(selection, entity, session, basePath, model, collectionLimit), entity);
+    }
+
+    // A navigation's options are analysed like a root query's: the filter and the ordering keys are registered at
+    // the navigation's own place, so that what they reach is authorized and filtered there.
+    private static void AnalyseOptions(NavigationSelection navigation, NavigationBinding binding, GuardSession session, IReadOnlyList<NavigationHop> path)
+    {
+        if (!navigation.HasOptions)
+        {
+            return;
+        }
+
+        var place = $"{binding.ParentType.Name}.{binding.Name}";
+        if (!binding.IsCollection)
+        {
+            throw new NotSupportedException($"The navigation {place} is a reference; it takes no options.");
+        }
+
+        if (navigation.Filter is { } filter)
+        {
+            RequireChildParameter(filter, binding, place, "filter");
+            if (filter.ReturnType != typeof(bool))
+            {
+                throw new ArgumentException($"The filter of {place} must return bool, not {filter.ReturnType.Name}.", nameof(navigation));
+            }
+
+            session.Add(filter, path);
+        }
+
+        foreach (var ordering in navigation.Ordering)
+        {
+            RequireChildParameter(ordering.Key, binding, place, "ordering key");
+            session.AddKey(ordering.Key, path);
+        }
+    }
+
+    private static void RequireChildParameter(LambdaExpression lambda, NavigationBinding binding, string place, string what)
+    {
+        if (lambda.Parameters.Count != 1 || lambda.Parameters[0].Type != binding.ChildType)
+        {
+            throw new ArgumentException($"The {what} of {place} must be a lambda over one {binding.ChildType.Name}.", nameof(lambda));
+        }
     }
 
     // The entity of one level: new T { ... }, or, when its selection reads tokens,

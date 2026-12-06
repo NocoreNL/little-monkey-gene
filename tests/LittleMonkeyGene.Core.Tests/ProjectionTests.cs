@@ -7,6 +7,7 @@ using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using static LittleMonkeyGene.Core.Tests.SalesSelections;
 
 namespace LittleMonkeyGene.Core.Tests;
 
@@ -262,22 +263,6 @@ public sealed class ProjectionTests : IDisposable
         _provider?.Dispose();
         Db.Dispose();
     }
-
-    private static LambdaExpression M<T, TValue>(Expression<Func<T, TValue>> member) => member;
-
-    private static NewExpression Create<T>(Expression<Func<T>> create) => (NewExpression)create.Body;
-
-    private static EntitySelection Customers(LambdaExpression[] members, params NavigationSelection[] navigations)
-        => new(Create(() => new Customer()), members, navigations);
-
-    private static EntitySelection Orders(LambdaExpression[] members, params NavigationSelection[] navigations)
-        => new(Create(() => new Order()), members, navigations);
-
-    private static EntitySelection Lines(LambdaExpression[] members, params NavigationSelection[] navigations)
-        => new(Create(() => new OrderLine()), members, navigations);
-
-    private static EntitySelection Addresses(LambdaExpression[] members, params NavigationSelection[] navigations)
-        => new(Create(() => new Address()), members, navigations);
 
     // customers { id orders { id lines { id } } }
     private static EntitySelection NavigationBelowCollection()
