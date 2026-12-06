@@ -390,7 +390,6 @@ public sealed class ReadTests
     [InlineData("/odata/Products?$orderby=length(Name)", "$orderby")]
     [InlineData("/odata/Products(1)?$orderby=Name", "$orderby")]
     [InlineData("/odata/Products(1)?$top=1", "$top")]
-    [InlineData("/odata/Categories(1)/Products(1)", "Products")]
     public async Task Unsupported_filter_is_400_named(string url, string named)
     {
         await using var shop = await ShopFactory.StartAsync();

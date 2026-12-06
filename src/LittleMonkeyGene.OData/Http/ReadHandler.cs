@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
@@ -10,8 +9,8 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Reads an entity set, an entity by key, or a navigation of an entity by key, through the request's caller, so that
-/// every filter and authorizer of the hook pipeline applies. <c>$filter</c> and <c>$orderby</c> become
+/// Reads what a path addresses, from an entity set through keys and navigations, through the request's caller, so that
+/// every filter and authorizer of the hook pipeline applies at every place of the path. <c>$filter</c> and <c>$orderby</c> become
 /// <see cref="ApiQuery{T}"/> steps; <c>$select</c> only shapes the response. Every construct that is refused is
 /// refused before any operation runs. The entities of a set with concurrency tokens are read with them, so that each
 /// carries its ETag.
@@ -22,7 +21,7 @@ internal static class ReadHandler
     /// Reads what the request's path addresses and writes it as OData JSON, or writes the problem that stopped it.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-    /// <param name="request">The request, whose path ends in an entity set, a key or a navigation.</param>
+    /// <param name="request">The request, whose path starts at an entity set and goes on through keys and navigations.</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The path or a query option is not supported.</exception>
     internal static Task ReadAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(ODataRequest<TContext> request)
@@ -32,13 +31,11 @@ internal static class ReadHandler
         var all = request.Path.ToList();
         var countOnly = all is [.., CountSegment];
         var segments = countOnly ? all[..^1] : all;
-        var single = segments switch
+        var single = segments[^1] switch
         {
-            [EntitySetSegment] => false,
-            [EntitySetSegment, KeySegment] => true,
-            [EntitySetSegment, KeySegment, NavigationPropertySegment navigation] => !navigation.NavigationProperty.Type.IsCollection(),
-            _ => throw ODataRequestException.BadRequest(
-                $"The path '{request.Http.Request.Path}' is not supported; an entity set, an entity by key, or a navigation of an entity by key can be read."),
+            KeySegment => true,
+            NavigationPropertySegment navigation => !navigation.NavigationProperty.Type.IsCollection(),
+            _ => false,
         };
         if (countOnly && single)
         {
@@ -47,101 +44,65 @@ internal static class ReadHandler
 
         ODataQueryOptions.Check(request.Http.Request, single, countOnly);
         ODataWindow.From(request);
-        var set = request.Schema.FindSet(((EntitySetSegment)segments[0]).EntitySet)
-            ?? throw new InvalidOperationException($"The entity set '{segments[0].Identifier}' has no descriptor.");
-        return set.AcceptAsync(new Reader<TContext>(request, segments, countOnly));
+        return new PathWalker<TContext>(request, segments, countOnly).WalkAsync();
     }
 
     /// <summary>
-    /// Reads an entity set.
+    /// Writes what a read path addresses. The query options are translated first, so that a refused one is refused
+    /// before any operation runs; then the anchor's existence is checked, as an operation of its own, so that a path
+    /// through an entity that is missing or hidden is <c>404</c>, never an empty collection, a count of zero or
+    /// <c>204</c>. Then a collection is written with its count, paging and next link; an entity by key that no visible
+    /// entity has is <c>404</c>; a single-valued navigation with no visible target is <c>204</c>.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-    /// <typeparam name="T">The entity type of the set.</typeparam>
+    /// <typeparam name="T">The entity type at the end of the path.</typeparam>
     /// <param name="request">The request.</param>
-    /// <param name="set">The set's descriptor.</param>
-    /// <param name="edmSet">The set in the EDM model.</param>
-    /// <param name="countOnly">Whether the request is <c>{set}/$count</c>, which answers the number alone.</param>
+    /// <param name="target">What the path addresses.</param>
+    /// <param name="countOnly">Whether the path ends in <c>$count</c>, which answers the number alone.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task ReadSetAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+    internal static async Task ReadTargetAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest<TContext> request,
-        ODataEntitySet<T> set,
-        IEdmEntitySetBase edmSet,
-        bool countOnly = false)
+        ODataReadTarget<T> target,
+        bool countOnly)
         where TContext : DbContext
         where T : class
     {
-        var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
-        var filtered = Filter(request, set, request.Caller.Query<T>());
-        var ordered = OrderBy(request, set, filtered);
-        await WriteCollectionAsync(request, edmSet, properties, filtered, ordered, request.Schema.HasConcurrency(set), countOnly).ConfigureAwait(false);
-    }
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(target);
+        var properties = ODataQueryOptions.Selection(request, target.Set, target.EdmSet.EntityType);
+        var versioned = request.Schema.HasConcurrency(target.Set);
+        var filtered = target.End == ODataReadEnd.Collection ? Filter(request, target.Set, target.Query) : target.Query;
+        var ordered = target.End == ODataReadEnd.Collection ? OrderBy(request, target.Set, filtered) : filtered;
+        if (target.Anchor is { } anchor && !await ExistsAsync(request, anchor).ConfigureAwait(false))
+        {
+            return;
+        }
 
-    /// <summary>
-    /// Reads an entity by key: <c>404</c> when no visible entity has the key.
-    /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-    /// <typeparam name="T">The entity type of the set.</typeparam>
-    /// <param name="request">The request.</param>
-    /// <param name="set">The set's descriptor.</param>
-    /// <param name="edmSet">The set in the EDM model.</param>
-    /// <param name="key">The key.</param>
-    /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task ReadKeyAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest<TContext> request,
-        ODataEntitySet<T> set,
-        IEdmEntitySetBase edmSet,
-        KeySegment key)
-        where TContext : DbContext
-        where T : class
-    {
-        var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
-        var result = await ODataRows.FirstOrDefaultAsync(
-            request.Caller.Query<T>().Where(ByKey(request.Schema, set, key)),
-            request.Schema.HasConcurrency(set),
-            request.Http.RequestAborted).ConfigureAwait(false);
+        if (target.End == ODataReadEnd.Collection)
+        {
+            await WriteCollectionAsync(request, target.EdmSet, properties, filtered, ordered, versioned, countOnly).ConfigureAwait(false);
+            return;
+        }
+
+        var result = await ODataRows.FirstOrDefaultAsync(target.Query, versioned, request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
         }
         else if (result.Value is { } item)
         {
-            await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, request.ParsedUri(), edmSet, properties, item).ConfigureAwait(false);
+            await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, request.ParsedUri(), target.EdmSet, properties, item).ConfigureAwait(false);
+        }
+        else if (target.End == ODataReadEnd.Key)
+        {
+            await ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!))).ConfigureAwait(false);
         }
         else
         {
-            await NotFoundAsync(request, set, key).ConfigureAwait(false);
+            // A null reference and a hidden target look the same.
+            request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
+            ODataHeaders.SetVersion(request.Http.Response);
         }
-    }
-
-    /// <summary>
-    /// Reads a navigation of an entity by key. The parent is checked first, as an operation of its own: a parent
-    /// that is not visible is <c>404</c>. Then a single-valued navigation with no visible target is <c>204</c>, and a
-    /// collection with no visible elements is an empty collection.
-    /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-    /// <typeparam name="TParent">The entity type of the parent's set.</typeparam>
-    /// <param name="request">The request.</param>
-    /// <param name="set">The parent set's descriptor.</param>
-    /// <param name="key">The parent's key.</param>
-    /// <param name="segment">The navigation.</param>
-    /// <param name="countOnly">Whether the request ends in <c>$count</c>, which answers the number alone.</param>
-    /// <returns>A task that completes when the response is written.</returns>
-    internal static Task ReadNavigationAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TParent>(
-        ODataRequest<TContext> request,
-        ODataEntitySet<TParent> set,
-        KeySegment key,
-        NavigationPropertySegment segment,
-        bool countOnly = false)
-        where TContext : DbContext
-        where TParent : class
-    {
-        var name = segment.NavigationProperty.Name;
-        var navigation = request.Schema.Navigation(set, name) as ODataNavigation<TParent>
-            ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
-        var edmSet = segment.NavigationSource as IEdmEntitySetBase
-            ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
-        var parents = request.Caller.Query<TParent>().Where(ByKey(request.Schema, set, key));
-        return navigation.AcceptAsync(new NavigationReader<TContext, TParent>(request, set, key, parents, edmSet, countOnly));
     }
 
     /// <summary>
@@ -168,13 +129,27 @@ internal static class ReadHandler
     }
 
     /// <summary>
-    /// Answers a key that no visible entity has with <c>404</c> and the message a write by key gives, the key formatted
-    /// as the core formats it.
+    /// Checks that the anchor of a path is visible, and writes the problem that stopped the check, or the anchor's
+    /// <c>404</c>, when it is not.
     /// </summary>
-    private static Task NotFoundAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, KeySegment key)
+    private static async Task<bool> ExistsAsync<TContext>(ODataRequest<TContext> request, PathAnchor anchor)
         where TContext : DbContext
-        where T : class
-        => ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(set.Name, request.Schema.KeyOf(set, key)));
+    {
+        var result = await anchor.ExistsAsync(request.Http.RequestAborted).ConfigureAwait(false);
+        if (result.Problem is { } problem)
+        {
+            await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
+            return false;
+        }
+
+        if (!result.Value)
+        {
+            await ODataErrors.WriteProblemAsync(request.Http, anchor.NotFound).ConfigureAwait(false);
+            return false;
+        }
+
+        return true;
+    }
 
     private static ApiQuery<T> Filter<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
         where TContext : DbContext
@@ -256,107 +231,5 @@ internal static class ReadHandler
             rows.Count > size ? [.. rows.Take(size)] : rows,
             window.Count ? count : null,
             next).ConfigureAwait(false);
-    }
-
-    private static ODataEntitySet<TChild> ChildSet<TChild>(ODataSchema schema)
-        where TChild : class
-        => schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
-            ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
-
-    /// <summary>
-    /// Reads at the set's entity type what the path addresses.
-    /// </summary>
-    private sealed class Reader<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
-        List<ODataPathSegment> segments,
-        bool countOnly) : IODataSetVisitor
-        where TContext : DbContext
-    {
-        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
-            where T : class
-            => segments switch
-            {
-                [EntitySetSegment root] => ReadSetAsync(request, set, root.EntitySet, countOnly),
-                [EntitySetSegment root, KeySegment key] => ReadKeyAsync(request, set, root.EntitySet, key),
-                [_, KeySegment key, NavigationPropertySegment navigation] => ReadNavigationAsync(request, set, key, navigation, countOnly),
-                _ => throw new UnreachableException(),
-            };
-    }
-
-    /// <summary>
-    /// Reads a navigation at its target type.
-    /// </summary>
-    private sealed class NavigationReader<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, TParent>(
-        ODataRequest<TContext> request,
-        ODataEntitySet<TParent> set,
-        KeySegment key,
-        ApiQuery<TParent> parents,
-        IEdmEntitySetBase edmSet,
-        bool countOnly) : IODataNavigationVisitor<TParent>
-        where TContext : DbContext
-        where TParent : class
-    {
-        public async Task VisitReferenceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
-            where TChild : class
-        {
-            var child = ChildSet<TChild>(request.Schema);
-            var properties = ODataQueryOptions.Selection(request, child, edmSet.EntityType);
-            if (!await ParentIsVisibleAsync().ConfigureAwait(false))
-            {
-                return;
-            }
-
-            var result = await ODataRows.FirstOrDefaultAsync(
-                parents.Select(reference.Template),
-                request.Schema.HasConcurrency(child),
-                request.Http.RequestAborted).ConfigureAwait(false);
-            if (result.Problem is { } problem)
-            {
-                await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
-            }
-            else if (result.Value is { } item)
-            {
-                await ResourceWriter.WriteEntityAsync(request.Http, request.Schema, request.ParsedUri(), edmSet, properties, item).ConfigureAwait(false);
-            }
-            else
-            {
-                // A null reference and a hidden target look the same.
-                request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
-                ODataHeaders.SetVersion(request.Http.Response);
-            }
-        }
-
-        public async Task VisitCollectionAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataCollection<TParent, TChild> collection)
-            where TChild : class
-        {
-            var children = ChildSet<TChild>(request.Schema);
-            var properties = ODataQueryOptions.Selection(request, children, edmSet.EntityType);
-            var filtered = Filter(request, children, parents.SelectMany(collection.Template));
-            var ordered = OrderBy(request, children, filtered);
-            if (!await ParentIsVisibleAsync().ConfigureAwait(false))
-            {
-                return;
-            }
-
-            await WriteCollectionAsync(request, edmSet, properties, filtered, ordered, request.Schema.HasConcurrency(children), countOnly).ConfigureAwait(false);
-        }
-
-        private async Task<bool> ParentIsVisibleAsync()
-        {
-            var result = await parents.AnyAsync(request.Http.RequestAborted).ConfigureAwait(false);
-            if (result.Problem is { } problem)
-            {
-                await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
-                return false;
-            }
-
-            if (!result.Value)
-            {
-                await NotFoundAsync(request, set, key).ConfigureAwait(false);
-                return false;
-            }
-
-            return true;
-        }
     }
 }

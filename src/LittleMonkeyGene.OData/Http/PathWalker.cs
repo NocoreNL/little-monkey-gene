@@ -1,0 +1,132 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.OData.Edm;
+using Microsoft.OData.UriParser;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Walks a read path from its entity set through its keys and navigations into one <see cref="ODataReadTarget{T}"/>,
+/// and has <see cref="ReadHandler.ReadTargetAsync{TContext, T}"/> write it. Each hop closes the entity type of the next
+/// place through the descriptor visitors, so that no type is made at run time. The query of each place is chained onto
+/// the one before, so each place gets its own filters; each key not at the end becomes the anchor whose existence
+/// decides <c>404</c>.
+/// </summary>
+/// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+/// <param name="request">The request.</param>
+/// <param name="segments">The path's segments, without a trailing <c>$count</c>; the first is an entity set.</param>
+/// <param name="countOnly">Whether the path ends in <c>$count</c>.</param>
+internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+    ODataRequest<TContext> request,
+    IReadOnlyList<ODataPathSegment> segments,
+    bool countOnly) : IODataSetVisitor
+    where TContext : DbContext
+{
+    private readonly ODataRequest<TContext> _request = request;
+    private readonly IReadOnlyList<ODataPathSegment> _segments = segments;
+    private readonly bool _countOnly = countOnly;
+
+    /// <summary>
+    /// Starts at the entity set, with the caller's query of its type.
+    /// </summary>
+    /// <typeparam name="T">The entity type of the set.</typeparam>
+    /// <param name="set">The set.</param>
+    /// <returns>A task that completes when the response is written.</returns>
+    public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        where T : class
+        => PlaceAsync(set, ((EntitySetSegment)_segments[0]).EntitySet, _request.Caller.Query<T>(), 1, null);
+
+    /// <summary>
+    /// Walks the path from its entity set and writes what it addresses.
+    /// </summary>
+    /// <returns>A task that completes when the response is written.</returns>
+    internal Task WalkAsync()
+    {
+        var root = _segments[0] as EntitySetSegment
+            ?? throw new InvalidOperationException($"The path starts with '{_segments[0].Identifier}', not an entity set.");
+        var set = _request.Schema.FindSet(root.EntitySet)
+            ?? throw new InvalidOperationException($"The entity set '{root.Identifier}' has no descriptor.");
+        return set.AcceptAsync(this);
+    }
+
+    private static ODataEntitySet<TChild> ChildSet<TChild>(ODataSchema schema)
+        where TChild : class
+        => schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
+            ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
+
+    /// <summary>
+    /// Goes on from a collection place, an entity set or a collection navigation, at the segment with the given index:
+    /// a key narrows it to one entity, which is the anchor unless the path ends there; a navigation after the key hops.
+    /// </summary>
+    private Task PlaceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataEntitySet<T> set,
+        IEdmEntitySetBase edmSet,
+        ApiQuery<T> query,
+        int index,
+        PathAnchor? anchor)
+        where T : class
+    {
+        if (index == _segments.Count)
+        {
+            return EndAsync(set, edmSet, query, ODataReadEnd.Collection, null, anchor);
+        }
+
+        var key = _segments[index] as KeySegment
+            ?? throw ODataRequestException.BadRequest($"The path '{_request.Http.Request.Path}' navigates from a collection; address one entity by key first.");
+        query = query.Where(ReadHandler.ByKey(_request.Schema, set, key));
+        if (++index == _segments.Count)
+        {
+            return EndAsync(set, edmSet, query, ODataReadEnd.Key, key, anchor);
+        }
+
+        anchor = new PathAnchor(query.AnyAsync, KeyText.NotFound(set.Name, _request.Schema.KeyOf(set, key)));
+        var segment = (NavigationPropertySegment)_segments[index];
+        var name = segment.NavigationProperty.Name;
+        var navigation = _request.Schema.Navigation(set, name) as ODataNavigation<T>
+            ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
+        var target = segment.NavigationSource as IEdmEntitySetBase
+            ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
+        return navigation.AcceptAsync(new Hop<T>(this, query, target, index + 1, anchor));
+    }
+
+    private Task EndAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataEntitySet<T> set,
+        IEdmEntitySetBase edmSet,
+        ApiQuery<T> query,
+        ODataReadEnd end,
+        KeySegment? key,
+        PathAnchor? anchor)
+        where T : class
+        => ReadHandler.ReadTargetAsync(
+            _request,
+            new ODataReadTarget<T>(set, edmSet, query, end, key, anchor, ODataPaths.Navigations(_request.Path)),
+            _countOnly);
+
+    /// <summary>
+    /// Hops along a navigation to its target type, the next segment at the given index.
+    /// </summary>
+    private sealed class Hop<TParent>(
+        PathWalker<TContext> walker,
+        ApiQuery<TParent> parents,
+        IEdmEntitySetBase edmSet,
+        int index,
+        PathAnchor anchor) : IODataNavigationVisitor<TParent>
+        where TParent : class
+    {
+        public Task VisitReferenceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
+            where TChild : class
+        {
+            if (index != walker._segments.Count)
+            {
+                throw ODataRequestException.BadRequest(
+                    $"The path '{walker._request.Http.Request.Path}' is not supported; a navigation to a single entity can only end a path.");
+            }
+
+            return walker.EndAsync(ChildSet<TChild>(walker._request.Schema), edmSet, parents.Select(reference.Template), ODataReadEnd.Reference, null, anchor);
+        }
+
+        public Task VisitCollectionAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataCollection<TParent, TChild> collection)
+            where TChild : class
+            => walker.PlaceAsync(ChildSet<TChild>(walker._request.Schema), edmSet, parents.SelectMany(collection.Template), index, anchor);
+    }
+}

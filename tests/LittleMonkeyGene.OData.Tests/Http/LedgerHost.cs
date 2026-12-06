@@ -25,7 +25,23 @@ public sealed class LedgerHost : IAsyncDisposable
 
     public HttpClient Client { get; private set; } = null!;
 
-    public static async Task<LedgerHost> StartAsync(Action<ApiModelBuilder>? model = null)
+    /// <summary>
+    /// Starts the host on a freshly seeded database.
+    /// </summary>
+    /// <param name="model">Changes to the API model after the ledger's own entities and navigations.</param>
+    /// <param name="seed">Adds rows after <see cref="LedgerSeed"/> and before the key sequences are reset past them.</param>
+    /// <param name="account">Changes to the <see cref="Account"/> configuration, after its hooks.</param>
+    /// <param name="posting">Changes to the <see cref="Posting"/> configuration, after its hooks.</param>
+    /// <param name="services">Registrations after the host's own.</param>
+    /// <param name="configure">The OData options, given to <c>MapOData</c>.</param>
+    /// <returns>The started host.</returns>
+    public static async Task<LedgerHost> StartAsync(
+        Action<ApiModelBuilder>? model = null,
+        Action<LedgerContext>? seed = null,
+        Action<EntityBuilder<Account>>? account = null,
+        Action<EntityBuilder<Posting>>? posting = null,
+        Action<IServiceCollection>? services = null,
+        Action<ODataOptions>? configure = null)
     {
         var db = await TestDatabase.CreateAsync();
 
@@ -33,8 +49,16 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.WebHost.UseTestServer();
 
         var apiModel = new ApiModelBuilder()
-            .Entity<Account>("Accounts", a => a.BeforeUpdate<AccountVersionStamp>().Filter<HiddenAccountFilter>())
-            .Entity<Posting>("Postings", p => p.BeforeUpdate<PostingStamp>())
+            .Entity<Account>("Accounts", a =>
+            {
+                a.BeforeUpdate<AccountVersionStamp>().Filter<HiddenAccountFilter>();
+                account?.Invoke(a);
+            })
+            .Entity<Posting>("Postings", p =>
+            {
+                p.BeforeUpdate<PostingStamp>();
+                posting?.Invoke(p);
+            })
             .Entity<LineItem>("LineItems", _ => { })
             .Entity<Memo>("Memos", _ => { })
             .Entity<Branch>("Branches", _ => { })
@@ -48,9 +72,10 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.Services.AddScoped<PostingStamp>();
         builder.Services.AddScoped<HiddenAccountFilter>();
         builder.Services.AddOData<LedgerContext>(() => LedgerOData.Sets);
+        services?.Invoke(builder.Services);
 
         var app = builder.Build();
-        app.MapOData<LedgerContext>("odata");
+        app.MapOData<LedgerContext>("odata", configure: configure);
         try
         {
             await using (var scope = app.Services.CreateAsyncScope())
@@ -58,6 +83,7 @@ public sealed class LedgerHost : IAsyncDisposable
                 var context = scope.ServiceProvider.GetRequiredService<LedgerContext>();
                 await context.Database.EnsureCreatedAsync();
                 LedgerSeed.Add(context);
+                seed?.Invoke(context);
                 await context.SaveChangesAsync();
                 await db.ResetKeySequencesAsync(context);
             }
