@@ -211,14 +211,12 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
     private void LogLimiting(ODataSchema schema)
     {
-        if (Interlocked.Exchange(ref _limitingLogged, 1) == 0 && _service.Logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information))
+        if (Interlocked.Exchange(ref _limitingLogged, 1) == 0)
         {
-            ODataLog.NestedCollectionsLimited(
-                _service.Logger,
-                ExpandTranslator.LimitsInDatabase(_options, schema.ProviderName),
-                schema.ProviderName ?? "unknown",
-                ExpandTranslator.IsLateralJoinProvider(_options, schema.ProviderName) ? "is in" : "is not in",
-                _options.LimitNestedCollectionsInDatabase?.ToString() ?? "default");
+            var limited = ExpandTranslator.LimitsInDatabase(_options, schema.ProviderName);
+            var listed = ExpandTranslator.IsLateralJoinProvider(_options, schema.ProviderName) ? "is in" : "is not in";
+            var option = _options.LimitNestedCollectionsInDatabase?.ToString() ?? "default";
+            ODataLog.NestedCollectionsLimited(_service.Logger, limited, schema.ProviderName ?? "unknown", listed, option);
         }
     }
 

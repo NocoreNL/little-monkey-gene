@@ -105,12 +105,9 @@ internal sealed class GraphQLSchemaModel
             GraphQLLog.SchemaWarning(logger, warning);
         }
 
-        GraphQLLog.NestedListLimit(
-            logger,
-            limit,
-            providerName ?? "unknown",
-            IsLateralJoinProvider(options, providerName) ? "is in" : "is not in",
-            options.LimitNestedCollectionsInDatabase?.ToString() ?? "default");
+        var listed = IsLateralJoinProvider(options, providerName) ? "is in" : "is not in";
+        var option = options.LimitNestedCollectionsInDatabase?.ToString() ?? "default";
+        GraphQLLog.NestedListLimit(logger, limit, providerName ?? "unknown", listed, option);
 
         return schema;
     }
