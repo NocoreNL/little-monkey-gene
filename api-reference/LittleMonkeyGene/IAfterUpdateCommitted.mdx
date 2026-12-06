@@ -1,0 +1,51 @@
+---
+title: IAfterUpdateCommitted
+description: "A side effect that runs once the update has committed. A failure is logged and does not change the response."
+icon: plug
+keywords: ['IAfterUpdateCommitted', 'LittleMonkeyGene.IAfterUpdateCommitted<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IAfterUpdateCommitted<T>
+```
+
+## Summary
+
+A side effect that runs once the update has committed. A failure is logged and does not change the response.
+
+## Type Parameters
+
+- `T` - The entity type, or a base type or interface of the entities, the hook applies to.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterUpdateCommitted <Badge color="orange">Abstract</Badge>
+
+Runs after the transaction has committed.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask AfterUpdateCommitted(T item, LittleMonkeyGene.WriteContext<T> context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The entity being written. |
+| `context` | `LittleMonkeyGene.WriteContext<T>` | The context of the write. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask`
+A task that completes when the side effect is done.
+

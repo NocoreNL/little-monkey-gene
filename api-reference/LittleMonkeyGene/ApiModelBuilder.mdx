@@ -1,0 +1,295 @@
+---
+title: ApiModelBuilder
+description: "Builds an [ApiModel](/api-reference/LittleMonkeyGene/ApiModel). Generated code calls this with closed type arguments; tests and applications without the gene..."
+icon: lock
+tag: "SEALED"
+keywords: ['ApiModelBuilder', 'LittleMonkeyGene.ApiModelBuilder', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ApiModelBuilder
+```
+
+## Summary
+
+Builds an [ApiModel](/api-reference/LittleMonkeyGene/ApiModel). Generated code calls this with closed type arguments; tests and applications
+without the generator can call it by hand.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+#### Syntax
+
+```csharp
+public ApiModelBuilder()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Build
+
+Produces the model.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModel Build()
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModel`
+The hook table.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A set name, entity type or caller context class for a value type is registered twice, or a navigation refers
+to an entity that is not registered. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CallerContext
+
+Registers a caller context class, which turns values of *TValue* passed by an in-process
+caller into scoped state. The class is resolved from the operation's services as itself. A class that is not
+optional must be applied in every operation, through any value type it is registered for.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder CallerContext<TValue, TClass>(bool optional = false) where TValue : notnull where TClass : class, LittleMonkeyGene.ICallerContext<TValue>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `optional` | `bool` | Whether an operation may run without the class being applied. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TValue` - The static type of the values the class applies; [ClaimsPrincipal](https://learn.microsoft.com/dotnet/api/system.security.claims.claimsprincipal) for the caller itself.
+- `TClass` - The caller context class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Collection
+
+Registers a collection navigation between two exposed entity types.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Collection<TParent, TChild>(string name, System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<TChild>>> navigation) where TParent : class where TChild : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the navigation, as used in requests. |
+| `navigation` | `System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<TChild>>>` | The navigation property. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+- `TChild` - The entity type of the related entities.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Entity
+
+Exposes an entity set and registers the hooks of its entity type.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Entity<T>(string setName, System.Action<LittleMonkeyGene.EntityBuilder<T>> configure) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `setName` | `string` | The name of the entity set, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.EntityBuilder<T>>` | Registers the hooks of the entity. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Reference
+
+Registers a reference navigation between two exposed entity types.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Reference<TParent, TChild>(string name, System.Linq.Expressions.Expression<System.Func<TParent, TChild>> navigation) where TParent : class where TChild : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the navigation, as used in requests. |
+| `navigation` | `System.Linq.Expressions.Expression<System.Func<TParent, TChild>>` | The navigation property. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+- `TChild` - The entity type of the related entity.
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

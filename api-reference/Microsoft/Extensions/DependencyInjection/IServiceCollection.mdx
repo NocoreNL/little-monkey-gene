@@ -1,0 +1,212 @@
+---
+title: IServiceCollection
+description: "Extension methods for IServiceCollection from Microsoft.Extensions.DependencyInjection.Abstractions"
+icon: plug
+keywords: ['IServiceCollection', 'Microsoft.Extensions.DependencyInjection.IServiceCollection', 'Microsoft.Extensions.DependencyInjection', 'interface']
+---
+
+## Definition
+
+**Assembly:** Microsoft.Extensions.DependencyInjection.Abstractions.dll
+
+**Namespace:** Microsoft.Extensions.DependencyInjection
+
+## Syntax
+
+```csharp
+Microsoft.Extensions.DependencyInjection.IServiceCollection
+```
+
+## Summary
+
+This type is defined in Microsoft.Extensions.DependencyInjection.Abstractions.
+
+## Remarks
+
+See [Microsoft documentation](https://learn.microsoft.com/dotnet/api/microsoft.extensions.dependencyinjection.iservicecollection) for more information about the rest of the API.
+
+## Methods
+
+### <Icon icon="puzzle-piece" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AddApiModel <Badge color="green">Extension</Badge>
+
+<Note>Extension method from `LittleMonkeyGene.ApiModelServiceCollectionExtensions`</Note>
+
+Registers the [ApiModel](/api-reference/LittleMonkeyGene/ApiModel) as a singleton built by *build*, and records that it
+belongs to *TContext*. A model the application registered itself is left alone, and a
+second call for the same context changes nothing.
+
+#### Syntax
+
+```csharp
+public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddApiModel<TContext>(Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<LittleMonkeyGene.ApiModel> build) where TContext : Microsoft.EntityFrameworkCore.DbContext
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `services` | `Microsoft.Extensions.DependencyInjection.IServiceCollection` | The services of the application. |
+| `build` | `System.Func<LittleMonkeyGene.ApiModel>` | Builds the model when it is first resolved. |
+
+#### Returns
+
+Type: `Microsoft.Extensions.DependencyInjection.IServiceCollection`
+The same services, for chaining.
+
+#### Type Parameters
+
+- `TContext` - The database context the model belongs to.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The model of another context is already registered: one application serves one context marked
+[ApiContextAttribute](/api-reference/LittleMonkeyGene/ApiContextAttribute). |
+
+### <Icon icon="puzzle-piece" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AddGraphQLApi <Badge color="green">Extension</Badge>
+
+<Note>Extension method from `LittleMonkeyGene.GraphQLApiServiceCollectionExtensions`</Note>
+
+Registers the GraphQL schema of *TContext*: a Hot Chocolate schema named after the context,
+whose types and fields come from the EF Core model and the entity sets of the context's entity table, which the
+generated `Add{Context}Api` registers. The generated `Add{Context}GraphQL` calls both. The schema is
+built once, when the host starts, from a *TContext* resolved in a fresh scope with no caller
+context applied, so a context that reads request state when it is created must allow that state to be missing;
+a descriptor table that does not match the EF Core model, such as a key property without a descriptor, makes
+the host fail to start. When the host starts, the API model is also checked against the EF Core model, and an
+[ApiModelValidationException](/api-reference/LittleMonkeyGene/ApiModelValidationException) listing every fault stops the host. The [ApiModel](/api-reference/LittleMonkeyGene/ApiModel), the
+database context and the hooks are registered by the application. A second call for the same context changes
+nothing and returns the builder of the same schema.
+
+#### Syntax
+
+```csharp
+public static HotChocolate.Execution.Configuration.IRequestExecutorBuilder AddGraphQLApi<TContext>(Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<LittleMonkeyGene.GraphQLOptions> configure = null) where TContext : Microsoft.EntityFrameworkCore.DbContext
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `services` | `Microsoft.Extensions.DependencyInjection.IServiceCollection` | The services of the application. |
+| `configure` | `System.Action<LittleMonkeyGene.GraphQLOptions>?` | Changes the adapter's options; [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) keeps the defaults. |
+
+#### Returns
+
+Type: `HotChocolate.Execution.Configuration.IRequestExecutorBuilder`
+The builder of the context's schema, for adding the host's own types and options.
+
+#### Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentOutOfRangeException` | An option is out of range. |
+
+#### Remarks
+
+The schema keeps Hot Chocolate's default security (introspection off outside Development, a field cycle depth of
+3, the cost analyser, whose limits are enforced only when [GraphQLOptions.EnforceCostLimits](/api-reference/LittleMonkeyGene/GraphQLOptions#enforcecostlimits) is
+set). Query resolvers take their services from the request's scope, HTTP request batching is off, and the
+endpoint is served with [GraphQLApiEndpointRouteBuilderExtensions.MapGraphQLApi](/api-reference/Microsoft/AspNetCore/Routing/IEndpointRouteBuilder#mapgraphqlapi).
+
+Introspection off does not hide the schema: Hot Chocolate still serves its SDL at `GET /graphql?sdl` in
+every environment, Production included. A host that must not publish its schema has to refuse that request itself.
+
+A field the host adds to a generated type sees only what the root query loaded: a navigation the client did not
+select reads as its default (an empty list or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null)). Host fields do not run through the hook
+pipeline unless they call the in-process API.
+
+Root fields run in parallel, and the adapter's operations hold a per-request lock on the request's
+*TContext* that host fields do not take. A host field must therefore not use the request's
+*TContext* unless an [IDbContextFactory`1](https://learn.microsoft.com/dotnet/api/microsoft.entityframeworkcore.idbcontextfactory-1) is registered, which gives
+each adapter operation a context of its own. The caller context classes must be thread-safe as well as
+idempotent: they are applied once when the request arrives and again by every operation, and with a context
+factory the operations of one request run at the same time, beside the host's fields.
+
+Every HTTP request gets one caller, whose caller context classes are applied to the request's scope when the
+request arrives, so a host field that injects scoped state (a tenant) sees the request's, even when no adapter
+field runs. When the mapping's caller values callback fails, or a required caller context value is missing,
+nothing is applied: host fields then see unfilled caller context state, and every adapter field fails with the
+stored error (`INVALID_ARGUMENT` for a [GraphQLBadRequestException](/api-reference/LittleMonkeyGene/GraphQLBadRequestException), else `INTERNAL`).
+
+The registration installs the schema's HTTP request interceptor, which gives every request its caller; a host
+interceptor registered with `AddHttpRequestInterceptor` replaces it, and the adapter's fields then fail.
+
+Without the entity table the host fails to start with an [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) that names
+the missing `Add{Context}Api`.
+
+### <Icon icon="puzzle-piece" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AddInProcessApi <Badge color="green">Extension</Badge>
+
+<Note>Extension method from `LittleMonkeyGene.InProcessApiServiceCollectionExtensions`</Note>
+
+Registers `IApi`1` as a singleton. The [ApiModel](/api-reference/LittleMonkeyGene/ApiModel), the database context (or a
+factory for it), the hooks and the caller context classes are registered by the application. When an
+[ILoggerFactory](https://learn.microsoft.com/dotnet/api/microsoft.extensions.logging.iloggerfactory) is registered, failures that must not change a result, such as a failing
+after-commit hook, are logged in the `LittleMonkeyGene` category.
+
+#### Syntax
+
+```csharp
+public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddInProcessApi<TContext>(Microsoft.Extensions.DependencyInjection.IServiceCollection services) where TContext : Microsoft.EntityFrameworkCore.DbContext
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `services` | `Microsoft.Extensions.DependencyInjection.IServiceCollection` | The services of the application. |
+
+#### Returns
+
+Type: `Microsoft.Extensions.DependencyInjection.IServiceCollection`
+The same services, for chaining.
+
+#### Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+### <Icon icon="puzzle-piece" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AddOData <Badge color="green">Extension</Badge>
+
+<Note>Extension method from `LittleMonkeyGene.ODataServiceCollectionExtensions`</Note>
+
+Registers what the OData endpoints of *TContext* share, with the entity sets of the
+context's entity table, which the generated `Add{Context}Api` registers. The generated
+`Add{Context}OData` calls both. The EDM model is built once, when the host starts, from a
+*TContext* resolved in a fresh scope with no caller context applied, so a context that
+reads request state when it is created must allow that state to be missing. A descriptor table that does not
+match the EF Core model, such as a key property without a descriptor, makes the host fail to start. When the
+host starts, the API model is also checked against the EF Core model, and an
+[ApiModelValidationException](/api-reference/LittleMonkeyGene/ApiModelValidationException) listing every fault stops the host. The [ApiModel](/api-reference/LittleMonkeyGene/ApiModel), the
+database context and the hooks are registered by the application. A second call for the same context is ignored.
+
+#### Syntax
+
+```csharp
+public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddOData<TContext>(Microsoft.Extensions.DependencyInjection.IServiceCollection services) where TContext : Microsoft.EntityFrameworkCore.DbContext
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `services` | `Microsoft.Extensions.DependencyInjection.IServiceCollection` | The services of the application. |
+
+#### Returns
+
+Type: `Microsoft.Extensions.DependencyInjection.IServiceCollection`
+The same services, for chaining.
+
+#### Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+#### Remarks
+
+Without the entity table the host fails to start with an [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) that names
+the missing `Add{Context}Api`.
+

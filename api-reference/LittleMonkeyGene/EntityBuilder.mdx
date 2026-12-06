@@ -1,0 +1,674 @@
+---
+title: EntityBuilder
+description: "Registers the hooks of one entity type. Every hook class is resolved from the request's services as itself."
+icon: code-branch
+tag: "SEALED"
+keywords: ['EntityBuilder', 'LittleMonkeyGene.EntityBuilder<T>', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.EntityBuilder<T>
+```
+
+## Summary
+
+Registers the hooks of one entity type. Every hook class is resolved from the request's services as itself.
+
+## Type Parameters
+
+- `T` - The entity type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterDelete
+
+Registers a step that runs after a delete is saved, inside the transaction.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AfterDelete<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAfterDelete<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterDeleteCommitted
+
+Registers a side effect that runs once the delete has committed.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AfterDeleteCommitted<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAfterDeleteCommitted<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterInsert
+
+Registers a step that runs after a new entity is saved, inside the transaction.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AfterInsert<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAfterInsert<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterInsertCommitted
+
+Registers a side effect that runs once the insert has committed.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AfterInsertCommitted<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAfterInsertCommitted<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterUpdate
+
+Registers a step that runs after an update is saved, inside the transaction.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AfterUpdate<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAfterUpdate<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterUpdateCommitted
+
+Registers a side effect that runs once the update has committed.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AfterUpdateCommitted<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAfterUpdateCommitted<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AroundDelete
+
+Registers a wrapper around the staging of a delete.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AroundDelete<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAroundDelete<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AroundInsert
+
+Registers a wrapper around the staging of a new entity; the lowest order is the outermost.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AroundInsert<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAroundInsert<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AroundUpdate
+
+Registers a wrapper around the staging of an update.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AroundUpdate<THook>(int order = 0) where THook : class, LittleMonkeyGene.IAroundUpdate<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AsyncFilter
+
+Registers an asynchronous filter that applies everywhere the entity appears.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> AsyncFilter<THook>() where THook : class, LittleMonkeyGene.IAsyncFilter<T>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Authorize
+
+Registers an authorizer for the entity.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> Authorize<THook>() where THook : class, LittleMonkeyGene.IAuthorize<T>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BaseAsyncFilter
+
+Registers an asynchronous filter written against a base type or interface of the entity. It applies everywhere the entity appears.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> BaseAsyncFilter<TBase, THook>() where TBase : class where THook : class, LittleMonkeyGene.IAsyncFilter<TBase>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `TBase` - The base type or interface the filter is written against.
+- `THook` - The hook class.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The entity type is not assignable to *TBase*. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BaseFilter
+
+Registers a filter written against a base type or interface of the entity. It applies everywhere the entity appears.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> BaseFilter<TBase, THook>() where TBase : class where THook : class, LittleMonkeyGene.IFilter<TBase>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `TBase` - The base type or interface the filter is written against.
+- `THook` - The hook class.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The entity type is not assignable to *TBase*. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BeforeDelete
+
+Registers a step that runs before an existing entity is deleted, inside the transaction.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> BeforeDelete<THook>(int order = 0) where THook : class, LittleMonkeyGene.IBeforeDelete<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BeforeInsert
+
+Registers a step that runs before a new entity is validated and saved.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> BeforeInsert<THook>(int order = 0) where THook : class, LittleMonkeyGene.IBeforeInsert<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BeforeUpdate
+
+Registers a step that runs before an existing entity is saved, inside the transaction.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> BeforeUpdate<THook>(int order = 0) where THook : class, LittleMonkeyGene.IBeforeUpdate<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> DerivedAsyncFilter
+
+Registers an asynchronous filter written for a derived entity type, so that it follows its rows when they
+surface through this base entity. Rows of other types are not affected.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> DerivedAsyncFilter<TDerived, THook>() where TDerived : class, T where THook : class, LittleMonkeyGene.IAsyncFilter<TDerived>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `TDerived` - The derived entity type the filter is written for.
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> DerivedFilter
+
+Registers a filter written for a derived entity type, so that it follows its rows when they surface through
+this base entity. Rows of other types are not affected. It applies everywhere the base entity appears.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> DerivedFilter<TDerived, THook>() where TDerived : class, T where THook : class, LittleMonkeyGene.IFilter<TDerived>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `TDerived` - The derived entity type the filter is written for.
+- `THook` - The hook class.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Filter
+
+Registers a filter that applies everywhere the entity appears.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> Filter<THook>() where THook : class, LittleMonkeyGene.IFilter<T>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ScopedAsyncFilter
+
+Registers an asynchronous filter that applies where its `IScoped`1` declaration says.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> ScopedAsyncFilter<THook>() where THook : class, LittleMonkeyGene.IAsyncFilter<T>, LittleMonkeyGene.IScoped<T>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ScopedFilter
+
+Registers a filter that applies where its `IScoped`1` declaration says.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> ScopedFilter<THook>() where THook : class, LittleMonkeyGene.IFilter<T>, LittleMonkeyGene.IScoped<T>
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Validate
+
+Registers a validator that runs after the before-steps.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.EntityBuilder<T> Validate<THook>(int order = 0) where THook : class, LittleMonkeyGene.IValidate<T>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `order` | `int` | The position among hooks of the same stage; lower runs earlier. Generated code passes the value of [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute). |
+
+#### Returns
+
+Type: `LittleMonkeyGene.EntityBuilder<T>`
+This builder.
+
+#### Type Parameters
+
+- `THook` - The hook class.
+

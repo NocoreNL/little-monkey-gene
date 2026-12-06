@@ -1,0 +1,420 @@
+---
+title: ApiCaller
+description: "A caller of the in-process API: the user and the values passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with). It is immutable; [Api..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['ApiCaller', 'LittleMonkeyGene.ApiCaller<TContext>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.IApiCaller']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ApiCaller<TContext>
+```
+
+## Summary
+
+A caller of the in-process API: the user and the values passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with). It is immutable;
+[ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) returns a new caller. Every terminal call of an operation started from it runs in a new
+scope, which the caller context classes registered for these values fill.
+
+## Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ConcurrencyTokenOf
+
+Gives the concurrency token of an entity from its own properties, without touching the database, for an entity
+the caller holds, such as one read without [ApiQuery`1.WithConcurrencyTokens](/api-reference/LittleMonkeyGene/ApiQuery#withconcurrencytokens). The token is what
+the entity's properties hold now, not necessarily what the database holds. The first call in the application
+may create a database context, in a scope of its own, to read the Entity Framework Core model, which is then
+kept for the application's lifetime; no caller context class is applied to that scope.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ConcurrencyToken ConcurrencyTokenOf<T>(T entity) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `entity` | `T` | The entity. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ConcurrencyToken`
+The token.
+
+#### Type Parameters
+
+- `T` - The entity type of the set the token is for. The token holds the concurrency tokens of *T*,
+declared on it or its base types, as a read and a write through that set give them, whatever the entity's own
+type.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentException` | *T* is not an entity type of the database context, or has no concurrency tokens. |
+| `InvalidOperationException` | A concurrency token of *T* is a shadow property, which the entity does not carry; read the entity
+with [ApiQuery`1.WithConcurrencyTokens](/api-reference/LittleMonkeyGene/ApiQuery#withconcurrencytokens) instead. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> DeleteAsync
+
+Deletes the entity of *T* with the given key as one operation, running the delete hooks of
+its entity type inside one transaction. A hook may take the delete over, as a soft delete does. The entity is
+found through the filters, as a read finds it.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult> DeleteAsync<T>(object key, LittleMonkeyGene.ConcurrencyToken expected = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `object` | The key value; for a composite key an [Object](https://learn.microsoft.com/dotnet/api/system.object) array in key order. |
+| `expected` | `LittleMonkeyGene.ConcurrencyToken?` | The concurrency token the entity was read with, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null): the delete is refused with
+[ProblemKind.PreconditionFailed](/api-reference/LittleMonkeyGene/ProblemKind), before any hook runs, when the entity no longer has it. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult>`
+A success; or the problem that stopped the delete, such as an entity type that is not exposed, a key no
+visible entity has ([ProblemKind.NotFound](/api-reference/LittleMonkeyGene/ProblemKind)), a stale token, a denial or a rejection by a hook.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A required caller context class was not applied, or a value passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) has no
+caller context class; or the database context has pending changes, which the delete would save without hooks. |
+| `ArgumentException` | The key does not match the entity's key in arity or type, or a token is expected of an entity type without
+concurrency tokens. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> InsertAsync
+
+Inserts one item into the entity set of *T* as one operation, running the insert hooks of
+its entity type inside one transaction. The item must not carry related entities: set foreign keys instead.
+Owned entities are part of the item, and an empty collection is allowed.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T>> InsertAsync<T>(T item, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The item to insert. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T>>`
+The inserted item with its database-generated values; or the problem that stopped the insert, such as an
+entity type that is not exposed, an item carrying related entities, a denial or a rejection by a hook.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A required caller context class was not applied, or a value passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) has no
+caller context class; or the database context has pending changes, which the insert would save without hooks. |
+| `ArgumentException` | The item's runtime type, or a type between it and *T*, has an entity registration of its
+own, whose hooks an insert as *T* would skip. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Query
+
+Starts a query at the entity set of *T*. Nothing touches the database until a terminal call.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiQuery<T> Query<T>() where T : class
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+An empty query description.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReplaceAsync
+
+Replaces the entity of *T* that has the item's key as one operation, running the update
+hooks of its entity type inside one transaction: every property a caller may set gets the item's value; keys,
+generated values, concurrency tokens, shadow properties, owned collections and complex properties keep the
+values the database holds. The item itself is only read, never tracked.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>> ReplaceAsync<T>(T item, LittleMonkeyGene.ConcurrencyToken expected = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The item that holds the key and the new values. |
+| `expected` | `LittleMonkeyGene.ConcurrencyToken?` | The concurrency token the entity was read with, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null): the replace is refused with
+[ProblemKind.PreconditionFailed](/api-reference/LittleMonkeyGene/ProblemKind), before any hook runs, when the entity no longer has it. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>>`
+The replaced entity with its concurrency token as committed; or the problem that stopped the replace, such as
+an entity type that is not exposed, a key no visible entity has, a stale token, a denial or a rejection by a hook.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A required caller context class was not applied, or a value passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) has no
+caller context class; or the database context has pending changes, which the replace would save without hooks. |
+| `ArgumentException` | The item's runtime type, or a type between it and *T*, has an entity registration of its
+own, whose hooks a replace as *T* would skip; or a token is expected of an entity type
+without concurrency tokens. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> UpdateAsync
+
+Updates the entity of *T* with the given key as one operation, running the update hooks of
+its entity type inside one transaction: the properties the changes set get their new values, the others keep
+the values the database holds. The entity is found through the filters, as a read finds it.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>> UpdateAsync<T>(object key, System.Action<LittleMonkeyGene.Changes<T>> changes, LittleMonkeyGene.ConcurrencyToken expected = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `object` | The key value; for a composite key an [Object](https://learn.microsoft.com/dotnet/api/system.object) array in key order. |
+| `changes` | `System.Action<LittleMonkeyGene.Changes<T>>` | Sets the properties to change, such as `c => c.Set(p => p.Price, 11)`. |
+| `expected` | `LittleMonkeyGene.ConcurrencyToken?` | The concurrency token the entity was read with, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null): the update is refused with
+[ProblemKind.PreconditionFailed](/api-reference/LittleMonkeyGene/ProblemKind), before any hook runs, when the entity no longer has it. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>>`
+The updated entity with its concurrency token as committed; or the problem that stopped the update, such as an
+entity type that is not exposed, a key no visible entity has ([ProblemKind.NotFound](/api-reference/LittleMonkeyGene/ProblemKind)), a stale
+token, a denial or a rejection by a hook.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A required caller context class was not applied, or a value passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) has no
+caller context class; or the database context has pending changes, which the update would save without hooks. |
+| `ArgumentException` | A change does not name a property as a chain of members, or names one twice; the key does not match the
+entity's key in arity or type; or a token is expected of an entity type without concurrency tokens. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> With
+
+Adds a value that caller context classes turn into scoped state, such as the current tenant. Only the value
+and its static type are recorded; the classes registered for *TValue* run when an
+operation runs, after those registered for the user, in the order of the chain.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiCaller<TContext> With<TValue>(TValue value) where TValue : notnull
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `value` | `TValue` | The value. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiCaller<TContext>`
+A new caller with the value added.
+
+#### Type Parameters
+
+- `TValue` - The static type of the value, which selects the caller context classes.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A value of the same static type was already added, or the value is a [ClaimsPrincipal](https://learn.microsoft.com/dotnet/api/system.security.claims.claimsprincipal), which is
+passed with [IApi`1.For](/api-reference/LittleMonkeyGene/IApi#for). |
+
+## Related APIs
+
+- LittleMonkeyGene.IApiCaller
+

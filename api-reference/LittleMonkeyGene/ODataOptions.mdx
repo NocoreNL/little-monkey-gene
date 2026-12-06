@@ -1,0 +1,274 @@
+---
+title: ODataOptions
+description: "Limits and defaults of one OData endpoint, set with the `configure` callback of [ODataEndpointRouteBuilderExtensions.MapOData](/api-reference/Microsoft/AspNe..."
+icon: lock
+tag: "SEALED"
+keywords: ['ODataOptions', 'LittleMonkeyGene.ODataOptions', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.OData.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ODataOptions
+```
+
+## Summary
+
+Limits and defaults of one OData endpoint, set with the `configure` callback of
+[ODataEndpointRouteBuilderExtensions.MapOData](/api-reference/Microsoft/AspNetCore/Routing/IEndpointRouteBuilder#mapodata).
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+#### Syntax
+
+```csharp
+public ODataOptions()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxBodySize
+
+Gets or sets the largest request body, in bytes; a larger one is refused with `413`. The default is 1 MiB.
+
+#### Syntax
+
+```csharp
+public long MaxBodySize { get; set; }
+```
+
+#### Property Value
+
+Type: `long`
+
+#### Remarks
+
+The limit is also set on the server's own request body limit where the server allows that, and enforced while
+the body is read, so a body without a `Content-Length` is held to it as well.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxFilterDepth
+
+Gets or sets the deepest `$filter` expression the parser accepts, in nesting levels of parentheses,
+function calls and lambdas; a deeper one is refused with `400`. The default is 32.
+
+#### Syntax
+
+```csharp
+public int MaxFilterDepth { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+The limit is enforced through the URI parser's recursion limit, at about eight recursion steps per level.
+Values above about 99 are capped by ODataLib's own internal limit of 800 steps. Unary chains such as
+`not not ...` cost only part of a level each (measured: about a third), so long chains are bounded by
+[ODataOptions.MaxFilterNodeCount](/api-reference/LittleMonkeyGene/ODataOptions#maxfilternodecount) rather than by this limit.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxFilterNavigationCount
+
+Gets or sets the most navigations a `$filter` expression may have, counting each single-valued navigation
+and each `any` or `all` over a collection; a filter with more is refused with `400`. The default
+is 16.
+
+#### Syntax
+
+```csharp
+public int MaxFilterNavigationCount { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+Every navigation becomes a join or a subquery in SQL, and providers limit those (SQLite to 64 tables in a join),
+so a chain that stays under [ODataOptions.MaxFilterNodeCount](/api-reference/LittleMonkeyGene/ODataOptions#maxfilternodecount) could still fail in the database.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxFilterNodeCount
+
+Gets or sets the most nodes a `$filter` expression may have; a larger one is refused with `400`.
+The default is 200.
+
+#### Syntax
+
+```csharp
+public int MaxFilterNodeCount { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxUrlLength
+
+Gets or sets the longest request URL, path and query, in characters; a longer one is refused with `400`.
+The default is 4096.
+
+#### Syntax
+
+```csharp
+public int MaxUrlLength { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> PageSize
+
+Gets or sets the most entities one response holds; a larger result gets a next link. The default is 100, the
+largest accepted value [ODataOptions.MaxPageSize](/api-reference/LittleMonkeyGene/ODataOptions#maxpagesize).
+
+#### Syntax
+
+```csharp
+public int PageSize { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+## Methods
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
