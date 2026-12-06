@@ -1,3 +1,4 @@
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Core.Tests.Ledger;
@@ -124,24 +125,7 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
         modelBuilder.Entity<PremiumSavingsAccount>().Property(p => p.Revision).IsConcurrencyToken();
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<Journal>().Property(j => j.Stamp).IsConcurrencyToken();
-        ConfigureVault(modelBuilder.Entity<Vault>());
+        DatabaseTokens.Configure(modelBuilder.Entity<Vault>(), Database.ProviderName);
         modelBuilder.Entity<LineItem>().HasKey(l => new { l.OrderNo, l.LineNo });
-    }
-
-    // EF caches the model once per context type, so this runs once per process: a test run uses one provider throughout (LMG_TEST_PROVIDER), which makes
-    // the provider-specific shape safe without a custom model cache key.
-    private void ConfigureVault(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Vault> vault)
-    {
-        switch (Database.ProviderName)
-        {
-            case "Microsoft.EntityFrameworkCore.SqlServer":
-                vault.Property<byte[]>("RowVersion").IsRowVersion();
-                break;
-            case "Npgsql.EntityFrameworkCore.PostgreSQL":
-                vault.Property<uint>("xmin").HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
-                break;
-            default:
-                break;
-        }
     }
 }
