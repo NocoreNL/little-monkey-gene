@@ -1,5 +1,5 @@
 using System.Security.Claims;
-using Microsoft.Data.Sqlite;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -8,35 +8,35 @@ namespace LittleMonkeyGene.EndToEnd.Tests;
 /// <summary>
 /// Uses the in-process API through the wiring the generator emits.
 /// </summary>
-public sealed class InProcessEndToEndTests : IDisposable
+public sealed class InProcessEndToEndTests : IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly ServiceProvider _provider;
+    private TestDatabase _db = null!;
+    private ServiceProvider _provider = null!;
 
-    public InProcessEndToEndTests()
+    public async ValueTask InitializeAsync()
     {
-        _connection.Open();
+        _db = await TestDatabase.CreateAsync();
         var services = new ServiceCollection();
-        services.AddDbContext<ShopContext>(options => options.UseSqlite(_connection));
+        services.AddDbContext<ShopContext>(options => _db.Use(options, sharedConnection: true));
         services.AddScoped<CurrentTenant>();
         services.AddShopContextApi();
         _provider = services.BuildServiceProvider();
 
-        using var scope = _provider.CreateScope();
+        await using var scope = _provider.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
-        context.Database.EnsureCreated();
+        await context.Database.EnsureCreatedAsync();
         var tools = new Category { Name = "Tools" };
         tools.Products.Add(new Product { Name = "Hammer", TenantId = 1, Price = 10 });
         tools.Products.Add(new Product { Name = "Saw", TenantId = 1, Price = 20, Discontinued = true });
         tools.Products.Add(new Product { Name = "Drill", TenantId = 2, Price = 30 });
         context.Categories.Add(tools);
-        context.SaveChanges();
+        await context.SaveChangesAsync();
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        _provider.Dispose();
-        _connection.Dispose();
+        await _provider.DisposeAsync();
+        await _db.DisposeAsync();
     }
 
     [Fact]
