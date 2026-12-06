@@ -14,8 +14,9 @@ internal static class FilterDepth
     /// in the text, and a filter without any nesting, such as <c>Quantity gt 1</c>, has none.
     /// </summary>
     /// <remarks>
-    /// A chain of operators of one precedence written without parentheses, <c>a and b and c</c> or
-    /// <c>a add b sub c</c>, binds to the left and is as deep as <c>a and b</c>, as it is in the text.
+    /// A chain of operators of one precedence written without parentheses, <c>a and b and c</c>,
+    /// <c>a add b sub c</c> or <c>a gt b eq c</c>, binds to the left and is as deep as <c>a and b</c>, as it is in the
+    /// text.
     /// </remarks>
     /// <param name="filter">The bound filter expression.</param>
     /// <returns>The number of levels.</returns>
@@ -36,16 +37,20 @@ internal static class FilterDepth
     }
 
     /// <summary>
-    /// Groups the operators the way the top-level parser chains them: operators of one precedence bind to the left in a loop.
+    /// Groups the operators the way the top-level parser chains them: operators of one group bind to the left in one
+    /// loop. ODataLib 9's <c>UriQueryExpressionParser</c> has a loop each for <c>mul</c>/<c>div</c>/<c>mod</c>,
+    /// <c>add</c>/<c>sub</c>, the comparisons (<c>eq</c>, <c>ne</c>, <c>gt</c>, <c>ge</c>, <c>lt</c> and <c>le</c>
+    /// together, in <c>ParseComparison</c>), <c>and</c>, <c>or</c>, and <c>has</c>.
     /// </summary>
     private static int Precedence(BinaryOperatorKind kind) => kind switch
     {
         BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo => 1,
         BinaryOperatorKind.Add or BinaryOperatorKind.Subtract => 2,
-        BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual => 3,
-        BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual => 4,
-        BinaryOperatorKind.And => 5,
-        BinaryOperatorKind.Or => 6,
+        BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
+            or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
+            or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual => 3,
+        BinaryOperatorKind.And => 4,
+        BinaryOperatorKind.Or => 5,
         _ => 100 + (int)kind,
     };
 

@@ -27,6 +27,15 @@ public sealed class FilterDepthTests
     public void Different_precedence_levels_nest(string filter, int depth)
         => FilterDepth.Of(Parse(filter).Expression).Should().Be(depth);
 
+    // ODataLib 9's UriQueryExpressionParser.ParseComparison chains eq, ne, gt, ge, lt and le in one loop, so a
+    // relational operator followed by an equality operator is one chain there, as it is here.
+    [Theory]
+    [InlineData("Id gt 0 eq true", 0)]
+    [InlineData("Id le 0 ne true eq false", 0)]
+    [InlineData("Id gt 0 eq true and Id lt 9", 1)]
+    public void Relational_and_equality_operators_form_one_chain(string filter, int depth)
+        => FilterDepth.Of(Parse(filter).Expression).Should().Be(depth);
+
     private static FilterClause Parse(string filter)
     {
         var root = new Uri("http://host/");
