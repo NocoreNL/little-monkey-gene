@@ -41,6 +41,27 @@ var deleted = await caller.DeleteAsync<Product>(key);
 
 OData reads follow navigation paths of any length, through keys, collections and references: `/odata/Branches(1)/Accounts(1)/Postings(2)`, `/odata/Postings(1)/Account/Postings` and `/odata/Branches(1)/Accounts(1)/Postings/$count`. Each place on the path gets the filters and authorizers of its own type at that place, and `$filter`, `$orderby`, `$select`, `$top`, `$skip` and `$count` apply at the end. A missing or hidden entity anywhere on the path is `404`, the same as a missing key; a hidden or null reference at the very end is `204`. A path has at most `ODataOptions.MaxPathNavigations` navigations (default 4, each one a join in SQL); a longer one is `400`. Writes stay on an entity set (`POST`) and an entity by key (`PATCH`, `PUT`, `DELETE`).
 
+## OData `$expand`
+
+`$expand` writes related entities inline, at any depth up to `ODataOptions.MaxExpandDepth`: `/odata/Customers(1)?$expand=Orders($filter=Total gt 10;$orderby=Placed desc;$top=5;$count=true;$select=Number;$expand=Lines)`. Each expanded item takes `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$select` and a nested `$expand`, guarded like their top-level forms; the hook filters and authorizers of every expanded type apply at their place, so a row a filter hides is never written, counted or reached through a nested link, and a hidden reference is `null`. `$select` can now be given with `$expand`, and expanded entities carry their ETags.
+
+Every expanded collection is paged: at most `min(ExpandPageSize, PageSize)` related entities per parent, and a `@odata.nextLink` on the collection (`Orders@odata.nextLink`) that addresses the rest by its full path (`/odata/Customers(1)/Orders?$skip=20`) with the expansion's own options, so a client that follows it as given gets the next page with the same filters. A nested `$top` ends the paging. The top-level next link keeps `$expand`.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `MaxExpandDepth` | 3 | most navigations one `$expand` nests; with the request path, at most `MaxPathNavigations` (4) |
+| `MaxExpandCount` | 8 | most navigations expanded in all |
+| `ExpandPageSize` | 20 | related entities per parent and expanded collection; used as `min(ExpandPageSize, PageSize)` |
+| `MaxExpandRows` | 50,000 | worst-case rows one expanded read may take from the database |
+| `MaxEntitiesPerResponse` | 10,000 | most entities one response holds, nested ones included; at least `PageSize` |
+| `LimitNestedCollectionsInDatabase` | `null` | limit expanded collections that have a navigation below them in SQL (`APPLY`/`LATERAL`); `null` is off on SQLite, on elsewhere |
+
+The worst case is checked before the query: sibling collections multiply, as the database joins them, so a page of 101 with two nested levels of 21 rows reads up to 101 x 21 x 21 = 44,541 rows, which fits `MaxExpandRows`; a request whose worst case is more is `400`. That is rows the database returns, not rows it scans: a limited collection is filtered and ordered by the foreign key, so give every foreign key that an expanded collection follows an index, or the scan reads the child table for each parent. A top-level page whose expansions would pass `MaxEntitiesPerResponse` is cut short at the top level and gets a working `@odata.nextLink`; a single top-level entity that is more by itself is `400`.
+
+On SQLite, which lacks `APPLY`, an expanded collection that is limited and has a navigation below it is limited in memory while the response is written (event 105 says so once): the database reads all of its rows, so the response is bounded but the database work is not (see "Nested lists on SQLite are loaded in full" under Known issues, which holds for the GraphQL adapter too). On SQL Server and PostgreSQL every expanded level reaches SQL as its own limit. The in-database path is tested on SQL Server and PostgreSQL (CI, job `test-provider`) and the in-memory fallback on SQLite; forcing `LimitNestedCollectionsInDatabase = true` on SQLite makes such a collection fail with `500`.
+
+Refused with `400` (messages start with `$expand:`): `$levels`, `*`, `$ref` and `$count` segments and type casts in the expand path, `$search`, `$compute` and `$apply` inside an expand, `$it` of an outer entity in a nested `$filter`, more levels or expansions than the limits above, a nested `$filter` deeper than the filter limits (navigations are counted across the whole request), a worst case over `MaxExpandRows`, and `$expand` on a write response or a `$count` path. Nested `$filter` literals take the same path as top-level ones, so the non-UTC `DateTimeOffset` literal limit of [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16) applies to them too (PostgreSQL refuses such a literal, SQLite compares text).
+
 ## Build and test
 
 Requires the .NET SDK from `global.json`.
@@ -104,7 +125,7 @@ The licence decision is revisited before the GraphQL package's first nuget.org r
 
 ### Nested lists on SQLite are loaded in full
 
-The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField`. A limited list of scalars only needs `ROW_NUMBER`, which SQLite has, but a limited list with a navigation below it (`stockLevels { product { ... } }`) needs `APPLY` or `LATERAL`, which SQLite lacks. So on SQLite nested lists are not limited: they are loaded in full and only then counted against the row caps, and the response is bounded but the database work is not. In production, use a database with `APPLY` / `LATERAL` support (SQL Server, PostgreSQL). The automatic choice only recognises SQLite: on any other provider without `APPLY` / `LATERAL` (for example MariaDB, or MySQL before 8.0.14), set `LimitNestedCollectionsInDatabase = false`, or such selections answer `INTERNAL`. Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times `MaxEntitiesPerField + 1` rows (100 × 10 001 at the defaults) before the field is refused. See `GraphQLOptions.LimitNestedCollectionsInDatabase` and `docs/spike-2-findings.md`.
+The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField`. A limited list of scalars only needs `ROW_NUMBER`, which SQLite has, but a limited list with a navigation below it (`stockLevels { product { ... } }`) needs `APPLY` or `LATERAL`, which SQLite lacks. So on SQLite nested lists are not limited: they are loaded in full and only then counted against the row caps, and the response is bounded but the database work is not. In production, use a database with `APPLY` / `LATERAL` support (SQL Server, PostgreSQL). The automatic choice only recognises SQLite: on any other provider without `APPLY` / `LATERAL` (for example MariaDB, or MySQL before 8.0.14), set `LimitNestedCollectionsInDatabase = false`, or such selections answer `INTERNAL`. Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times `MaxEntitiesPerField + 1` rows (100 × 10 001 at the defaults) before the field is refused. See `GraphQLOptions.LimitNestedCollectionsInDatabase` and `docs/spike-2-findings.md`. The OData adapter's `$expand` has the same fallback, in memory while writing, under `ODataOptions.LimitNestedCollectionsInDatabase` (see "OData `$expand`").
 
 ## Releases
 
