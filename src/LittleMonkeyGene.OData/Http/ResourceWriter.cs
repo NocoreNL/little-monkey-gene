@@ -103,7 +103,7 @@ internal static class ResourceWriter
     /// <param name="items">The entities, as the projection built them, each with its token attached when versioned.</param>
     /// <param name="count">The total number of entities for <c>@odata.count</c>, or <see langword="null"/> to leave it out.</param>
     /// <param name="nextLink">The link to the next page, or <see langword="null"/> when this is the last.</param>
-    /// <param name="links">Builds the next links of expanded collections; <see langword="null"/> when none are paged.</param>
+    /// <param name="pages">The pages of the expanded collections, planned for the entities (<see cref="ExpandPages.Plan"/>).</param>
     /// <returns>A task that completes when the feed is written.</returns>
     internal static async Task WriteExpandedFeedAsync(
         HttpContext http,
@@ -113,9 +113,8 @@ internal static class ResourceWriter
         IReadOnlyList<object> items,
         long? count,
         Uri? nextLink,
-        ExpandLinks? links)
+        ExpandPages pages)
     {
-        var pages = ExpandPages.Plan(root, items, links);
         http.Response.StatusCode = StatusCodes.Status200OK;
         var messageWriter = CreateWriter(http, schema, uri);
         await using (messageWriter.ConfigureAwait(false))
@@ -141,7 +140,7 @@ internal static class ResourceWriter
     /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
     /// <param name="root">What to write of the entity and its expansions.</param>
     /// <param name="item">The entity, as the projection built it, with its token attached when versioned.</param>
-    /// <param name="links">Builds the next links of expanded collections; <see langword="null"/> when none are paged.</param>
+    /// <param name="pages">The pages of the expanded collections, planned for the entity (<see cref="ExpandPages.Plan"/>).</param>
     /// <returns>A task that completes when the entity is written.</returns>
     internal static async Task WriteExpandedEntityAsync(
         HttpContext http,
@@ -149,9 +148,8 @@ internal static class ResourceWriter
         ODataUri uri,
         ExpandLevel root,
         object item,
-        ExpandLinks? links)
+        ExpandPages pages)
     {
-        var pages = ExpandPages.Plan(root, [item], links);
         http.Response.StatusCode = StatusCodes.Status200OK;
         if (ETagOf(root, item) is { } etag)
         {
@@ -275,13 +273,14 @@ internal static class ResourceWriter
     /// </summary>
     /// <param name="Children">The children to write: at most the collection's page.</param>
     /// <param name="Next">The link to the rest, or <see langword="null"/> when nothing remains or its <c>$top</c> stops there.</param>
-    private sealed record Page(IReadOnlyList<object> Children, Uri? Next);
+    internal sealed record Page(IReadOnlyList<object> Children, Uri? Next);
 
     /// <summary>
     /// The pages of every expanded collection in a response, with their next links, worked out before anything is
-    /// written, so that a link that is too long is refused with <c>400</c> rather than breaking a response under way.
+    /// written, so that a link that is too long is refused with <c>400</c> rather than breaking a response under way,
+    /// and the entities a response would write can be counted before it starts.
     /// </summary>
-    private sealed class ExpandPages
+    internal sealed class ExpandPages
     {
         private readonly Dictionary<(object Parent, ExpandBranch Branch), Page> _pages = new(ParentComparer.Instance);
         private readonly ExpandLinks? _links;
@@ -327,6 +326,35 @@ internal static class ResourceWriter
         /// <param name="branch">The expanded collection.</param>
         /// <returns>The page.</returns>
         internal Page Find(object parent, ExpandBranch branch) => _pages[(parent, branch)];
+
+        /// <summary>
+        /// Counts the entities written of an entity planned here: itself, and below it every child of its pages and every
+        /// visible reference, recursively. The extra child a collection reads to learn whether a next link follows is not
+        /// written, so it is not counted.
+        /// </summary>
+        /// <param name="level">What is written of the entity.</param>
+        /// <param name="item">The entity.</param>
+        /// <returns>The number of entities written.</returns>
+        internal long Count(ExpandLevel level, object item)
+        {
+            var count = 1L;
+            foreach (var branch in level.Branches)
+            {
+                if (branch.IsCollection)
+                {
+                    foreach (var child in Find(item, branch).Children)
+                    {
+                        count += Count(branch.Child, child);
+                    }
+                }
+                else if (level.Set.NavigationValue(item, branch.Name) is { } value)
+                {
+                    count += Count(branch.Child, value);
+                }
+            }
+
+            return count;
+        }
 
         private void Visit(ExpandLevel level, object item, List<string> segments)
         {

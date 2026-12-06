@@ -90,9 +90,10 @@ public sealed class ODataOptions
     public int ExpandPageSize { get; set; } = 20;
 
     /// <summary>
-    /// Gets or sets the most rows one expanded read may take from the database, all levels together. The default is
-    /// 50,000, which holds 101 x 21 x 21 = 44,541 rows: a page of the default size with two nested levels of
-    /// the default expanded page size.
+    /// Gets or sets the most rows one expanded read may take from the database, all levels together. Sibling
+    /// collections multiply, as the database joins them, so a request whose worst case is more is refused with
+    /// <c>400</c> before it is read. The default is 50,000, which holds 101 x 21 x 21 = 44,541 rows: a page of the
+    /// default size with two collections of the default expanded page size, side by side or one inside the other.
     /// </summary>
     public int MaxExpandRows { get; set; } = 50_000;
 
@@ -110,7 +111,9 @@ public sealed class ODataOptions
 
     /// <summary>
     /// Gets or sets the most entities one response holds in all, nested ones included; a larger result is cut short
-    /// at the top level and gets a next link. It must be at least <see cref="PageSize"/>. The default is 10,000.
+    /// at the top level and gets a next link, and one top-level entity that is more with its expansions is refused with
+    /// <c>400</c>. The extra row read to learn whether a next page follows is not counted. It must be at least
+    /// <see cref="PageSize"/>. The default is 10,000.
     /// </summary>
     public int MaxEntitiesPerResponse { get; set; } = 10_000;
 

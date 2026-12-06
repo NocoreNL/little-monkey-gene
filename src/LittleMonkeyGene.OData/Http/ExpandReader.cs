@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene;
@@ -6,14 +7,18 @@ namespace LittleMonkeyGene;
 /// Reads what a path addresses with its <c>$expand</c>: the query, with its filters, ordering and paging applied as a
 /// read without <c>$expand</c> applies them, is projected through Core's guarded projection, which reads every
 /// expanded navigation in the same operation with the filters of each expanded type at its place, and the concurrency
-/// tokens of every versioned level. The result goes to <see cref="ResourceWriter"/>.
+/// tokens of every versioned level. The result goes to <see cref="ResourceWriter"/>. A shape that could read more than
+/// <see cref="ODataOptions.MaxExpandRows"/> rows is refused before the query, and a response never writes more than
+/// <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities: a page that would is cut short at the top level.
 /// </summary>
 internal static class ExpandReader
 {
     /// <summary>
     /// Writes a collection with its expansions: a page of entities with <c>@odata.count</c> when asked for and a next
     /// link when more remain, counted and paged by the same rules as a read without <c>$expand</c>
-    /// (<see cref="ReadHandler.CountAsync"/>, <see cref="ODataWindow.Page"/> and <see cref="ODataWindow.Cut"/>).
+    /// (<see cref="ReadHandler.CountAsync"/>, <see cref="ODataWindow.Page"/> and <see cref="ODataWindow.Cut"/>). The page
+    /// ends before the first entity that, with its expansions, would take the response over
+    /// <see cref="ODataOptions.MaxEntitiesPerResponse"/>, and its next link then skips only the entities written.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the collection.</typeparam>
@@ -22,6 +27,7 @@ internal static class ExpandReader
     /// <param name="filtered">The collection with its <c>$filter</c>, for the count.</param>
     /// <param name="ordered">The collection with its <c>$filter</c> and <c>$orderby</c>, for the page.</param>
     /// <returns>A task that completes when the response is written.</returns>
+    /// <exception cref="ODataRequestException">The shape could read more than <see cref="ODataOptions.MaxExpandRows"/> rows, or the first entity alone is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities.</exception>
     internal static async Task WriteCollectionAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> filtered, ApiQuery<T> ordered)
         where TContext : DbContext
         where T : class
@@ -31,6 +37,8 @@ internal static class ExpandReader
         ArgumentNullException.ThrowIfNull(filtered);
         ArgumentNullException.ThrowIfNull(ordered);
         var window = ODataWindow.From(request);
+        var size = window.PageSize(request.Options.PageSize);
+        CheckWorstCase(request.Options, tree, size + 1);
         long? count = null;
         if (window.Count)
         {
@@ -41,7 +49,6 @@ internal static class ExpandReader
             }
         }
 
-        var size = window.PageSize(request.Options.PageSize);
         var result = await window.Page(ordered, size).Project(tree.Selection).ToListAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
@@ -50,15 +57,15 @@ internal static class ExpandReader
         }
 
         var (rows, next) = window.Cut<object>(result.Value, size, request.Http.Request);
-        await ResourceWriter.WriteExpandedFeedAsync(
-            request.Http,
-            request.Schema,
-            request.ParsedUri(),
-            tree.Root,
-            rows,
-            count,
-            next,
-            Links(request, requestIsCollection: true)).ConfigureAwait(false);
+        var pages = ResourceWriter.ExpandPages.Plan(tree.Root, rows, Links(request, requestIsCollection: true));
+        var fit = Fit(request.Options, tree.Root, rows, pages);
+        if (fit < rows.Count)
+        {
+            rows = [.. rows.Take(fit)];
+            next = window.NextLink(request.Http.Request, fit);
+        }
+
+        await ResourceWriter.WriteExpandedFeedAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, rows, count, next, pages).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -71,6 +78,7 @@ internal static class ExpandReader
     /// <param name="query">The query that yields the entity.</param>
     /// <param name="notFound">Writes the answer when the query yields no visible entity: <c>404</c> for a key, <c>204</c> for a reference.</param>
     /// <returns>A task that completes when the response is written.</returns>
+    /// <exception cref="ODataRequestException">The shape could read more than <see cref="ODataOptions.MaxExpandRows"/> rows, or the entity is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities with its expansions.</exception>
     internal static async Task WriteSingleAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> query, Func<Task> notFound)
         where TContext : DbContext
         where T : class
@@ -79,6 +87,7 @@ internal static class ExpandReader
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(notFound);
+        CheckWorstCase(request.Options, tree, rootTake: 1);
         var result = await query.Project(tree.Selection).FirstOrDefaultAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
@@ -86,12 +95,59 @@ internal static class ExpandReader
         }
         else if (result.Value is { } item)
         {
-            await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, Links(request, requestIsCollection: false)).ConfigureAwait(false);
+            var pages = ResourceWriter.ExpandPages.Plan(tree.Root, [item], Links(request, requestIsCollection: false));
+            Fit(request.Options, tree.Root, [item], pages);
+            await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages).ConfigureAwait(false);
         }
         else
         {
             await notFound().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Refuses a shape whose worst case (<see cref="ExpandCost.WorstCase"/>) is more than
+    /// <see cref="ODataOptions.MaxExpandRows"/> rows, before anything is read.
+    /// </summary>
+    private static void CheckWorstCase(ODataOptions options, ExpandTree tree, int rootTake)
+    {
+        var rows = ExpandCost.WorstCase(tree, rootTake);
+        if (rows > options.MaxExpandRows)
+        {
+            throw ODataRequestException.BadRequest(string.Create(
+                CultureInfo.InvariantCulture,
+                $"$expand: this request could read up to {rows} rows, more than MaxExpandRows ({options.MaxExpandRows}); use a smaller $top or a narrower $expand."));
+        }
+    }
+
+    /// <summary>
+    /// Gives how many of the top-level entities fit in one response: those whose entities, each counted with what is
+    /// written below it (<see cref="ResourceWriter.ExpandPages.Count"/>), stay within
+    /// <see cref="ODataOptions.MaxEntitiesPerResponse"/> together.
+    /// </summary>
+    /// <exception cref="ODataRequestException">The first entity alone does not fit.</exception>
+    private static int Fit(ODataOptions options, ExpandLevel root, IReadOnlyList<object> items, ResourceWriter.ExpandPages pages)
+    {
+        var total = 0L;
+        for (var i = 0; i < items.Count; i++)
+        {
+            total += pages.Count(root, items[i]);
+            if (total <= options.MaxEntitiesPerResponse)
+            {
+                continue;
+            }
+
+            if (i == 0)
+            {
+                throw ODataRequestException.BadRequest(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"$expand: one {root.Set.Name} with its expansions is more than MaxEntitiesPerResponse ({options.MaxEntitiesPerResponse}) entities; use a smaller nested $top or a narrower $expand."));
+            }
+
+            return i;
+        }
+
+        return items.Count;
     }
 
     /// <summary>
