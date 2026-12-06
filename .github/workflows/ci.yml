@@ -151,6 +151,51 @@ jobs:
           name: test-results
           path: TestResults
 
+  test-provider:
+    # The whole suite on a real SQL Server and a real PostgreSQL. The test helper starts the server through
+    # Testcontainers on the runner's Docker and picks the SQL Server 2025 image because CI is set.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [sqlserver, postgres]
+    env:
+      LMG_TEST_PROVIDER: ${{ matrix.provider }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # MinVer
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - run: dotnet tool restore
+
+      - name: Build (warnings as errors)
+        run: dotnet build -c Release
+
+      # --minimum-expected-tests counts every test the run reports, skipped ones included (a local PostgreSQL run
+      # reported 1800 total, 1753 passed, 47 skipped, and passed with a minimum of 1760). The total is the same on both
+      # providers, only the skip lists differ. 1790 is that total of 1800 minus a margin of 10.
+      # Raise it when tests are added, so a module that silently discovers nothing still fails the job.
+      - name: Test on ${{ matrix.provider }}
+        run: >
+          dotnet test -c Release --no-build
+          --max-parallel-test-modules 1
+          --results-directory TestResults
+          --report-trx
+          --minimum-expected-tests 1790
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results-${{ matrix.provider }}
+          path: TestResults
+
   publish-trimmed:
     # Trimmed publish of the sample (OData and GraphQL endpoints), then both smoke lists against the running binary.
     needs: build
@@ -371,7 +416,7 @@ jobs:
     if: >
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.build.outputs.release-tagged != 'true'
-    needs: [build, sign]
+    needs: [build, sign, test-provider]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -444,7 +489,7 @@ jobs:
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
     # The trimmed and Native AOT smoke jobs gate a release like the tests do.
-    needs: [build, sign, aikido-release-gate, publish-trimmed, publish-aot]
+    needs: [build, sign, aikido-release-gate, publish-trimmed, publish-aot, test-provider]
     runs-on: ubuntu-latest
     environment: nuget-org
     permissions:
