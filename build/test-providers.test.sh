@@ -57,6 +57,24 @@ unset STUB_FAIL_FOR
 run sqlite -- --filter-class "*ProjectionTests"
 check "extra arguments reach dotnet unchanged" "$(eq "$calls" "sqlite test --max-parallel-test-modules 1 --filter-class *ProjectionTests")"
 
+# options without -- run on all providers
+run --filter-class "*ProjectionTests"
+check "option first exits 0" "$(eq "$code" 0)"
+want="sqlite test --max-parallel-test-modules 1 --filter-class *ProjectionTests
+sqlserver test --max-parallel-test-modules 1 --filter-class *ProjectionTests
+postgres test --max-parallel-test-modules 1 --filter-class *ProjectionTests"
+check "option first runs all providers with the option" "$(eq "$calls" "$want")"
+run -x
+check "short option first runs all providers" "$(eq "$(printf '%s\n' "$calls" | grep -c ' -x$')" 3)"
+run -- --filter-class "*ProjectionTests"
+check "-- first runs all providers with the option" "$(eq "$calls" "$want")"
+run all --filter-class "*ProjectionTests"
+check "selection then option without --" "$(eq "$calls" "$want")"
+run sqlite postgres
+check "unknown word after a selection reaches dotnet" "$(eq "$calls" "sqlite test --max-parallel-test-modules 1 postgres")"
+run filter
+check "unknown word without dash still exits 2" "$(eq "$code" 2)"
+
 # the SQL Server image note
 note="local runs use the SQL Server 2022 image"
 ( unset CI; run sqlserver; check "sqlserver without CI prints the image note" "$(has "$note" "$out")" ; echo "$failures" > "$tmp/f1" )

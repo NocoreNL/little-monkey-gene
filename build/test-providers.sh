@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Runs the test suite on SQLite, SQL Server and PostgreSQL, one after another, and prints a summary.
 # Usage: build/test-providers.sh [sqlite|sqlserver|postgres|all] [-- <extra dotnet test arguments>]
+# A first argument that starts with - is an extra dotnet test argument, with the selection all.
 # The DOTNET environment variable overrides the dotnet command.
 # Exit: 0 all passed, 1 any failed, 2 unknown provider.
 set -uo pipefail
 
 dotnet_cmd="${DOTNET:-dotnet}"
 selection="all"
-if [[ $# -gt 0 && "$1" != "--" ]]; then
+if [[ $# -gt 0 && "$1" != -* ]]; then
   selection="$1"
   shift
 fi
