@@ -90,11 +90,27 @@ public sealed class ODataOptions
     public int ExpandPageSize { get; set; } = 20;
 
     /// <summary>
-    /// Gets or sets the most rows one expanded read may take from the database, all levels together. Sibling
-    /// collections multiply, as the database joins them, so a request whose worst case is more is refused with
-    /// <c>400</c> before it is read. The default is 50,000, which holds 101 x 21 x 21 = 44,541 rows: a page of the
-    /// default size with two collections of the default expanded page size, side by side or one inside the other.
+    /// Gets or sets the most rows the shape of one expanded read may return, all levels together, counted from its
+    /// limits: the page, each expanded page size and each nested <c>$top</c>. Sibling collections multiply, as the
+    /// database joins them, so a request whose worst case is more is refused with <c>400</c> before anything is read.
+    /// The default is 50,000, which holds 101 x 21 x 21 = 44,541 rows: a page of the default size with two collections
+    /// of the default expanded page size, side by side or one inside the other.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The bound is on the rows returned, not on the rows the database scans to find them: limiting each parent's
+    /// collection ranks all of that parent's related rows, so index the foreign key of every collection that is
+    /// expanded. Where a collection is limited in memory rather than in the database (on SQLite by default, see
+    /// <see cref="LimitNestedCollectionsInDatabase"/>), its read is not bounded at all: every related row is read and
+    /// the collection is trimmed while writing.
+    /// </para>
+    /// <para>
+    /// A nested next link is a top-level read of its collection, checked with the top-level page size
+    /// (<see cref="PageSize"/> + 1 rows at its level rather than <see cref="ExpandPageSize"/> + 1), so a shape that is
+    /// allowed on the first page can be refused when its nested link is followed. Raise this limit, or narrow the
+    /// nested <c>$expand</c>, where that matters.
+    /// </para>
+    /// </remarks>
     public int MaxExpandRows { get; set; } = 50_000;
 
     /// <summary>
@@ -104,8 +120,15 @@ public sealed class ODataOptions
     /// the database everywhere else.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A limited collection with no navigation below it is always limited in the database. Forcing
     /// <see langword="true"/> on SQLite makes a limited collection with a navigation below it fail with <c>500</c>.
+    /// </para>
+    /// <para>
+    /// In memory, as on SQLite by default, the read of such a collection is unbounded: every related row of every
+    /// parent is read, and <see cref="MaxExpandRows"/> does not bound it. In the database, the limit bounds the rows
+    /// returned, not the rows scanned: index the foreign key of every collection that is expanded.
+    /// </para>
     /// </remarks>
     public bool? LimitNestedCollectionsInDatabase { get; set; }
 
