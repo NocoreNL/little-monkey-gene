@@ -103,10 +103,9 @@ public sealed class ExpandCoverageTests
         var lines = await FollowAsync(host, "/odata/Orders(1)?$expand=Lines($expand=Allocations)", pages);
 
         // A hidden row past the last visible one must not leave a next link on the last page, which would lead to an
-        // empty one: every page a link leads to has rows, and each chain ends on a page without a next link.
+        // empty one. FollowAsync follows every link, so each chain ends without one by construction; the assertion is
+        // that every page a link leads to has rows.
         pages.Should().NotBeEmpty().And.AllSatisfy(page => page.Rows.Should().BePositive(page.Url));
-        pages.Last(page => page.Url.Contains("/Addresses?", StringComparison.Ordinal)).HasNext.Should().BeFalse();
-        pages.Last(page => page.Url.Contains("/Allocations?", StringComparison.Ordinal)).HasNext.Should().BeFalse();
 
         addresses.Where(e => e.TryGetProperty("City", out _)).Select(e => e.GetProperty("City").GetString())
             .Should().Equal("Amsterdam", "Utrecht");

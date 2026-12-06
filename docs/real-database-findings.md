@@ -127,7 +127,7 @@ No library fix and no issue came from this suite.
 | SQL Server 2022 | about 35 s | 632 | 609 | 23 | 0 |
 | PostgreSQL 18.7 | about 22 s | 632 | 608 | 24 | 0 |
 
-The first whole-suite run failed two cases on each server (SQL Server 37 s, PostgreSQL 16 s): `PagingTests.Nullable_column_is_ordered_by_its_null_rank_first` (ascending and descending), a per-provider expectation described below.
+The 632 corrects a count of 631 that had been stale since the parity test was added (21a7cd7). The first whole-suite run failed two cases on each server (SQL Server 37 s, PostgreSQL 16 s): `PagingTests.Nullable_column_is_ordered_by_its_null_rank_first` (ascending and descending), a per-provider expectation described below.
 
 ### Skips
 
