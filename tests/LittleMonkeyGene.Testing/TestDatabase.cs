@@ -83,7 +83,7 @@ public sealed class TestDatabase : IDisposable, IAsyncDisposable
             return sqlite;
         }
 
-        var server = await TestServers.ServerConnectionStringAsync(provider, ct).ConfigureAwait(false);
+        var server = ServerConnectionString(provider, await TestServers.ServerConnectionStringAsync(provider, ct).ConfigureAwait(false));
         var name = $"lmg_{Guid.NewGuid():N}";
         await CreateDatabaseAsync(provider, server, name, ct).ConfigureAwait(false);
         string connectionString = provider == TestProvider.SqlServer
@@ -218,6 +218,19 @@ public sealed class TestDatabase : IDisposable, IAsyncDisposable
             : $"DROP DATABASE {Quote(_name)} WITH (FORCE);";
         await ExecuteOnServerAsync(Provider, _serverConnectionString, sql, CancellationToken.None).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Builds the connection string the server-level commands (CREATE and DROP DATABASE) use from the server's, as the database's own
+    /// is built: on SQL Server it trusts the server certificate, so that a server named by <c>LMG_TEST_SQLSERVER</c> without
+    /// <c>TrustServerCertificate</c> works for both. Pooling stays as the server's string has it, since these commands reach the
+    /// administrative database, never the one being dropped.
+    /// </summary>
+    /// <param name="provider">SQL Server or PostgreSQL.</param>
+    /// <param name="server">The server's connection string.</param>
+    /// <returns>The connection string for server-level commands.</returns>
+    internal static string ServerConnectionString(TestProvider provider, string server) => provider == TestProvider.SqlServer
+        ? new SqlConnectionStringBuilder(server) { TrustServerCertificate = true }.ConnectionString
+        : server;
 
     // The one place a database comes into being, so that a faster strategy (a template, a snapshot) can replace it.
     private static async Task CreateDatabaseAsync(TestProvider provider, string server, string name, CancellationToken ct)

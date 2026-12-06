@@ -13,6 +13,19 @@ public sealed class TestDatabaseTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public void Server_commands_on_sql_server_trust_the_certificate_as_the_database_does()
+    {
+        var built = new SqlConnectionStringBuilder(
+            TestDatabase.ServerConnectionString(TestProvider.SqlServer, "Server=db.example;User Id=sa;Password=x;Encrypt=True"));
+        var postgres = "Host=db.example;Username=postgres;Password=x";
+
+        built.TrustServerCertificate.Should().BeTrue();
+        built.DataSource.Should().Be("db.example");
+        built.Encrypt.Should().Be(SqlConnectionEncryptOption.Mandatory);
+        TestDatabase.ServerConnectionString(TestProvider.PostgreSql, postgres).Should().Be(postgres);
+    }
+
+    [Fact]
     public async Task Fresh_database_is_empty()
     {
         await using var database = await TestDatabase.CreateAsync(Ct);
