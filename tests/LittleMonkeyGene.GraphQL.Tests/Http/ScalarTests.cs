@@ -1,9 +1,9 @@
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -24,7 +24,7 @@ public sealed class ScalarTests
         { "long", "5000000003" },
         { "decimal", "10.03" },
         { "guid", "\"00000000-0000-0000-0000-000000000003\"" },
-        { "when", "\"2026-12-04T10:03:00+01:00\"" },
+        { "when", "\"2026-12-04T09:03:00Z\"" },
         { "day", "\"2026-12-07\"" },
         { "time", "\"10:03:00\"" },
         { "span", "\"PT3H\"" },
@@ -61,7 +61,7 @@ public sealed class ScalarTests
         sample.GetProperty("byte").GetInt32().Should().Be(202);
         sample.GetProperty("decimal").GetDecimal().Should().Be(10.02m);
         sample.GetProperty("guid").GetString().Should().Be("00000000-0000-0000-0000-000000000002");
-        sample.GetProperty("when").GetString().Should().StartWith("2026-12-04T10:02:00");
+        sample.GetProperty("when").GetString().Should().StartWith("2026-12-04T09:02:00");
         sample.GetProperty("day").GetString().Should().Be("2026-12-06");
         sample.GetProperty("time").GetString().Should().StartWith("10:02:00");
         sample.GetProperty("span").GetString().Should().Be("PT2H");
@@ -127,7 +127,7 @@ public sealed class ScalarTests
         }
     }
 
-    [Theory]
+    [Theory(Skip = SkipReasons.SqliteStoresTextValues, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     [InlineData("span")]
     [InlineData("when")]
     public async Task Ordering_sqlite_cannot_translate_is_INTERNAL(string field)
@@ -139,6 +139,42 @@ public sealed class ScalarTests
         var response = await host.Client.QueryAsync($"{{ samples(order: {{ {field}: ASC }}) {{ nodes {{ id }} }} }}", cancellationToken: Ct);
 
         response.ErrorCodes.Should().Equal("INTERNAL");
+    }
+
+    [Theory(Skip = SkipReasons.SqliteStoresTextValues, SkipWhen = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    [InlineData("span")]
+    [InlineData("when")]
+    public async Task Ordering_by_span_and_when_works_on_servers(string field)
+    {
+        // Each row's span and when grow with its id, so ascending order is the order of the ids.
+        await using var host = await StartAsync();
+
+        var response = await host.Client.QueryAsync($"{{ samples(order: {{ {field}: ASC }}) {{ nodes {{ id }} }} }}", cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        Ids(response.Data).Should().Equal(1, 2, 3, 4, 5);
+    }
+
+    [Fact(Skip = "Npgsql refuses non-UTC DateTimeOffset values; issue to be filed in task 5.", SkipWhen = nameof(TestProviders.IsPostgreSql), SkipType = typeof(TestProviders))]
+    public async Task Where_on_when_accepts_a_non_utc_offset()
+    {
+        // The same instant as row 3's when, written at +01:00.
+        await using var host = await StartAsync();
+
+        var response = await host.Client.QueryAsync(
+            """{ samples(where: { when: { eq: "2026-12-04T10:03:00+01:00" } }) { nodes { id } } }""", cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        if (TestProviders.IsSqlite)
+        {
+            // SQLite stores a DateTimeOffset as text and compares the text, so the same instant at another offset
+            // does not match.
+            Ids(response.Data).Should().BeEmpty();
+        }
+        else
+        {
+            Ids(response.Data).Should().Equal(3);
+        }
     }
 
     [Fact]
@@ -311,7 +347,7 @@ public sealed class ScalarTests
         Bool = id == 3,
         Text = $"t{id}",
         Guid = Guid.Parse($"00000000-0000-0000-0000-00000000000{id}"),
-        When = new DateTimeOffset(2026, 12, 4, 10, id, 0, TimeSpan.FromHours(1)),
+        When = new DateTimeOffset(2026, 12, 4, 9, id, 0, TimeSpan.Zero),
         Day = new DateOnly(2026, 12, 4 + id),
         Time = new TimeOnly(10, id),
         Span = TimeSpan.FromHours(id),
@@ -330,9 +366,7 @@ public sealed class ScalarTests
 
     private static async Task<SampleHost> StartAsync()
     {
-        var connectionString = $"Data Source=sample-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-        var connection = new SqliteConnection(connectionString);
-        await connection.OpenAsync(Ct);
+        var db = await TestDatabase.CreateAsync(Ct);
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -340,23 +374,34 @@ public sealed class ScalarTests
         builder.Logging.AddProvider(logs);
         builder.Services.AddSingleton(new ApiModelBuilder().Entity<Sample>("Samples", _ => { }).Build());
         builder.Services.AddInProcessApi<SampleContext>();
-        builder.Services.AddDbContext<SampleContext>(o => o.UseSqlite(connectionString));
+        builder.Services.AddDbContext<SampleContext>(o => db.Use(o));
         builder.Services.AddGraphQLApi<SampleContext>(() => SampleGraphQL.Sets).DisableIntrospection(false);
         var app = builder.Build();
         app.MapGraphQLApi<SampleContext>("graphql");
-        await using (var scope = app.Services.CreateAsyncScope())
+        try
         {
-            var context = scope.ServiceProvider.GetRequiredService<SampleContext>();
-            await context.Database.EnsureCreatedAsync(Ct);
-            context.Samples.AddRange(Row(1, null), Row(2, 5), Row(3, 1), Row(4, null), Row(5, 5));
-            await context.SaveChangesAsync(Ct);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<SampleContext>();
+                await context.Database.EnsureCreatedAsync(Ct);
+                context.Samples.AddRange(Row(1, null), Row(2, 5), Row(3, 1), Row(4, null), Row(5, 5));
+                await context.SaveChangesAsync(Ct);
+                await db.ResetKeySequencesAsync(context, Ct);
+            }
+
+            await app.StartAsync(Ct);
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            await db.DisposeAsync();
+            throw;
         }
 
-        await app.StartAsync(Ct);
-        return new SampleHost(app, connection, logs);
+        return new SampleHost(app, db, logs);
     }
 
-    private sealed class SampleHost(WebApplication app, SqliteConnection connection, LogCollector logs) : IAsyncDisposable
+    private sealed class SampleHost(WebApplication app, TestDatabase db, LogCollector logs) : IAsyncDisposable
     {
         public HttpClient Client { get; } = app.GetTestClient();
 
@@ -368,7 +413,7 @@ public sealed class ScalarTests
         {
             Client.Dispose();
             await app.DisposeAsync();
-            await connection.DisposeAsync();
+            await db.DisposeAsync();
         }
     }
 }

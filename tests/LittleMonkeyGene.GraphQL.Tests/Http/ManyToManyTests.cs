@@ -1,10 +1,10 @@
 using System.Linq.Expressions;
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -117,9 +117,7 @@ public sealed class ManyToManyTests
 
     private static async Task<BlogHost> StartAsync(bool denyTopics = false)
     {
-        var connectionString = $"Data Source=blog-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-        var connection = new SqliteConnection(connectionString);
-        await connection.OpenAsync(Ct);
+        var db = await TestDatabase.CreateAsync(Ct);
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -140,28 +138,39 @@ public sealed class ManyToManyTests
             .Build());
         builder.Services.AddScoped<DraftHidden>().AddScoped<HiddenTopicHidden>().AddScoped<DenyTopics>();
         builder.Services.AddInProcessApi<BlogContext>();
-        builder.Services.AddDbContext<BlogContext>(o => o.UseSqlite(connectionString));
+        builder.Services.AddDbContext<BlogContext>(o => db.Use(o));
         builder.Services.AddGraphQLApi<BlogContext>(() => BlogGraphQL.Sets).DisableIntrospection(false);
         var app = builder.Build();
         app.MapGraphQLApi<BlogContext>("graphql");
-        await using (var scope = app.Services.CreateAsyncScope())
+        try
         {
-            var context = scope.ServiceProvider.GetRequiredService<BlogContext>();
-            await context.Database.EnsureCreatedAsync(Ct);
-            var news = new Topic { Id = 1, Name = "news" };
-            var secret = new Topic { Id = 2, Name = "secret", Hidden = true };
-            var howto = new Topic { Id = 3, Name = "howto" };
-            context.Articles.AddRange(
-                new Article { Id = 1, Title = "Intro", Topics = [news, secret] },
-                new Article { Id = 2, Title = "Deep dive", Topics = [secret] },
-                new Article { Id = 3, Title = "Notes", Topics = [news, howto] },
-                new Article { Id = 4, Title = "Draft", Draft = true, Topics = [howto] },
-                new Article { Id = 5, Title = "Bare" });
-            await context.SaveChangesAsync(Ct);
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<BlogContext>();
+                await context.Database.EnsureCreatedAsync(Ct);
+                var news = new Topic { Id = 1, Name = "news" };
+                var secret = new Topic { Id = 2, Name = "secret", Hidden = true };
+                var howto = new Topic { Id = 3, Name = "howto" };
+                context.Articles.AddRange(
+                    new Article { Id = 1, Title = "Intro", Topics = [news, secret] },
+                    new Article { Id = 2, Title = "Deep dive", Topics = [secret] },
+                    new Article { Id = 3, Title = "Notes", Topics = [news, howto] },
+                    new Article { Id = 4, Title = "Draft", Draft = true, Topics = [howto] },
+                    new Article { Id = 5, Title = "Bare" });
+                await context.SaveChangesAsync(Ct);
+                await db.ResetKeySequencesAsync(context, Ct);
+            }
+
+            await app.StartAsync(Ct);
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            await db.DisposeAsync();
+            throw;
         }
 
-        await app.StartAsync(Ct);
-        return new BlogHost(app, connection, logs);
+        return new BlogHost(app, db, logs);
     }
 
     /// <summary>
@@ -189,7 +198,7 @@ public sealed class ManyToManyTests
             => HookResult.Reject(ProblemKind.Forbidden, "Topics are denied by the test.");
     }
 
-    private sealed class BlogHost(WebApplication app, SqliteConnection connection, LogCollector logs) : IAsyncDisposable
+    private sealed class BlogHost(WebApplication app, TestDatabase db, LogCollector logs) : IAsyncDisposable
     {
         public HttpClient Client { get; } = app.GetTestClient();
 
@@ -199,7 +208,7 @@ public sealed class ManyToManyTests
         {
             Client.Dispose();
             await app.DisposeAsync();
-            await connection.DisposeAsync();
+            await db.DisposeAsync();
         }
     }
 }

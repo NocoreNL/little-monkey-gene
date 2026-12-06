@@ -1,8 +1,8 @@
 using LittleMonkeyGene.GraphQL.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,19 +11,19 @@ namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
 /// <summary>
 /// A minimal web application on <see cref="TestServer"/> that serves the seeded <see cref="LedgerContext"/> over
-/// GraphQL, with the hand-written descriptor table and a shared SQLite database in memory.
+/// GraphQL, with the hand-written descriptor table, on the provider the test run selects.
 /// </summary>
 public sealed class LedgerHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
-    private readonly SqliteConnection _connection;
+    private readonly TestDatabase _db;
     private readonly List<string> _commands;
     private readonly HttpClient _client;
 
-    private LedgerHost(WebApplication app, SqliteConnection connection, List<string> commands)
+    private LedgerHost(WebApplication app, TestDatabase db, List<string> commands)
     {
         _app = app;
-        _connection = connection;
+        _db = db;
         _commands = commands;
         _client = app.GetTestClient();
     }
@@ -48,16 +48,13 @@ public sealed class LedgerHost : IAsyncDisposable
     public IServiceProvider Services => _app.Services;
 
     /// <summary>
-    /// Starts a host on a new seeded database in memory.
+    /// Starts a host on a new seeded database of the provider the test run selects.
     /// </summary>
     /// <param name="model">Changes the hook table, after the ledger's own hooks.</param>
     /// <returns>The started host.</returns>
     public static async Task<LedgerHost> StartAsync(Action<ApiModelBuilder>? model = null)
     {
-        // A named in-memory database shared by connection string, kept alive by one open connection.
-        var connectionString = $"Data Source=ledger-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-        var connection = new SqliteConnection(connectionString);
-        await connection.OpenAsync();
+        var db = await TestDatabase.CreateAsync();
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -76,8 +73,8 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.Services.AddSingleton(apiModel.Build());
 
         var commands = new List<string>();
-        builder.Services.AddDbContext<LedgerContext>(o => o
-            .UseSqlite(connectionString)
+        builder.Services.AddDbContext<LedgerContext>(o => db
+            .Use(o)
             .LogTo(
                 message =>
                 {
@@ -103,6 +100,7 @@ public sealed class LedgerHost : IAsyncDisposable
                 await context.Database.EnsureCreatedAsync();
                 LedgerSeed.Add(context);
                 await context.SaveChangesAsync();
+                await db.ResetKeySequencesAsync(context);
             }
 
             lock (commands)
@@ -115,11 +113,11 @@ public sealed class LedgerHost : IAsyncDisposable
         catch
         {
             await app.DisposeAsync();
-            await connection.DisposeAsync();
+            await db.DisposeAsync();
             throw;
         }
 
-        return new LedgerHost(app, connection, commands);
+        return new LedgerHost(app, db, commands);
     }
 
     /// <summary>
@@ -147,6 +145,6 @@ public sealed class LedgerHost : IAsyncDisposable
     {
         _client.Dispose();
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
+        await _db.DisposeAsync();
     }
 }

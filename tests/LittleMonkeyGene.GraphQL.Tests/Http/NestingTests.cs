@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using static LittleMonkeyGene.GraphQL.Tests.Http.ReadTests;
 
@@ -201,7 +203,7 @@ public abstract class NestingTests : HostScenarios
         Nodes(over.Data, "sibling").Should().HaveCount(2);
     }
 
-    [Fact]
+    [Fact(Skip = SkipReasons.SqliteNestedLimitBehaviour, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task Forced_on_SQLite_nested_lists_of_scalars_are_limited_in_sql()
     {
         await using var host = await StartHostAsync(options: o =>
@@ -219,8 +221,8 @@ public abstract class NestingTests : HostScenarios
         within.ErrorList.Should().BeEmpty();
         Nodes(within.Data, "products").Select(p => p.GetProperty("stockLevels").GetArrayLength()).Should().Equal(2, 1);
         var sql = host.Commands.Skip(before).Should().ContainSingle().Subject;
-        sql.Should().MatchRegex(@"ROW_NUMBER\(\) OVER\(PARTITION BY .*\s+FROM ""StockLevels""", "the stock levels are ranked per product");
-        sql.Should().MatchRegex(@"""row"" <= @\w+", "and cut at the limit, a parameter");
+        sql.Should().MatchRegex(@"ROW_NUMBER\(\) OVER\(PARTITION BY .*\s+FROM " + Regex.Escape(SqlPatterns.Identifier("StockLevels")), "the stock levels are ranked per product");
+        sql.Should().MatchRegex(SqlPatterns.IdentifierPattern("row") + @" <= @\w+", "and cut at the limit, a parameter");
 
         // Over the limit: twenty stock levels for the hammer. The database reads six (the cap and one more), and the
         // field, whose list reached the limit, is refused.
@@ -234,8 +236,8 @@ public abstract class NestingTests : HostScenarios
         before = host.Commands.Count;
         var over = await host.Client(tenant: "1").QueryAsync(
             "{ " + Products + " sibling: categories { nodes { name } } }", cancellationToken: Ct);
-        host.Commands.Skip(before).Should().Contain(c => c.Contains("FROM \"StockLevels\"", StringComparison.Ordinal))
-            .Which.Should().MatchRegex(@"""row"" <= @\w+", "the twenty-two stock levels are cut in the database");
+        host.Commands.Skip(before).Should().Contain(c => c.Contains("FROM " + SqlPatterns.Identifier("StockLevels"), StringComparison.Ordinal))
+            .Which.Should().MatchRegex(SqlPatterns.IdentifierPattern("row") + @" <= @\w+", "the twenty-two stock levels are cut in the database");
         over.ErrorList[0].GetProperty("message").GetString().Should().Contain("5 entities");
 
         over.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
@@ -244,7 +246,7 @@ public abstract class NestingTests : HostScenarios
         Nodes(over.Data, "sibling").Should().HaveCount(2);
     }
 
-    [Fact]
+    [Fact(Skip = SkipReasons.SqliteNestedLimitBehaviour, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task Forced_on_SQLite_a_navigation_below_a_nested_list_answers_INTERNAL()
     {
         await using var host = await StartHostAsync(options: o => o.LimitNestedCollectionsInDatabase = true);
@@ -260,7 +262,7 @@ public abstract class NestingTests : HostScenarios
         host.Logs.Entries.Should().Contain(e => e.Exception != null && e.Exception.Message.Contains("APPLY", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [Fact(Skip = SkipReasons.SqliteNestedLimitBehaviour, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task Automatic_on_SQLite_nested_lists_are_loaded_in_full_and_navigations_below_them_work()
     {
         await using var host = await StartHostAsync();

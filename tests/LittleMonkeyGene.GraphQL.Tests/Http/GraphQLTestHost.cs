@@ -2,11 +2,11 @@ using System.Globalization;
 using Autofac.Extensions.DependencyInjection;
 using HotChocolate.Execution.Configuration;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,14 +22,14 @@ namespace LittleMonkeyGene.GraphQL.Tests.Http;
 public sealed class GraphQLTestHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
-    private readonly SqliteConnection _connection;
+    private readonly TestDatabase _db;
 
     private readonly List<string> _commands;
 
-    private GraphQLTestHost(WebApplication app, SqliteConnection connection, LogCollector logs, List<string> commands)
+    private GraphQLTestHost(WebApplication app, TestDatabase db, LogCollector logs, List<string> commands)
     {
         _app = app;
-        _connection = connection;
+        _db = db;
         Logs = logs;
         _commands = commands;
     }
@@ -59,7 +59,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     public IServiceProvider Services => _app.Services;
 
     /// <summary>
-    /// Starts a host on a new seeded database in memory.
+    /// Starts a host on a new seeded database of the provider the test run selects.
     /// </summary>
     /// <param name="categories">Adds hooks to <see cref="Category"/>, after the sample's.</param>
     /// <param name="products">Adds hooks to <see cref="Product"/>, after the sample's.</param>
@@ -82,11 +82,9 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         bool tenantCallback = true,
         TestContainer container = TestContainer.Microsoft)
     {
-        // A named in-memory database shared by connection string, kept alive by one open connection: every context
-        // opens its own connection, so contexts from a factory can run side by side.
-        var connectionString = $"Data Source=graphql-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-        var connection = new SqliteConnection(connectionString);
-        await connection.OpenAsync();
+        // Every context opens its own connection from the connection string, so contexts from a factory can run side
+        // by side.
+        var db = await TestDatabase.CreateAsync();
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -132,8 +130,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             .CallerContext<Tenant, TenantContext>()
             .Build());
         var commands = new List<string>();
-        void Sqlite(DbContextOptionsBuilder o) => o
-            .UseSqlite(connectionString)
+        void Database(DbContextOptionsBuilder o) => db
+            .Use(o)
             .LogTo(
                 message =>
                 {
@@ -143,10 +141,10 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                     }
                 },
                 [RelationalEventId.CommandExecuted]);
-        builder.Services.AddDbContext<ShopContext>(Sqlite);
+        builder.Services.AddDbContext<ShopContext>(Database);
         if (factory)
         {
-            builder.Services.AddDbContextFactory<ShopContext>(Sqlite, ServiceLifetime.Scoped);
+            builder.Services.AddDbContextFactory<ShopContext>(Database, ServiceLifetime.Scoped);
         }
 
         builder.Services.AddScoped<CurrentTenant>();
@@ -186,6 +184,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                 await context.Database.EnsureCreatedAsync();
                 ShopSeed.Add(context, bulkProducts: 0);
                 await context.SaveChangesAsync();
+                await db.ResetKeySequencesAsync(context);
             }
 
             lock (commands)
@@ -198,11 +197,11 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         catch
         {
             await app.DisposeAsync();
-            await connection.DisposeAsync();
+            await db.DisposeAsync();
             throw;
         }
 
-        return new GraphQLTestHost(app, connection, logs, commands);
+        return new GraphQLTestHost(app, db, logs, commands);
     }
 
     /// <summary>
@@ -230,7 +229,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
+        await _db.DisposeAsync();
     }
 }
 

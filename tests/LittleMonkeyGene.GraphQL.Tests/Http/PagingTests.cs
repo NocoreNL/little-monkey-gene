@@ -253,8 +253,10 @@ public sealed class PagingTests
         without.ErrorList.Should().BeEmpty();
         with.ErrorList.Should().BeEmpty();
         withoutCommands.Should().Be(1);
-        host.Commands.Take(withoutCommands).Should().NotContain(c => c.Contains("COUNT(", StringComparison.Ordinal));
-        withCommands.Should().HaveCount(2).And.ContainSingle(c => c.Contains("COUNT(", StringComparison.Ordinal));
+
+        // The same counts on every provider; Npgsql writes count(*) in lower case.
+        host.Commands.Take(withoutCommands).Should().NotContain(c => c.Contains("COUNT(", StringComparison.OrdinalIgnoreCase));
+        withCommands.Should().HaveCount(2).And.ContainSingle(c => c.Contains("COUNT(", StringComparison.OrdinalIgnoreCase));
         with.Data.GetProperty("products").GetProperty("totalCount").GetInt32().Should().Be(2);
     }
 

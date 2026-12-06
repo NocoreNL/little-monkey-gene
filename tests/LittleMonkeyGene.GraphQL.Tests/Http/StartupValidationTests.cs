@@ -70,6 +70,8 @@ public sealed class StartupValidationTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddGraphQLApi<WaresContext>();
         await using var app = builder.Build();
@@ -86,6 +88,8 @@ public sealed class StartupValidationTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<NestedDb>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddGraphQLApi<NestedDb>();
         await using var app = builder.Build();
@@ -135,6 +139,8 @@ public sealed class StartupValidationTests
                 ]),
         ]));
         builder.Services.AddInProcessApi<WaresContext>();
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddGraphQLApi<WaresContext>().DisableIntrospection(false);
         await using var app = builder.Build();
@@ -160,6 +166,8 @@ public sealed class StartupValidationTests
         navigations(model);
         builder.Services.AddSingleton(model.Build());
         builder.Services.AddInProcessApi<WaresContext>();
+
+        // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
         builder.Services.AddGraphQLApi<WaresContext>(() => Sets);
         var app = builder.Build();

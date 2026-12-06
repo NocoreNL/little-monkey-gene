@@ -17,4 +17,10 @@ public static class SkipReasons
 
     /// <summary>For tests that drop a server database.</summary>
     public const string DropsServerDatabase = "Drops a server database, which SQLite does not have.";
+
+    /// <summary>For tests that assert SQLite's text storage of TimeSpan and DateTimeOffset.</summary>
+    public const string SqliteStoresTextValues = "SQLite stores TimeSpan and DateTimeOffset as text and EF Core cannot order by them; other providers can.";
+
+    /// <summary>For tests that assert how nested-list limits behave on SQLite.</summary>
+    public const string SqliteNestedLimitBehaviour = "Asserts how nested-list limits behave on SQLite, which lacks APPLY.";
 }
