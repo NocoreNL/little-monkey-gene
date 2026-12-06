@@ -126,6 +126,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: build/check-release-tag.test.sh
 
+      - name: Test the provider runner
+        if: github.event_name == 'pull_request'
+        run: build/test-providers.test.sh
+
       - name: Check package layout
         env:
           VERSION: ${{ steps.version.outputs.version }}
