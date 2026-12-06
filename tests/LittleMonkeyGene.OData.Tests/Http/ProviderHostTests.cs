@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
@@ -58,6 +59,20 @@ public sealed class ProviderHostTests
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
         json.RootElement.GetProperty("Id").GetInt32().Should().BeGreaterThan(max);
+    }
+
+    [Fact]
+    public void Bug_skip_reasons_link_an_issue()
+    {
+        // A skip for a library bug names its issue; the test passes vacuously while no such reason exists.
+        var bugs = typeof(SkipReasons).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name.EndsWith("Bug", StringComparison.Ordinal));
+
+        foreach (var bug in bugs)
+        {
+            ((string)bug.GetRawConstantValue()!).Should().Contain(
+                "https://github.com/NocoreNL/little-monkey-gene/issues/", $"{bug.Name} is a skip for a library bug");
+        }
     }
 
     private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
