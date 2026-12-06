@@ -151,3 +151,50 @@ No library fix came from this suite.
 | PostgreSQL 18.7 | about 5 s | 12 | 12 | 0 | 0 |
 
 The first run on each provider was already green. The seed uses generated keys only, so no key sequence needs a reset. No skips, no per-provider expectations, no library fixes.
+
+## Whole suite: CI and local durations
+
+### CI
+
+Last green run (run 47641331648 on draft pull request 17, 2026-12-06): the whole suite, 1800 tests, on each provider.
+
+| Job | Provider | Duration | Passed | Skipped | Failed |
+| --- | --- | --- | --- | --- | --- |
+| `build` | SQLite (in memory), with coverage, SonarCloud, pack | 2 min 28 s | 1753 | 47 | 0 |
+| `test-provider (sqlserver)` | SQL Server 2025 container | 7 min 45 s | 1754 | 46 | 0 |
+| `test-provider (postgres)` | PostgreSQL 18.7 container | 2 min 53 s | 1753 | 47 | 0 |
+
+The two provider jobs run in parallel with `build` and with each other. Both are under the 15-minute limit set in the plan, so the optional work on faster database creation (task 4) was not done: there was nothing to win that the limit asked for.
+
+### Local
+
+`build/test-providers.sh all` on the machine described at the top (SQL Server 2022-CU27 under Rosetta, PostgreSQL 18.7, projects already built), the test run's own duration per provider:
+
+| Provider | Duration | Passed | Skipped | Failed |
+| --- | --- | --- | --- | --- |
+| SQLite (in memory) | 43 s | 1753 | 47 | 0 |
+| SQL Server 2022 | 2 min 25 s | 1754 | 46 | 0 |
+| PostgreSQL 18.7 | 1 min 24 s | 1753 | 47 | 0 |
+
+All three together take about 4.5 minutes. The projects run one at a time on a provider (`--max-parallel-test-modules 1`), each with its own server container.
+
+## Skips per provider
+
+Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is in the tables above; here they are by provider. Generators.Tests has none.
+
+| Provider | Skips | Where |
+| --- | --- | --- |
+| SQLite | 47 | Core 5 (the server-only tests: 3 concurrency, the server-sibling of the projection test, `Drop_succeeds_with_an_open_connection`); OData 24 (22 smoke cases, 2 database-generated ETag tests); GraphQL 18 (12 smoke cases, the token round trip, 4 ordering cases on `TimeSpan` and `DateTimeOffset`, the non-UTC offset filter) |
+| SQL Server | 46 | Core 1 (the SQLite projection pin); OData 22 (smoke); GraphQL 23 (12 smoke, 2 SQLite ordering refusals, 9 nested-list SQLite behaviour cases) |
+| PostgreSQL | 47 | Core 1; OData 22; GraphQL 24 (the 23 of SQL Server and the non-UTC offset filter) |
+
+Reasons:
+
+- Smoke scenarios (34 cases, every provider): they need a published sample.
+- Database-generated tokens (`rowversion`, `xmin`), `TimeSpan` and `DateTimeOffset` ordering, dropping a server database: SQLite lacks them.
+- Tests that pin SQLite's behaviour (no APPLY, refusal to order by `TimeSpan` or `DateTimeOffset`), skipped on the servers so that a provider change shows up.
+- One skip stands for a library bug: `ScalarTests.Where_on_when_accepts_a_non_utc_offset` (GraphQL; it runs on SQL Server only, skip reason `SkipReasons.NonUtcOffsetLiteralBug`), [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16). The repository has no `real-database` label, so the recorded issue is the list. `ProviderHostTests.Bug_skip_reasons_link_an_issue` fails a bug skip reason that does not link a numbered issue.
+
+## Library fixes
+
+Only one: guarded ordering's null rank (commit 80e1dd9, see the Core section), with its entry in `CHANGELOG.md`. No other library bug was fixed on this branch.
