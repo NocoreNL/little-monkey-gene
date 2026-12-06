@@ -155,6 +155,33 @@ internal static class ProjectionBuilder
             : null;
     }
 
+    /// <summary>
+    /// Tells why the projection cannot set a navigation of an entity type, as <see cref="Build{T}"/> would find it: the
+    /// registration it reads, found by the same walk up the base types, tested with
+    /// <see cref="NavigationProblem(Expression, Expression, Type)"/>. An adapter asks this once, at startup, so that a
+    /// request that expands the navigation is refused before it runs rather than failing in the projection.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="entityType">The entity type the navigation is read on.</param>
+    /// <param name="name">The name of the navigation.</param>
+    /// <returns>The reason, to follow "cannot be projected: ", or <see langword="null"/> when it can be projected.</returns>
+    internal static string? NavigationProblem(ApiModel model, Type entityType, string name)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(name);
+        for (var current = entityType; current is not null; current = current.BaseType)
+        {
+            if (model.FindNavigation(current, name) is { } binding)
+            {
+                var parent = Expression.Parameter(binding.ParentType, "p");
+                return NavigationProblem(binding.Access(parent), parent, binding.IsCollection ? binding.ListType : null);
+            }
+        }
+
+        return "it is not registered in the API model";
+    }
+
     // A navigation's options are analysed like a root query's: the filter and the ordering keys are registered at
     // the navigation's own place, so that what they reach is authorized and filtered there.
     private static void AnalyseOptions(NavigationSelection navigation, NavigationBinding binding, GuardSession session, IReadOnlyList<NavigationHop> path)
