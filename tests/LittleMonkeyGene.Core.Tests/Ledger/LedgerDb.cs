@@ -81,6 +81,7 @@ public sealed class LedgerDb : IDisposable
             new LineItem { OrderNo = 1, LineNo = 2, Text = "1-2" },
             new LineItem { OrderNo = 2, LineNo = 1, Text = "2-1" });
         context.Journals.Add(new Journal { Id = 1, Text = "Opened", Stamp = JournalStamp });
+        context.Vaults.Add(new Vault { Id = 1, Name = "Main" });
         foreach (var posting in context.ChangeTracker.Entries<Posting>())
         {
             posting.Property("Stamp").CurrentValue = posting.Entity.Id * 100L;
