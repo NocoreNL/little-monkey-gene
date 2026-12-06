@@ -11,9 +11,17 @@ public class GuardOrderingTests
     [Fact]
     public async Task Hidden_reference_sorts_last_and_reveals_nothing()
     {
-        // O4's customer is missing, which keeps the provider's NULL ordering (first in SQLite); then Ann 30 (1) and
-        // Cid 50 (3); Bob is hidden (2) and sorts last. Unguarded, 2 (Bob, 40) would sit between 1 and 3.
+        // O4's customer is missing, so its key is NULL, which sorts first ascending on every provider; then Ann 30 (1)
+        // and Cid 50 (3); Bob is hidden (2) and sorts last. Unguarded, 2 (Bob, 40) would sit between 1 and 3.
         (await Ordered(o => o.Customer!.Age)).Should().Equal(4, 1, 3, 2);
+    }
+
+    [Fact]
+    public async Task Nulls_sort_first_ascending_and_last_descending()
+    {
+        // O4 has no customer, so its CustomerId is NULL. PostgreSQL alone sorts NULL last ascending by itself.
+        (await Ordered(o => o.CustomerId)).Should().Equal(4, 1, 2, 3);
+        (await Ordered(o => o.CustomerId, descending: true)).Should().Equal(3, 2, 1, 4);
     }
 
     [Fact]
@@ -65,6 +73,7 @@ public class GuardOrderingTests
 
         guarded.Visible.Should().BeNull();
         guarded.Rank.Should().BeNull();
+        guarded.NullRank.Should().BeNull(); // a non-nullable value read without a reference adds no ORDER BY term
         guarded.KeyBody(typeof(OrderStatus)).Should().BeSameAs(key.Body);
     }
 
@@ -160,14 +169,14 @@ public class GuardOrderingTests
         guarding.Should().Throw<InvalidOperationException>().WithMessage("*must be prepared*");
     }
 
-    private static async Task<int[]> Ordered<TKey>(Expression<Func<Order, TKey>> key)
-        => (await Run(key)).Ids;
+    private static async Task<int[]> Ordered<TKey>(Expression<Func<Order, TKey>> key, bool descending = false)
+        => (await Run(key, descending)).Ids;
 
     /// <summary>
-    /// Applies one ascending, guarded key to the orders of tenant 1, as a typed ordering step does (by Rank, then by
+    /// Applies one guarded key to the orders of tenant 1 through the typed ordering step (by Rank, NullRank and
     /// KeyBody), then orders by id so that ties are deterministic.
     /// </summary>
-    private static async Task<Outcome> Run<TKey>(Expression<Func<Order, TKey>> key)
+    private static async Task<Outcome> Run<TKey>(Expression<Func<Order, TKey>> key, bool descending = false)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => new CurrentTenant { Id = 1 });
@@ -182,11 +191,8 @@ public class GuardOrderingTests
         session.Add(key, []);
         (await session.PrepareAsync(TestContext.Current.CancellationToken)).Should().BeNull();
 
-        var guarded = session.GuardKey(key, []);
-        var value = key.Update(guarded.KeyBody(typeof(TKey)), key.Parameters);
-        var ordered = guarded.Rank is { } rank
-            ? context.Orders.OrderBy(Expression.Lambda<Func<Order, int>>(rank, key.Parameters)).ThenBy(value)
-            : context.Orders.OrderBy(value);
+        var ordered = (IOrderedQueryable<Order>)new QueryStep<Order>.Ordering<TKey>(key, descending, then: false)
+            .Apply(context.Orders, session, []);
 
         var ids = await ordered.ThenBy(o => o.Id).Select(o => o.Id).ToListAsync(TestContext.Current.CancellationToken);
         return new Outcome([.. ids], commands);

@@ -48,7 +48,8 @@ internal static partial class GuardRewriter
     /// Secures an ordering key: analyses it, restricts every collection navigation in it to its visible elements,
     /// and states when the references it reads are visible. The references themselves are left in the body;
     /// <see cref="GuardedKey.Rank"/> ranks rows with a hidden reference last and <see cref="GuardedKey.KeyBody"/>
-    /// replaces their key by the default, so that a hidden value never decides a position.
+    /// replaces their key by the default, so that a hidden value never decides a position;
+    /// <see cref="GuardedKey.NullRank"/> places null, which a missing reference also gives.
     /// </summary>
     /// <param name="key">The caller's key. Its first parameter is the root entity.</param>
     /// <param name="basePath">The place of the root entity in the request.</param>
@@ -118,7 +119,7 @@ internal static partial class GuardRewriter
         internal GuardedKey Key(Expression body)
         {
             var (rewritten, references) = Collecting(body);
-            return new GuardedKey(rewritten, Guards(references));
+            return new GuardedKey(rewritten, Guards(references), references.Count > 0);
         }
 
         protected override Expression VisitMember(MemberExpression node)
