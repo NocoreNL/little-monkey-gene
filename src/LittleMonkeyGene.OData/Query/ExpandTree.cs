@@ -44,7 +44,7 @@ internal sealed record ExpandLevel(
 /// <param name="Child">What the writer writes of the related entities.</param>
 /// <param name="Selection">The navigation as Core's projection reads it.</param>
 /// <param name="Item">The parsed expansion, with its nested options.</param>
-/// <param name="PageSize">The most related entities written per parent; <see cref="int.MaxValue"/> when the collection is not paged.</param>
+/// <param name="PageSize">The most related entities a collection writes per parent, before its next link; <see cref="int.MaxValue"/> for a reference, which is not paged.</param>
 internal sealed record ExpandBranch(
     string Name,
     bool IsCollection,

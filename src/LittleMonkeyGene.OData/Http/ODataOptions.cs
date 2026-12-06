@@ -21,6 +21,10 @@ public sealed class ODataOptions
     /// Gets or sets the longest request URL, path and query, in characters; a longer one is refused with <c>400</c>.
     /// The default is 4096.
     /// </summary>
+    /// <remarks>
+    /// The next links of expanded collections are held to it too, so that each can be followed: a request whose
+    /// nested next link would be longer is refused with <c>400</c>.
+    /// </remarks>
     public int MaxUrlLength { get; set; } = 4096;
 
     /// <summary>

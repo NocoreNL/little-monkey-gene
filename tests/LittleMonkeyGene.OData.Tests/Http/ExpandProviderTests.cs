@@ -58,16 +58,17 @@ public sealed class ExpandProviderTests
     [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task On_servers_expanded_collections_are_limited_in_the_database_by_default()
     {
-        // A distinct $top per level: a level is limited in SQL only if its value reaches the command as a limit.
-        const string url = "/odata/Customers(1)?$expand=Orders($top=7;$expand=Lines($top=6;$expand=Allocations($top=5)))";
+        // A distinct $top per level: a level reads one more than its page, $top + 1, and is limited in SQL only if
+        // that value reaches the command as a limit. The values 10, 7 and 4 are neither another level's $top nor its limit.
+        const string url = "/odata/Customers(1)?$expand=Orders($top=9;$expand=Lines($top=6;$expand=Allocations($top=3)))";
         await using var host = await SalesHost.StartAsync();
         using var json = await GetAsync(host, url);
         var command = host.Commands.Single(c => c.Text.Contains("Allocations", StringComparison.Ordinal));
 
         SqlLimits.IsLimitedInSql(command.Text).Should().BeTrue();
-        foreach (var top in new[] { 7, 6, 5 })
+        foreach (var limit in new[] { 10, 7, 4 })
         {
-            ReachesSqlAsLimit(command, top).Should().BeTrue($"the level with $top={top} is limited in SQL");
+            ReachesSqlAsLimit(command, limit).Should().BeTrue($"the level with $top={limit - 1} is limited in SQL to {limit}");
         }
 
         await using var inMemory = await SalesHost.StartAsync(o => o.LimitNestedCollectionsInDatabase = false);
@@ -111,9 +112,9 @@ public sealed class ExpandProviderTests
     }
 
     // The limit is in the text or a parameter: a ROW_NUMBER bound, or TOP, FETCH NEXT or LIMIT in an APPLY or LATERAL.
-    private static bool ReachesSqlAsLimit(CapturedCommand command, int top)
-        => command.Parameters.Any(p => p.Value is { } v && Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) == top.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            || Regex.IsMatch(command.Text, @"(<=|<|TOP\s*\(?|FETCH NEXT|LIMIT)\s*\(?" + top + @"\b");
+    private static bool ReachesSqlAsLimit(CapturedCommand command, int limit)
+        => command.Parameters.Any(p => p.Value is { } v && Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) == limit.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            || Regex.IsMatch(command.Text, @"(<=|<|TOP\s*\(?|FETCH NEXT|LIMIT)\s*\(?" + limit + @"\b");
 
     private static bool WindowPartitionedBy(string sql, string foreignKey)
         => Regex.IsMatch(sql, @"ROW_NUMBER\(\) OVER\(PARTITION BY [^,)]*" + SqlPatterns.IdentifierPattern(foreignKey));

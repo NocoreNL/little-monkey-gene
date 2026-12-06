@@ -84,7 +84,7 @@ internal readonly record struct ODataWindow(int Skip, int? Top, bool Count)
         // The request's query collection matches names case-insensitively, as ODataLib does, so $FILTER is kept
         // too; it is written back under its canonical name.
         var query = new List<KeyValuePair<string, string?>>();
-        foreach (var name in new[] { "$filter", "$orderby", "$select", "$count" })
+        foreach (var name in new[] { "$filter", "$orderby", "$select", "$expand", "$count" })
         {
             if (request.Query.TryGetValue(name, out var values))
             {

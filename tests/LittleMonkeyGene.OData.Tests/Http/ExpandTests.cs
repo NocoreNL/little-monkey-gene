@@ -53,7 +53,8 @@ public sealed class ExpandTests
         var lines = json.RootElement.GetProperty("Lines").EnumerateArray().ToList();
         lines.Select(l => l.GetProperty("Id").GetInt32()).Should().Equal(1, 2, 3);
         lines[0].GetProperty("Allocations").EnumerateArray().Select(a => a.GetProperty("Quantity").GetInt32())
-            .Should().Equal(Enumerable.Range(1, 22));
+            .Should().Equal(Enumerable.Range(1, 20));
+        lines[0].TryGetProperty("Allocations@odata.nextLink", out _).Should().BeTrue();
         lines[1].GetProperty("Allocations").GetArrayLength().Should().Be(0);
     }
 
@@ -87,7 +88,7 @@ public sealed class ExpandTests
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
         using var json = await Json(response);
         var orders = json.RootElement.GetProperty("Orders").EnumerateArray().ToList();
-        orders.Should().HaveCount(25);
+        orders.Should().HaveCount(20);
         orders.Should().AllSatisfy(o => o.TryGetProperty("@odata.etag", out _).Should().BeTrue());
         orders[0].GetProperty("Id").GetInt32().Should().Be(1);
         orders[0].GetProperty("@odata.etag").GetString().Should().Be(plain.Headers.ETag!.ToString());

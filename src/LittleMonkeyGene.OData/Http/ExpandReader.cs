@@ -58,7 +58,7 @@ internal static class ExpandReader
             rows,
             count,
             next,
-            links: null).ConfigureAwait(false);
+            Links(request, requestIsCollection: true)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -86,11 +86,22 @@ internal static class ExpandReader
         }
         else if (result.Value is { } item)
         {
-            await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, links: null).ConfigureAwait(false);
+            await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, Links(request, requestIsCollection: false)).ConfigureAwait(false);
         }
         else
         {
             await notFound().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Makes the builder of the next links of the request's expanded collections, from the request's own path.
+    /// </summary>
+    private static ExpandLinks Links<TContext>(ODataRequest<TContext> request, bool requestIsCollection)
+        where TContext : DbContext
+    {
+        var serviceRoot = request.Parser.ServiceRoot;
+        var path = (request.Http.Request.PathBase + request.Http.Request.Path).ToUriComponent();
+        return new ExpandLinks(request.Schema, request.Options, serviceRoot, path[serviceRoot.AbsolutePath.Length..], requestIsCollection);
     }
 }

@@ -1,0 +1,273 @@
+using System.Net;
+using System.Text.Json;
+using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.OData.Edm;
+
+namespace LittleMonkeyGene.OData.Tests.Http;
+
+/// <summary>
+/// Every expanded collection is paged: at most <c>min(ExpandPageSize, PageSize)</c> related entities per parent, and a
+/// nested <c>@odata.nextLink</c> that addresses the rest by its full path with the expansion's own options. The
+/// top-level next link keeps <c>$expand</c>.
+/// </summary>
+public sealed class ExpandPagingTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Expanded_collection_is_paged()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        using var json = await GetAsync(host, "/odata/Customers(1)?$expand=Orders");
+
+        json.RootElement.GetProperty("Orders").GetArrayLength().Should().Be(20);
+        PathAndQuery(NextLink(json.RootElement, "Orders")).Should().EndWith("/odata/Customers(1)/Orders?$skip=20");
+    }
+
+    [Fact]
+    public async Task Nested_link_carries_the_nested_options()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        using var first = await GetAsync(
+            host,
+            "/odata/Customers(1)?$expand=Orders($filter=startswith(Number,'A');$orderby=Number desc;$select=Number;$expand=Lines;$count=true)");
+        first.RootElement.GetProperty("Orders").GetArrayLength().Should().Be(20);
+        using var next = await GetAsync(host, NextLink(first.RootElement, "Orders"));
+
+        var orders = next.RootElement.GetProperty("value").EnumerateArray().ToList();
+        orders.Select(o => o.GetProperty("Number").GetString()).Should().Equal("A-05", "A-04", "A-03", "A-02", "A-01");
+        orders.Should().AllSatisfy(o => o.TryGetProperty("Lines", out _).Should().BeTrue());
+        next.RootElement.GetProperty("@odata.count").GetInt32().Should().Be(25);
+        next.RootElement.TryGetProperty("@odata.nextLink", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Every_nested_next_link_leads_to_the_next_page_until_the_end()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var quantities = new List<int>();
+        var pending = new Queue<string>(["/odata/Orders(1)?$expand=Lines($expand=Allocations)"]);
+        var lastPageHasLink = true;
+        while (pending.TryDequeue(out var url))
+        {
+            using var json = await GetAsync(host, url);
+            var links = new List<string>();
+            Collect(json.RootElement, quantities, links);
+            lastPageHasLink = links.Count > 0;
+            foreach (var link in links)
+            {
+                pending.Enqueue(link);
+            }
+        }
+
+        quantities.Should().Equal(Enumerable.Range(1, 22));
+        lastPageHasLink.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Nested_link_uses_the_full_path()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        using var json = await GetAsync(host, "/odata/Orders?$expand=Lines($expand=Allocations)");
+
+        var line = json.RootElement.GetProperty("value")[0].GetProperty("Lines")[0];
+        PathAndQuery(NextLink(line, "Allocations")).Should().StartWith("/odata/Orders(1)/Lines(1)/Allocations?");
+    }
+
+    [Fact]
+    public async Task Nested_link_under_a_navigation_path()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.ExpandPageSize = 2);
+
+        using var json = await GetAsync(host, "/odata/Customers(1)/Orders?$expand=Lines");
+
+        var link = NextLink(json.RootElement.GetProperty("value")[0], "Lines");
+        PathAndQuery(link).Should().StartWith("/odata/Customers(1)/Orders(1)/Lines?").And.EndWith("$skip=2");
+        using var next = await GetAsync(host, link);
+        Ids(next).Should().Equal(3);
+    }
+
+    [Fact]
+    public async Task Nested_link_after_a_reference_has_no_key_for_it()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.ExpandPageSize = 2);
+
+        using var json = await GetAsync(host, "/odata/Orders(1)/Lines?$expand=Order($expand=Lines)");
+
+        var link = NextLink(json.RootElement.GetProperty("value")[0].GetProperty("Order"), "Lines");
+        PathAndQuery(link).Should().StartWith("/odata/Orders(1)/Lines(1)/Order/Lines?");
+        using var next = await GetAsync(host, link);
+        Ids(next).Should().Equal(3);
+    }
+
+    [Fact]
+    public void Composite_keys_are_written_as_name_value_pairs()
+    {
+        var ledger = EdmModelFactory.Build(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
+        var widgets = EdmModelFactory.Build(ModelOf.Build<WidgetContext>(), KeyedWidgetOData.Sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
+
+        Links(ledger).KeySegment(EntityType(ledger, "LineItems"), new LineItem { OrderNo = 1, LineNo = 2 })
+            .Should().Be("(OrderNo=1,LineNo=2)");
+        Links(widgets).KeySegment(EntityType(widgets, "Widgets"), new Widget { Code = "O'Brien" })
+            .Should().Be("('O''Brien')");
+    }
+
+    [Fact]
+    public async Task Nested_link_works_for_a_type_hidden_at_the_root()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        using var root = await GetAsync(host, "/odata/OrderLines");
+        using var json = await GetAsync(host, "/odata/Orders(1)?$expand=Lines($expand=Allocations)");
+        var response = await host.Client.GetAsync(NextLink(json.RootElement.GetProperty("Lines")[0], "Allocations"), Ct);
+
+        root.RootElement.GetProperty("value").GetArrayLength().Should().Be(0);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        using var next = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        next.RootElement.GetProperty("value").EnumerateArray().Select(a => a.GetProperty("Quantity").GetInt32()).Should().Equal(21, 22);
+    }
+
+    [Fact]
+    public async Task Nested_top_stops_the_link()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        using var exact = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($top=20)");
+        using var more = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($top=21)");
+
+        exact.RootElement.TryGetProperty("Orders@odata.nextLink", out _).Should().BeFalse();
+        PathAndQuery(NextLink(more.RootElement, "Orders")).Should().EndWith("$skip=20&$top=1");
+    }
+
+    [Fact]
+    public async Task Expand_page_size_is_capped_by_page_size()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.PageSize = 10);
+
+        using var json = await GetAsync(host, "/odata/Customers(1)?$expand=Orders");
+
+        json.RootElement.GetProperty("Orders").GetArrayLength().Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Root_next_link_keeps_expand()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.PageSize = 10);
+
+        using var first = await GetAsync(host, "/odata/Orders?$expand=Lines");
+        var link = first.RootElement.GetProperty("@odata.nextLink").GetString()!;
+        using var second = await GetAsync(host, link);
+
+        new Uri(link).Query.Should().Contain("$expand=Lines");
+        var orders = second.RootElement.GetProperty("value").EnumerateArray().ToList();
+        orders.Select(o => o.GetProperty("Id").GetInt32()).Should().Equal(Enumerable.Range(11, 10));
+        orders.Should().AllSatisfy(o => o.TryGetProperty("Lines", out _).Should().BeTrue());
+    }
+
+    [Fact]
+    public async Task Too_long_a_next_link_is_refused()
+    {
+        const string url = "/odata/Customers?$expand=Orders($filter=Number ne 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';$orderby=Number;$select=Number)";
+        int requestLength, linkLength;
+        await using (var host = await SalesHost.StartAsync())
+        {
+            using var json = await GetAsync(host, url);
+            var link = NextLink(json.RootElement.GetProperty("value")[0], "Orders");
+            requestLength = new Uri(host.Client.BaseAddress!, url).PathAndQuery.Length;
+            linkLength = new Uri(link).PathAndQuery.Length;
+        }
+
+        linkLength.Should().BeGreaterThan(requestLength);
+        var limit = (requestLength + linkLength) / 2;
+        await using var limited = await SalesHost.StartAsync(o => o.MaxUrlLength = limit);
+        var response = await limited.Client.GetAsync(url, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        error.RootElement.GetProperty("error").GetProperty("message").GetString().Should().Contain($"longer than {limit}");
+    }
+
+    private static ExpandLinks Links(ODataSchema schema)
+        => new(schema, new ODataOptions(), new Uri("http://localhost/odata/"), "Anything", requestIsCollection: true);
+
+    private static IEdmEntityType EntityType(ODataSchema schema, string set)
+        => schema.Model.EntityContainer.FindEntitySet(set).EntityType;
+
+    /// <summary>
+    /// Gathers the quantities of every allocation in a response, wherever it is, and every nested next link.
+    /// </summary>
+    private static void Collect(JsonElement element, List<int> quantities, List<string> links)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                if (element.TryGetProperty("Warehouse", out _))
+                {
+                    quantities.Add(element.GetProperty("Quantity").GetInt32());
+                }
+
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (property.Name.EndsWith("@odata.nextLink", StringComparison.Ordinal))
+                    {
+                        links.Add(property.Value.GetString()!);
+                    }
+                    else
+                    {
+                        Collect(property.Value, quantities, links);
+                    }
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    Collect(item, quantities, links);
+                }
+
+                break;
+        }
+    }
+
+    private static string NextLink(JsonElement parent, string navigation)
+        => parent.TryGetProperty($"{navigation}@odata.nextLink", out var link)
+            ? link.GetString()!
+            : throw new InvalidOperationException($"No next link for {navigation} in {parent.GetRawText()}");
+
+    private static string PathAndQuery(string link) => new Uri(link).PathAndQuery;
+
+    private static List<int> Ids(JsonDocument json)
+        => [.. json.RootElement.GetProperty("value").EnumerateArray().Select(e => e.GetProperty("Id").GetInt32())];
+
+    private static async Task<JsonDocument> GetAsync(SalesHost host, string url)
+    {
+        var response = await host.Client.GetAsync(url, Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+    }
+
+    /// <summary>
+    /// <see cref="Widget"/> with its string key <see cref="Widget.Code"/> described, so that its key can be written.
+    /// </summary>
+    private static class KeyedWidgetOData
+    {
+        public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+        [
+            new ODataEntitySet<Widget>(
+                "Widgets",
+                () => new Widget(),
+                [
+                    new ODataProperty<Widget, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
+                    new ODataProperty<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+                ],
+                []),
+        ];
+    }
+}

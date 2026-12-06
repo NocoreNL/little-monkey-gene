@@ -129,6 +129,13 @@ internal static class ExpandTranslator
             || item.SkipOption is not null
             || item.CountOption is not null;
 
+    /// <summary>
+    /// Gives the page of an expanded collection: <see cref="ODataOptions.ExpandPageSize"/>, never more than
+    /// <see cref="ODataOptions.PageSize"/>, nor than the expansion's own <c>$top</c>.
+    /// </summary>
+    private static int PageSize(ODataOptions options, int? top)
+        => Math.Min(Math.Min(options.ExpandPageSize, options.PageSize), top ?? int.MaxValue);
+
     private static int? Clamp(long? value) => value is { } number ? (int)Math.Min(number, int.MaxValue) : null;
 
     private static string PathText(ODataPath path) => string.Join('/', path.Select(segment => segment.Identifier));
@@ -219,16 +226,19 @@ internal static class ExpandTranslator
 
             var predicate = item.FilterOption is { } filter ? CheckFilter(filter, set) : null;
             var (selection, level) = Level(context, set, edmSet, item.SelectAndExpand);
+
+            // A collection reads one more than its page, to learn whether a next link follows; a reference is not paged.
+            var pageSize = isCollection ? PageSize(context.Options, Clamp(item.TopOption)) : int.MaxValue;
             var navigation = new NavigationSelection(name, selection)
             {
                 Filter = predicate,
                 Ordering = item.OrderByOption is { } order ? OrderByTranslator.Keys(context.Schema, set, order) : [],
                 Skip = Clamp(item.SkipOption),
-                Take = Clamp(item.TopOption),
+                Take = isCollection ? pageSize + 1 : null,
                 Count = item.CountOption == true,
             };
             navigation = navigation with { LimitInDatabase = context.LimitInDatabase || !ProjectionBuilder.NeedsLateralJoin(navigation) };
-            return new ExpandBranch(name, isCollection, level, navigation, item, int.MaxValue);
+            return new ExpandBranch(name, isCollection, level, navigation, item, pageSize);
         }
 
         /// <summary>
