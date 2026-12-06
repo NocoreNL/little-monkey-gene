@@ -9,10 +9,11 @@
 // | Orders -> Lines.Where.OrderBy.ThenBy.Take(n), a leaf collection                                | yes    | yes        | yes        |
 // | Customers -> Orders.Take(n) -> Lines.Take(n), a limited collection that selects a collection   | NO     | yes        | yes        |
 // | Customers -> Orders.Take(n) -> Lines, the collection below not limited                         | NO     | yes        | yes        |
+// | Orders -> Lines.OrderBy(Id).Take(n) selecting a reference, as Core projects it (hook filter)   | NO     | yes        | yes        |
 //
-// SQLite throws InvalidOperationException ("... requires the SQL APPLY operation") for the two NO rows. Where a shape
+// SQLite throws InvalidOperationException ("... requires the SQL APPLY operation") for the three NO rows. Where a shape
 // translates, the limit is in SQL on every provider (ROW_NUMBER window, or APPLY / LATERAL with TOP / FETCH / LIMIT).
-// A limited collection is therefore the problem only when another collection is selected below it; a count, an Any,
+// A limited collection is therefore the problem only when a collection or a reference is selected below it; a count, an Any,
 // and an ordering through a reference do not need APPLY.
 
 using System.Collections.Concurrent;
@@ -61,6 +62,14 @@ public sealed class NestedLimitProbeTests : IDisposable
     [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public Task On_servers_a_limited_collection_with_an_unlimited_collection_below_is_limited_in_sql()
         => AssertLimitedInSqlAsync(NavigationBelowOuterOnlyAsync);
+
+    [Fact(Skip = SkipReasons.SqliteLacksApply, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    public Task On_sqlite_a_limited_collection_that_selects_a_reference_does_not_translate()
+        => AssertDoesNotTranslateAsync(ReferenceBelowAsync);
+
+    [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
+    public Task On_servers_a_limited_collection_that_selects_a_reference_is_limited_in_sql()
+        => AssertLimitedInSqlAsync(ReferenceBelowAsync);
 
     public void Dispose() => Db.Dispose();
 
@@ -140,6 +149,20 @@ public sealed class NestedLimitProbeTests : IDisposable
             : await RunAsync(
                 context.Customers.OrderBy(c => c.Id).Select(c => new { c.Id, Children = c.Orders.OrderBy(o => o.Id).Select(o => new { o.Id, Lines = o.Lines.OrderBy(l => l.Id).Select(l => new { l.Id }) }) }),
                 r => r.Children.Select(o => (r.Id, $"{o.Id}/{string.Join(',', o.Lines.Select(l => l.Id))}")));
+    }
+
+    // Orders -> Lines.OrderBy(key).Take(n) -> ShipTo as ProjectionBuilder builds a reference: an entity created
+    // only where the reference exists and its hook filter holds, null otherwise.
+    private async Task<Result> ReferenceBelowAsync(int? take)
+    {
+        await using var context = NewContext();
+        return take is { } n
+            ? await RunAsync(
+                context.Orders.OrderBy(o => o.Id).Select(o => new { o.Id, Children = o.Lines.OrderBy(l => l.Id).Take(n).Select(l => new OrderLine { Id = l.Id, ShipTo = l.ShipTo != null && l.ShipTo.TenantId == 1 ? new Address { Id = l.ShipTo.Id, City = l.ShipTo.City } : null }) }),
+                r => r.Children.Select(l => (r.Id, $"{l.Id}/{l.ShipTo?.City}")))
+            : await RunAsync(
+                context.Orders.OrderBy(o => o.Id).Select(o => new { o.Id, Children = o.Lines.OrderBy(l => l.Id).Select(l => new OrderLine { Id = l.Id, ShipTo = l.ShipTo != null && l.ShipTo.TenantId == 1 ? new Address { Id = l.ShipTo.Id, City = l.ShipTo.City } : null }) }),
+                r => r.Children.Select(l => (r.Id, $"{l.Id}/{l.ShipTo?.City}")));
     }
 
     private async Task AssertDoesNotTranslateAsync(Func<int?, Task<Result>> run)
