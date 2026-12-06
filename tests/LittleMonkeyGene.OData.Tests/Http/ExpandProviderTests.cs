@@ -58,17 +58,20 @@ public sealed class ExpandProviderTests
     [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task On_servers_expanded_collections_are_limited_in_the_database_by_default()
     {
+        // A distinct $top per level: a level is limited in SQL only if its value reaches the command as a limit.
+        const string url = "/odata/Customers(1)?$expand=Orders($top=7;$expand=Lines($top=6;$expand=Allocations($top=5)))";
         await using var host = await SalesHost.StartAsync();
-        using var json = await GetAsync(host, DeepShape);
-        var sql = host.Sql.Single(s => s.Contains("Allocations", StringComparison.Ordinal));
+        using var json = await GetAsync(host, url);
+        var command = host.Commands.Single(c => c.Text.Contains("Allocations", StringComparison.Ordinal));
 
-        SqlLimits.IsLimitedInSql(sql).Should().BeTrue();
-        sql.Should().MatchRegex(@"(ROW_NUMBER|APPLY|LATERAL)");
-        sql.Should().Contain(SqlPatterns.Identifier("Orders"));
-        sql.Should().Contain(SqlPatterns.Identifier("OrderLines"));
+        SqlLimits.IsLimitedInSql(command.Text).Should().BeTrue();
+        foreach (var top in new[] { 7, 6, 5 })
+        {
+            ReachesSqlAsLimit(command, top).Should().BeTrue($"the level with $top={top} is limited in SQL");
+        }
 
         await using var inMemory = await SalesHost.StartAsync(o => o.LimitNestedCollectionsInDatabase = false);
-        using var other = await GetAsync(inMemory, DeepShape);
+        using var other = await GetAsync(inMemory, url);
         json.RootElement.GetRawText().Should().Be(other.RootElement.GetRawText());
     }
 
@@ -106,6 +109,11 @@ public sealed class ExpandProviderTests
         message.Should().Contain(TestProviders.IsSqlite ? "limited in the database: False" : "limited in the database: True");
         message.Should().Contain($"provider {host.ProviderName}");
     }
+
+    // The limit is in the text or a parameter: a ROW_NUMBER bound, or TOP, FETCH NEXT or LIMIT in an APPLY or LATERAL.
+    private static bool ReachesSqlAsLimit(CapturedCommand command, int top)
+        => command.Parameters.Any(p => p.Value is { } v && Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) == top.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            || Regex.IsMatch(command.Text, @"(<=|<|TOP\s*\(?|FETCH NEXT|LIMIT)\s*\(?" + top + @"\b");
 
     private static bool WindowPartitionedBy(string sql, string foreignKey)
         => Regex.IsMatch(sql, @"ROW_NUMBER\(\) OVER\(PARTITION BY [^,)]*" + SqlPatterns.IdentifierPattern(foreignKey));
