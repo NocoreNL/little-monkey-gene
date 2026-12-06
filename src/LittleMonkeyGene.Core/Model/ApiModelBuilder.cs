@@ -106,7 +106,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder Function<TOp, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder Function<TOp, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, IFunction<TArgs, TResult>
         => AddOperation(
             name,
@@ -127,7 +127,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder AsyncFunction<TOp, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder AsyncFunction<TOp, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, IAsyncFunction<TArgs, TResult>
         => AddOperation(
             name,
@@ -149,7 +149,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder BoundFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder BoundFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, IBoundFunction<TEntity, TArgs, TResult>
         where TEntity : class
         => AddOperation(
@@ -172,7 +172,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder AsyncBoundFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder AsyncBoundFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, IAsyncBoundFunction<TEntity, TArgs, TResult>
         where TEntity : class
         => AddOperation(
@@ -195,7 +195,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder CollectionFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder CollectionFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, ICollectionFunction<TEntity, TArgs, TResult>
         where TEntity : class
         => AddOperation(
@@ -218,7 +218,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder AsyncCollectionFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder AsyncCollectionFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, IAsyncCollectionFunction<TEntity, TArgs, TResult>
         where TEntity : class
         => AddOperation(
@@ -240,7 +240,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder Action<TOp, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder Action<TOp, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, IAction<TArgs, TResult>
         => AddOperation(
             name,
@@ -266,7 +266,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder BoundAction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder BoundAction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, IBoundAction<TEntity, TArgs, TResult>
         where TEntity : class
         => AddOperation(
@@ -293,7 +293,7 @@ public sealed class ApiModelBuilder
     /// <param name="name">The name of the operation, as used in requests.</param>
     /// <param name="configure">Registers the hooks of the operation.</param>
     /// <returns>This builder.</returns>
-    public ApiModelBuilder CollectionAction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+    public ApiModelBuilder CollectionAction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
         where TOp : class, ICollectionAction<TEntity, TArgs, TResult>
         where TEntity : class
         => AddOperation(
@@ -357,7 +357,7 @@ public sealed class ApiModelBuilder
         BindingKind binding,
         Type? boundType,
         Type argsType,
-        Type resultType,
+        [DynamicallyAccessedMembers(Trimming.ResultMembers)] Type resultType,
         Func<TOp, object?, object, FunctionContext, CancellationToken, ValueTask<object?>> invoke)
         where TOp : class
     {

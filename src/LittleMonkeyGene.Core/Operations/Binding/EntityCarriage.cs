@@ -11,6 +11,14 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class EntityCarriage
 {
+    // Generic collections whose type arguments are all that their elements are made of.
+    private static readonly HashSet<Type> KnownCollections =
+    [
+        typeof(IEnumerable<>), typeof(IReadOnlyCollection<>), typeof(IReadOnlyList<>), typeof(ICollection<>), typeof(IList<>),
+        typeof(List<>), typeof(HashSet<>), typeof(IReadOnlySet<>), typeof(ISet<>), typeof(IReadOnlyDictionary<,>),
+        typeof(IDictionary<,>), typeof(Dictionary<,>), typeof(KeyValuePair<,>),
+    ];
+
     /// <summary>
     /// Gives the message that refuses a result type.
     /// </summary>
@@ -21,12 +29,71 @@ internal static class EntityCarriage
             + "filters; return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead.";
 
     /// <summary>
-    /// Decides at model build whether a value result type could carry entities.
+    /// Decides at model build whether a value result type could carry entities. The result type itself is annotated, so
+    /// its members and interfaces are read in a trimmed or Native AOT application as well; the types of its members are
+    /// not, and are checked so that a type whose members cannot be read is refused (see <see cref="NestedCanCarry"/>).
     /// </summary>
     /// <param name="type">The result type.</param>
     /// <param name="entityTypes">The exposed entity types.</param>
     /// <returns><see langword="true"/> when the type could carry an entity.</returns>
-    internal static bool CanCarry(Type type, IReadOnlySet<Type> entityTypes) => CanCarry(type, entityTypes, []);
+    internal static bool CanCarry([DynamicallyAccessedMembers(Trimming.ResultMembers)] Type type, IReadOnlySet<Type> entityTypes)
+    {
+        var underlying = Nullable.GetUnderlyingType(type);
+        if (underlying is not null)
+        {
+            return NestedCanCarry(underlying, entityTypes, []);
+        }
+
+        if (IsScalar(type))
+        {
+            return false;
+        }
+
+        if (IsEntityLike(type, entityTypes))
+        {
+            return true;
+        }
+
+        HashSet<Type> visited = [type];
+        if (type.IsArray)
+        {
+            return NestedCanCarry(type.GetElementType()!, entityTypes, visited);
+        }
+
+        // A known collection is made of its type arguments only; its own members (a comparer, key views) are not data.
+        if (type.IsGenericType && KnownCollections.Contains(type.GetGenericTypeDefinition()))
+        {
+            return type.GetGenericArguments().Any(a => NestedCanCarry(a, entityTypes, visited));
+        }
+
+        // The elements of every sequence the type is, and then its own members: a sequence can carry more than its elements.
+        var interfaces = type.IsInterface ? [type, .. type.GetInterfaces()] : type.GetInterfaces();
+        var elements = interfaces
+            .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            .Select(i => i.GetGenericArguments()[0])
+            .ToList();
+        if (elements.Any(e => NestedCanCarry(e, entityTypes, visited)))
+        {
+            return true;
+        }
+
+        if (elements.Count == 0 && typeof(IEnumerable).IsAssignableFrom(type))
+        {
+            // A sequence of object.
+            return true;
+        }
+
+        var members = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.GetIndexParameters().Length == 0)
+            .Select(p => p.PropertyType)
+            .Concat(type.GetFields(BindingFlags.Public | BindingFlags.Instance).Select(f => f.FieldType));
+
+        // The interfaces an interface result extends keep their list, not their members, so they are checked as nested
+        // types are: only the known collections pass.
+        var bases = type.IsInterface ? interfaces.Skip(1).Where(i => i != typeof(IEnumerable)) : [];
+        return members.Any(member => NestedCanCarry(member, entityTypes, visited))
+            || bases.Any(i => NestedCanCarry(i, entityTypes, visited));
+    }
 
     /// <summary>
     /// Decides at run time whether a value is an entity, or a sequence whose first element is one, of an exposed
@@ -77,26 +144,37 @@ internal static class EntityCarriage
         return false;
     }
 
+    private static bool IsScalar(Type type)
+        => type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal) || type == typeof(DateTime)
+            || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(DateOnly)
+            || type == typeof(TimeOnly);
+
+    // object, a base type or interface of an entity, an entity type that has no set, a type derived from one.
+    private static bool IsEntityLike(Type type, IReadOnlySet<Type> entityTypes)
+        => entityTypes.Any(e => e.IsAssignableFrom(type) || type.IsAssignableFrom(e));
+
+    /// <summary>
+    /// Checks the type of a member or element of a result, whose metadata the trimmer may have removed. It fails
+    /// closed: a type is accepted only when it is a scalar, an array or known collection of accepted types, or a class
+    /// or struct whose public properties and fields can be read, are not all gone, and are accepted themselves.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="entityTypes">The exposed entity types.</param>
+    /// <param name="visited">The types being checked, so that a type that refers to itself ends the check.</param>
+    /// <returns><see langword="true"/> when the type could carry an entity, or cannot be shown not to.</returns>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2070",
-        Justification = "Runs at model build; a member the trimmer removed is not part of the result and cannot carry an entity.")]
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2075",
-        Justification = "Runs at model build; a member the trimmer removed is not part of the result and cannot carry an entity.")]
-    private static bool CanCarry(Type type, IReadOnlySet<Type> entityTypes, HashSet<Type> visited)
+        Justification = "Fails closed: when the trimmer removed a type's members, the scan finds none and refuses the type.")]
+    private static bool NestedCanCarry(Type type, IReadOnlySet<Type> entityTypes, HashSet<Type> visited)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal) || type == typeof(DateTime)
-            || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(DateOnly)
-            || type == typeof(TimeOnly))
+        if (IsScalar(type))
         {
             return false;
         }
 
-        // object, a base type or interface of an entity, an entity type that has no set, a type derived from one.
-        if (entityTypes.Any(e => e.IsAssignableFrom(type) || type.IsAssignableFrom(e)))
+        if (IsEntityLike(type, entityTypes))
         {
             return true;
         }
@@ -106,28 +184,28 @@ internal static class EntityCarriage
             return false;
         }
 
-        var interfaces = type.IsInterface ? [type, .. type.GetInterfaces()] : type.GetInterfaces();
-        var elements = interfaces
-            .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            .Select(i => i.GetGenericArguments()[0])
-            .ToList();
-        if (elements.Count > 0)
+        if (type.IsArray)
         {
-            return elements.Any(e => CanCarry(e, entityTypes, visited));
+            return NestedCanCarry(type.GetElementType()!, entityTypes, visited);
         }
 
-        if (typeof(IEnumerable).IsAssignableFrom(type))
+        if (type.IsGenericType && KnownCollections.Contains(type.GetGenericTypeDefinition()))
         {
-            // A sequence of object.
+            return type.GetGenericArguments().Any(a => NestedCanCarry(a, entityTypes, visited));
+        }
+
+        if (typeof(IEnumerable).IsAssignableFrom(type) || type.IsInterface)
+        {
+            // Without the interface list a sequence's elements are known only for the collections above, whose type
+            // arguments are all its elements; any other sequence or interface is refused.
             return true;
         }
 
-        var owners = type.IsInterface ? interfaces : [type];
-        return owners.Any(owner =>
-            owner.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(p => p.GetIndexParameters().Length == 0)
-                .Select(p => p.PropertyType)
-                .Concat(owner.GetFields(BindingFlags.Public | BindingFlags.Instance).Select(f => f.FieldType))
-                .Any(member => CanCarry(member, entityTypes, visited)));
+        var members = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.GetIndexParameters().Length == 0)
+            .Select(p => p.PropertyType)
+            .Concat(type.GetFields(BindingFlags.Public | BindingFlags.Instance).Select(f => f.FieldType))
+            .ToList();
+        return members.Count == 0 || members.Any(member => NestedCanCarry(member, entityTypes, visited));
     }
 }

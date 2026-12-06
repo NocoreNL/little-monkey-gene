@@ -77,6 +77,10 @@ public sealed class OperationModelTests
         Refused<SpecialProduct>("SpecialProduct");
         Refused<Holder>("Holder");
         Refused<ListHolder>("ListHolder");
+        Refused<Page>("Page");
+        Refused<Outer>("Outer");
+        Refused<IEnumerable<Holder>>("IEnumerable<Holder>");
+        Refused<IReadOnlyList<IDisposable>>("IReadOnlyList<IDisposable>");
     }
 
     [Fact]
@@ -87,9 +91,11 @@ public sealed class OperationModelTests
             .Function<Op<int?>, NoArgs, int?>("Maybe")
             .Function<Op<Summary[]>, NoArgs, Summary[]>("Summaries")
             .Function<Op<Dictionary<string, decimal>>, NoArgs, Dictionary<string, decimal>>("Totals")
+            .Function<Op<Report>, NoArgs, Report>("Report")
+            .Function<Op<List<Summary>>, NoArgs, List<Summary>>("SummaryList")
             .Build();
 
-        model.Operations.Should().HaveCount(4);
+        model.Operations.Should().HaveCount(6);
     }
 
     [Fact]
@@ -182,6 +188,19 @@ public sealed class OperationModelTests
     private sealed record ListHolder(string Name, List<Product> Products);
 
     private sealed class SpecialProduct : Product;
+
+    private sealed record Outer(string Name, Holder Inner);
+
+    private sealed record Report(string Title, Summary Summary, IReadOnlyList<int> Counts);
+
+    private sealed class Page : IEnumerable<int>
+    {
+        public Product? Extra { get; init; }
+
+        public IEnumerator<int> GetEnumerator() => Enumerable.Empty<int>().GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 
     private sealed class Cheap : IFunction<NoArgs, int>
     {

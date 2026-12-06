@@ -151,18 +151,13 @@ public sealed class FunctionTests : IDisposable
     [Fact]
     public async Task Value_result_carrying_an_entity_is_refused_at_run_time()
     {
-        var caller = Caller(b => b
-            .Function<Marked, NoArgs, IMarker>("Marked")
-            .Function<MarkedList, NoArgs, IReadOnlyList<IMarker>>("MarkedList"));
+        // A list of IMarker is refused at build: an interface element type cannot be shown to hold no entity.
+        var caller = Caller(b => b.Function<Marked, NoArgs, IMarker>("Marked"));
 
         var one = () => Invoke(caller, "Marked", null, NoArgs.Value);
-        var list = () => Invoke(caller, "MarkedList", null, NoArgs.Value);
 
         await one.Should().ThrowAsync<InvalidOperationException>().WithMessage(
             "The operation Marked returns IMarker, which can carry entities without their filters; "
-            + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead.");
-        await list.Should().ThrowAsync<InvalidOperationException>().WithMessage(
-            "The operation MarkedList returns IReadOnlyList<IMarker>, which can carry entities without their filters; "
             + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead.");
     }
 
@@ -388,7 +383,6 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<Leaky>();
         services.AddScoped<Endless>();
         services.AddScoped<Marked>();
-        services.AddScoped<MarkedList>();
         services.AddScoped<ReadById>();
         services.AddScoped<ReadAll>();
         services.AddScoped<RelaxedInsideOperation>();
@@ -512,11 +506,6 @@ public sealed class FunctionTests : IDisposable
     private sealed class Marked : IFunction<NoArgs, IMarker>
     {
         public IMarker Invoke(NoArgs args, FunctionContext context) => new MarkedProduct { Id = Hammer };
-    }
-
-    private sealed class MarkedList : IFunction<NoArgs, IReadOnlyList<IMarker>>
-    {
-        public IReadOnlyList<IMarker> Invoke(NoArgs args, FunctionContext context) => [new MarkedProduct { Id = Hammer }];
     }
 
     private sealed class ReadById(Recorder recorder) : IFunction<IdArgs, Product>

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -12,7 +14,7 @@ internal abstract class OperationBinding(
     BindingKind binding,
     Type? boundType,
     Type argsType,
-    Type resultType)
+    [DynamicallyAccessedMembers(Trimming.ResultMembers)] Type resultType)
 {
     internal string Name { get; } = name;
 
@@ -26,6 +28,10 @@ internal abstract class OperationBinding(
 
     internal Type ArgsType { get; } = argsType;
 
+    /// <summary>
+    /// Gets the declared result type, with the members its entity check reads kept by the trimmer.
+    /// </summary>
+    [DynamicallyAccessedMembers(Trimming.ResultMembers)]
     internal Type ResultType { get; } = resultType;
 
     /// <summary>

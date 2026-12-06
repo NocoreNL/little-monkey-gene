@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene;
@@ -12,7 +13,7 @@ internal sealed class OperationBinding<TOp>(
     BindingKind binding,
     Type? boundType,
     Type argsType,
-    Type resultType,
+    [DynamicallyAccessedMembers(Trimming.ResultMembers)] Type resultType,
     Func<TOp, object?, object, FunctionContext, CancellationToken, ValueTask<object?>> invoke)
     : OperationBinding(name, typeof(TOp), kind, binding, boundType, argsType, resultType)
     where TOp : class
