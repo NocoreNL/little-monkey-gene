@@ -104,6 +104,24 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Tells whether a context implements <c>IConfigureApi</c> for itself.
+    /// </summary>
+    internal static bool ConfiguresApi(this INamedTypeSymbol context)
+    {
+        foreach (var candidate in context.AllInterfaces)
+        {
+            if (candidate.IsCoreInterface()
+                && candidate.Name == KnownNames.ConfigureApi
+                && SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], context))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Tells whether generated code in the same assembly can name the type.
     /// </summary>
     internal static bool IsAccessibleFromAssembly(this INamedTypeSymbol type)

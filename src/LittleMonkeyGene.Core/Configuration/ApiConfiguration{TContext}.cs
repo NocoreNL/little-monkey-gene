@@ -1,0 +1,88 @@
+using System.ComponentModel;
+using System.Linq.Expressions;
+using System.Reflection;
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Declares the exclusions from the API surface of a database context, in
+/// <see cref="IConfigureApi{TContext}.ConfigureApi"/>. Each lambda must be a plain property access on its parameter;
+/// it is read once, when the model is built.
+/// </summary>
+/// <typeparam name="TContext">The database context.</typeparam>
+public sealed class ApiConfiguration<TContext>
+    where TContext : DbContext
+{
+    private readonly ApiConfigurationRecord _record;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ApiConfiguration{TContext}"/> class that records into
+    /// <paramref name="record"/>. Generated code calls this.
+    /// </summary>
+    /// <param name="record">The record to fill.</param>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiConfiguration(ApiConfigurationRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        _record = record;
+    }
+
+    /// <summary>
+    /// Leaves an entity set and its entity type out of the API entirely. Navigations to the type are left out too.
+    /// </summary>
+    /// <typeparam name="TEntity">The entity type of the set.</typeparam>
+    /// <param name="set">The set property of the context, as in <c>db =&gt; db.AuditEntries</c>.</param>
+    /// <returns>This configuration.</returns>
+    /// <exception cref="ArgumentException"><paramref name="set"/> is not a property of the context.</exception>
+    public ApiConfiguration<TContext> Hide<TEntity>(Expression<Func<TContext, DbSet<TEntity>>> set)
+        where TEntity : class
+    {
+        _record.HiddenSets.Add(new ConfiguredSet(PropertyName(set), typeof(TEntity)));
+        return this;
+    }
+
+    /// <summary>
+    /// Keeps an entity type in the API but without a top-level set: it is reachable only through navigations.
+    /// </summary>
+    /// <typeparam name="TEntity">The entity type of the set.</typeparam>
+    /// <param name="set">The set property of the context, as in <c>db =&gt; db.OrderLines</c>.</param>
+    /// <returns>This configuration.</returns>
+    /// <exception cref="ArgumentException"><paramref name="set"/> is not a property of the context.</exception>
+    public ApiConfiguration<TContext> NestedOnly<TEntity>(Expression<Func<TContext, DbSet<TEntity>>> set)
+        where TEntity : class
+    {
+        _record.NestedOnlySets.Add(new ConfiguredSet(PropertyName(set), typeof(TEntity)));
+        return this;
+    }
+
+    /// <summary>
+    /// Leaves one navigation out of the API.
+    /// </summary>
+    /// <typeparam name="TEntity">The entity type that declares the navigation.</typeparam>
+    /// <param name="navigation">The navigation property, as in <c>o =&gt; o.InternalNotes</c>.</param>
+    /// <returns>This configuration.</returns>
+    /// <exception cref="ArgumentException"><paramref name="navigation"/> is not a property of the entity.</exception>
+    public ApiConfiguration<TContext> Hide<TEntity>(Expression<Func<TEntity, object?>> navigation)
+        where TEntity : class
+    {
+        _record.HiddenNavigations.Add(new ConfiguredNavigation(typeof(TEntity), PropertyName(navigation)));
+        return this;
+    }
+
+    private static string PropertyName(LambdaExpression lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+
+        // A value-typed property is boxed to object, which wraps the access in a conversion.
+        var body = lambda.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert
+            ? convert.Operand
+            : lambda.Body;
+        if (body is MemberExpression { Member: PropertyInfo property } member && member.Expression == lambda.Parameters[0])
+        {
+            return property.Name;
+        }
+
+        throw new ArgumentException($"ConfigureApi: '{lambda}' is not a property of the context or entity.");
+    }
+}

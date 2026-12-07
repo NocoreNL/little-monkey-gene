@@ -877,6 +877,32 @@ public partial class ApiGeneratorTests
         AddTargets(run).Should().Equal("Shop.ShopContextApi", "Shop.OtherContextApi");
     }
 
+    [Fact]
+    public void ConfigureApi_is_called_from_BuildModel()
+    {
+        var run = Run(Model
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.NestedOnly(db => db.Products).Hide<Category>(c => c.Products);",
+                StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        const string Call = "builder.Configure(static record => global::Shop.ShopContext.ConfigureApi(new global::LittleMonkeyGene.ApiConfiguration<global::Shop.ShopContext>(record)));";
+        run.Single.Should().Contain(Call);
+        run.Single.IndexOf(Call, StringComparison.Ordinal).Should().BeLessThan(run.Single.IndexOf("return builder.Build();", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void No_call_without_the_interface()
+    {
+        var run = Run(Model.Replace(
+            "public DbSet<Product> Products => Set<Product>();",
+            "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.NestedOnly(db => db.Products);",
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("builder.Configure(");
+    }
+
     /// <summary>
     /// Lists, in source order, the classes declaring the methods that the <c>Add</c> calls in the test's own source bind to.
     /// </summary>

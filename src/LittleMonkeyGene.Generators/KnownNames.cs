@@ -16,6 +16,7 @@ internal static class KnownNames
     internal const string CallerContext = "ICallerContext";
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
+    internal const string ConfigureApi = "IConfigureApi";
     internal const string DbContext = "Microsoft.EntityFrameworkCore.DbContext";
     internal const string ServiceProvider = "System.IServiceProvider";
     internal const string HttpContextAccessor = "Microsoft.AspNetCore.Http.IHttpContextAccessor";

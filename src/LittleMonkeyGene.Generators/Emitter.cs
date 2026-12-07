@@ -165,6 +165,12 @@ internal static class Emitter
 
             """.Replace("\r\n", "\n"));
         source.Append(entities).Append(relations).Append(operationRegistrations);
+        if (context.ConfiguresApi)
+        {
+            source.Append("            builder.Configure(static record => ").Append(context.Type).Append(".ConfigureApi(new ")
+                .Append(SourceText.Core).Append(".ApiConfiguration<").Append(context.Type).Append(">(record)));\n");
+        }
+
         source.Append("            return builder.Build();\n        }\n");
         foreach (var (operation, method) in OperationEmitter.Methods(context, operations))
         {

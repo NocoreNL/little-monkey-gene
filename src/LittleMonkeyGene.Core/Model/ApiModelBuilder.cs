@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,11 @@ public sealed class ApiModelBuilder
     private readonly List<NavigationBinding> _navigations = [];
     private readonly List<CallerContextRegistration> _callerContexts = [];
     private readonly List<OperationBinding> _operations = [];
+
+    /// <summary>
+    /// Gets the API configuration recorded by <see cref="Configure"/>; empty when the context does not configure its API.
+    /// </summary>
+    internal ApiConfigurationRecord Configuration { get; } = new();
 
     /// <summary>
     /// Exposes an entity set and registers the hooks of its entity type.
@@ -309,6 +315,20 @@ public sealed class ApiModelBuilder
                 var result = await op.InvokeAsync((IQueryable<TEntity>)bound!, (TArgs)args, (ActionContext)context, ct).ConfigureAwait(false);
                 return (object?)new ActionOutcome(result.Problem, result.IsSuccess ? result.Value : null);
             });
+
+    /// <summary>
+    /// Records the API configuration of the context, which <see cref="Build"/> applies. Generated code calls this
+    /// with the context's <see cref="IConfigureApi{TContext}.ConfigureApi"/>; the lambdas are read here, once.
+    /// </summary>
+    /// <param name="apply">Fills the record, typically through an <see cref="ApiConfiguration{TContext}"/>.</param>
+    /// <returns>This builder.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiModelBuilder Configure(Action<ApiConfigurationRecord> apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        apply(Configuration);
+        return this;
+    }
 
     /// <summary>
     /// Produces the model.

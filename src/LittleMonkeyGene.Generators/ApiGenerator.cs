@@ -105,7 +105,8 @@ public sealed class ApiGenerator : IIncrementalGenerator
             context.GeneratedBaseName(),
             context.FullName(),
             context.IsPublicEverywhere(),
-            new EquatableArray<EntityModel>(entities));
+            new EquatableArray<EntityModel>(entities),
+            context.ConfiguresApi());
         return (model, table);
     }
 
