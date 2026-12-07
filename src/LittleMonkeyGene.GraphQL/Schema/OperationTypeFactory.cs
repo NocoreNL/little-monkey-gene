@@ -74,13 +74,7 @@ internal static class OperationTypeFactory
             var field = Field(operation, OperationResolver.Function(operation, schema, logger));
             if (operation.Bound is { } bound && operation.Core.Binding == BindingKind.Entity)
             {
-                foreach (var key in bound.Keys)
-                {
-                    field.Arguments.Add(new ArgumentConfiguration(
-                        key.FieldName,
-                        $"The {key.FieldName} of the {bound.TypeName}.",
-                        TypeReference.Parse(key.TypeName + "!")));
-                }
+                GraphQLTypeFactory.AddKeyArguments(field, bound);
             }
 
             foreach (var argument in operation.Arguments)

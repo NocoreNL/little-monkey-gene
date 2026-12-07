@@ -33,22 +33,11 @@ internal static class OperationResolver
         ArgumentNullException.ThrowIfNull(logger);
         return op.Core.Shape switch
         {
-            ResultShape.Query => context => ReadResolvers.ResolveAsync(context, logger, state =>
-            {
-                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                var call = Call(op, context, schema.Options);
-                return op.ResultEntity!.Set.Accept(new Composed(context, state, schema, op.ResultEntity, call));
-            }),
-            ResultShape.Entity or ResultShape.EntityList => context => ReadResolvers.ResolveAsync(context, logger, state =>
-            {
-                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                return EntitiesAsync(op, schema, context, state, Call(op, context, schema.Options), logger);
-            }),
-            _ => context => ReadResolvers.ResolveAsync(context, logger, state =>
-            {
-                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                return ValueAsync(context, state, Call(op, context, schema.Options));
-            }),
+            ResultShape.Query => RootField(schema, logger, (context, state) =>
+                op.ResultEntity!.Set.Accept(new Composed(context, state, schema, op.ResultEntity, Call(op, context, schema.Options)))),
+            ResultShape.Entity or ResultShape.EntityList => RootField(schema, logger, (context, state) =>
+                EntitiesAsync(op, schema, context, state, Call(op, context, schema.Options), logger)),
+            _ => RootField(schema, logger, (context, state) => ValueAsync(context, state, Call(op, context, schema.Options))),
         };
     }
 
@@ -73,24 +62,31 @@ internal static class OperationResolver
         ArgumentNullException.ThrowIfNull(logger);
         return op.Core.Shape switch
         {
-            ResultShape.Entity or ResultShape.EntityList => context => ReadResolvers.ResolveAsync(context, logger, state =>
+            ResultShape.Entity or ResultShape.EntityList => RootField(schema, logger, (context, state) =>
+                EntitiesAsync(op, schema, context, state, ActionCall(op, context, schema.Options), logger)),
+            ResultShape.None => RootField(schema, logger, async (context, state) =>
             {
-                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                return EntitiesAsync(op, schema, context, state, ActionCall(op, context, schema.Options), logger);
-            }),
-            ResultShape.None => context => ReadResolvers.ResolveAsync(context, logger, async state =>
-            {
-                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
                 await ValueAsync(context, state, ActionCall(op, context, schema.Options)).ConfigureAwait(false);
                 return true;
             }),
-            _ => context => ReadResolvers.ResolveAsync(context, logger, state =>
-            {
-                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                return ValueAsync(context, state, ActionCall(op, context, schema.Options));
-            }),
+            _ => RootField(schema, logger, (context, state) => ValueAsync(context, state, ActionCall(op, context, schema.Options))),
         };
     }
+
+    /// <summary>
+    /// Gives the resolver of an operation's root field: it counts against the request's root fields
+    /// (<see cref="GraphQLOptions.MaxRootFieldsPerRequest"/>), then resolves the field, its errors mapped as
+    /// <see cref="ReadResolvers.ResolveAsync"/> maps them.
+    /// </summary>
+    private static FieldResolverDelegate RootField(
+        GraphQLSchemaModel schema,
+        ILogger logger,
+        Func<IResolverContext, GraphQLRequestState, Task<object?>> resolve)
+        => context => ReadResolvers.ResolveAsync(context, logger, state =>
+        {
+            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
+            return resolve(context, state);
+        });
 
     /// <summary>
     /// Reads the arguments of an operation's field and gives the call of the operation: its arguments record, the key

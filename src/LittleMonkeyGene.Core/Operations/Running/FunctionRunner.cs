@@ -98,6 +98,11 @@ internal static class FunctionRunner
         catch (Exception exception) when (state.FailedRead is not null && exception is not OperationCanceledException)
         {
             // The body read a failed result (its Value throws, say); the failed read is the function's answer.
+            if (scope.Logger is { } logger)
+            {
+                Log.FailedReadReplacedException(logger, exception, operation.Name);
+            }
+
             value = null;
         }
         finally

@@ -35,4 +35,10 @@ internal static partial class Log
         Level = LogLevel.Error,
         Message = "An after-commit callback of operation {Operation} failed.")]
     internal static partial void AfterCommitCallbackFailed(ILogger logger, Exception exception, string operation);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Debug,
+        Message = "An exception after a failed read in function {Operation} was replaced by the read's problem.")]
+    internal static partial void FailedReadReplacedException(ILogger logger, Exception exception, string operation);
 }

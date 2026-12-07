@@ -31,7 +31,7 @@ public abstract class RecordEntry
     /// <param name="values">The values by member name.</param>
     /// <param name="operationName">The name of the operation the record is an argument of, for the message.</param>
     /// <returns>The record.</returns>
-    /// <exception cref="ArgumentException">A non-nullable member has no value.</exception>
+    /// <exception cref="OperationArgumentException">A non-nullable member has no value.</exception>
     /// <exception cref="InvalidOperationException">The record is used only as a result and cannot be built.</exception>
     public abstract object CreateRecord(IReadOnlyDictionary<string, object?> values, string operationName);
 
@@ -49,7 +49,7 @@ public abstract class RecordEntry
     /// </summary>
     /// <param name="values">The values by member name.</param>
     /// <param name="operationName">The name of the operation, for the message.</param>
-    /// <exception cref="ArgumentException">A non-nullable member has no value.</exception>
+    /// <exception cref="OperationArgumentException">A non-nullable member has no value.</exception>
     private protected void RequireMembers(IReadOnlyDictionary<string, object?> values, string operationName)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -58,7 +58,7 @@ public abstract class RecordEntry
         {
             if (!member.IsNullable && (!values.TryGetValue(member.Name, out var value) || value is null))
             {
-                throw new ArgumentException($"The parameter {member.Name} of {operationName} is required.");
+                throw new OperationArgumentException($"The parameter {member.Name} of {operationName} is required.");
             }
         }
     }

@@ -4,6 +4,7 @@ using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Shop;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.Core.Tests.Operations;
 
@@ -17,6 +18,7 @@ public sealed class FunctionTests : IDisposable
 
     private readonly ShopDb _shop = ShopDb.CreateSeeded();
     private readonly Recorder _recorder = new();
+    private readonly RecordingLoggerProvider _logs = new();
     private readonly List<ServiceProvider> _providers = [];
 
     private interface IMarker;
@@ -289,6 +291,20 @@ public sealed class FunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Swallowed_exception_is_logged_at_debug()
+    {
+        var caller = Caller(b => b.AsyncFunction<ThrowsOnFailedRead, NoArgs, int>("Throws"), p => p.Authorize<DenyProducts>());
+
+        var result = await Invoke(caller, "Throws", null, NoArgs.Value);
+
+        result.Problem!.Message.Should().Be("No products for you", "the failed read is the function's answer");
+        var entry = _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 5).Which;
+        entry.Level.Should().Be(LogLevel.Debug);
+        entry.Message.Should().Be("An exception after a failed read in function Throws was replaced by the read's problem.");
+        entry.Exception.Should().BeOfType<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task Operation_authorizer_runs_with_Invoke()
     {
         var allowed = await Invoke(
@@ -402,6 +418,7 @@ public sealed class FunctionTests : IDisposable
         var model = builder.Build();
 
         var services = new ServiceCollection();
+        services.AddLogging(b => b.AddProvider(_logs).SetMinimumLevel(LogLevel.Debug));
         services.AddScoped(_ => _shop.NewContext());
         services.AddScoped<MutableTenant>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
@@ -414,6 +431,7 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<DenyCheap>();
         services.AddScoped<CheapFunction>();
         services.AddScoped<IgnoresFailedRead>();
+        services.AddScoped<ThrowsOnFailedRead>();
         services.AddScoped<SetCount>();
         services.AddScoped<AsyncSetCount>();
         services.AddScoped<ById>();
@@ -482,6 +500,15 @@ public sealed class FunctionTests : IDisposable
             var value = count.IsSuccess ? count.Value : -1;
             recorder.Events.Add($"Ignores returned {value}");
             return value;
+        }
+    }
+
+    private sealed class ThrowsOnFailedRead : IAsyncFunction<NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+        {
+            var count = await context.Api.Query<Product>().CountAsync(cancellationToken);
+            return count.Value;
         }
     }
 
@@ -678,5 +705,49 @@ public sealed class FunctionTests : IDisposable
         public Task<ApiResult> DeleteAsync<T>(object key, ConcurrencyToken? expected = null, CancellationToken cancellationToken = default)
             where T : class
             => throw new NotSupportedException();
+    }
+
+    private sealed class RecordingLoggerProvider : ILoggerProvider
+    {
+        private readonly List<(EventId EventId, LogLevel Level, string Message, Exception? Exception)> _entries = [];
+
+        public IReadOnlyList<(EventId EventId, LogLevel Level, string Message, Exception? Exception)> Entries
+        {
+            get
+            {
+                lock (_entries)
+                {
+                    return [.. _entries];
+                }
+            }
+        }
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(RecordingLoggerProvider owner, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull
+                => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (category != "LittleMonkeyGene")
+                {
+                    return;
+                }
+
+                lock (owner._entries)
+                {
+                    owner._entries.Add((eventId, logLevel, formatter(state, exception), exception));
+                }
+            }
+        }
     }
 }

@@ -162,13 +162,7 @@ internal static class OperationHandler
         if (core.Shape == ResultShape.None)
         {
             // An action without a result: 204, with the bound entity's new ETag when its type has a concurrency token.
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-            ODataHeaders.SetVersion(http.Response);
-            if (result.Value.Token is { } token)
-            {
-                http.Response.Headers.ETag = ETags.Format(token);
-            }
-
+            await NoContentAsync(http, result.Value.Token).ConfigureAwait(false);
             return;
         }
 
@@ -263,6 +257,21 @@ internal static class OperationHandler
         }
 
         return Expression.Lambda<Func<T, bool>>(alternatives[0], entity);
+    }
+
+    /// <summary>
+    /// Answers <c>204</c> with the OData version, and the given concurrency token as the <c>ETag</c> when there is one.
+    /// </summary>
+    private static Task NoContentAsync(HttpContext http, ConcurrencyToken? token = null)
+    {
+        http.Response.StatusCode = StatusCodes.Status204NoContent;
+        ODataHeaders.SetVersion(http.Response);
+        if (token is not null)
+        {
+            http.Response.Headers.ETag = ETags.Format(token);
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -389,8 +398,7 @@ internal static class OperationHandler
             if (single && items.Count == 0)
             {
                 // A single entity that is missing or hidden has no representation: OData answers it with 204.
-                http.Response.StatusCode = StatusCodes.Status204NoContent;
-                ODataHeaders.SetVersion(http.Response);
+                await NoContentAsync(http).ConfigureAwait(false);
                 return;
             }
 
@@ -409,7 +417,7 @@ internal static class OperationHandler
             if (single)
             {
                 var query = request.Caller.Query<T>().Where(AnyKey(key, items));
-                await ExpandReader.WriteSingleAsync(request, tree, query, () => Missing(http)).ConfigureAwait(false);
+                await ExpandReader.WriteSingleAsync(request, tree, query, () => NoContentAsync(http)).ConfigureAwait(false);
                 return;
             }
 
@@ -441,13 +449,6 @@ internal static class OperationHandler
         private static object?[] KeyValues<T>(List<ODataProperty<T>> key, T item)
             where T : class
             => [.. key.Select(p => p.Get(item))];
-
-        private static Task Missing(HttpContext http)
-        {
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-            ODataHeaders.SetVersion(http.Response);
-            return Task.CompletedTask;
-        }
     }
 
     /// <summary>

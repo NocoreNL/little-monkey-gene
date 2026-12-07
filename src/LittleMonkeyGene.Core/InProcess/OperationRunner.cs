@@ -166,7 +166,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
             // The request's context outlives one operation, and may carry the host's own unsaved work, so the tracker
             // is left alone: reads do not track, and an insert refuses a context with pending changes and on failure
             // undoes only what it did.
-            var operation = new OperationScope(services, db, user);
+            var operation = new OperationScope(services, db, user) { Logger = _logger };
             var session = new GuardSession(_model, operation);
             if (analyse(_model, session) is { } missing)
             {
