@@ -75,9 +75,7 @@ internal static class ExposedModelBuilder
                 continue;
             }
 
-            var entity = BuildEntity(set, entityType, key, rules, warnings);
-            entity.NestedOnly = configured?.IsNestedOnly(set.ClrType) == true;
-            entities.Add(entity);
+            entities.Add(BuildEntity(set, entityType, key, configured?.IsNestedOnly(set.ClrType) == true, rules, warnings));
         }
 
         var byClrType = entities.ToDictionary(e => e.Set.ClrType);
@@ -142,6 +140,7 @@ internal static class ExposedModelBuilder
         IEntitySetDescriptor<TProperty, TNavigation> set,
         IEntityType entityType,
         IKey key,
+        bool nestedOnly,
         ExposureRules<TProperty, TNavigation> rules,
         List<string> warnings)
         where TProperty : class, IPropertyDescriptor
@@ -203,7 +202,7 @@ internal static class ExposedModelBuilder
         }
 
         var keys = key.Properties.Select(k => properties.Single(p => p.Property == k)).ToList();
-        return new ExposedEntity<TProperty, TNavigation>(set, entityType, properties, keys);
+        return new ExposedEntity<TProperty, TNavigation>(set, entityType, properties, keys) { NestedOnly = nestedOnly };
     }
 
     private static List<ExposedNavigation<TProperty, TNavigation>> BuildNavigations<TProperty, TNavigation>(

@@ -46,10 +46,10 @@ internal sealed class ExposedEntity<TProperty, TNavigation>
     internal IEntityType EntityType { get; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the API configuration makes the set nested-only: its entities are
-    /// reached through navigations only, never at the top level.
+    /// Gets a value indicating whether the API configuration makes the set nested-only: its entities are reached
+    /// through navigations only, never at the top level.
     /// </summary>
-    internal bool NestedOnly { get; set; }
+    internal bool NestedOnly { get; init; }
 
     /// <summary>
     /// Gets the exposed properties, in the order of the EF Core model; the discriminator is never one of them.

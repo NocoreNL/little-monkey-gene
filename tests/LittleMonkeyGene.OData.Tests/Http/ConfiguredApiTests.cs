@@ -65,6 +65,7 @@ public sealed class ConfiguredApiTests
     [InlineData("PATCH", "/odata/OrderLines(1)/Order")]
     [InlineData("GET", "/odata/orderlines(1)")]
     [InlineData("GET", "/odata/OrderLines(1)/Nope")]
+    [InlineData("GET", "/odata/orderlines(1)/Nope")]
     [InlineData("GET", "/odata/OrderLines/LineCount()/Nope")]
     [InlineData("GET", "/odata/OrderLines(1)/LineName()/$count")]
     public async Task Nested_only_top_level_is_404_for_get_count_and_writes(string method, string path)
@@ -78,8 +79,10 @@ public sealed class ConfiguredApiTests
 
         var response = await host.Client.SendAsync(request, Ct);
 
+        // Named as typed, so that /orderlines answers 'orderlines', as an unknown set would.
+        var typed = path.Split('/')[2].Split('(')[0];
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await Message(response)).Should().Be("Resource not found for the segment 'OrderLines'.");
+        (await Message(response)).Should().Be($"Resource not found for the segment '{typed}'.");
         await using var scope = host.Services.CreateAsyncScope();
         var lines = await scope.ServiceProvider.GetRequiredService<SalesContext>().OrderLines.OrderBy(l => l.Id).ToListAsync(Ct);
         lines.Select(l => (l.Id, l.Quantity)).Should().Equal((1, 3), (2, 5), (3, 7));
@@ -91,8 +94,10 @@ public sealed class ConfiguredApiTests
         await using var host = await StartAsync();
 
         var unknown = await host.Client.GetAsync("/odata/Nope", Ct);
+        var keyed = await host.Client.GetAsync("/odata/nope(1)/Order", Ct);
 
         (await Message(unknown)).Should().Be("Resource not found for the segment 'Nope'.");
+        (await Message(keyed)).Should().Be("Resource not found for the segment 'nope'.");
     }
 
     [Fact]
@@ -151,6 +156,23 @@ public sealed class ConfiguredApiTests
 
         one.RootElement.GetProperty("value").EnumerateArray().Select(e => e.GetProperty("Id").GetInt32()).Should().Equal(1);
         zero.RootElement.GetProperty("value").EnumerateArray().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("$root/OrderLines(1)/Quantity eq 3")]
+    [InlineData("$root/OrderLines/$count gt 0")]
+    [InlineData("$root/orderlines(1)/Quantity eq 3")]
+    [InlineData("$root/Orders(1)/Number eq 'A-01'")]
+    public async Task Root_path_in_a_filter_is_refused_for_every_set(string filter)
+    {
+        // The filter translator refuses $root whatever set it starts at, so a nested-only set is not reached through it,
+        // and the answer does not tell a nested-only set from an exposed one.
+        await using var host = await StartAsync();
+
+        var response = await host.Client.GetAsync($"/odata/Orders?$filter={Uri.EscapeDataString(filter)}", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Message(response)).Should().Be("$filter: RootPath is not supported.");
     }
 
     [Fact]

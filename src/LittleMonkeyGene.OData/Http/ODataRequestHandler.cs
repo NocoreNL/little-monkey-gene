@@ -235,11 +235,11 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     /// Refuses a path that starts at a nested-only entity set, whatever follows it and whatever the method: the set is
     /// in the model only as the target of navigations, so it is answered as ODataLib answers a set it does not know.
     /// </summary>
-    private static void RefuseNestedOnlyRoot(ODataPath path, ODataSchema schema)
+    private static void RefuseNestedOnlyRoot(HttpRequest request, ODataPath path, ODataSchema schema, Uri serviceRoot)
     {
         if (path.FirstSegment is EntitySetSegment { EntitySet: { } set } && schema.IsNestedOnly(set))
         {
-            throw UnknownSegment(set);
+            throw UnknownSegment(request, serviceRoot, set);
         }
     }
 
@@ -274,7 +274,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
         catch (ODataException) when (NestedOnlyStart(request, schema, parser.ServiceRoot) is { } set)
         {
-            throw UnknownSegment(set);
+            throw UnknownSegment(request, parser.ServiceRoot, set);
         }
         catch (ODataException) when (FollowedOperation(request, schema, parser.ServiceRoot) is { } name)
         {
@@ -351,10 +351,22 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     /// <summary>
     /// Builds ODataLib's own answer to a path that starts at a set it does not know, for a nested-only set, which is
-    /// in the model only as the target of navigations; its resource string is internal to ODataLib.
+    /// in the model only as the target of navigations; its resource string is internal to ODataLib. The segment is
+    /// named as the client typed it, before any key, as ODataLib names an unknown one, so that its casing does not
+    /// tell that the set exists.
     /// </summary>
-    private static ODataUnrecognizedPathException UnknownSegment(IEdmEntitySet set)
-        => new($"Resource not found for the segment '{set.Name}'.");
+    private static ODataUnrecognizedPathException UnknownSegment(HttpRequest request, Uri serviceRoot, IEdmEntitySet set)
+    {
+        var typed = set.Name;
+        if (RelativeSegments(request, serviceRoot) is { } relative)
+        {
+            var first = relative.Segments[0];
+            var open = first.IndexOf('(', StringComparison.Ordinal);
+            typed = Uri.UnescapeDataString(open < 0 ? first : first[..open]);
+        }
+
+        return new($"Resource not found for the segment '{typed}'.");
+    }
 
     // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
     private void LogLimiting(ODataSchema schema)
@@ -455,7 +467,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         try
         {
             var path = ParsePath(request, schema, parser);
-            RefuseNestedOnlyRoot(path, schema);
+            RefuseNestedOnlyRoot(request, path, schema, parser.ServiceRoot);
             CheckWritePath(path, request.Method);
             CheckSegments(path);
             if (path.LastSegment is not MetadataSegment)

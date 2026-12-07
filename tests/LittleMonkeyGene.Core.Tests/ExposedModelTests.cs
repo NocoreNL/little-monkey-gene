@@ -102,6 +102,27 @@ public class ExposedModelTests
     }
 
     [Fact]
+    public void An_unconfigured_omission_still_warns_next_to_configured_ones()
+    {
+        // Category.Products is hidden by name and Tags as a set; Product.Category is simply not registered.
+        var configured = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Entity<Tag>("Tags", _ => { })
+            .Collection<Category, Product>("Products", c => c.Products)
+            .Configure(static r => new ApiConfiguration<ExposureContext>(r).Hide(db => db.Tags).Hide<Category>(c => c.Products))
+            .Build();
+
+        var exposed = Build([Products, Categories, Tags], canNavigate: configured.CanNavigate, configured: configured);
+
+        exposed.Find(typeof(Tag)).Should().BeNull();
+        exposed.Find(typeof(Category))!.Navigations.Should().BeEmpty();
+        exposed.Find(typeof(Product))!.Navigations.Should().BeEmpty();
+        exposed.Warnings.Should().Contain("Navigation 'Category' of entity type Product is not registered in the API model; it is left out.");
+        exposed.Warnings.Should().NotContain(w => w.Contains("Tag", StringComparison.Ordinal) || w.Contains("'Products'", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_derived_type_of_a_hidden_hierarchy_is_left_out_without_a_warning()
     {
         var configured = new ApiModelBuilder()
