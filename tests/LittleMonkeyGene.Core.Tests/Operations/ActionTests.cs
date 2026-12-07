@@ -25,6 +25,13 @@ public sealed class ActionTests : IDisposable
     private readonly RecordingLoggerProvider _logs = new();
     private readonly List<ServiceProvider> _providers = [];
 
+    public enum AnswerMode
+    {
+        Factory,
+        Implicit,
+        Problem,
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose()
@@ -180,6 +187,8 @@ public sealed class ActionTests : IDisposable
 
         result.Problem!.Kind.Should().Be(ProblemKind.Conflict);
         result.Problem.Message.Should().Be(ConflictMessage);
+        _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2).Which.Message
+            .Should().StartWith("Saving the write to the direct changes of action Scripted failed in the database");
     }
 
     [Fact]
@@ -202,15 +211,16 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
-    public async Task Body_that_catches_a_failed_save_cannot_go_on_or_commit()
+    public async Task Body_that_catches_a_failed_save_cannot_go_on_and_answers_the_save_failure()
     {
         var caller = Caller(b => b.Action<Scripted, NoArgs, NoResult>("Scripted"));
         _script.Body = async (ctx, ct) =>
         {
-            ctx.Db.Add(new Category { Id = 1, Name = "Duplicate" });
+            await ctx.Api.UpdateAsync<Product>(Hammer, c => c.Set(p => p.Price, 9), cancellationToken: ct);
             try
             {
-                await ctx.Api.UpdateAsync<Product>(Hammer, c => c.Set(p => p.Price, 9), cancellationToken: ct);
+                // A duplicate key in the write's own save: the write puts the tracker back, so nothing is left to save.
+                await ctx.Api.InsertAsync(new Category { Id = 1, Name = "Duplicate" }, ct);
             }
             catch (DbUpdateException)
             {
@@ -219,14 +229,16 @@ public sealed class ActionTests : IDisposable
 
             var db = () => ctx.Db;
             db.Should().Throw<InvalidOperationException>()
-                .WithMessage("The unit of work of operation Scripted cannot be used after a failed save of the pending direct changes.");
+                .WithMessage("The unit of work of operation Scripted cannot be used after a failed save of Categories.");
             return ApiResult<NoResult>.Success(NoResult.Value);
         };
 
-        var call = () => Invoke(caller, "Scripted", null, NoArgs.Value);
+        var result = await Invoke(caller, "Scripted", null, NoArgs.Value);
 
-        await call.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("The unit of work of operation Scripted cannot be used after a failed save of the pending direct changes.");
+        result.Problem!.Kind.Should().Be(ProblemKind.Conflict);
+        result.Problem.Message.Should().Be(ConflictMessage);
+        _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2).Which.Message
+            .Should().StartWith("Saving the write to Categories failed in the database");
         _recorder.Events.Should().Equal("caught");
         (await StoredPrice(Hammer)).Should().Be(10);
     }
@@ -429,6 +441,70 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public async Task Denied_result_type_commits_nothing()
+    {
+        var caller = Caller(b => b.BoundAction<Reprice, Product, RepriceArgs, Product>("Reprice"), p => p.Authorize<DenyProducts>());
+
+        var result = await Invoke(caller, "Reprice", typeof(Product), new RepriceArgs(12), c => c with { Key = Hammer });
+
+        result.Problem!.Message.Should().Be("No products for you");
+        (await StoredPrice(Hammer)).Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Collection_action_gets_its_collection_tracked_and_its_changes_commit()
+    {
+        var caller = Caller(b => b.CollectionAction<RaisePrices, Product, NoArgs, int>("RaisePrices"));
+
+        var result = await Invoke(caller, "RaisePrices", typeof(Product), NoArgs.Value);
+        var queried = await Invoke(
+            caller,
+            "RaisePrices",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Collection = caller.Query<Product>().Where(p => p.Price > 15) });
+
+        result.Value.Value.Should().Be(2);
+        queried.Value.Value.Should().Be(1);
+        (await StoredPrice(Hammer)).Should().Be(11);
+        (await StoredPrice(Saw)).Should().Be(22);
+        (await StoredPrice(Drill)).Should().Be(30);
+    }
+
+    [Theory]
+    [InlineData(AnswerMode.Factory, 4)]
+    [InlineData(AnswerMode.Implicit, 5)]
+    public async Task Action_outside_Core_returns_a_value(AnswerMode mode, int expected)
+    {
+        var caller = Caller(b => b.Action<Answer, AnswerMode, int>("Answer"));
+
+        var result = await Invoke(caller, "Answer", null, mode);
+
+        result.Value.Value.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Action_outside_Core_returns_a_problem_implicitly()
+    {
+        var caller = Caller(b => b.Action<Answer, AnswerMode, int>("Answer"));
+
+        var result = await Invoke(caller, "Answer", null, AnswerMode.Problem);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        result.Problem.Message.Should().Be("x");
+    }
+
+    [Fact]
+    public void Result_factories_are_public()
+    {
+        typeof(ApiResult<int>).GetMethod(nameof(ApiResult<int>.Success))!.IsPublic.Should().BeTrue();
+        typeof(ApiResult<int>).GetMethod(nameof(ApiResult<int>.Failure))!.IsPublic.Should().BeTrue();
+        typeof(ApiResult).GetMethod(nameof(ApiResult.Success))!.IsPublic.Should().BeTrue();
+        typeof(ApiResult).GetMethod(nameof(ApiResult.Failure))!.IsPublic.Should().BeTrue();
+        typeof(ApiResult<int>).GetMethods().Where(m => m.Name == "op_Implicit").Should().HaveCount(2).And.OnlyContain(m => m.IsPublic);
+    }
+
+    [Fact]
     public async Task NoResult_returns_NoResult()
     {
         var caller = Caller(b => b.Action<Scripted, NoArgs, NoResult>("Scripted"));
@@ -510,6 +586,9 @@ public sealed class ActionTests : IDisposable
         services.AddScoped<Discontinue>();
         services.AddScoped<ArchiveDiscontinued>();
         services.AddScoped<Reprice>();
+        services.AddScoped<RaisePrices>();
+        services.AddScoped<Answer>();
+        services.AddScoped<DenyProducts>();
         services.AddSingleton(_recorder);
         services.AddSingleton(_script);
         services.AddSingleton(builder.Build());
@@ -596,6 +675,49 @@ public sealed class ActionTests : IDisposable
             ActionContext context,
             CancellationToken cancellationToken)
             => ApiResult<int>.Success(await entities.CountAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Raises the price of every product of its collection through the tracked rows, as direct changes.
+    /// </summary>
+    private sealed class RaisePrices : ICollectionAction<Product, NoArgs, int>
+    {
+        public async ValueTask<ApiResult<int>> InvokeAsync(
+            IQueryable<Product> entities,
+            NoArgs args,
+            ActionContext context,
+            CancellationToken cancellationToken)
+        {
+            var products = await entities.ToListAsync(cancellationToken);
+            foreach (var p in products)
+            {
+                p.Price += 1;
+            }
+
+            return products.Count;
+        }
+    }
+
+    /// <summary>
+    /// Returns its result in the three ways an action outside Core can.
+    /// </summary>
+    private sealed class Answer : IAction<AnswerMode, int>
+    {
+        public async ValueTask<ApiResult<int>> InvokeAsync(AnswerMode args, ActionContext context, CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            if (args == AnswerMode.Factory)
+            {
+                return ApiResult<int>.Success(4);
+            }
+
+            if (args == AnswerMode.Implicit)
+            {
+                return 5;
+            }
+
+            return new Problem(ProblemKind.Invalid, "x");
+        }
     }
 
     private sealed class Reprice : IBoundAction<Product, RepriceArgs, Product>

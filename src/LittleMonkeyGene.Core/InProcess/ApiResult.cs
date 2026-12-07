@@ -39,18 +39,34 @@ public readonly struct ApiResult<T>
             : $"The result has no value: the operation was stopped ({Problem.Kind}: {Problem.Message}).");
 
     /// <summary>
-    /// Creates a successful result.
+    /// Makes a value a successful result, so that an action can <c>return value;</c>.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The result; see <see cref="Success(T)"/>.</returns>
+    public static implicit operator ApiResult<T>(T value) => Success(value);
+
+    /// <summary>
+    /// Makes a problem the result of a stopped operation, so that an action can <c>return problem;</c>.
+    /// </summary>
+    /// <param name="problem">Why the operation was stopped.</param>
+    /// <returns>The result; see <see cref="Failure(Problem)"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="problem"/> is <see langword="null"/>.</exception>
+    public static implicit operator ApiResult<T>(Problem problem) => Failure(problem);
+
+    /// <summary>
+    /// Creates a successful result, as an action returns it.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The result.</returns>
-    internal static ApiResult<T> Success(T value) => new(true, value, null);
+    public static ApiResult<T> Success(T value) => new(true, value, null);
 
     /// <summary>
-    /// Creates the result of an operation that was stopped.
+    /// Creates the result of an operation that was stopped, as an action returns it.
     /// </summary>
     /// <param name="problem">Why the operation was stopped.</param>
     /// <returns>The result.</returns>
-    internal static ApiResult<T> Failure(Problem problem)
+    /// <exception cref="ArgumentNullException"><paramref name="problem"/> is <see langword="null"/>.</exception>
+    public static ApiResult<T> Failure(Problem problem)
     {
         ArgumentNullException.ThrowIfNull(problem);
         return new(false, default!, problem);
@@ -86,14 +102,15 @@ public readonly struct ApiResult
     /// Creates a successful result.
     /// </summary>
     /// <returns>The result.</returns>
-    internal static ApiResult Success() => new(true, null);
+    public static ApiResult Success() => new(true, null);
 
     /// <summary>
     /// Creates the result of an operation that was stopped.
     /// </summary>
     /// <param name="problem">Why the operation was stopped.</param>
     /// <returns>The result.</returns>
-    internal static ApiResult Failure(Problem problem)
+    /// <exception cref="ArgumentNullException"><paramref name="problem"/> is <see langword="null"/>.</exception>
+    public static ApiResult Failure(Problem problem)
     {
         ArgumentNullException.ThrowIfNull(problem);
         return new(false, problem);

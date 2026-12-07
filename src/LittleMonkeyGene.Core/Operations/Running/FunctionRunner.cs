@@ -195,13 +195,30 @@ internal static class FunctionRunner
     }
 
     /// <summary>
+    /// Authorizes the read of an operation's result entity type, for the shapes that have one.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="scope">The scope the result is read on, without the invocation.</param>
+    /// <param name="operation">The operation.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    /// <returns>The denial, or <see langword="null"/>; always <see langword="null"/> for a value result.</returns>
+    /// <exception cref="InvalidOperationException">The result entity type is not registered in the API model.</exception>
+    internal static async Task<Problem?> AuthorizeResultAsync(ApiModel model, OperationScope scope, OperationBinding operation, CancellationToken ct)
+        => operation.Shape is ResultShape.Entity or ResultShape.EntityList
+            ? await ResultBinding(model, operation).AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false)
+            : null;
+
+    /// <summary>
     /// Shapes what the body returned: a value is checked and returned as is, and an entity or a list of entities is
-    /// read again through the filters, after the read of its type is authorized.
+    /// read again through the filters, after the read of its type is authorized (unless the caller already did).
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="scope">The scope to read on, without the invocation.</param>
     /// <param name="call">The call.</param>
     /// <param name="value">What the body returned.</param>
+    /// <param name="resultAuthorized">
+    /// Whether <see cref="AuthorizeResultAsync"/> already ran, as an action runs it before its commit.
+    /// </param>
     /// <param name="ct">Signals cancellation.</param>
     /// <returns>The outcome, or the denial of the result type's read.</returns>
     /// <exception cref="InvalidOperationException">
@@ -212,6 +229,7 @@ internal static class FunctionRunner
         OperationScope scope,
         OperationCall call,
         object? value,
+        bool resultAuthorized,
         CancellationToken ct)
     {
         var operation = call.Operation;
@@ -223,9 +241,8 @@ internal static class FunctionRunner
                 : ApiResult<OperationOutcome>.Success(new OperationOutcome(value));
         }
 
-        var binding = model.FindEntity(operation.ResultEntityType!)
-            ?? throw new InvalidOperationException($"{operation.ResultEntityType!.Name} is not registered in the API model.");
-        if (await binding.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } denied)
+        var binding = ResultBinding(model, operation);
+        if (!resultAuthorized && await binding.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } denied)
         {
             return ApiResult<OperationOutcome>.Failure(denied);
         }
@@ -265,14 +282,18 @@ internal static class FunctionRunner
 
         // What leaves the operation is filtered without the invocation, so a filter that relaxes inside it relaxes
         // only what the function reads.
-        return await ShapeAsync(model, outerScope with { Invocation = null }, call, body.Value, ct).ConfigureAwait(false);
+        return await ShapeAsync(model, outerScope with { Invocation = null }, call, body.Value, resultAuthorized: false, ct).ConfigureAwait(false);
     }
+
+    private static EntityBinding ResultBinding(ApiModel model, OperationBinding operation)
+        => model.FindEntity(operation.ResultEntityType!)
+            ?? throw new InvalidOperationException($"{operation.ResultEntityType!.Name} is not registered in the API model.");
 
     /// <summary>
     /// Finds what a bound operation runs on, with the bound entity type closed. For a function: the entity, located
     /// untracked through the root filters with <see cref="Operation.Read"/>; or the collection, from the call's query or
     /// the whole set, filtered on the invocation's scope. For an action the same with <see cref="Operation.Update"/>,
-    /// for the entity's place or the collection's last place, and the entity is tracked.
+    /// for the entity's place or the collection's last place, and the entity and the collection are tracked.
     /// </summary>
     /// <param name="call">The call.</param>
     /// <param name="model">The hook table.</param>
@@ -304,15 +325,21 @@ internal static class FunctionRunner
             {
                 case null:
                     var filters = await binding.CollectFiltersAsync([], place, scope, ct).ConfigureAwait(false);
-                    return (null, binding.ApplyFilters(binding.Query(scope.DbContext), filters));
+                    return (null, Track((IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters)));
                 case ApiQuery<T> collection:
                     var built = await collection.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
-                    return built.IsSuccess ? (null, built.Value) : (built.Problem, null);
+                    return built.IsSuccess ? (null, Track(built.Value)) : (built.Problem, null);
                 default:
                     throw new ArgumentException(
                         $"The collection of {kind} {name} must be an ApiQuery<{typeof(T).Name}>, not a {call.Collection.GetType().Name}.",
                         nameof(call));
             }
         }
+
+        // An action's collection is tracked, so that what its body changes on the rows is saved as direct changes at
+        // the commit; a function's stays untracked.
+        private IQueryable<T> Track<T>(IQueryable<T> collection)
+            where T : class
+            => call.Operation.Kind == OperationKind.Action ? QueryOperators.AsTracking(collection) : collection;
     }
 }

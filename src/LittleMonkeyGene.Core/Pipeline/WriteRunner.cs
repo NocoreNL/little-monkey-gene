@@ -277,9 +277,9 @@ internal static class WriteRunner
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-        catch when (unit is not null)
+        catch (Exception exception) when (unit is not null)
         {
-            unit.Poison(saved);
+            unit.Poison(saved, exception);
             throw;
         }
     }

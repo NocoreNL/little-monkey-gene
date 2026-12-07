@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
@@ -12,9 +13,9 @@ namespace LittleMonkeyGene;
 /// together. In this order: the operation's authorizers run (<see cref="Operation.Invoke"/>), then the bound type's
 /// (<see cref="Operation.Update"/>); a context with pending changes the host staged is refused; then each attempt
 /// starts from the change tracker as it was, opens the transaction, locates the bound entity tracked (or builds the
-/// bound collection) with <see cref="Operation.Update"/>, and runs the body. A failed body, or a hooked write that
-/// failed after its hooks started, rolls the attempt back; otherwise the direct changes left are saved and the unit
-/// commits. After the commit the after-commit hooks of the unit's writes run in the order of the writes, then the
+/// bound collection) with <see cref="Operation.Update"/>, both tracked, and runs the body. A failed body, a hooked
+/// write that failed after its hooks started, a save the body swallowed, or a result type the caller may not read
+/// rolls the attempt back; otherwise the direct changes left are saved and the unit commits. After the commit the after-commit hooks of the unit's writes run in the order of the writes, then the
 /// action's own callbacks; their failures are logged and change nothing. An entity result is read again without the
 /// invocation. The context cannot be used once the body has returned.
 /// </summary>
@@ -35,8 +36,8 @@ internal static class ActionRunner
     /// The operation is not an action, or the call does not address what it is bound to in the way its binding needs.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The context has pending changes the host staged; a body went on after a failed save; or a list result holds
-    /// more entities than <see cref="OperationCall.ResultCap"/>.
+    /// The context has pending changes the host staged, or a list result holds more entities than
+    /// <see cref="OperationCall.ResultCap"/>.
     /// </exception>
     internal static async Task<ApiResult<OperationOutcome>> RunAsync(IApiCaller outer, OperationCall call, CancellationToken cancellationToken)
     {
@@ -83,18 +84,23 @@ internal static class ActionRunner
 
         // What the context tracked before the action, all unchanged: every attempt starts from exactly this.
         var tracked = WriteRunner.Snapshot(db);
+
+        // What leaves the action is authorized and read on the outer scope, without the invocation and outside the
+        // unit, so a filter that relaxes inside the action relaxes only what the action reads.
+        var resultScope = outerScope with { Invocation = null, Unit = null };
         Attempt attempt;
         try
         {
             attempt = await db.Database.CreateExecutionStrategy().ExecuteAsync(
-                attemptCt => AttemptAsync(model, scope, call, bound, tracked, attemptCt),
+                attemptCt => AttemptAsync(model, scope, resultScope, call, bound, tracked, attemptCt),
                 ct).ConfigureAwait(false);
         }
         catch (DbUpdateException e)
         {
             // Only now, once the strategy has given up: a transient fault is retried first. The attempt rolled back
-            // and restored the tracker.
-            return ApiResult<OperationOutcome>.Failure(WriteRunner.SaveFailed(e, unit.PoisonedBy ?? $"the action {operation.Name}", logger));
+            // and restored the tracker. Without a poisoned write, what failed was the save of the direct changes left.
+            return ApiResult<OperationOutcome>.Failure(
+                WriteRunner.SaveFailed(e, unit.PoisonedBy ?? $"the direct changes of action {operation.Name}", logger));
         }
 
         if (attempt.Problem is { } problem)
@@ -125,9 +131,8 @@ internal static class ActionRunner
             }
         }
 
-        // What leaves the action is read on the outer scope, without the invocation and outside the unit, so a filter
-        // that relaxes inside the action relaxes only what the action reads.
-        var shaped = await FunctionRunner.ShapeAsync(model, outerScope, call, attempt.Value, ct).ConfigureAwait(false);
+        // The result type's read was authorized before the commit; the entities are read again after it.
+        var shaped = await FunctionRunner.ShapeAsync(model, resultScope, call, attempt.Value, resultAuthorized: true, ct).ConfigureAwait(false);
         return shaped.IsSuccess
             ? ApiResult<OperationOutcome>.Success(shaped.Value with { Token = attempt.Token })
             : shaped;
@@ -138,6 +143,7 @@ internal static class ActionRunner
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="scope">The invocation's scope, with the unit.</param>
+    /// <param name="resultScope">The scope the result's read is authorized on, without the invocation or the unit.</param>
     /// <param name="call">The call.</param>
     /// <param name="bound">The binding of the bound entity type, or <see langword="null"/>.</param>
     /// <param name="tracked">The entries tracked before the action, with their values then.</param>
@@ -146,6 +152,7 @@ internal static class ActionRunner
     private static async Task<Attempt> AttemptAsync(
         ApiModel model,
         OperationScope scope,
+        OperationScope resultScope,
         OperationCall call,
         EntityBinding? bound,
         List<(EntityEntry Entry, PropertyValues Values)> tracked,
@@ -166,17 +173,27 @@ internal static class ActionRunner
             {
                 var body = await RunBodyAsync(model, scope, call, bound, ct).ConfigureAwait(false);
 
+                // A body that caught the exception of a failed save and returned success must not commit: the exception
+                // leaves as if the body had not caught it, so the strategy retries a transient one and the runner maps
+                // the rest as a write's failed save.
+                if (body.Problem is null && unit.PoisonedWith is { } swallowed)
+                {
+                    ExceptionDispatchInfo.Throw(swallowed);
+                }
+
                 // A hooked write that failed after its hooks started fails the unit whatever the body returned; a body
                 // that returned a failure of its own keeps it, one that returned success answers the write's problem.
-                if ((body.Problem ?? unit.FailedProblem) is { } problem)
+                // A result the caller may not read is refused before anything is committed.
+                var problem = body.Problem
+                    ?? unit.FailedProblem
+                    ?? await FunctionRunner.AuthorizeResultAsync(model, resultScope, call.Operation, ct).ConfigureAwait(false);
+                if (problem is not null)
                 {
                     await transaction.RollbackAsync(ct).ConfigureAwait(false);
                     WriteRunner.Restore(db, tracked);
                     return new Attempt(problem, null, null, []);
                 }
 
-                // A body that caught the exception of a failed save and returned success must not commit.
-                unit.ThrowIfPoisoned();
                 if (db.ChangeTracker.HasChanges())
                 {
                     await db.SaveChangesAsync(ct).ConfigureAwait(false);

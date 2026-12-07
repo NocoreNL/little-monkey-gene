@@ -166,6 +166,7 @@ public sealed class UnitWriteTests : IDisposable
 
         await insert.Should().ThrowAsync<DbUpdateException>();
         unit.Work.PoisonedBy.Should().Be("Categories");
+        unit.Work.PoisonedWith.Should().BeAssignableTo<DbUpdateException>();
         var next = () => unit.Update(Hammer, c => c.Set(p => p.Price, 11));
         await next.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("The unit of work of operation Restock cannot be used after a failed save of Categories.");
@@ -191,7 +192,7 @@ public sealed class UnitWriteTests : IDisposable
     {
         var work = new UnitOfWork("Restock");
         work.Fail(new Problem(ProblemKind.Invalid, "No"));
-        work.Poison("Products");
+        work.Poison("Products", new InvalidOperationException("Failed"));
         work.AfterCommit.Add(_ => Task.CompletedTask);
 
         work.ResetAttempt();
@@ -199,6 +200,7 @@ public sealed class UnitWriteTests : IDisposable
         work.Failed.Should().BeFalse();
         work.FailedProblem.Should().BeNull();
         work.PoisonedBy.Should().BeNull();
+        work.PoisonedWith.Should().BeNull();
         work.AfterCommit.Should().BeEmpty();
         work.ThrowIfPoisoned();
     }

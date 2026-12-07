@@ -192,6 +192,23 @@ public sealed class FunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Collection_function_reads_its_collection_untracked()
+    {
+        var caller = Caller(b => b.AsyncCollectionFunction<TrackedAfterReading, Product, NoArgs, int>("Tracked"));
+
+        var root = await Invoke(caller, "Tracked", typeof(Product), NoArgs.Value);
+        var queried = await Invoke(
+            caller,
+            "Tracked",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Collection = caller.Query<Product>().Where(p => p.Price > 0) });
+
+        root.Value.Value.Should().Be(0);
+        queried.Value.Value.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Collection_call_with_a_path_and_no_collection_is_refused()
     {
         var caller = Caller(b => b.CollectionFunction<CountProducts, Product, NoArgs, int>("Count"));
@@ -380,6 +397,7 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<AsyncProductName>();
         services.AddScoped<CountProducts>();
         services.AddScoped<AsyncCountProducts>();
+        services.AddScoped<TrackedAfterReading>();
         services.AddScoped<Leaky>();
         services.AddScoped<Endless>();
         services.AddScoped<Marked>();
@@ -488,6 +506,22 @@ public sealed class FunctionTests : IDisposable
             FunctionContext context,
             CancellationToken cancellationToken)
             => await entities.CountAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads its collection and counts what the operation's context tracks afterwards.
+    /// </summary>
+    private sealed class TrackedAfterReading(ShopContext db) : IAsyncCollectionFunction<Product, NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(
+            IQueryable<Product> entities,
+            NoArgs args,
+            FunctionContext context,
+            CancellationToken cancellationToken)
+        {
+            await entities.ToListAsync(cancellationToken);
+            return db.ChangeTracker.Entries().Count();
+        }
     }
 
     private sealed class MarkedProduct : Product, IMarker;

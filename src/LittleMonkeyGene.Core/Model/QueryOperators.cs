@@ -26,6 +26,10 @@ internal static class QueryOperators
         where T : class
         => EntityFrameworkQueryableExtensions.AsNoTracking(source);
 
+    internal static IQueryable<T> AsTracking<T>(IQueryable<T> source)
+        where T : class
+        => EntityFrameworkQueryableExtensions.AsTracking(source);
+
     internal static IOrderedQueryable<T> OrderBy<T, TKey>(IQueryable<T> source, Expression<Func<T, TKey>> key)
         => source.OrderBy(key);
 

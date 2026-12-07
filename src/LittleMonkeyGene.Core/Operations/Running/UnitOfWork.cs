@@ -31,6 +31,12 @@ internal sealed class UnitOfWork(string operationName)
     internal string? PoisonedBy { get; private set; }
 
     /// <summary>
+    /// Gets what the failed save threw, so that the unit's owner can answer it when the body swallowed it, or
+    /// <see langword="null"/> while no save has failed.
+    /// </summary>
+    internal Exception? PoisonedWith { get; private set; }
+
+    /// <summary>
     /// Gets the after-commit hooks and callbacks of this attempt, in the order they are run once the unit commits.
     /// Each is given where failures are logged, if anywhere.
     /// </summary>
@@ -47,7 +53,14 @@ internal sealed class UnitOfWork(string operationName)
     /// more may run in this attempt.
     /// </summary>
     /// <param name="saved">What the failed save saved: the entity set of a write, or the pending direct changes.</param>
-    internal void Poison(string saved) => PoisonedBy ??= saved;
+    /// <param name="exception">What the failed save threw.</param>
+    internal void Poison(string saved, Exception exception)
+    {
+        if (PoisonedBy is null)
+        {
+            (PoisonedBy, PoisonedWith) = (saved, exception);
+        }
+    }
 
     /// <summary>
     /// Throws when a save of this attempt has failed.
@@ -85,5 +98,6 @@ internal sealed class UnitOfWork(string operationName)
         AfterCommit.Clear();
         FailedProblem = null;
         PoisonedBy = null;
+        PoisonedWith = null;
     }
 }
