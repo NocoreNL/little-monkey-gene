@@ -23,6 +23,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
 
     private readonly IServiceScopeFactory _scopes;
     private readonly Func<IReadOnlyList<GraphQLEntitySet>> _sets;
+    private readonly OperationTable<TContext>? _operations;
     private readonly Lazy<Task<GraphQLSchemaModel>> _schema;
     private int _mapped;
 
@@ -34,15 +35,21 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// <param name="loggers">Creates the adapter's logger.</param>
     /// <param name="options">The validated options.</param>
     /// <param name="sets">Gives the entity set descriptors.</param>
+    /// <param name="operations">
+    /// The context's operation table, which describes the operations' parameters; <see langword="null"/> when the
+    /// context has none, which leaves the schema without operations.
+    /// </param>
     internal GraphQLService(
         IServiceScopeFactory scopes,
         ApiModel model,
         ILoggerFactory loggers,
         GraphQLOptions options,
-        Func<IReadOnlyList<GraphQLEntitySet>> sets)
+        Func<IReadOnlyList<GraphQLEntitySet>> sets,
+        OperationTable<TContext>? operations)
     {
         _scopes = scopes;
         _sets = sets;
+        _operations = operations;
         Model = model;
         Options = options;
         Logger = loggers.CreateLogger(LogCategory);
@@ -127,7 +134,15 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     // as the operations' contexts, so its provider is theirs.
     private GraphQLSchemaModel Build(TContext context)
     {
-        ApiModelValidator.Validate(Model, context.Model);
-        return GraphQLSchemaModel.Build(context.Model, _sets(), Options, Logger, context.Database.ProviderName, Model.CanNavigate);
+        ApiModelValidator.Validate(Model, context.Model, PipelineLogger);
+        return GraphQLSchemaModel.Build(
+            context.Model,
+            _sets(),
+            Options,
+            Logger,
+            context.Database.ProviderName,
+            Model.CanNavigate,
+            Model.Operations,
+            _operations?.Entries);
     }
 }

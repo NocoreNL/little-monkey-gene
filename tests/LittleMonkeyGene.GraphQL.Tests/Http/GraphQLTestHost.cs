@@ -97,7 +97,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         var logs = new LogCollector();
         builder.Logging.AddProvider(logs);
 
-        // The sample's hook table, as its generator writes it but without its operations, with the test's hooks added;
+        // The sample's hook table, as its generator writes it, with the test's hooks added;
         // registered before AddShopContextApi, whose TryAdd then keeps it.
         builder.Services.AddSingleton(new ApiModelBuilder()
             .Entity<Category>("Categories", entity =>
@@ -129,6 +129,12 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             .Collection<Product, StockLevel>("StockLevels", parent => parent.StockLevels)
             .Reference<StockLevel, Product>("Product", parent => parent.Product)
             .CallerContext<Tenant, TenantContext>()
+            .CollectionAction<ArchiveDiscontinued, Product, NoArgs, int>("ArchiveDiscontinued", static op => op.ResultCheckedAtCompileTime().Authorize<ArchiveDiscontinuedAuthorizer>())
+            .AsyncBoundFunction<CategorySummary, Category, NoArgs, CategoryStats>("CategorySummary", static op => op.ResultCheckedAtCompileTime())
+            .Function<CheapProducts, CheapProductsArgs, IQueryable<Product>>("CheapProducts", static op => op.ResultCheckedAtCompileTime())
+            .BoundAction<Discontinue, Product, DiscontinueArgs, Product>("Discontinue", static op => op.ResultCheckedAtCompileTime().Authorize<DiscontinueAuthorizer>())
+            .Function<PriceCount, PriceCountArgs, int>("PriceCount", static op => op.ResultCheckedAtCompileTime())
+            .Action<RestockAll, RestockArgs, NoResult>("RestockAll", static op => op.ResultCheckedAtCompileTime())
             .Build());
         var commands = new List<string>();
         void Database(DbContextOptionsBuilder o) => db

@@ -114,10 +114,13 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
         return GraphQLNames.IsValid(navigation.Name) ? null : "is not a GraphQL name";
     }
 
-    private static bool IsSupportedCollection(Type clrType)
-        => clrType.IsGenericType && CollectionTypes.Contains(clrType.GetGenericTypeDefinition());
-
-    private (EnumModel? Type, string? Problem) Enum(Type clrType)
+    /// <summary>
+    /// Gives the GraphQL enum type of a CLR enum, made and its name reserved the first time it is met, or why a GraphQL
+    /// enum cannot represent it: a flags enum, an enum without members, or one whose members' GraphQL names collide.
+    /// </summary>
+    /// <param name="clrType">The CLR enum type.</param>
+    /// <returns>The enum type, or the problem that keeps it out of the schema.</returns>
+    internal (EnumModel? Type, string? Problem) Enum(Type clrType)
     {
         if (_enumsByClrType.TryGetValue(clrType, out var known))
         {
@@ -150,4 +153,7 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
         _enumsByClrType[clrType] = result;
         return result;
     }
+
+    private static bool IsSupportedCollection(Type clrType)
+        => clrType.IsGenericType && CollectionTypes.Contains(clrType.GetGenericTypeDefinition());
 }
