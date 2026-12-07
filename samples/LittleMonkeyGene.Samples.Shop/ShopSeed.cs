@@ -52,9 +52,9 @@ public static class ShopSeed
             context.Entry(supplier).Property(SupplierVersionStamp.VersionProperty).CurrentValue = Guid.NewGuid();
         }
 
-        // Stock in two warehouses. Stock levels belong to no tenant, so every caller sees all of them; their product is
-        // visible (the hammer and the saw to tenant 1), another tenant's (the drill and the lantern), or retired (the
-        // rake, hidden from everyone). The lantern's category is the hidden archive.
+        // Stock in two warehouses. Stock levels belong to no tenant, and the API reaches them only through their
+        // product, so a caller sees the stock of the products it sees: the hammer and the saw for tenant 1, the drill
+        // and the lantern for tenant 2, and the retired rake's for nobody. The lantern's category is the hidden archive.
         context.StockLevels.AddRange(
             new StockLevel { Product = hammer, Warehouse = "North", Quantity = 5 },
             new StockLevel { Product = hammer, Warehouse = "South", Quantity = 0 },

@@ -109,7 +109,10 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         builder.Logging.AddProvider(logs);
 
         // The sample's hook table, as its generator writes it, with the test's hooks added;
-        // registered before AddShopContextApi, whose TryAdd then keeps it.
+        // registered before AddShopContextApi, whose TryAdd then keeps it. Of the sample's ConfigureApi only the
+        // hidden audit trail is kept: stock levels stay a top-level set with their way back to the product, so that
+        // the tests reach the adapter's composite-key lookups and stock-level writes, which the sample's
+        // configuration takes away.
         builder.Services.AddSingleton(new ApiModelBuilder()
             .Entity<Category>("Categories", entity =>
             {
@@ -125,7 +128,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                     .Validate<TenantCheck>()
                     .BaseFilter<ITenantOwned, TenantFilter>()
                     .BeforeInsert<TenantStamp>()
-                    .BeforeUpdate<DiscontinuedOnlyThroughAction>();
+                    .BeforeUpdate<DiscontinuedOnlyThroughAction>()
+                    .AfterUpdateCommitted<ProductAudit>();
                 products?.Invoke(entity);
             })
             .Entity<StockLevel>("StockLevels", entity =>
@@ -134,6 +138,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                 stockLevels?.Invoke(entity);
             })
             .Entity<Supplier>("Suppliers", _ => { })
+            .Entity<AuditEntry>("AuditEntries", _ => { })
             .Collection<Category, Product>("Products", parent => parent.Products)
             .Reference<Product, Category>("Category", parent => parent.Category)
             .Reference<Product, Product>("ReplacedBy", parent => parent.ReplacedBy!)
@@ -146,6 +151,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             .BoundAction<Discontinue, Product, DiscontinueArgs, Product>("Discontinue", static op => op.ResultCheckedAtCompileTime().Authorize<DiscontinueAuthorizer>())
             .Function<PriceCount, PriceCountArgs, int>("PriceCount", static op => op.ResultCheckedAtCompileTime())
             .Action<RestockAll, RestockArgs, NoResult>("RestockAll", static op => op.ResultCheckedAtCompileTime())
+            .Configure(static record => new ApiConfiguration<ShopContext>(record).Hide(db => db.AuditEntries))
             .Apply(model));
         var commands = new List<string>();
         void Database(DbContextOptionsBuilder o)

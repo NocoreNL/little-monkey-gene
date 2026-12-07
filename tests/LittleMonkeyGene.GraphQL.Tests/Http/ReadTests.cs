@@ -74,7 +74,8 @@ public abstract class ReadTests : HostScenarios
     [Fact]
     public async Task Composite_key_lookup_finds_a_stock_level()
     {
-        await using var shop = await StartShopAsync();
+        // On the test host: the sample's stock levels are nested-only, so it has no stockLevel lookup.
+        await using var shop = await StartHostAsync();
 
         var response = await shop.Client(tenant: "1").QueryAsync(
             """{ stockLevel(productId: 1, warehouse: "North") { productId warehouse quantity } }""",
@@ -147,14 +148,14 @@ public abstract class ReadTests : HostScenarios
         await using var shop = await StartShopAsync();
 
         var response = await shop.Client(tenant: null).QueryAsync(
-            "{ products { nodes { name } } stockLevels { nodes { warehouse } } product(id: 1) { name } }",
+            "{ products { nodes { name } } suppliers { nodes { name } } product(id: 1) { name } }",
             cancellationToken: Ct);
 
         response.ErrorCodes.Should().Equal("INTERNAL", "INTERNAL", "INTERNAL");
         response.ErrorList.Select(e => e.GetProperty("message").GetString()).Should().AllBe("The server could not process the request.");
-        response.ErrorList.Select(e => string.Join('/', Path(e))).Should().BeEquivalentTo("products", "stockLevels", "product");
+        response.ErrorList.Select(e => string.Join('/', Path(e))).Should().BeEquivalentTo("products", "suppliers", "product");
         response.Data.GetProperty("products").ValueKind.Should().Be(JsonValueKind.Null);
-        response.Data.GetProperty("stockLevels").ValueKind.Should().Be(JsonValueKind.Null);
+        response.Data.GetProperty("suppliers").ValueKind.Should().Be(JsonValueKind.Null);
         response.Data.GetProperty("product").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
@@ -163,7 +164,8 @@ public abstract class ReadTests : HostScenarios
     [InlineData("""{ stockLevel(productId: 1, warehouse: "North") { quantity } }""", "stockLevel")]
     public async Task Malformed_tenant_header_fails_lookups_with_INVALID_ARGUMENT(string query, string field)
     {
-        await using var shop = await StartShopAsync();
+        // On the test host, which maps the sample's X-Tenant callback: the sample's stock levels are nested-only.
+        await using var shop = await StartHostAsync();
 
         var response = await shop.Client(tenant: "abc").QueryAsync(query, cancellationToken: Ct);
 

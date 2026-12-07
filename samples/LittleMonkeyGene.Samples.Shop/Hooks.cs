@@ -155,8 +155,10 @@ public sealed class TenantCheck(CurrentTenant tenant) : IValidate<Product>
 
 /// <summary>
 /// Refuses a stock level for a product the caller cannot see. Stock levels belong to no tenant, and read filters do
-/// not apply to writes, so without this a client could add stock to another tenant's product. The product is looked
-/// up with the same conditions as the read filters on <see cref="Product"/> (<see cref="TenantFilter"/> and
+/// not apply to writes, so without this a write could add stock to another tenant's product. Clients cannot write
+/// stock levels, which are nested-only (<see cref="ShopContext.ConfigureApi"/>), but an operation can through its
+/// <see cref="ActionContext.Api"/>, as <see cref="RestockAll"/> does, and this check holds there. The product is
+/// looked up with the same conditions as the read filters on <see cref="Product"/> (<see cref="TenantFilter"/> and
 /// <see cref="RetiredHiddenFilter"/>), so a hidden product and a missing one are refused alike.
 /// </summary>
 /// <remarks>
@@ -262,4 +264,35 @@ public sealed class ArchivedSupplierFilter : IFilter<Supplier>
 {
     /// <inheritdoc/>
     public Expression<Func<Supplier, bool>> Filter(ReadContext context) => s => !s.Archived;
+}
+
+/// <summary>
+/// Records every committed update of a product in the audit trail, <see cref="ShopContext.AuditEntries"/>, which the
+/// API hides: clients cannot read or change it, while a hook writes it through the database context as usual. It runs
+/// after the commit, so the entry is saved on its own: a failure is logged and does not undo the update, and the entry
+/// is detached again either way, so that it never rides along with a later save in the same scope.
+/// </summary>
+public sealed class ProductAudit : IAfterUpdateCommitted<Product>
+{
+    /// <inheritdoc/>
+    public async ValueTask AfterUpdateCommitted(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
+        var entry = context.Set<AuditEntry>().Add(new AuditEntry
+        {
+            ProductId = item.Id,
+            Changed = string.Join(",", context.ChangedProperties.Order(StringComparer.Ordinal)),
+            User = context.User.Identity?.Name,
+            At = DateTimeOffset.UtcNow,
+        });
+        try
+        {
+            await context.DbContext.SaveChangesAsync(context.CancellationToken);
+        }
+        finally
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
 }

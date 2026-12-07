@@ -61,7 +61,7 @@ public abstract class SmokeScenarios
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await Json(response);
         json.RootElement.GetProperty("value").EnumerateArray().Select(e => e.GetProperty("name").GetString())
-            .Should().BeEquivalentTo("Categories", "Products", "StockLevels", "Suppliers");
+            .Should().BeEquivalentTo("Categories", "Products", "Suppliers"); // stock levels are nested-only, the audit trail hidden
     }
 
     [Fact(SkipUnless = nameof(Reachable), Skip = NotReachable)]
@@ -123,8 +123,11 @@ public abstract class SmokeScenarios
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
     public async Task Composite_key()
     {
-        using var response = await GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')");
+        // Stock levels are nested-only in the sample: addressed through their product, never at the top level.
+        using var response = await GetAsync("/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')");
+        using var topLevel = await GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')");
 
+        topLevel.StatusCode.Should().Be(HttpStatusCode.NotFound);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await Json(response);
         json.RootElement.GetProperty("Quantity").GetInt32().Should().Be(5);

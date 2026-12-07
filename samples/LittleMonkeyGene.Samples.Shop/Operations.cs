@@ -184,6 +184,9 @@ public sealed record RestockArgs(int Quantity);
 /// <remarks>
 /// Stock levels belong to no tenant, but <see cref="StockLevelProductCheck"/> refuses a write to the stock of a
 /// product the caller cannot see, so the action reads the stock levels through the products the caller sees.
+/// Stock levels are nested-only (<see cref="ShopContext.ConfigureApi"/>): clients reach them through
+/// <see cref="Product.StockLevels"/> only and cannot write them, but the action is the host's own code, so its
+/// <see cref="ActionContext.Api"/> may update them by key, through their hooks.
 /// </remarks>
 /// <param name="logger">The logger the restock goes to after the commit.</param>
 public sealed partial class RestockAll(ILogger<RestockAll> logger) : IAction<RestockArgs, NoResult>

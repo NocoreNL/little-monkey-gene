@@ -23,9 +23,10 @@ public sealed class ExpandCoverageTests
         // Category.Products, then Product.Category from there.
         using var categoryProducts = await GetAsync(shop, "/odata/Categories?$expand=Products");
         using var twoLevelsDown = await GetAsync(shop, "/odata/Products?$expand=Category($expand=Products)");
-        using var stock = await GetAsync(shop, "/odata/StockLevels?$expand=Product($expand=Category)");
         using var replaced = await GetAsync(shop, "/odata/Products?$expand=ReplacedBy");
-        using var stockLevels = await GetAsync(shop, "/odata/Products?$expand=StockLevels($expand=Product)");
+
+        // Stock levels are nested-only and StockLevel.Product is hidden in the sample: reached through products only.
+        using var stockLevels = await GetAsync(shop, "/odata/Products?$expand=StockLevels");
 
         categoryProducts.RootElement.GetProperty("value").EnumerateArray().Select(c => c.GetProperty("Id").GetInt32())
             .Should().BeSubsetOf(categories);
@@ -34,10 +35,10 @@ public sealed class ExpandCoverageTests
         IdsAt(twoLevelsDown, "Category").Should().NotBeEmpty().And.BeSubsetOf(categories);
         IdsAt(twoLevelsDown, "Category", "Products").Should().NotBeEmpty().And.BeSubsetOf(products);
 
-        IdsAt(stock, "Product").Should().NotBeEmpty().And.BeSubsetOf(products);
-        IdsAt(stock, "Product", "Category").Should().NotBeEmpty().And.BeSubsetOf(categories);
-
-        IdsAt(stockLevels, "StockLevels", "Product").Should().NotBeEmpty().And.BeSubsetOf(products);
+        var stockOf = stockLevels.RootElement.GetProperty("value").EnumerateArray()
+            .SelectMany(p => p.GetProperty("StockLevels").EnumerateArray().Select(s => s.GetProperty("ProductId").GetInt32()))
+            .ToList();
+        stockOf.Should().NotBeEmpty().And.BeSubsetOf(products);
 
         // The saw's replacement is tenant 2's drill: hidden, so null.
         var rows = replaced.RootElement.GetProperty("value").EnumerateArray().ToList();
@@ -46,10 +47,9 @@ public sealed class ExpandCoverageTests
 
         // Nothing a filter hides is anywhere: the retired rake, the archive, tenant 2's drill and lantern.
         var all = IdsAt(twoLevelsDown).Concat(IdsAt(twoLevelsDown, "Category", "Products")).Concat(IdsAt(categoryProducts, "Products"))
-            .Concat(IdsAt(stock, "Product")).Concat(IdsAt(stockLevels, "StockLevels", "Product"));
+            .Concat(stockOf);
         all.Should().NotContain([3, 4, 50]);
         IdsAt(twoLevelsDown, "Category").Should().NotContain(3);
-        IdsAt(stock, "Product", "Category").Should().NotContain(3);
     }
 
     [Fact]

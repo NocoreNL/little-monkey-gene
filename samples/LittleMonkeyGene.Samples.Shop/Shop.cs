@@ -160,17 +160,50 @@ public class StockLevel
     public int Quantity { get; set; }
 
     /// <summary>
-    /// Gets or sets the product. Stock levels belong to no tenant, so a reader sees the stock of every product, and the
-    /// product only when its own filters let the reader see it.
+    /// Gets or sets the product. Stock levels belong to no tenant, and the API reaches them only through
+    /// <see cref="Product.StockLevels"/>, so a reader sees the stock of the products its filters let it see; this way
+    /// back to the product is hidden from the API (<see cref="ShopContext.ConfigureApi"/>).
     /// </summary>
     public Product Product { get; set; } = null!;
 }
 
 /// <summary>
-/// The shop's database.
+/// A record of one committed update of a product, written by <see cref="ProductAudit"/>. The API hides the set (see
+/// <see cref="ShopContext.ConfigureApi"/>): no client reads or writes it, and the host reads it through EF Core.
+/// </summary>
+public class AuditEntry
+{
+    /// <summary>
+    /// Gets or sets the key.
+    /// </summary>
+    public int Id { get; set; }
+
+    /// <summary>
+    /// Gets or sets the key of the product that was updated.
+    /// </summary>
+    public int ProductId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the names of the properties the update changed, in ordinal order and separated by commas.
+    /// </summary>
+    public string Changed { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the name of the user who made the update, if the caller had one.
+    /// </summary>
+    public string? User { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the update was recorded, in UTC.
+    /// </summary>
+    public DateTimeOffset At { get; set; }
+}
+
+/// <summary>
+/// The shop's database. <see cref="ConfigureApi"/> shapes what of it the API exposes.
 /// </summary>
 [ApiContext]
-public partial class ShopContext : DbContext
+public partial class ShopContext : DbContext, IConfigureApi<ShopContext>
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="ShopContext"/> class.
@@ -208,6 +241,28 @@ public partial class ShopContext : DbContext
     /// Gets the stock levels.
     /// </summary>
     public DbSet<StockLevel> StockLevels => Set<StockLevel>();
+
+    /// <summary>
+    /// Gets the audit trail of product updates, which the API hides.
+    /// </summary>
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    /// <summary>
+    /// Shapes the API: the audit trail is hidden from every client (<see cref="ProductAudit"/> writes it, the host
+    /// reads it through EF Core); stock levels have no top-level set and are reached through
+    /// <see cref="Product.StockLevels"/> only, where the product's filters decide which stock a caller sees, and they
+    /// are written by <see cref="RestockAll"/>; and since a stock level is reached through its product, the way back,
+    /// <see cref="StockLevel.Product"/>, is hidden.
+    /// </summary>
+    /// <param name="api">The configuration.</param>
+    public static void ConfigureApi(ApiConfiguration<ShopContext> api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        api
+            .Hide(db => db.AuditEntries)
+            .NestedOnly(db => db.StockLevels)
+            .Hide<StockLevel>(s => s.Product);
+    }
 
     /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder modelBuilder)

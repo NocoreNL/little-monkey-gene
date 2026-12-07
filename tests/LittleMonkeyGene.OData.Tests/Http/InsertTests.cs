@@ -290,14 +290,15 @@ public sealed class InsertTests
     [Fact]
     public async Task Composite_key_location()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        // On the ledger's line items: the sample's stock levels are nested-only, so nothing inserts one over OData.
+        await using var host = await LedgerHost.StartAsync();
 
-        var response = await shop.Client().PostAsync("/odata/StockLevels", Body("""{"ProductId":2,"Warehouse":"East","Quantity":7}"""), Ct);
+        var response = await host.Client.PostAsync("/odata/LineItems", Body("""{"OrderNo":7,"LineNo":3,"Text":"7-3"}"""), Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        response.Headers.Location!.OriginalString.Should().EndWith("/odata/StockLevels(ProductId=2,Warehouse='East')");
+        response.Headers.Location!.OriginalString.Should().EndWith("/odata/LineItems(OrderNo=7,LineNo=3)");
         using var json = await Json(response);
-        json.RootElement.GetProperty("Quantity").GetInt32().Should().Be(7);
+        json.RootElement.GetProperty("Text").GetString().Should().Be("7-3");
     }
 
     [Fact]
