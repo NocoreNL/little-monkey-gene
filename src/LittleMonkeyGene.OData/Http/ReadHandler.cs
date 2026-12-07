@@ -167,7 +167,13 @@ internal static class ReadHandler
     /// without one keeps its own path. A translation whose worst case is over <see cref="ODataOptions.MaxExpandRows"/>
     /// is refused here, before any operation runs.
     /// </summary>
-    private static ExpandTree? Expansion<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <typeparam name="T">The entity type at the end of the path.</typeparam>
+    /// <param name="request">The request; its filter budget is spent on the translation, so it is translated once.</param>
+    /// <param name="target">What the path addresses.</param>
+    /// <returns>The translation, or <see langword="null"/> when the request expands nothing.</returns>
+    /// <exception cref="ODataRequestException">The expansion is refused.</exception>
+    internal static ExpandTree? Expansion<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
         where TContext : DbContext
         where T : class
     {

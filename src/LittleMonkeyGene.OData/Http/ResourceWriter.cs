@@ -339,6 +339,12 @@ internal static class ResourceWriter
             var memberValue = record.Read(value, i);
             var memberType = type.FindProperty(member.Name)?.Type
                 ?? throw new InvalidOperationException($"The complex type '{type.FullName()}' has no property '{member.Name}'.");
+            if (memberValue is null && member.IsCollection)
+            {
+                // A null collection is written as an empty one: the EDM declares collections, not their absence.
+                memberValue = Array.Empty<object>();
+            }
+
             if (memberValue is null)
             {
                 properties.Add(new ODataProperty { Name = member.Name, Value = null });

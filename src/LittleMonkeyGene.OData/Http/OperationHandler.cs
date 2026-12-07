@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +20,8 @@ internal static class OperationHandler
     /// <summary>
     /// Refuses the system query options a function's result does not take, before any of them is parsed: a composable
     /// function takes those of an entity set (<see cref="ODataQueryOptions.Check"/>); an entity or a list of entities
-    /// takes <c>$select</c> and <c>$expand</c>; a value takes none.
+    /// takes <c>$select</c> and <c>$expand</c>; a value takes none. Every result takes <c>$format</c>; the response is
+    /// JSON whatever it says.
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="operation">The function or action the path ends in.</param>
@@ -36,7 +38,7 @@ internal static class OperationHandler
 
         if (function.IsComposable)
         {
-            ODataQueryOptions.Check(request, single: false, countOnly);
+            ODataQueryOptions.Check(request, single: false, countOnly, allowFormat: true);
             return;
         }
 
@@ -45,7 +47,8 @@ internal static class OperationHandler
         foreach (var name in request.Query.Keys)
         {
             // Matched case-insensitively, as ODataLib matches system option names.
-            if (!name.StartsWith('$') || (entity && name.ToLowerInvariant() is "$select" or "$expand"))
+            var lower = name.ToLowerInvariant();
+            if (!name.StartsWith('$') || lower == "$format" || (entity && lower is "$select" or "$expand"))
             {
                 continue;
             }
@@ -146,15 +149,21 @@ internal static class OperationHandler
             ?? throw new InvalidOperationException($"The result type {operation.ResultEntityType!.Name} of {operation.Name} has no entity set.");
 
     /// <summary>
-    /// Builds <c>e =&gt; key(e) == key(item1) || key(e) == key(item2) ...</c> over the given entities' keys, with the
-    /// alternatives as a balanced tree, so that a list as long as the page stays shallow for the expression visitors.
+    /// Gives the descriptors of an entity type's key properties, in key order.
     /// </summary>
-    private static Expression<Func<T, bool>> AnyKey<T>(ODataEntitySet<T> set, IEdmEntityType type, IReadOnlyList<T> items)
+    private static List<ODataProperty<T>> KeyOf<T>(ODataEntitySet<T> set, IEdmEntityType type)
         where T : class
-    {
-        var key = type.Key()
+        => type.Key()
             .Select(k => set.FindProperty(k.Name) ?? throw new InvalidOperationException($"The key property '{k.Name}' of '{set.Name}' has no descriptor."))
             .ToList();
+
+    /// <summary>
+    /// Builds <c>e =&gt; key(e) == key(item1) || key(e) == key(item2) ...</c> over the given entities' keys, with the
+    /// alternatives as a balanced tree.
+    /// </summary>
+    private static Expression<Func<T, bool>> AnyKey<T>(List<ODataProperty<T>> key, IReadOnlyList<T> items)
+        where T : class
+    {
         var entity = Expression.Parameter(typeof(T), "e");
         var alternatives = items
             .Select(item => ParameterReplacer.Inline(KeyPredicate.Of<T>([.. key.Select(p => ((IPropertyDescriptor)p, p.Get(item)))]), entity))
@@ -204,9 +213,10 @@ internal static class OperationHandler
     }
 
     /// <summary>
-    /// Writes an entity or a list of entities a function returned, as Core read them again through the filters. With
-    /// <c>$select</c> or <c>$expand</c>, they are read once more by their keys, so that the projection, its filters and
-    /// its limits apply as for any read; that read does not keep the function's order.
+    /// Writes an entity or a list of entities a function returned, as Core read them again through the filters, in the
+    /// order the function gave; <c>$select</c> picks their properties. With <c>$expand</c>, they are read once more by
+    /// their keys, in chunks of <see cref="ChunkSize"/>, through Core's guarded projection, so that the expanded
+    /// navigations get their filters and limits as in any read; the rows are then put back in the function's order.
     /// </summary>
     private sealed class EntityResult<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
@@ -214,7 +224,11 @@ internal static class OperationHandler
         object? value) : IODataSetVisitor
         where TContext : DbContext
     {
-        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        // Keys per query, as Core reads an operation's entities again: a composite key spends one parameter per part,
+        // so a chunk stays well under SQL Server's 2 100.
+        private const int ChunkSize = 100;
+
+        public async Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
             where T : class
         {
             IReadOnlyList<T> items = value switch
@@ -231,25 +245,74 @@ internal static class OperationHandler
                 // A single entity that is missing or hidden has no representation: OData answers it with 204.
                 http.Response.StatusCode = StatusCodes.Status204NoContent;
                 ODataHeaders.SetVersion(http.Response);
-                return Task.CompletedTask;
+                return;
             }
 
-            if (request.Parser.ParseSelectAndExpand() is null || items.Count == 0)
+            var end = single ? ODataReadEnd.Reference : ODataReadEnd.Collection;
+            var tree = ReadHandler.Expansion(request, new ODataReadTarget<T>(set, edmSet, request.Caller.Query<T>(), end, null, null, 0));
+            if (tree is null || items.Count == 0)
             {
                 var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
-                return single
+                await (single
                     ? ResourceWriter.WriteEntityAsync(http, request.Schema, request.ParsedUri(), edmSet, properties, Versioned(items[0]))
-                    : ResourceWriter.WriteFeedAsync(http, request.Schema, request.ParsedUri(), edmSet, properties, [.. items.Select(Versioned)]);
+                    : ResourceWriter.WriteFeedAsync(http, request.Schema, request.ParsedUri(), edmSet, properties, [.. items.Select(Versioned)])).ConfigureAwait(false);
+                return;
             }
 
-            var query = request.Caller.Query<T>().Where(AnyKey(set, edmSet.EntityType, items));
-            var target = new ODataReadTarget<T>(set, edmSet, query, single ? ODataReadEnd.Reference : ODataReadEnd.Collection, null, null, 0);
-            return ReadHandler.ReadTargetAsync(request, target, countOnly: false);
+            var key = KeyOf(set, edmSet.EntityType);
+            if (single)
+            {
+                var query = request.Caller.Query<T>().Where(AnyKey(key, items));
+                await ExpandReader.WriteSingleAsync(request, tree, query, () => Missing(http)).ConfigureAwait(false);
+                return;
+            }
+
+            var read = new Dictionary<object?[], object>(KeyComparer.Instance);
+            foreach (var chunk in items.Chunk(ChunkSize))
+            {
+                var rows = await request.Caller.Query<T>().Where(AnyKey(key, chunk)).Project(tree.Selection).ToListAsync(http.RequestAborted).ConfigureAwait(false);
+                if (rows.Problem is { } problem)
+                {
+                    await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
+                    return;
+                }
+
+                foreach (var row in rows.Value)
+                {
+                    read[KeyValues(key, row)] = row;
+                }
+            }
+
+            var ordered = items.Select(item => read.GetValueOrDefault(KeyValues(key, item))).OfType<object>().ToList();
+            await ExpandReader.WriteListAsync(request, tree, ordered).ConfigureAwait(false);
         }
 
         // Core attached the concurrency token to each entity it read again, when the type has one.
         private static Versioned<T> Versioned<T>(T item)
             where T : class
             => new(item, TokenTable.Find(item));
+
+        private static object?[] KeyValues<T>(List<ODataProperty<T>> key, T item)
+            where T : class
+            => [.. key.Select(p => p.Get(item))];
+
+        private static Task Missing(HttpContext http)
+        {
+            http.Response.StatusCode = StatusCodes.Status204NoContent;
+            ODataHeaders.SetVersion(http.Response);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// Compares keys by their values, part by part.
+    /// </summary>
+    private sealed class KeyComparer : IEqualityComparer<object?[]>
+    {
+        internal static readonly KeyComparer Instance = new();
+
+        public bool Equals(object?[]? x, object?[]? y) => StructuralComparisons.StructuralEqualityComparer.Equals(x, y);
+
+        public int GetHashCode(object?[] obj) => StructuralComparisons.StructuralEqualityComparer.GetHashCode(obj);
     }
 }

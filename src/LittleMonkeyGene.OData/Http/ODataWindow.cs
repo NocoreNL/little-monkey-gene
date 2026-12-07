@@ -96,9 +96,10 @@ internal readonly record struct ODataWindow(int Skip, int? Top, bool Count)
         // The parameter aliases of an operation's parameters and of the options: the path repeats the call as written.
         foreach (var (name, values) in request.Query)
         {
-            if (name.StartsWith('@'))
+            // A repeated alias keeps its last value.
+            if (name.StartsWith('@') && values.Count > 0)
             {
-                query.Add(new(name, values.ToString()));
+                query.Add(new(name, values[^1]));
             }
         }
 

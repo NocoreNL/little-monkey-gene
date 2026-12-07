@@ -78,7 +78,7 @@ public sealed class Spans : IFunction<NoArgs, IReadOnlyList<Span>>
     public IReadOnlyList<Span> Invoke(NoArgs args, FunctionContext context) => [new Span(1, 2), new Span(3, null)];
 }
 
-public sealed record Digest(ProductStatus Status, Span Window, Span? Gap, IReadOnlyList<int> Counts, IReadOnlyList<Span> Parts);
+public sealed record Digest(ProductStatus Status, Span Window, Span? Gap, IReadOnlyList<int> Counts, IReadOnlyList<Span> Parts, IReadOnlyList<int>? More, IReadOnlyList<Span>? Extra);
 
 /// <summary>
 /// An unbound function with a complex value holding every kind of member.
@@ -86,7 +86,7 @@ public sealed record Digest(ProductStatus Status, Span Window, Span? Gap, IReadO
 public sealed class Summary : IFunction<NoArgs, Digest>
 {
     public Digest Invoke(NoArgs args, FunctionContext context)
-        => new(ProductStatus.Retired, new Span(1, null), null, [1, 2], [new Span(5, 6)]);
+        => new(ProductStatus.Retired, new Span(1, null), null, [1, 2], [new Span(5, 6)], null, null);
 }
 
 /// <summary>
@@ -114,6 +114,31 @@ public sealed class FirstAccount : IFunction<NoArgs, Account?>
 {
     public Account? Invoke(NoArgs args, FunctionContext context)
         => context.Query.Set<Account>().OrderBy(a => a.Id).FirstOrDefault();
+}
+
+/// <summary>
+/// An unbound function with a long entity-list result in an order that is not the key's.
+/// </summary>
+public sealed class BulkDescending : IFunction<NoArgs, IReadOnlyList<Product>>
+{
+    public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context)
+        => [.. context.Query.Set<Product>().Where(p => p.Name.StartsWith("Bulk")).OrderByDescending(p => p.Name)];
+}
+
+/// <summary>
+/// An unbound function with a list of categories, to expand their products.
+/// </summary>
+public sealed class Shelves : IFunction<NoArgs, IReadOnlyList<Category>>
+{
+    public IReadOnlyList<Category> Invoke(NoArgs args, FunctionContext context) => [.. context.Query.Set<Category>()];
+}
+
+/// <summary>
+/// A composable function over the categories, to expand their products.
+/// </summary>
+public sealed class ShelfQuery : IFunction<NoArgs, IQueryable<Category>>
+{
+    public IQueryable<Category> Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Category>();
 }
 
 public sealed class FunctionTests
@@ -360,6 +385,36 @@ public sealed class FunctionTests
         names.Should().OnlyContain(n => n!.StartsWith("Bulk", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("/odata/PriceCount(minPrice=10)?$format=json")]
+    [InlineData("/odata/CheapProducts(maxPrice=100)?$format=json")]
+    [InlineData("/odata/Categories(1)/CategorySummary()?$format=application/json")]
+    public async Task Format_is_accepted_on_operation_results(string url)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync(url, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+    }
+
+    [Fact]
+    public async Task Next_link_keeps_the_last_value_of_a_repeated_alias()
+    {
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
+        var client = shop.Client();
+
+        var first = await client.GetAsync("/odata/CheapProducts(maxPrice=@max)?@max=0.5&@max=1", Ct);
+
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var page1 = await Json(first);
+        var next = Uri.UnescapeDataString(page1.RootElement.GetProperty("@odata.nextLink").GetString()!);
+        next.Should().Contain("@max=1&").And.NotContain("0.5");
+        var second = await client.GetAsync(next, Ct);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Bound_function_returns_a_complex_value()
     {
@@ -522,21 +577,64 @@ public sealed class FunctionTests
         Names(json).Should().Equal("Saw", "Hammer");
     }
 
-    [Fact]
-    public async Task Entity_list_result_with_select_and_expand()
+    [Theory]
+    [InlineData("/odata/Pricey(minPrice=0)?$select=Name", false)]
+    [InlineData("/odata/Pricey(minPrice=0)?$select=Name&$expand=Category", true)]
+    public async Task Entity_list_result_with_select_and_expand_keeps_the_function_order(string url, bool expanded)
     {
         await using var host = await ShapesHostAsync();
 
-        var response = await host.Client.GetAsync("/odata/Pricey(minPrice=0)?$select=Name&$expand=Category", Ct);
+        var response = await host.Client.GetAsync(url, Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await Json(response);
-        Names(json).Should().BeEquivalentTo("Saw", "Hammer");
+        Names(json).Should().Equal("Saw", "Hammer");
         foreach (var item in json.RootElement.GetProperty("value").EnumerateArray())
         {
-            Members(item).Should().BeEquivalentTo("Id", "Name", "Category");
-            item.GetProperty("Category").GetProperty("Name").GetString().Should().Be("Tools");
+            Members(item).Should().BeEquivalentTo(expanded ? ["Id", "Name", "Category"] : ["Id", "Name"]);
+            if (expanded)
+            {
+                item.GetProperty("Category").GetProperty("Name").GetString().Should().Be("Tools");
+            }
         }
+    }
+
+    [Fact]
+    public async Task Long_entity_list_result_with_expand_is_read_in_chunks_in_the_function_order()
+    {
+        // 150 entities: two chunks of keys, each well under SQL Server's parameter limit; the page must hold them all.
+        await using var host = await ShapesHostAsync(bulk: 150, configure: o => o.PageSize = 200);
+
+        var response = await host.Client.GetAsync("/odata/BulkDescending()?$expand=Category", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        Names(json).Should().Equal(Enumerable.Range(1, 150).Reverse().Select(i => (string?)$"Bulk{i:D3}"));
+        json.RootElement.GetProperty("value").EnumerateArray()
+            .Should().AllSatisfy(p => p.GetProperty("Category").GetProperty("Name").GetString().Should().Be("Tools"));
+    }
+
+    [Theory]
+    [InlineData("/odata/Shelves()?$expand=Products($orderby=Name)")]
+    [InlineData("/odata/ShelfQuery()?$expand=Products($orderby=Name)")]
+    public async Task Nested_next_link_of_an_operation_result_addresses_the_entity_set(string url)
+    {
+        await using var host = await ShapesHostAsync(configure: o => o.ExpandPageSize = 1);
+
+        var response = await host.Client.GetAsync(url, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        var tools = json.RootElement.GetProperty("value")[0];
+        tools.GetProperty("Products").EnumerateArray().Select(p => p.GetProperty("Name").GetString()).Should().Equal("Hammer");
+        var next = tools.GetProperty("Products@odata.nextLink").GetString()!;
+        Uri.UnescapeDataString(next).Should().Contain("/odata/Categories(1)/Products?");
+
+        var followed = await host.Client.GetAsync(next, Ct);
+
+        followed.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var page = await Json(followed);
+        Names(page).Should().Equal("Saw");
     }
 
     [Fact]
@@ -597,6 +695,10 @@ public sealed class FunctionTests
         root.GetProperty("Gap").ValueKind.Should().Be(JsonValueKind.Null);
         root.GetProperty("Counts").EnumerateArray().Select(e => e.GetInt32()).Should().Equal(1, 2);
         root.GetProperty("Parts").EnumerateArray().Select(e => e.GetProperty("From").GetDouble()).Should().Equal(5);
+
+        // Null collections are written as empty ones.
+        root.GetProperty("More").GetArrayLength().Should().Be(0);
+        root.GetProperty("Extra").GetArrayLength().Should().Be(0);
     }
 
     [Fact]
@@ -743,7 +845,10 @@ public sealed class FunctionTests
             services: s => s.AddScoped<Tally>().AddScoped<Join>());
     }
 
-    private static async Task<ODataTestHost> ShapesHostAsync(Action<EntityBuilder<Product>>? products = null)
+    private static async Task<ODataTestHost> ShapesHostAsync(
+        Action<EntityBuilder<Product>>? products = null,
+        int bulk = 0,
+        Action<ODataOptions>? configure = null)
     {
         var span = SpanEntry();
         var report = new RecordEntry<Digest>(
@@ -753,11 +858,17 @@ public sealed class FunctionTests
                 new RecordMember<Digest>("Gap", typeof(Span), true, false, typeof(Span), r => r.Gap),
                 new RecordMember<Digest>("Counts", typeof(int), false, true, null, r => r.Counts),
                 new RecordMember<Digest>("Parts", typeof(Span), false, true, typeof(Span), r => r.Parts),
+                new RecordMember<Digest>("More", typeof(int), true, true, null, r => r.More),
+                new RecordMember<Digest>("Extra", typeof(Span), true, true, typeof(Span), r => r.Extra),
             ],
             null);
         var host = await ODataTestHost.StartAsync(
             model: m => m
                 .Reference<Product, Category>("Category", p => p.Category)
+                .Collection<Category, Product>("Products", c => c.Products)
+                .Function<BulkDescending, NoArgs, IReadOnlyList<Product>>("BulkDescending")
+                .Function<Shelves, NoArgs, IReadOnlyList<Category>>("Shelves")
+                .Function<ShelfQuery, NoArgs, IQueryable<Category>>("ShelfQuery")
                 .Function<ProductNamed, NameArgs, Product?>("ProductNamed")
                 .Function<Pricey, PriceyArgs, IReadOnlyList<Product>>("Pricey")
                 .Function<Cheap, PriceyArgs, IQueryable<Product>>("Cheap")
@@ -795,11 +906,18 @@ public sealed class FunctionTests
                     [],
                     false,
                     v => new PriceyArgs((double)v["MinPrice"]!)),
+                new OperationEntry<NoArgs>("BulkDescending", typeof(BulkDescending), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("Shelves", typeof(Shelves), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("ShelfQuery", typeof(ShelfQuery), null, [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("Words", typeof(Words), null, [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("Spans", typeof(Spans), null, [], [span], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("Summary", typeof(Summary), null, [], [span, report], false, _ => NoArgs.Value),
             ],
+            configure: configure,
             services: s => s
+                .AddScoped<BulkDescending>()
+                .AddScoped<Shelves>()
+                .AddScoped<ShelfQuery>()
                 .AddScoped<ProductNamed>()
                 .AddScoped<Pricey>()
                 .AddScoped<Cheap>()
@@ -816,6 +934,7 @@ public sealed class FunctionTests
                 new Product { Id = 1, Name = "Hammer", Price = 10, Category = tools },
                 new Product { Id = 2, Name = "Saw", Price = 20, Category = tools },
                 new Product { Id = 3, Name = "Rake", Price = 8, Status = ProductStatus.Retired, Category = tools });
+            context.Products.AddRange(Enumerable.Range(1, bulk).Select(i => new Product { Id = 100 + i, Name = $"Bulk{i:D3}", Price = 1, Category = tools }));
             await context.SaveChangesAsync(Ct);
         }
 
