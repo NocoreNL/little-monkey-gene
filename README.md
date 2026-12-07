@@ -39,7 +39,7 @@ var deleted = await caller.DeleteAsync<Product>(key);
 
 ## Operations
 
-Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. In Core and the in-process API now; the OData and GraphQL endpoints follow.
+Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. In Core, the in-process API and OData now; the GraphQL endpoint follows.
 
 ```csharp
 public sealed record CancelArgs(string Reason);
@@ -74,7 +74,7 @@ var page = await caller.TopRatedProducts(new TopRatedArgs(4)).OrderBy(p => p.Nam
 - **Typed methods** are named as the GraphQL root field will be: `{Name}Async` for an unbound operation, `{Name}{EntityType}Async` for one bound to an entity (`CancelOrderAsync`), `{Name}{Set}Async` for one bound to a set unless the name already ends with it. A composable function (`IQueryable<TEntity>` result) gets `{Name}(…)` without `Async`, which starts a query the caller composes further; the core filters its result again. An entity result is `ApiResult<TEntity?>`, because a filter can hide it.
 - **Contexts:** a function gets `FunctionContext` (`Api` for guarded reads, `Query` for prefiltered sets, `User`, `Invocation`); an action gets `ActionContext`, which adds the write surface on `Api`, the raw `Db`, and `AfterCommit`. A context cannot be used after the body returns. A function returns a value, not a problem, so a read through `ctx.Api` that fails (a denial, say) fails the function with that read's problem, whether the body reads the failed result's value or goes on without it.
 - **One unit of work per action:** hooked writes through `ctx.Api` and direct writes through `ctx.Db` commit together or not at all, inside EF's execution strategy, so the body must be safe to run twice; work outside the database goes in `AfterCommit`.
-- **Authorization:** an `IAuthorize<TOperation>` (with `Operation.Invoke`) authorizes the operation, and the bound type's own authorizers run as for a read (function) or an update (action). An operation without an authorizer of its own is allowed; `ApiModelValidator.Validate`, given a logger, logs each one as a warning (event 3), and the OData and GraphQL endpoints will pass theirs at startup.
+- **Authorization:** an `IAuthorize<TOperation>` (with `Operation.Invoke`) authorizes the operation, and the bound type's own authorizers run as for a read (function) or an update (action). An operation without an authorizer of its own is allowed; `ApiModelValidator.Validate`, given a logger, logs each one as a warning (event 3), and the OData endpoint passes its own at startup.
 - **Hooks know the enclosing operation:** `HookContext.Invocation` names it, so a hook can make an action the only way to change a property. What leaves the service (the filtering of a result) runs without it.
 
 ```csharp
@@ -89,6 +89,19 @@ public sealed class StatusOnlyThroughActions : IBeforeUpdate<Order>
 ```
 
 The sample's `Operations.cs` has one operation of each common shape: `CheapProducts` (composable), `CategorySummary` (bound, record result), `PriceCount` (scalar), `Discontinue` (bound action with its own authorizer, and `DiscontinuedOnlyThroughAction`, which refuses a change to `Discontinued` in any other update through the pipeline; an insert and a direct write through `ctx.Db` are not covered), `ArchiveDiscontinued` (collection action deleting with `ExecuteDeleteAsync`, so no delete hook or `Delete` authorizer runs; its own authorizer admits signed-in callers only) and `RestockAll` (unbound action with an `AfterCommit` log).
+
+### Over OData
+
+A function is a `GET`, an action a `POST` with its parameters as a JSON body; parameter names are camelCase, the members of complex types keep their PascalCase. Against the sample:
+
+- Unbound function: `GET /odata/PriceCount(minPrice=10)` answers `{"@odata.context": "…$metadata#Edm.Int32", "value": 2}`; an alias works too (`/odata/PriceCount(minPrice=@p)?@p=10`), and `Namespace.PriceCount(…)` resolves as well.
+- Composable function: `GET /odata/CheapProducts(maxPrice=15)?$filter=Name ne 'Saw'&$orderby=Price&$top=1&$count=true`, and `/odata/CheapProducts(maxPrice=15)/$count`, take every query option as a set does.
+- Function bound to an entity, with a complex result: `GET /odata/Categories(1)/CategorySummary()` answers `{"Products": 250, "AveragePrice": …}`; also at the end of a path (`/odata/Products(1)/Category/CategorySummary()`).
+- Action bound to an entity: `POST /odata/Products(1)/Discontinue` with `{"reason": "old"}` answers `200` with the product (`Discontinued` true), `If-Match` is honoured, and a caller who is not signed in is refused.
+- Action bound to a collection: `POST /odata/Categories(1)/Products/ArchiveDiscontinued` answers the count it deleted.
+- Unbound action without a result: `POST /odata/RestockAll` with `{"quantity": 5}` answers `204`.
+
+A wrong method is `405` with `Allow`, a segment after an operation is `404` (but `/$count` after a composable function), and `$filter` and the like on a result that is not a set are `400`. `$metadata` lists each operation with its parameters, function and action imports for the unbound ones, and `Core.DefaultNamespace`.
 
 ## OData navigation paths
 
