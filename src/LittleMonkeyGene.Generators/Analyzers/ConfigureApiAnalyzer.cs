@@ -10,8 +10,9 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 
 /// <summary>
 /// Checks the API configuration of a context: the lambdas passed to <c>ApiConfiguration</c>, which the core reads once
-/// when the model is built (LMG032), and, once the compilation is complete, the navigations of the context's entity
-/// types to types without a set that the configuration does not hide (LMG033).
+/// when the model is built (LMG032); a marked context that implements <c>IConfigureApi</c> for another type, whose
+/// <c>ConfigureApi</c> is never called (LMG037); and, once the compilation is complete, the navigations of the
+/// context's entity types to types without a set that the configuration does not hide (LMG033).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
@@ -21,6 +22,7 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
     [
         DiagnosticDescriptors.ConfigureApiLambdaNotProperty,
         DiagnosticDescriptors.NavigationToTypeWithoutSet,
+        DiagnosticDescriptors.ConfigureApiForAnotherContext,
     ];
 
     /// <inheritdoc />
@@ -65,6 +67,22 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
             && ModelReader.GetsGeneratedCode(type))
         {
             contexts.Add(type);
+
+            // Only IConfigureApi<TContext> for the context itself is called; any other, its own or a base class's,
+            // would be ignored, and everything it hides exposed.
+            foreach (var candidate in type.AllInterfaces)
+            {
+                if (candidate.IsCoreInterface()
+                    && candidate.Name == KnownNames.ConfigureApi
+                    && !SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], type))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.ConfigureApiForAnotherContext,
+                        type.Locations[0],
+                        type.Name,
+                        candidate.TypeArguments[0].Name));
+                }
+            }
         }
     }
 
@@ -143,8 +161,9 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Lists the candidate navigations of an entity that lead to a type that is neither an entity type of the context
-    /// nor derived from one, with that type.
+    /// Lists the candidate navigations of an entity that lead to a type that is not an entity type of the context, with
+    /// that type. A type derived from an entity type without a set of its own counts as without a set: the generator
+    /// registers navigations to the exact types of the sets only, so startup leaves such a navigation out.
     /// </summary>
     private static IEnumerable<(IPropertySymbol Property, ITypeSymbol Target)> NavigationsWithoutSet(INamedTypeSymbol context, INamedTypeSymbol entity, HashSet<ITypeSymbol> entityTypes)
     {
@@ -153,7 +172,7 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
             var type = property.Type.WithNullableAnnotation(NullableAnnotation.None);
             var target = ModelReader.ElementType(type) ?? type;
             if (IsNavigationTarget(target, context, property)
-                && !entityTypes.Any(e => IsOrDerivesFrom(target, e)))
+                && !entityTypes.Contains(target))
             {
                 yield return (property, target);
             }

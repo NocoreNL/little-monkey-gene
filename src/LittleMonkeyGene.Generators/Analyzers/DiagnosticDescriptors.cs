@@ -279,6 +279,15 @@ internal static class DiagnosticDescriptors
         description: NavigationToTypeWithoutSetDescription,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    internal static readonly DiagnosticDescriptor ConfigureApiForAnotherContext = new(
+        "LMG037",
+        "ConfigureApi implemented for another context",
+        "'{0}' is marked [ApiContext] but implements IConfigureApi<{1}>; implement IConfigureApi<{0}> so its ConfigureApi applies",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: ConfigureApiForAnotherContextDescription);
+
     private const string Category = "LittleMonkeyGene";
 
     private const string NavigationToTypeWithoutSetDescription =
@@ -289,6 +298,11 @@ internal static class DiagnosticDescriptors
         + "known false alarm, which a project can suppress: an owned type configured with OwnsOne, a value object "
         + "mapped through a value converter, or a spatial type. A shadow navigation is missed. Classes declared in "
         + "other assemblies are not reported.";
+
+    private const string ConfigureApiForAnotherContextDescription =
+        "The generated model calls only the ConfigureApi of IConfigureApi<TContext> for the marked context itself. One "
+        + "implemented for another type, such as a base class that implements it for itself, is never called, so what it "
+        + "hides or makes nested-only would be exposed. It is reported even when the context also implements its own.";
 
     /// <summary>
     /// Words the advice of LMG007 for a hook, a caller context class or an operation.

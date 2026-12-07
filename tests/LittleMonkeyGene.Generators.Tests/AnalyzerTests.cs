@@ -1371,10 +1371,11 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG033_navigation_on_a_base_entity_hidden_through_the_base_type()
+    public async Task LMG033_navigation_on_a_base_entity_hidden_through_the_base_type_and_to_a_derived_type_without_a_set()
     {
         // Animal.Vet is hidden through Hide<Animal>, written with a cast to object, which hides Dog.Vet as well.
-        // Kennel.Resident leads to Puppy, which has no set of its own but derives from Dog, which has one.
+        // Kennel.Resident leads to Puppy, which has no set of its own though it derives from Dog, which has one: the
+        // generator registers navigations to the exact types of the sets only, so it is reported.
         const string Farm = """
             namespace Farm
             {
@@ -1396,9 +1397,10 @@ public class AnalyzerTests
             }
             """;
 
-        (await Navigations033(Farm)).Should().BeEmpty();
-        (await Navigations033(Farm.Replace("=> api.Hide<Animal>(a => (object?)a.Vet);", "{ }", StringComparison.Ordinal))).Should().Equal(["Animal.Vet", "Dog.Vet"]);
-        (await Navigations033(Farm.Replace("Hide<Animal>", "Hide<Dog>", StringComparison.Ordinal))).Should().Equal(["Animal.Vet"]);
+        (await Navigations033(Farm)).Should().Equal(["Kennel.Resident"]);
+        (await Navigations033(Farm.Replace("=> api.Hide<Animal>(a => (object?)a.Vet);", "{ }", StringComparison.Ordinal))).Should().Equal(["Animal.Vet", "Dog.Vet", "Kennel.Resident"]);
+        (await Navigations033(Farm.Replace("Hide<Animal>", "Hide<Dog>", StringComparison.Ordinal))).Should().Equal(["Animal.Vet", "Kennel.Resident"]);
+        (await Navigations033(Farm.Replace("a => (object?)a.Vet);", "a => (object?)a.Vet).Hide<Kennel>(k => k.Resident);", StringComparison.Ordinal))).Should().BeEmpty();
     }
 
     [Fact]
@@ -1449,6 +1451,67 @@ public class AnalyzerTests
 
         diagnostics.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task LMG037_base_class_implements_ConfigureApi_for_itself()
+    {
+        var model = Model.Replace("public class ShopContext : DbContext", "public class ShopContext : AppDb", StringComparison.Ordinal);
+
+        var diagnostics = await AnalyzeDiagnostics(model, ConfiguredFor("AppDb"));
+
+        diagnostics.Where(static d => d.Id == "LMG037").Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "'ShopContext' is marked [ApiContext] but implements IConfigureApi<AppDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
+        (await Analyze(model, ConfiguredFor("AppDb"))).Should().Contain("LMG037:ShopContext");
+    }
+
+    [Fact]
+    public async Task LMG037_context_implements_ConfigureApi_for_another_context()
+    {
+        var model = Model.Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<OtherDb>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<OtherDb> api) { }",
+                StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, "namespace Shop { public class OtherDb : DbContext { } }");
+
+        diagnostics.Should().Equal(["LMG037:ShopContext"]);
+    }
+
+    [Fact]
+    public async Task LMG037_reported_beside_the_context_own_implementation()
+    {
+        // The base's ConfigureApi is ignored even when the context has its own, so what it hides would be exposed.
+        var model = Configured(".Hide(db => db.Categories)")
+            .Replace("public class ShopContext : DbContext,", "public class ShopContext : AppDb,", StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, ConfiguredFor("AppDb"));
+
+        diagnostics.Should().Equal(["LMG037:ShopContext"]);
+    }
+
+    [Fact]
+    public async Task LMG037_not_reported_for_the_context_itself_or_an_unmarked_context()
+    {
+        var own = await Analyze(Configured(".Hide(db => db.Categories)"));
+        var throughBase = await Analyze(
+            Model.Replace("public class ShopContext : DbContext", "public class ShopContext : AppDb", StringComparison.Ordinal),
+            ConfiguredFor("ShopContext"));
+        var unmarked = await Analyze(
+            Model.Replace("public class ShopContext : DbContext", "public class ShopContext : AppDb", StringComparison.Ordinal).Replace("[ApiContext]", string.Empty, StringComparison.Ordinal),
+            ConfiguredFor("AppDb"));
+
+        own.Should().BeEmpty();
+        throughBase.Should().BeEmpty();
+        unmarked.Should().NotContain(static d => d.StartsWith("LMG037", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Returns a base context, <c>AppDb</c>, that implements <c>IConfigureApi</c> for the given type.
+    /// </summary>
+    private static string ConfiguredFor(string target)
+        => "namespace Shop { public class AppDb : DbContext, IConfigureApi<" + target + "> { public AppDb(DbContextOptions options) : base(options) { } "
+            + "public static void ConfigureApi(ApiConfiguration<" + target + "> api) { } } }";
 
     private static string Configured(string chain, string model = Model)
         => model

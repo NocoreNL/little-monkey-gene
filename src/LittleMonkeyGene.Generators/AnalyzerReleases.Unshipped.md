@@ -35,3 +35,4 @@ LMG030 | LittleMonkeyGene | Warning | Operation class in a project without a mar
 LMG031 | LittleMonkeyGene | Error | Two operations get the same typed in-process method
 LMG032 | LittleMonkeyGene | Error | ConfigureApi lambda is not a property access
 LMG033 | LittleMonkeyGene | Warning | Navigation to a type without a DbSet
+LMG037 | LittleMonkeyGene | Error | ConfigureApi implemented for another context
