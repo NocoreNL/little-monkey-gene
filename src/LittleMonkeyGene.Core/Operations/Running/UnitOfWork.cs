@@ -23,7 +23,8 @@ internal sealed class UnitOfWork(string operationName)
     internal Problem? FailedProblem { get; private set; }
 
     /// <summary>
-    /// Gets the entity set of the write whose save failed, or <see langword="null"/> while no save has failed.
+    /// Gets what the failed save saved (the entity set of a write, or the pending direct changes a write flushed first),
+    /// or <see langword="null"/> while no save has failed.
     /// </summary>
     internal string? PoisonedBy { get; private set; }
 
@@ -43,8 +44,8 @@ internal sealed class UnitOfWork(string operationName)
     /// Poisons the unit after a failed save: the database may have aborted or doomed its transaction, so nothing
     /// more may run in this attempt.
     /// </summary>
-    /// <param name="setName">The entity set of the write whose save failed.</param>
-    internal void Poison(string setName) => PoisonedBy ??= setName;
+    /// <param name="saved">What the failed save saved: the entity set of a write, or the pending direct changes.</param>
+    internal void Poison(string saved) => PoisonedBy ??= saved;
 
     /// <summary>
     /// Throws when a save of this attempt has failed.

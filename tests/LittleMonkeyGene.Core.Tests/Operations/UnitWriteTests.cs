@@ -73,6 +73,78 @@ public sealed class UnitWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task Validator_rejection_fails_the_unit()
+    {
+        await using var unit = await Open(p => p.Validate<PriceValidator>());
+
+        var result = await unit.Update(Hammer, c => c.Set(p => p.Price, -1));
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        unit.Work.Failed.Should().BeTrue();
+        unit.Work.FailedProblem.Should().BeSameAs(result.Problem);
+    }
+
+    [Fact]
+    public async Task Rejected_update_is_not_saved_by_the_next_write()
+    {
+        await using var unit = await Open(p => p.BeforeUpdate<RejectHammerBefore>());
+        var hammer = unit.Context.Products.Single(p => p.Id == Hammer);
+
+        var rejected = await unit.Update(Hammer, c => c.Set(p => p.Price, 11));
+        var next = await unit.Update(Drill, c => c.Set(p => p.Price, 31));
+
+        rejected.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        next.Problem.Should().BeNull();
+        hammer.Price.Should().Be(10);
+        unit.Context.Entry(hammer).State.Should().Be(EntityState.Unchanged);
+        unit.Context.Products.AsNoTracking().Single(p => p.Id == Hammer).Price.Should().Be(10);
+        unit.Context.Products.AsNoTracking().Single(p => p.Id == Drill).Price.Should().Be(31);
+    }
+
+    [Fact]
+    public async Task Write_whose_hook_throws_is_not_saved_by_the_next_write()
+    {
+        await using var unit = await Open(p => p.BeforeUpdate<ThrowHammerBefore>());
+
+        var thrown = () => unit.Update(Hammer, c => c.Set(p => p.Price, 11));
+        await thrown.Should().ThrowAsync<InvalidOperationException>().WithMessage("Hammer hook failed");
+        var next = await unit.Update(Drill, c => c.Set(p => p.Price, 31));
+
+        next.Problem.Should().BeNull();
+        unit.Work.PoisonedBy.Should().BeNull();
+        unit.Context.Products.AsNoTracking().Single(p => p.Id == Hammer).Price.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Rejected_insert_staged_by_its_wrapper_is_not_saved_by_the_next_write()
+    {
+        await using var unit = await Open(p => p.AroundInsert<RejectAfterNextAround>());
+
+        var rejected = await unit.Insert(new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 });
+        var next = await unit.Update(Hammer, c => c.Set(p => p.Price, 11));
+
+        rejected.Problem!.Kind.Should().Be(ProblemKind.Conflict);
+        next.Problem.Should().BeNull();
+        unit.Context.ChangeTracker.Entries<Product>().Should().NotContain(e => e.Entity.Name == "Nail");
+        unit.Context.Products.AsNoTracking().Select(p => p.Name).ToList().Should().NotContain("Nail");
+        unit.Context.Products.AsNoTracking().Single(p => p.Id == Hammer).Price.Should().Be(11);
+    }
+
+    [Fact]
+    public async Task Failed_flush_poisons_the_unit_with_the_pending_direct_changes()
+    {
+        await using var unit = await Open(_ => { });
+        unit.Context.Categories.Add(new Category { Id = 1, Name = "Tools" });
+
+        var flush = () => unit.Update(Hammer, c => c.Set(p => p.Price, 11));
+
+        await flush.Should().ThrowAsync<DbUpdateException>();
+        var next = () => unit.Update(Hammer, c => c.Set(p => p.Price, 12));
+        await next.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("The unit of work of operation Restock cannot be used after a failed save of the pending direct changes.");
+    }
+
+    [Fact]
     public async Task After_step_rejection_fails_the_unit()
     {
         await using var unit = await Open(p => p.AfterUpdate<RejectAfterUpdate>());
@@ -159,6 +231,10 @@ public sealed class UnitWriteTests : IDisposable
         services.AddScoped<UpdCommitted>();
         services.AddScoped<DenyUpdate>();
         services.AddScoped<TenantFilter>();
+        services.AddScoped<PriceValidator>();
+        services.AddScoped<RejectHammerBefore>();
+        services.AddScoped<ThrowHammerBefore>();
+        services.AddScoped<RejectAfterNextAround>();
         var provider = services.BuildServiceProvider();
         var scope = provider.CreateAsyncScope();
         var context = _db.NewContext();
@@ -188,8 +264,8 @@ public sealed class UnitWriteTests : IDisposable
             return model.FindEntity(typeof(Product))!.UpdateAsync(key, list.List, null, operation, null, Ct);
         }
 
-        public Task<WriteResult> Insert(Category category)
-            => model.FindEntity(typeof(Category))!.InsertAsync(category, operation, null, Ct);
+        public Task<WriteResult> Insert(object item)
+            => model.FindEntity(item.GetType())!.InsertAsync(item, operation, null, Ct);
 
         public async ValueTask DisposeAsync()
         {
@@ -206,6 +282,32 @@ public sealed class UnitWriteTests : IDisposable
         {
             recorder.Events.Add($"changed:{string.Join(",", context.ChangedProperties.Order())}");
             return HookResult.Continue;
+        }
+    }
+
+    private sealed class RejectHammerBefore : IBeforeUpdate<Product>
+    {
+        public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context)
+            => item.Id == Hammer ? HookResult.Reject(ProblemKind.Invalid, "Not the hammer") : HookResult.Continue;
+    }
+
+    private sealed class ThrowHammerBefore : IBeforeUpdate<Product>
+    {
+        public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context)
+            => item.Id == Hammer ? throw new InvalidOperationException("Hammer hook failed") : HookResult.Continue;
+    }
+
+    private sealed class RejectAfterNextAround : IAroundInsert<Product>
+    {
+        public ValueTask<HookResult> AroundInsert(Product item, WriteContext<Product> context, WriteStep next)
+        {
+            return Run();
+
+            async ValueTask<HookResult> Run()
+            {
+                await next();
+                return HookResult.Reject(ProblemKind.Conflict, "Staged, then refused");
+            }
         }
     }
 }

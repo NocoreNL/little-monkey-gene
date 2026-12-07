@@ -19,6 +19,11 @@ internal static class WriteRunner
         new(ProblemKind.PreconditionFailed, "The entity was changed by someone else since it was read.");
 
     /// <summary>
+    /// What a poisoned unit names when the failed save was the flush of the unit's own direct changes, before a write.
+    /// </summary>
+    private const string PendingDirectChanges = "the pending direct changes";
+
+    /// <summary>
     /// Runs one write through the hooks of its binding. Outside a unit of work the write refuses pending changes and
     /// owns its transaction, retries and after-commit hooks. Inside one (<see cref="OperationScope.Unit"/>) it flushes
     /// pending changes, runs in the unit's transaction, fails the unit when it is rejected after its hooks started,
@@ -49,7 +54,7 @@ internal static class WriteRunner
             unit.ThrowIfPoisoned();
             if (db.ChangeTracker.HasChanges())
             {
-                await SaveAsync(db, unit, operation.Binding.SetName, ct).ConfigureAwait(false);
+                await SaveAsync(db, unit, PendingDirectChanges, ct).ConfigureAwait(false);
             }
         }
         else if (db.ChangeTracker.HasChanges())
@@ -86,11 +91,27 @@ internal static class WriteRunner
 
         if (unit is not null)
         {
-            // The unit owns the transaction, the execution strategy and the change tracker's snapshot; it commits,
-            // and runs the queued after-commit hooks, once its body has succeeded.
-            var (rejected, target, token) = await RunUntilCommitAsync(operation, context, scope, ct).ConfigureAwait(false);
+            // The unit owns the transaction, the execution strategy and the attempt's snapshot; it commits, and runs
+            // the queued after-commit hooks, once its body has succeeded. This write still puts the tracker back as it
+            // found it (all unchanged, after the flush) when it stops or throws: otherwise the next write's flush would
+            // save what this one applied or staged, without its hooks. What an after-step rejection already saved stays
+            // in the transaction; the unit is failed, and its owner rolls it back.
+            var unitTracked = Snapshot(db);
+            (Problem? Problem, T? Target, ConcurrencyToken? Token) attempt;
+            try
+            {
+                attempt = await RunUntilCommitAsync(operation, context, scope, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                Restore(db, unitTracked);
+                throw;
+            }
+
+            var (rejected, target, token) = attempt;
             if (rejected is not null)
             {
+                Restore(db, unitTracked);
                 return new WriteResult(rejected, null);
             }
 
@@ -99,7 +120,7 @@ internal static class WriteRunner
         }
 
         // What the context tracked before the write, all unchanged: a failed attempt restores exactly this.
-        var tracked = db.ChangeTracker.Entries().Select(e => (Entry: e, Values: e.CurrentValues.Clone())).ToList();
+        var tracked = Snapshot(db);
 
         // The execution strategy may run this more than once, so everything before the commit must be repeatable.
         (Problem? Problem, T? Target, ConcurrencyToken? Token) outcome;
@@ -157,10 +178,10 @@ internal static class WriteRunner
     /// </summary>
     /// <param name="db">The database context of the operation.</param>
     /// <param name="unit">The unit the write runs inside, or <see langword="null"/>.</param>
-    /// <param name="setName">The entity set of the write, which the poisoned unit names.</param>
+    /// <param name="saved">What the save saves, which the poisoned unit names: the write's entity set, or the pending direct changes.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes when the changes are saved.</returns>
-    private static async Task SaveAsync(DbContext db, UnitOfWork? unit, string setName, CancellationToken ct)
+    private static async Task SaveAsync(DbContext db, UnitOfWork? unit, string saved, CancellationToken ct)
     {
         try
         {
@@ -168,7 +189,7 @@ internal static class WriteRunner
         }
         catch when (unit is not null)
         {
-            unit.Poison(setName);
+            unit.Poison(saved);
             throw;
         }
     }
@@ -192,6 +213,14 @@ internal static class WriteRunner
         Operation.Delete => ("a delete from", "delete"),
         _ => ("a write to", "write"),
     };
+
+    /// <summary>
+    /// Takes what the context tracks, with the current values of each entry, for <see cref="Restore"/>.
+    /// </summary>
+    /// <param name="db">The database context of the operation.</param>
+    /// <returns>The tracked entries with their values now.</returns>
+    private static List<(EntityEntry Entry, PropertyValues Values)> Snapshot(DbContext db)
+        => db.ChangeTracker.Entries().Select(e => (Entry: e, Values: e.CurrentValues.Clone())).ToList();
 
     /// <summary>
     /// Undoes what a failed write attempt did to the change tracker: entities it began tracking are detached, and
@@ -290,7 +319,7 @@ internal static class WriteRunner
         var before = await operation.BeforeAsync(target, context, services).ConfigureAwait(false);
         if (before.IsRejected)
         {
-            return Rejected(before.Problem);
+            return Rejected(before);
         }
 
         if (operation.Validates)
@@ -298,7 +327,7 @@ internal static class WriteRunner
             var validated = await operation.ValidateAsync(target, context, services).ConfigureAwait(false);
             if (validated.IsRejected)
             {
-                return Rejected(validated.Problem);
+                return Rejected(validated);
             }
         }
 
@@ -316,7 +345,7 @@ internal static class WriteRunner
         var staged = await step().ConfigureAwait(false);
         if (staged.IsRejected)
         {
-            return Rejected(staged.Problem);
+            return Rejected(staged);
         }
 
         if (!reached)
@@ -329,7 +358,7 @@ internal static class WriteRunner
         var after = await operation.AfterAsync(target, context, services).ConfigureAwait(false);
         if (after.IsRejected)
         {
-            return Rejected(after.Problem);
+            return Rejected(after);
         }
 
         // After-steps may stage further changes; they are saved in the same transaction and run no hooks.
@@ -342,9 +371,11 @@ internal static class WriteRunner
         var token = operation.Operation == Operation.Delete ? null : await ReadTokenAsync(db, target, ct).ConfigureAwait(false);
         return (null, target, token);
 
-        (Problem? Problem, T? Target, ConcurrencyToken? Token) Rejected(Problem? problem)
+        (Problem? Problem, T? Target, ConcurrencyToken? Token) Rejected(HookResult result)
         {
-            unit?.Fail(problem!);
+            var problem = result.Problem
+                ?? throw new InvalidOperationException($"A rejection of the write to '{operation.Binding.SetName}' carries no problem.");
+            unit?.Fail(problem);
             return (problem, null, null);
         }
     }
