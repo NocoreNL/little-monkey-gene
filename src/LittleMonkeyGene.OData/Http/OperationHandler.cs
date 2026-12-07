@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -10,10 +11,12 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Serves a path that ends in a function or an action: checks the method (<c>GET</c> for a function, <c>POST</c> for an
-/// action), reads the arguments, invokes the operation through the request's caller, and answers its result or the
-/// problem that stopped it. A composable function is composed rather than invoked, and its result read like an entity
-/// set, with every query option; an entity or a list of entities is written as Core read it again, or read once more
-/// by its keys for <c>$select</c> and <c>$expand</c>; a value is written as it is.
+/// action), reads the arguments (a function's from the URL, an action's from its JSON body), invokes the operation
+/// through the request's caller, and answers its result or the problem that stopped it. A composable function is
+/// composed rather than invoked, and its result read like an entity set, with every query option; an entity or a list
+/// of entities is written as Core read it again, or read once more by its keys for <c>$select</c> and <c>$expand</c>; a
+/// value is written as it is; an action without a result answers <c>204</c>. An action takes no query option, and one
+/// bound to an entity by key honours <c>If-Match</c>.
 /// </summary>
 internal static class OperationHandler
 {
@@ -65,8 +68,9 @@ internal static class OperationHandler
     /// <param name="operation">The operation the segment resolved to.</param>
     /// <param name="cancellationToken">Signals cancellation of the request.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The method does not suit the operation (<c>405</c>), or an argument is
-    /// missing or not valid (<c>400</c>).</exception>
+    /// <exception cref="ODataRequestException">The method does not suit the operation (<c>405</c>); an argument is
+    /// missing or not valid, an action is given a query option or a precondition it does not take (<c>400</c>); or an
+    /// action's body is not OData JSON (<c>415</c>) or is too large (<c>413</c>).</exception>
     internal static async Task HandleAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
         ODataOperation operation,
@@ -88,17 +92,25 @@ internal static class OperationHandler
             throw ODataRequestException.MethodNotAllowed(HttpMethods.Post, $"The action {operation.Entry.Name} answers POST only.");
         }
 
-        if (operation.Edm is not IEdmFunction)
-        {
-            // Actions are not served yet.
-            throw new NotSupportedException($"The operation {operation.Entry.Name} cannot be served yet.");
-        }
-
         var segments = request.Path.ToList();
         var countOnly = segments is [.., CountSegment];
         var index = segments.FindLastIndex(s => s is OperationSegment or OperationImportSegment);
-        var args = OperationArguments.CreateArgs(operation, OperationArguments.FromUrl(operation, segments[index], request.Parser));
-        var call = Bind(request, operation, segments[..index], new OperationCall(operation.Core, args) { ResultCap = request.Options.PageSize });
+        var before = segments[..index];
+        var expected = default(IfMatch);
+        IReadOnlyDictionary<string, object?> values;
+        if (operation.Edm is IEdmFunction)
+        {
+            values = OperationArguments.FromUrl(operation, segments[index], request.Parser);
+        }
+        else
+        {
+            ODataQueryOptions.RefuseAll(http.Request, HttpMethods.Post);
+            expected = Precondition(request, operation, before);
+            values = await OperationArguments.FromBodyAsync(http, request.Schema, operation, request.Options.MaxBodySize).ConfigureAwait(false);
+        }
+
+        var args = OperationArguments.CreateArgs(operation, values);
+        var call = Bind(request, operation, before, new OperationCall(operation.Core, args) { ResultCap = request.Options.PageSize, Expected = expected.Token });
         var core = operation.Core;
         if (core.Shape == ResultShape.Query)
         {
@@ -109,7 +121,20 @@ internal static class OperationHandler
         var result = await ((IApiCaller)request.Caller).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
-            await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
+            await ODataErrors.WriteProblemAsync(http, expected.Answer(problem)).ConfigureAwait(false);
+            return;
+        }
+
+        if (core.Shape == ResultShape.None)
+        {
+            // An action without a result: 204, with the bound entity's new ETag when its type has a concurrency token.
+            http.Response.StatusCode = StatusCodes.Status204NoContent;
+            ODataHeaders.SetVersion(http.Response);
+            if (result.Value.Token is { } token)
+            {
+                http.Response.Headers.ETag = ETags.Format(token);
+            }
+
             return;
         }
 
@@ -120,8 +145,34 @@ internal static class OperationHandler
         }
 
         var returnType = operation.Edm.ReturnType
-            ?? throw new InvalidOperationException($"The function {operation.Entry.Name} has no return type.");
+            ?? throw new InvalidOperationException($"The operation {operation.Entry.Name} has no return type.");
         await ResourceWriter.WriteValueAsync(request, returnType, result.Value.Value, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads the precondition of an action: an action bound to one entity by key takes <c>If-Match</c> as an update of
+    /// that entity does; any other action refuses <c>If-Match</c> and <c>If-None-Match</c>, which would have nothing to
+    /// compare.
+    /// </summary>
+    private static IfMatch Precondition<TContext>(ODataRequest<TContext> request, ODataOperation operation, List<ODataPathSegment> before)
+        where TContext : DbContext
+    {
+        var headers = request.Http.Request.Headers;
+        if (operation.Core.Binding == BindingKind.Entity)
+        {
+            // An entity at the end of a longer path is left to the binding, which does not serve it yet.
+            return before is [EntitySetSegment set, KeySegment]
+                ? ETags.Expected(
+                    request.Http.Request,
+                    request.Schema,
+                    request.Schema.FindSet(set.EntitySet) ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor."))
+                : default;
+        }
+
+        return headers.ContainsKey(HeaderNames.IfMatch) || headers.ContainsKey(HeaderNames.IfNoneMatch)
+            ? throw ODataRequestException.BadRequest(
+                $"The action {operation.Entry.Name} is not bound to one entity, so If-Match and If-None-Match do not apply.")
+            : default;
     }
 
     /// <summary>

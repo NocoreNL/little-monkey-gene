@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -9,7 +11,8 @@ namespace LittleMonkeyGene;
 /// the member names of the arguments record, each value converted to the parameter's CLR type. Enums are taken by
 /// member name or number, records are made through their <see cref="RecordEntry"/>, and collections become a list of
 /// their converted elements. A missing, <see langword="null"/> or ill-typed value of a required parameter is refused
-/// here, with the parameter's name in the EDM, so that the operation never sees it.
+/// here, with the parameter's name in the EDM, so that the operation never sees it. A function's arguments come from
+/// its segment in the URL, an action's from the JSON body.
 /// </summary>
 internal static class OperationArguments
 {
@@ -40,6 +43,43 @@ internal static class OperationArguments
             given[parameter.Name] = Literal(parameter.Value, parser);
         }
 
+        return Values(operation, given);
+    }
+
+    /// <summary>
+    /// Reads the arguments of an action from the request body, an OData JSON object with one member per parameter,
+    /// named as in the EDM, in any order. The body is read as an insert's is: it must be <c>application/json</c> and
+    /// at most <paramref name="maxBodySize"/> bytes. An action without parameters may be posted without a body.
+    /// </summary>
+    /// <param name="http">The request.</param>
+    /// <param name="schema">The EDM model.</param>
+    /// <param name="operation">The action.</param>
+    /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
+    /// <returns>The values by member name of the arguments record.</returns>
+    /// <exception cref="ODataRequestException">
+    /// The body is missing for an action with parameters (<c>400</c>), is not OData JSON (<c>415</c>), is too large
+    /// (<c>413</c>), or names a parameter the action does not have, or gives one that is missing or not valid
+    /// (<c>400</c>).
+    /// </exception>
+    internal static async Task<IReadOnlyDictionary<string, object?>> FromBodyAsync(
+        HttpContext http,
+        ODataSchema schema,
+        ODataOperation operation,
+        long maxBodySize)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(operation);
+        if (IsEmpty(http.Request))
+        {
+            return operation.Entry.Parameters.Count == 0
+                ? new Dictionary<string, object?>(StringComparer.Ordinal)
+                : throw ODataRequestException.BadRequest($"The action {operation.Entry.Name} takes its parameters in a JSON body.");
+        }
+
+        var action = operation.Edm as IEdmAction
+            ?? throw new ArgumentException($"The operation {operation.Entry.Name} is not an action.", nameof(operation));
+        var given = await ResourceReader.ReadJsonAsync(http, schema, maxBodySize, reader => ReadParametersAsync(reader, action)).ConfigureAwait(false);
         return Values(operation, given);
     }
 
@@ -108,6 +148,117 @@ internal static class OperationArguments
         => parser.ParameterAliasNodes is not null && parser.ParameterAliasNodes.TryGetValue(alias, out var aliased) && aliased is not null
             ? aliased
             : throw ODataRequestException.BadRequest($"The parameter alias {alias} is not defined.");
+
+    /// <summary>
+    /// Tells whether a request has no body: none can follow its headers, or it says its length is zero.
+    /// </summary>
+    private static bool IsEmpty(HttpRequest request)
+        => request.ContentLength == 0 || request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>() is { CanHaveBody: false };
+
+    /// <summary>
+    /// Reads the parameters of an action from its body, by their EDM names: values as JSON gives them, records as
+    /// <see cref="ODataResourceValue"/> and collections as <see cref="ODataCollectionValue"/>, as the URL gives them.
+    /// </summary>
+    private static async Task<Dictionary<string, object?>> ReadParametersAsync(ODataMessageReader messageReader, IEdmAction action)
+    {
+        var reader = await messageReader.CreateODataParameterReaderAsync(action).ConfigureAwait(false);
+        var given = new Dictionary<string, object?>(StringComparer.Ordinal);
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            switch (reader.State)
+            {
+                case ODataParameterReaderState.Value:
+                    given[reader.Name] = reader.Value;
+                    break;
+                case ODataParameterReaderState.Resource:
+                    given[reader.Name] = await ReadTreeAsync(await reader.CreateResourceReaderAsync().ConfigureAwait(false)).ConfigureAwait(false);
+                    break;
+                case ODataParameterReaderState.ResourceSet:
+                    given[reader.Name] = await ReadTreeAsync(await reader.CreateResourceSetReaderAsync().ConfigureAwait(false)).ConfigureAwait(false);
+                    break;
+                case ODataParameterReaderState.Collection:
+                    given[reader.Name] = await ReadCollectionAsync(await reader.CreateCollectionReaderAsync().ConfigureAwait(false)).ConfigureAwait(false);
+                    break;
+                case ODataParameterReaderState.Completed:
+                    break;
+                default:
+                    throw ODataRequestException.BadRequest($"The body holds something other than the parameters of {action.Name} ({reader.State}).");
+            }
+        }
+
+        return given;
+    }
+
+    /// <summary>
+    /// Reads a complex value, or a collection of them, with the nested records of its members.
+    /// </summary>
+    private static async Task<object?> ReadTreeAsync(ODataReader reader)
+    {
+        // Each open resource collects its nested members; each open set and nested member its value or items.
+        var open = new Stack<Node>();
+        object? root = null;
+        void Add(object? value)
+        {
+            if (open.Count == 0)
+            {
+                root = value;
+            }
+            else
+            {
+                open.Peek().Items.Add(value);
+            }
+        }
+
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            switch (reader.State)
+            {
+                case ODataReaderState.ResourceStart or ODataReaderState.ResourceSetStart or ODataReaderState.NestedResourceInfoStart:
+                    open.Push(new Node(reader.Item));
+                    break;
+                case ODataReaderState.ResourceEnd:
+                    var resource = open.Pop();
+                    Add(reader.Item is ODataResource item
+                        ? new ODataResourceValue
+                        {
+                            Properties =
+                            [
+                                .. item.Properties.OfType<ODataProperty>(),
+                                .. resource.Items.Cast<ODataProperty>(),
+                            ],
+                        }
+                        : new ODataNullValue());
+                    break;
+                case ODataReaderState.ResourceSetEnd:
+                    Add(new ODataCollectionValue { Items = open.Pop().Items });
+                    break;
+                case ODataReaderState.NestedResourceInfoEnd:
+                    var nested = open.Pop();
+                    Add(new ODataProperty { Name = ((ODataNestedResourceInfo)nested.Item!).Name, Value = nested.Items.SingleOrDefault() });
+                    break;
+                case ODataReaderState.Completed:
+                    break;
+                default:
+                    throw ODataRequestException.BadRequest($"A parameter holds something other than a record or a collection of records ({reader.State}).");
+            }
+        }
+
+        return root;
+    }
+
+    private static async Task<ODataCollectionValue> ReadCollectionAsync(ODataCollectionReader reader)
+    {
+        var items = new List<object?>();
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            if (reader.State == ODataCollectionReaderState.Value)
+            {
+                items.Add(reader.Item);
+            }
+        }
+
+        return new ODataCollectionValue { Items = items };
+    }
 
     private static Dictionary<string, object?> Values(ODataOperation operation, Dictionary<string, object?> given)
     {
@@ -236,4 +387,13 @@ internal static class OperationArguments
     /// What a parameter or a record member takes: a <see cref="ParameterEntry"/> or a <see cref="RecordMember"/>.
     /// </summary>
     private readonly record struct Shape(Type ClrType, bool IsNullable, bool IsCollection, Type? RecordType);
+
+    /// <summary>
+    /// A resource, a resource set or a nested member being read, with what has been read inside it so far.
+    /// </summary>
+    /// <param name="Item">What the reader gave at its start.</param>
+    private sealed record Node(ODataItem? Item)
+    {
+        public List<object?> Items { get; } = [];
+    }
 }
