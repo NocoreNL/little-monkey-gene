@@ -460,6 +460,9 @@ public sealed class ApiQuery<T>
         CancellationToken cancellationToken)
     {
         var query = await _source.BuildAsync(model, scope, session, cancellationToken).ConfigureAwait(false);
+
+        // A caller's ordering replaces the source's own; without one, the source's ordering leads.
+        var sourceOrdering = _ordering.Length == 0 ? _source.OwnOrdering(query) : [];
         foreach (var step in _filters.Concat(_ordering))
         {
             query = step.Apply(query, session, _source.Path);
@@ -470,9 +473,12 @@ public sealed class ApiQuery<T>
             // The entity key ends every ordering that picks rows, so a page or a first row does not depend on the
             // database's whim.
             var keyNames = EntityModelIndex.For(scope.DbContext.Model).KeyNames(typeof(T));
-            query = _ordering.Length == 0
-                ? KeyOrdering.OrderByKey(query, keyNames)
-                : KeyOrdering.ThenByKey((IOrderedQueryable<T>)query, keyNames);
+
+            // The source's ordering sits below its root filters and the caller's Wheres, so it is repeated on top.
+            var ordered = _ordering.Length > 0
+                ? (IOrderedQueryable<T>)query
+                : sourceOrdering.Count > 0 ? KeyOrdering.Repeat(query, sourceOrdering) : null;
+            query = ordered is null ? KeyOrdering.OrderByKey(query, keyNames) : KeyOrdering.ThenByKey(ordered, keyNames);
         }
 
         if (_skip > 0)

@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene;
 
@@ -36,6 +37,14 @@ internal abstract class QuerySource<T>
         OperationScope scope,
         GuardSession session,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives the ordering a query this source built carries of its own, which a read that picks rows keeps as its
+    /// leading sort, breaking ties by the entity key, unless the caller orders the rows itself.
+    /// </summary>
+    /// <param name="built">The query <see cref="BuildAsync"/> returned.</param>
+    /// <returns>The calls of the ordering, the <c>OrderBy</c> first and then each <c>ThenBy</c>; empty when it has none.</returns>
+    internal virtual IReadOnlyList<MethodCallExpression> OwnOrdering(IQueryable<T> built) => [];
 
     /// <summary>
     /// The entity set of <typeparamref name="T"/>, filtered at the root.
@@ -143,11 +152,101 @@ internal abstract class QuerySource<T>
 
             var returned = body.Value as IQueryable<T>
                 ?? throw new InvalidOperationException($"The function {_call.Operation.Name} returned no query.");
+            if (IncludeFinder.Finds(returned.Expression))
+            {
+                // Included entities would be read without their filters and their read authorization.
+                throw new InvalidOperationException(
+                    $"The function {_call.Operation.Name} returns a query with Include; related entities are read through $expand or a projection, where their filters apply.");
+            }
+
             var binding = model.FindEntity(typeof(T))
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
             var filters = await binding.CollectFiltersAsync([], Operation.Read, scope with { Invocation = null }, cancellationToken)
                 .ConfigureAwait(false);
             return (IQueryable<T>)binding.ApplyFilters(QueryOperators.AsNoTracking(returned), filters);
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// The query is ordered when, below the root filters and the tracking switch, it ends in an ordering, possibly
+        /// under a <c>Skip</c> or <c>Take</c> over it, as in <c>OrderByDescending(p =&gt; p.Price).Take(10)</c>.
+        /// </remarks>
+        internal override IReadOnlyList<MethodCallExpression> OwnOrdering(IQueryable<T> built)
+        {
+            ArgumentNullException.ThrowIfNull(built);
+            var expression = built.Expression;
+            var ordering = new List<MethodCallExpression>();
+            while (expression is MethodCallExpression call)
+            {
+                var declaring = call.Method.DeclaringType;
+                if (declaring == typeof(Queryable))
+                {
+                    switch (call.Method.Name)
+                    {
+                        case nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending):
+                            ordering.Add(call);
+                            ordering.Reverse();
+                            return ordering;
+                        case nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending):
+                            ordering.Add(call);
+                            expression = call.Arguments[0];
+                            continue;
+                        case nameof(Queryable.Where) or nameof(Queryable.Skip) or nameof(Queryable.Take) when ordering.Count == 0:
+                            expression = call.Arguments[0];
+                            continue;
+                        default:
+                            return [];
+                    }
+                }
+
+                if (ordering.Count == 0
+                    && declaring == typeof(EntityFrameworkQueryableExtensions)
+                    && call.Method.Name is nameof(EntityFrameworkQueryableExtensions.AsNoTracking)
+                        or nameof(EntityFrameworkQueryableExtensions.AsTracking)
+                        or nameof(EntityFrameworkQueryableExtensions.AsNoTrackingWithIdentityResolution))
+                {
+                    expression = call.Arguments[0];
+                    continue;
+                }
+
+                return [];
+            }
+
+            return [];
+        }
+
+        /// <summary>
+        /// Finds a call of <c>Include</c> or <c>ThenInclude</c> anywhere in a query.
+        /// </summary>
+        private sealed class IncludeFinder : ExpressionVisitor
+        {
+            private bool _found;
+
+            /// <summary>
+            /// Tells whether a query includes related entities.
+            /// </summary>
+            /// <param name="expression">The query's expression.</param>
+            /// <returns>Whether it calls <c>Include</c> or <c>ThenInclude</c>.</returns>
+            internal static bool Finds(Expression expression)
+            {
+                var finder = new IncludeFinder();
+                finder.Visit(expression);
+                return finder._found;
+            }
+
+            /// <inheritdoc/>
+            protected override Expression VisitMethodCall(MethodCallExpression node)
+            {
+                if (node.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions)
+                    && node.Method.Name is nameof(EntityFrameworkQueryableExtensions.Include)
+                        or nameof(EntityFrameworkQueryableExtensions.ThenInclude))
+                {
+                    _found = true;
+                    return node;
+                }
+
+                return base.VisitMethodCall(node);
+            }
         }
     }
 

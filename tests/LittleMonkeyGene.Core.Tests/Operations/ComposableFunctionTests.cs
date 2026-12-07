@@ -75,6 +75,68 @@ public sealed class ComposableFunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Paging_an_ordered_composable_keeps_its_ordering_and_breaks_ties_by_key()
+    {
+        var caller = Caller(b => b.Function<ByPriceDescending, NoArgs, IQueryable<Product>>("ByPrice"));
+
+        var second = await Compose(caller, "ByPrice", NoArgs.Value).Skip(1).Take(1).ToListAsync(Ct);
+        var first = await Compose(caller, "ByPrice", NoArgs.Value).FirstOrDefaultAsync(Ct);
+
+        second.Value.Select(p => p.Name).Should().Equal("Hammer");
+        first.Value!.Name.Should().Be("Saw");
+    }
+
+    [Fact]
+    public async Task Caller_ordering_replaces_the_composable_ordering()
+    {
+        var caller = Caller(b => b.Function<ByPriceDescending, NoArgs, IQueryable<Product>>("ByPrice"));
+
+        var paged = await Compose(caller, "ByPrice", NoArgs.Value).OrderBy(p => p.Name).Take(1).ToListAsync(Ct);
+        var first = await Compose(caller, "ByPrice", NoArgs.Value).OrderBy(p => p.Name).FirstOrDefaultAsync(Ct);
+
+        paged.Value.Select(p => p.Name).Should().Equal("Hammer");
+        first.Value!.Name.Should().Be("Hammer");
+    }
+
+    [Fact]
+    public async Task Paging_a_limited_composable_pages_within_its_limit()
+    {
+        var caller = Caller(b => b.AsyncFunction<Top2, NoArgs, IQueryable<Product>>("Top2"));
+
+        var result = await Compose(caller, "Top2", NoArgs.Value).Skip(1).Take(1).ToListAsync(Ct);
+
+        result.Value.Select(p => p.Name).Should().Equal("Hammer");
+    }
+
+    [Fact]
+    public async Task Composable_with_Include_is_refused()
+    {
+        var caller = Caller(b => b
+            .Function<WithCategory, NoArgs, IQueryable<Product>>("WithCategory")
+            .Function<WithCategoryByName, NoArgs, IQueryable<Product>>("WithCategoryByName"));
+
+        foreach (var name in new[] { "WithCategory", "WithCategoryByName" })
+        {
+            var read = () => Compose(caller, name, NoArgs.Value).ToListAsync(Ct);
+
+            await read.Should().ThrowAsync<InvalidOperationException>().WithMessage(
+                $"The function {name} returns a query with Include; related entities are read through $expand or a projection, where their filters apply.");
+        }
+    }
+
+    [Fact]
+    public async Task Composable_rows_are_not_tracked_even_when_the_function_asks_for_tracking()
+    {
+        using var shared = _shop.NewContext();
+        var caller = Caller(b => b.Function<Tracked, NoArgs, IQueryable<Product>>("Tracked"), shared: shared);
+
+        var result = await Compose(caller, "Tracked", NoArgs.Value).ToListAsync(Ct);
+
+        result.Value.Should().HaveCount(2);
+        shared.ChangeTracker.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Composable_projection_and_count_work()
     {
         var caller = Caller(b => b.Function<Cheap, PriceArgs, IQueryable<Product>>("Cheap"));
@@ -148,7 +210,8 @@ public sealed class ComposableFunctionTests : IDisposable
     private ApiCaller<ShopContext> Caller(
         Action<ApiModelBuilder> operations,
         Action<EntityBuilder<Product>>? product = null,
-        Action<EntityBuilder<Category>>? category = null)
+        Action<EntityBuilder<Category>>? category = null,
+        ShopContext? shared = null)
     {
         var builder = new ApiModelBuilder()
             .Entity<Category>("Categories", c => category?.Invoke(c))
@@ -162,7 +225,16 @@ public sealed class ComposableFunctionTests : IDisposable
         var model = builder.Build();
 
         var services = new ServiceCollection();
-        services.AddScoped(_ => _shop.NewContext());
+        if (shared is null)
+        {
+            services.AddScoped(_ => _shop.NewContext());
+        }
+        else
+        {
+            // An instance the container does not own, as a request's context outlives one operation.
+            services.AddSingleton(shared);
+        }
+
         services.AddScoped<MutableTenant>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
         services.AddScoped<CountingTenantContext>();
@@ -178,6 +250,10 @@ public sealed class ComposableFunctionTests : IDisposable
         services.AddScoped<Raw>();
         services.AddScoped<AllProducts>();
         services.AddScoped<Top2>();
+        services.AddScoped<ByPriceDescending>();
+        services.AddScoped<WithCategory>();
+        services.AddScoped<WithCategoryByName>();
+        services.AddScoped<Tracked>();
         services.AddSingleton(_recorder);
         services.AddSingleton(model);
         services.AddInProcessApi<ShopContext>();
@@ -263,6 +339,29 @@ public sealed class ComposableFunctionTests : IDisposable
     {
         public async ValueTask<IQueryable<Product>> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
             => (await context.Query.SetAsync<Product>(cancellationToken)).OrderByDescending(p => p.Price).Take(2);
+    }
+
+    private sealed class ByPriceDescending : IFunction<NoArgs, IQueryable<Product>>
+    {
+        public IQueryable<Product> Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Product>().OrderByDescending(p => p.Price);
+    }
+
+    private sealed class WithCategory : IFunction<NoArgs, IQueryable<Product>>
+    {
+        public IQueryable<Product> Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Product>().Include(p => p.Category);
+    }
+
+    private sealed class WithCategoryByName : IFunction<NoArgs, IQueryable<Product>>
+    {
+        public IQueryable<Product> Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Product>().Include(nameof(Product.Category));
+    }
+
+    private sealed class Tracked : IFunction<NoArgs, IQueryable<Product>>
+    {
+        public IQueryable<Product> Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Product>().AsTracking();
     }
 
     private sealed class DiscontinuedInsideAllProducts(Recorder recorder) : IFilter<Product>
