@@ -172,29 +172,13 @@ internal static class WriteRunner
     }
 
     /// <summary>
-    /// Saves the changes of the context. Inside a unit, a save that throws poisons the unit, whatever the exception:
-    /// the database may have aborted or doomed the unit's transaction. The exception leaves unconverted; the unit's
-    /// owner decides what it becomes.
+    /// Maps a save that failed in the database, once no retry is left, to the problem a write answers, and logs it.
     /// </summary>
-    /// <param name="db">The database context of the operation.</param>
-    /// <param name="unit">The unit the write runs inside, or <see langword="null"/>.</param>
-    /// <param name="saved">What the save saves, which the poisoned unit names: the write's entity set, or the pending direct changes.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>A task that completes when the changes are saved.</returns>
-    private static async Task SaveAsync(DbContext db, UnitOfWork? unit, string saved, CancellationToken ct)
-    {
-        try
-        {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch when (unit is not null)
-        {
-            unit.Poison(saved);
-            throw;
-        }
-    }
-
-    private static Problem SaveFailed(DbUpdateException exception, string setName, ILogger? logger)
+    /// <param name="exception">The failure.</param>
+    /// <param name="setName">What the save saved, for the log.</param>
+    /// <param name="logger">Where the failure is logged, if anywhere.</param>
+    /// <returns><see cref="ChangedSinceRead"/> for a concurrency failure; otherwise a conflict.</returns>
+    internal static Problem SaveFailed(DbUpdateException exception, string setName, ILogger? logger)
     {
         if (logger is not null)
         {
@@ -206,20 +190,12 @@ internal static class WriteRunner
             : new Problem(ProblemKind.Conflict, "The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.");
     }
 
-    private static (string Phrase, string Noun) Describe(Operation operation) => operation switch
-    {
-        Operation.Insert => ("an insert into", "insert"),
-        Operation.Update => ("an update of", "update"),
-        Operation.Delete => ("a delete from", "delete"),
-        _ => ("a write to", "write"),
-    };
-
     /// <summary>
     /// Takes what the context tracks, with the current values of each entry, for <see cref="Restore"/>.
     /// </summary>
     /// <param name="db">The database context of the operation.</param>
     /// <returns>The tracked entries with their values now.</returns>
-    private static List<(EntityEntry Entry, PropertyValues Values)> Snapshot(DbContext db)
+    internal static List<(EntityEntry Entry, PropertyValues Values)> Snapshot(DbContext db)
         => db.ChangeTracker.Entries().Select(e => (Entry: e, Values: e.CurrentValues.Clone())).ToList();
 
     /// <summary>
@@ -229,7 +205,7 @@ internal static class WriteRunner
     /// </summary>
     /// <param name="db">The database context of the operation.</param>
     /// <param name="tracked">The entries tracked before the write, with their values then.</param>
-    private static void Restore(DbContext db, List<(EntityEntry Entry, PropertyValues Values)> tracked)
+    internal static void Restore(DbContext db, List<(EntityEntry Entry, PropertyValues Values)> tracked)
     {
         var before = tracked.Select(t => t.Entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var entry in db.ChangeTracker.Entries().ToList())
@@ -262,7 +238,7 @@ internal static class WriteRunner
     /// The token, or <see langword="null"/> when <typeparamref name="T"/> has no concurrency tokens or no key, or the
     /// row is gone.
     /// </returns>
-    private static async Task<ConcurrencyToken?> ReadTokenAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+    internal static async Task<ConcurrencyToken?> ReadTokenAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         DbContext db,
         T entity,
         CancellationToken ct)
@@ -284,6 +260,37 @@ internal static class WriteRunner
             .ConfigureAwait(false);
         return read is null ? null : ConcurrencyToken.From(read.ToList());
     }
+
+    /// <summary>
+    /// Saves the changes of the context. Inside a unit, a save that throws poisons the unit, whatever the exception:
+    /// the database may have aborted or doomed the unit's transaction. The exception leaves unconverted; the unit's
+    /// owner decides what it becomes.
+    /// </summary>
+    /// <param name="db">The database context of the operation.</param>
+    /// <param name="unit">The unit the write runs inside, or <see langword="null"/>.</param>
+    /// <param name="saved">What the save saves, which the poisoned unit names: the write's entity set, or the pending direct changes.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when the changes are saved.</returns>
+    private static async Task SaveAsync(DbContext db, UnitOfWork? unit, string saved, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch when (unit is not null)
+        {
+            unit.Poison(saved);
+            throw;
+        }
+    }
+
+    private static (string Phrase, string Noun) Describe(Operation operation) => operation switch
+    {
+        Operation.Insert => ("an insert into", "insert"),
+        Operation.Update => ("an update of", "update"),
+        Operation.Delete => ("a delete from", "delete"),
+        _ => ("a write to", "write"),
+    };
 
     /// <summary>
     /// Runs one attempt of the write up to its commit: locate, apply, before-steps, validators, wrappers around the

@@ -55,11 +55,11 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
             }
         }
 
-        foreach (var property in _generated)
-        {
-            db.Entry(_entity).Property(property).CurrentValue = property.Sentinel;
-        }
+        ResetGenerated(db);
 
+        // Inside a unit, a retry runs the action's body again, which inserts the item through a new write: the unit
+        // puts its generated values back first, so that the new write sees them unset, as this one did.
+        scope.Unit?.OnRetry(() => ResetGenerated(db));
         return Task.FromResult<(Problem?, T?)>((null, _entity));
     }
 
@@ -85,4 +85,12 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
     /// <inheritdoc/>
     internal override Task CommittedAsync(T target, WriteContext<T> context, IServiceProvider services, ILogger? logger)
         => RunCommittedAsync(Binding.AfterInsertCommitted, services, hook => hook.AfterInsertCommitted(target, context), logger);
+
+    private void ResetGenerated(DbContext db)
+    {
+        foreach (var property in _generated!)
+        {
+            db.Entry(_entity).Property(property).CurrentValue = property.Sentinel;
+        }
+    }
 }

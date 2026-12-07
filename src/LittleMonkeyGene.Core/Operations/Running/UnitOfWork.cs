@@ -11,6 +11,8 @@ namespace LittleMonkeyGene;
 /// <param name="operationName">The name of the operation the unit runs, for messages.</param>
 internal sealed class UnitOfWork(string operationName)
 {
+    private readonly List<Action> _retryResets = [];
+
     /// <summary>
     /// Gets a value indicating whether a write of this attempt failed after its hooks started, so that the unit rolls
     /// back whatever the body returns.
@@ -61,10 +63,25 @@ internal sealed class UnitOfWork(string operationName)
     }
 
     /// <summary>
-    /// Starts a new attempt: drops the queued after-commit work and clears the failed and poisoned flags.
+    /// Registers what puts an item of this attempt back as the body gave it, should the attempt be retried: the values
+    /// the database generated for an inserted item, which a retry must not insert again.
+    /// </summary>
+    /// <param name="reset">Puts the item back; it runs on an item the tracker no longer tracks.</param>
+    internal void OnRetry(Action reset) => _retryResets.Add(reset);
+
+    /// <summary>
+    /// Starts a new attempt: puts back what the earlier attempt registered with <see cref="OnRetry"/>, drops the queued
+    /// after-commit work and clears the failed and poisoned flags. Called once the tracker is restored, so that no
+    /// item reset here is still tracked.
     /// </summary>
     internal void ResetAttempt()
     {
+        foreach (var reset in _retryResets)
+        {
+            reset();
+        }
+
+        _retryResets.Clear();
         AfterCommit.Clear();
         FailedProblem = null;
         PoisonedBy = null;

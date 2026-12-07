@@ -76,35 +76,18 @@ internal static class FunctionRunner
         var operation = call.Operation;
         var invocation = new Invocation(operation.OperationType, operation.Name);
         var scope = outerScope with { Invocation = invocation };
-        if (await operation.AuthorizeAsync(scope, ct).ConfigureAwait(false) is { } denied)
+        var (denied, bound) = await AuthorizeAsync(model, scope, operation, Operation.Read, ct).ConfigureAwait(false);
+        if (denied is not null)
         {
             return ApiResult<object?>.Failure(denied);
         }
 
-        var bound = operation.BoundType is { } boundType
-            ? model.FindEntity(boundType) ?? throw new InvalidOperationException($"{boundType.Name} is not registered in the API model.")
-            : null;
-        if (bound is not null && await bound.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } boundDenied)
-        {
-            return ApiResult<object?>.Failure(boundDenied);
-        }
-
         var state = new OperationState(scope.User, invocation);
-        var api = new UnitCaller(model, scope, state);
-        var query = new ApiQuerySource(model, scope, state);
-        state.Api = api;
-        state.Query = query;
-
-        object? target = null;
-        if (bound is not null)
+        var (api, query) = Open(model, scope, state);
+        var (missing, target) = await FindTargetAsync(bound, call, model, scope, api, ct).ConfigureAwait(false);
+        if (missing is not null)
         {
-            var (missing, located) = await bound.Accept(new BoundTarget(call, model, scope, api, ct)).ConfigureAwait(false);
-            if (missing is not null)
-            {
-                return ApiResult<object?>.Failure(missing);
-            }
-
-            target = located;
+            return ApiResult<object?>.Failure(missing);
         }
 
         object? value;
@@ -118,35 +101,113 @@ internal static class FunctionRunner
         }
 
         // Functions only read, so a value computed from a set the caller may not read is simply discarded.
+        return await AuthorizeTouchedAsync(query, scope, ct).ConfigureAwait(false) is { } touchedDenied
+            ? ApiResult<object?>.Failure(touchedDenied)
+            : ApiResult<object?>.Success(value);
+    }
+
+    /// <summary>
+    /// Runs the authorizers an operation passes before its body: the operation's own (<see cref="Operation.Invoke"/>),
+    /// then the bound entity type's, for the operation the body performs on it.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="scope">The invocation's scope.</param>
+    /// <param name="operation">The operation.</param>
+    /// <param name="boundOperation"><see cref="Operation.Read"/> for a function, <see cref="Operation.Update"/> for an action.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    /// <returns>The denial, if any; and the binding of the bound entity type, if the operation is bound.</returns>
+    /// <exception cref="InvalidOperationException">The bound type is not registered in the API model.</exception>
+    internal static async Task<(Problem? Denied, EntityBinding? Bound)> AuthorizeAsync(
+        ApiModel model,
+        OperationScope scope,
+        OperationBinding operation,
+        Operation boundOperation,
+        CancellationToken ct)
+    {
+        if (await operation.AuthorizeAsync(scope, ct).ConfigureAwait(false) is { } denied)
+        {
+            return (denied, null);
+        }
+
+        var bound = operation.BoundType is { } boundType
+            ? model.FindEntity(boundType) ?? throw new InvalidOperationException($"{boundType.Name} is not registered in the API model.")
+            : null;
+        return bound is not null && await bound.AuthorizeAsync(boundOperation, scope, ct).ConfigureAwait(false) is { } boundDenied
+            ? (boundDenied, bound)
+            : (null, bound);
+    }
+
+    /// <summary>
+    /// Wires the reads (and, inside a unit of work, the writes) of the API and the filtered sets into a context's state.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="scope">The invocation's scope.</param>
+    /// <param name="state">The state of the context.</param>
+    /// <returns>The caller and the sets wired in.</returns>
+    internal static (UnitCaller Api, ApiQuerySource Query) Open(ApiModel model, OperationScope scope, OperationState state)
+    {
+        var api = new UnitCaller(model, scope, state);
+        var query = new ApiQuerySource(model, scope, state);
+        state.Api = api;
+        state.Query = query;
+        return (api, query);
+    }
+
+    /// <summary>
+    /// Finds what a bound operation runs on, as <see cref="BoundTarget"/> describes; nothing for an unbound one.
+    /// </summary>
+    /// <param name="bound">The binding of the bound entity type, or <see langword="null"/>.</param>
+    /// <param name="call">The call.</param>
+    /// <param name="model">The hook table.</param>
+    /// <param name="scope">The invocation's scope.</param>
+    /// <param name="api">The caller the operation reads through.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    /// <returns>The problem of a target that is missing or hidden, or the target.</returns>
+    internal static Task<(Problem? Problem, object? Target)> FindTargetAsync(
+        EntityBinding? bound,
+        OperationCall call,
+        ApiModel model,
+        OperationScope scope,
+        UnitCaller api,
+        CancellationToken ct)
+        => bound is null
+            ? Task.FromResult<(Problem?, object?)>((null, null))
+            : bound.Accept(new BoundTarget(call, model, scope, api, ct));
+
+    /// <summary>
+    /// Authorizes the read of every entity type <see cref="FunctionContext.Query"/> handed out.
+    /// </summary>
+    /// <param name="query">The sets of the context.</param>
+    /// <param name="scope">The invocation's scope.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    /// <returns>The first denial, or <see langword="null"/>.</returns>
+    internal static async Task<Problem?> AuthorizeTouchedAsync(ApiQuerySource query, OperationScope scope, CancellationToken ct)
+    {
         foreach (var touched in query.Touched())
         {
-            if (await touched.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } touchedDenied)
+            if (await touched.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } denied)
             {
-                return ApiResult<object?>.Failure(touchedDenied);
+                return denied;
             }
         }
 
-        return ApiResult<object?>.Success(value);
+        return null;
     }
 
-    private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(
-        ApiModel model,
-        OperationScope outerScope,
-        OperationCall call,
-        CancellationToken ct)
-    {
-        var body = await RunBodyAsync(model, outerScope, call, ct).ConfigureAwait(false);
-        if (!body.IsSuccess)
-        {
-            return ApiResult<OperationOutcome>.Failure(body.Problem!);
-        }
-
-        // What leaves the operation is filtered without the invocation, so a filter that relaxes inside it relaxes
-        // only what the function reads.
-        return await ShapeAsync(model, outerScope with { Invocation = null }, call, body.Value, ct).ConfigureAwait(false);
-    }
-
-    private static async Task<ApiResult<OperationOutcome>> ShapeAsync(
+    /// <summary>
+    /// Shapes what the body returned: a value is checked and returned as is, and an entity or a list of entities is
+    /// read again through the filters, after the read of its type is authorized.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="scope">The scope to read on, without the invocation.</param>
+    /// <param name="call">The call.</param>
+    /// <param name="value">What the body returned.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    /// <returns>The outcome, or the denial of the result type's read.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A value carries an entity, or a list holds more entities than <see cref="OperationCall.ResultCap"/>.
+    /// </exception>
+    internal static async Task<ApiResult<OperationOutcome>> ShapeAsync(
         ApiModel model,
         OperationScope scope,
         OperationCall call,
@@ -190,10 +251,28 @@ internal static class FunctionRunner
             new OperationOutcome(await binding.RereadAsync(items, scope, call.ResultCap, operation.Name, ct).ConfigureAwait(false)));
     }
 
+    private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(
+        ApiModel model,
+        OperationScope outerScope,
+        OperationCall call,
+        CancellationToken ct)
+    {
+        var body = await RunBodyAsync(model, outerScope, call, ct).ConfigureAwait(false);
+        if (!body.IsSuccess)
+        {
+            return ApiResult<OperationOutcome>.Failure(body.Problem!);
+        }
+
+        // What leaves the operation is filtered without the invocation, so a filter that relaxes inside it relaxes
+        // only what the function reads.
+        return await ShapeAsync(model, outerScope with { Invocation = null }, call, body.Value, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
-    /// Finds what a bound function runs on, with the bound entity type closed: the entity, located untracked through
-    /// the root filters with <see cref="Operation.Read"/>; or the collection, from the call's query or the whole set,
-    /// filtered on the invocation's scope.
+    /// Finds what a bound operation runs on, with the bound entity type closed. For a function: the entity, located
+    /// untracked through the root filters with <see cref="Operation.Read"/>; or the collection, from the call's query or
+    /// the whole set, filtered on the invocation's scope. For an action the same with <see cref="Operation.Update"/>,
+    /// for the entity's place or the collection's last place, and the entity is tracked.
     /// </summary>
     /// <param name="call">The call.</param>
     /// <param name="model">The hook table.</param>
@@ -208,12 +287,15 @@ internal static class FunctionRunner
             where T : class
         {
             var name = call.Operation.Name;
+            var action = call.Operation.Kind == OperationKind.Action;
+            var kind = action ? "action" : "function";
+            var place = action ? Operation.Update : Operation.Read;
             if (call.Operation.Binding == BindingKind.Entity)
             {
                 var key = call.Key
-                    ?? throw new ArgumentException($"The function {name} is bound to one entity of '{binding.SetName}'; the call needs its key.", nameof(call));
+                    ?? throw new ArgumentException($"The {kind} {name} is bound to one entity of '{binding.SetName}'; the call needs its key.", nameof(call));
                 var (problem, target) = await TargetLocator<T>
-                    .LocateAsync(binding, key, call.Expected, call.Path, Operation.Read, scope, model, ct, tracked: false)
+                    .LocateAsync(binding, key, call.Expected, call.Path, place, scope, model, ct, tracked: action)
                     .ConfigureAwait(false);
                 return (problem, target);
             }
@@ -221,14 +303,14 @@ internal static class FunctionRunner
             switch (call.Collection)
             {
                 case null:
-                    var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, ct).ConfigureAwait(false);
+                    var filters = await binding.CollectFiltersAsync([], place, scope, ct).ConfigureAwait(false);
                     return (null, binding.ApplyFilters(binding.Query(scope.DbContext), filters));
                 case ApiQuery<T> collection:
-                    var built = await collection.On(api).BuildQueryAsync(ct).ConfigureAwait(false);
+                    var built = await collection.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
                     return built.IsSuccess ? (null, built.Value) : (built.Problem, null);
                 default:
                     throw new ArgumentException(
-                        $"The collection of function {name} must be an ApiQuery<{typeof(T).Name}>, not a {call.Collection.GetType().Name}.",
+                        $"The collection of {kind} {name} must be an ApiQuery<{typeof(T).Name}>, not a {call.Collection.GetType().Name}.",
                         nameof(call));
             }
         }

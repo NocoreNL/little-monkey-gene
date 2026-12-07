@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -26,6 +27,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
 
     /// <inheritdoc/>
     ApiModel IApiCaller.Model => _runner.Model;
+
+    /// <inheritdoc/>
+    ILogger? IApiCaller.Logger => _runner.Logger;
 
     /// <summary>
     /// Adds a value that caller context classes turn into scoped state, such as the current tenant. Only the value
@@ -93,9 +97,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         var result = await WriteAsync<T>(
             (binding, scope, ct) => binding.InsertAsync(item, scope, _runner.Logger, ct),
             cancellationToken).ConfigureAwait(false);
-        return result.Problem is { } problem
-            ? ApiResult<T>.Failure(problem)
-            : ApiResult<T>.Success((T)result.Item!);
+        return result.ToItem<T>();
     }
 
     /// <summary>
@@ -135,9 +137,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         ArgumentNullException.ThrowIfNull(changes);
         var list = new Changes<T>();
         changes(list);
-        return ToVersioned<T>(await WriteAsync<T>(
+        return (await WriteAsync<T>(
             (binding, scope, ct) => binding.UpdateAsync(key, list.List, expected, scope, _runner.Logger, ct),
-            cancellationToken).ConfigureAwait(false));
+            cancellationToken).ConfigureAwait(false)).ToVersioned<T>();
     }
 
     /// <summary>
@@ -174,9 +176,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     {
         ArgumentNullException.ThrowIfNull(item);
         _runner.Model.RequireOwnType(typeof(T), item, "replace");
-        return ToVersioned<T>(await WriteAsync<T>(
+        return (await WriteAsync<T>(
             (binding, scope, ct) => binding.ReplaceAsync(item, expected, scope, _runner.Logger, ct),
-            cancellationToken).ConfigureAwait(false));
+            cancellationToken).ConfigureAwait(false)).ToVersioned<T>();
     }
 
     /// <summary>
@@ -213,7 +215,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         var result = await WriteAsync<T>(
             (binding, scope, ct) => binding.DeleteAsync(key, expected, scope, _runner.Logger, ct),
             cancellationToken).ConfigureAwait(false);
-        return result.Problem is { } problem ? ApiResult.Failure(problem) : ApiResult.Success();
+        return result.ToDeleted();
     }
 
     /// <summary>
@@ -257,7 +259,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         ArgumentNullException.ThrowIfNull(call);
         return call.Operation.Kind == OperationKind.Function
             ? FunctionRunner.RunAsync(this, call, cancellationToken)
-            : throw new NotSupportedException($"The action {call.Operation.Name} cannot be invoked yet.");
+            : ActionRunner.RunAsync(this, call, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -275,11 +277,6 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// class; or a required caller context class was not applied.
     /// </exception>
     internal Task EnterAsync(CancellationToken cancellationToken) => _runner.EnterAsync(_user, _values, cancellationToken);
-
-    private static ApiResult<Versioned<T>> ToVersioned<T>(WriteResult result)
-        => result.Problem is { } problem
-            ? ApiResult<Versioned<T>>.Failure(problem)
-            : ApiResult<Versioned<T>>.Success(new Versioned<T>((T)result.Item!, result.Token));
 
     // A write as one operation: an entity type that is not exposed is not found; otherwise the binding runs the write.
     // A write that the runner stops (a denial) and one its pipeline stops both come back as the result's problem.

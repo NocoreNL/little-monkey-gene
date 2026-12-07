@@ -298,6 +298,15 @@ public sealed class ApiQuery<T>
         => new(caller, _source, _filters, _ordering, _skip, _take, _projection, _collectionLimit);
 
     /// <summary>
+    /// Gives the same description with the filters of its own place, the last place of its path, collected for another
+    /// operation, as the collection an action is bound to is filtered for <see cref="Operation.Update"/>.
+    /// </summary>
+    /// <param name="operation">The operation of the place.</param>
+    /// <returns>A new description.</returns>
+    internal ApiQuery<T> AtPlace(Operation operation)
+        => new(_caller, _source.AtPlace(operation), _filters, _ordering, _skip, _take, _projection, _collectionLimit);
+
+    /// <summary>
     /// Runs the guard of the query as one operation of its caller and gives the guarded, filtered query instead of its
     /// rows, for a caller that composes it further in the same scope, such as the collection of a bound operation.
     /// </summary>

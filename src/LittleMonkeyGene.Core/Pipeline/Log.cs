@@ -23,4 +23,10 @@ internal static partial class Log
         Level = LogLevel.Warning,
         Message = "Saving the write to {Entity} failed in the database; it was rolled back and answered as a problem.")]
     internal static partial void SaveFailed(ILogger logger, Exception exception, string entity);
+
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Error,
+        Message = "An after-commit callback of operation {Operation} failed.")]
+    internal static partial void AfterCommitCallbackFailed(ILogger logger, Exception exception, string operation);
 }

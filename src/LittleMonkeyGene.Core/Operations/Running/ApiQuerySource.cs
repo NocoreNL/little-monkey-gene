@@ -9,7 +9,7 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <param name="model">The hook table of the operation.</param>
 /// <param name="scope">The scope of the operation, whose invocation the filters see.</param>
-/// <param name="state">The state of the operation's context; once the operation has returned, every call throws.</param>
+/// <param name="state">The state of the operation's context; once the operation has returned, or a save of its unit has failed, every call throws.</param>
 internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, OperationState state) : IApiQuery
 {
     private readonly List<EntityBinding> _touched = [];
@@ -19,7 +19,7 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
     public IQueryable<T> Set<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
         where T : class
     {
-        state.ThrowIfReturned();
+        state.ThrowIfUnusable();
         var binding = Find<T>();
         var filters = binding.CollectSyncFilters([], Operation.Read, scope);
         Touch(binding);
@@ -31,7 +31,7 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
         CancellationToken cancellationToken = default)
         where T : class
     {
-        state.ThrowIfReturned();
+        state.ThrowIfUnusable();
         var binding = Find<T>();
         var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
         Touch(binding);

@@ -5,8 +5,9 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// What a <see cref="FunctionContext"/> or <see cref="ActionContext"/> hands to the operation: the parts the runner
-/// wires in for each invocation. A part that is not wired in throws when the operation asks for it, and every part
-/// throws once the operation has returned.
+/// wires in for each invocation (for an action, for each attempt of its unit of work). A part that is not wired in
+/// throws when the operation asks for it, every part throws once the operation has returned, and the parts that reach
+/// the database throw once a save of the action's unit has failed.
 /// </summary>
 /// <param name="user">The caller.</param>
 /// <param name="invocation">The invocation of the operation.</param>
@@ -17,12 +18,31 @@ internal sealed class OperationState(ClaimsPrincipal user, Invocation invocation
     /// <summary>
     /// Gets the caller.
     /// </summary>
-    internal ClaimsPrincipal User => Require(user, nameof(User));
+    internal ClaimsPrincipal User
+    {
+        get
+        {
+            ThrowIfReturned();
+            return user;
+        }
+    }
 
     /// <summary>
     /// Gets the invocation.
     /// </summary>
-    internal Invocation Invocation => Require(invocation, nameof(Invocation));
+    internal Invocation Invocation
+    {
+        get
+        {
+            ThrowIfReturned();
+            return invocation;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the unit of work of an action's attempt, or <see langword="null"/> for a function.
+    /// </summary>
+    internal UnitOfWork? Unit { get; set; }
 
     /// <summary>
     /// Gets or sets the reads (and, for an action, the writes) of the API. One slot serves both contexts, so that a
@@ -65,18 +85,28 @@ internal sealed class OperationState(ClaimsPrincipal user, Invocation invocation
     }
 
     /// <summary>
-    /// Gives a part, unless the operation has returned or the part is not wired in.
+    /// Throws when the operation has returned, or when a save of its unit of work has failed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The operation has returned, or its unit is poisoned.</exception>
+    internal void ThrowIfUnusable()
+    {
+        ThrowIfReturned();
+        Unit?.ThrowIfPoisoned();
+    }
+
+    /// <summary>
+    /// Gives a part, unless the operation has returned, its unit is poisoned, or the part is not wired in.
     /// </summary>
     /// <typeparam name="T">The type of the part.</typeparam>
     /// <param name="part">The part, or <see langword="null"/> when it is not wired in.</param>
     /// <param name="name">The name of the part, for the message.</param>
     /// <returns>The part.</returns>
-    /// <exception cref="InvalidOperationException">The operation has returned.</exception>
+    /// <exception cref="InvalidOperationException">The operation has returned, or its unit is poisoned.</exception>
     /// <exception cref="NotSupportedException">The part is not wired in.</exception>
     internal T Require<T>(T? part, string name)
         where T : class
     {
-        ThrowIfReturned();
+        ThrowIfUnusable();
         return part ?? throw new NotSupportedException($"{name} is not available in this context.");
     }
 }

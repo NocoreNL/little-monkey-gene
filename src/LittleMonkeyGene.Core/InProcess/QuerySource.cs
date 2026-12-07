@@ -17,6 +17,12 @@ internal abstract class QuerySource<T>
     internal abstract IReadOnlyList<NavigationHop> Path { get; }
 
     /// <summary>
+    /// Gets the operation the filters of the source's own place are collected for: <see cref="Operation.Read"/>, or
+    /// <see cref="Operation.Update"/> for the collection an action is bound to. The places before it are read.
+    /// </summary>
+    internal Operation PlaceOperation { get; private set; } = Operation.Read;
+
+    /// <summary>
     /// Counts the entity types the source reads as touched, so that their read authorizers run.
     /// </summary>
     /// <param name="model">The hook table.</param>
@@ -47,6 +53,23 @@ internal abstract class QuerySource<T>
     internal virtual IReadOnlyList<MethodCallExpression> OwnOrdering(IQueryable<T> built) => [];
 
     /// <summary>
+    /// Gives a copy of the source whose own place is filtered for another operation.
+    /// </summary>
+    /// <param name="operation">The operation of the place.</param>
+    /// <returns>The copy, or this source when the operation is the same.</returns>
+    internal QuerySource<T> AtPlace(Operation operation)
+    {
+        if (operation == PlaceOperation)
+        {
+            return this;
+        }
+
+        var copy = (QuerySource<T>)MemberwiseClone();
+        copy.PlaceOperation = operation;
+        return copy;
+    }
+
+    /// <summary>
     /// The entity set of <typeparamref name="T"/>, filtered at the root.
     /// </summary>
     internal sealed class Root : QuerySource<T>
@@ -75,7 +98,7 @@ internal abstract class QuerySource<T>
         {
             var binding = model.FindEntity(typeof(T))
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
-            var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+            var filters = await binding.CollectFiltersAsync([], PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
             return (IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters);
         }
     }
@@ -300,6 +323,14 @@ internal abstract class QuerySource<T>
             }
 
             var targets = (IQueryable<T>)navigation.Navigate(parents);
+            if (PlaceOperation != Operation.Read)
+            {
+                // The session collected the place's filters for a read; this place is filtered for its own operation.
+                var binding = model.FindEntity(typeof(T))
+                    ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
+                var filters = await binding.CollectFiltersAsync(_path, PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
+                return (IQueryable<T>)binding.ApplyFilters(targets, filters);
+            }
 
             // The session's binding of T combined the filters over T, so the combined filter is a predicate over T.
             return session.FiltersAt(typeof(T), _path) switch
