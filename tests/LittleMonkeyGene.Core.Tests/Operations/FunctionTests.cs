@@ -1,0 +1,682 @@
+using System.Linq.Expressions;
+using System.Security.Claims;
+using LittleMonkeyGene.Core.Tests.Ledger;
+using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.Core.Tests.Operations;
+
+public sealed class FunctionTests : IDisposable
+{
+    private const int Hammer = 1;
+    private const int Saw = 2;
+    private const int Drill = 3;
+
+    private static readonly ClaimsPrincipal User = new(new ClaimsIdentity([new Claim("sub", "user")], "test"));
+
+    private readonly ShopDb _shop = ShopDb.CreateSeeded();
+    private readonly Recorder _recorder = new();
+    private readonly List<ServiceProvider> _providers = [];
+
+    private interface IMarker;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose()
+    {
+        foreach (var provider in _providers)
+        {
+            provider.Dispose();
+        }
+
+        _shop.Dispose();
+    }
+
+    [Fact]
+    public async Task Unbound_scalar_function_returns_its_value()
+    {
+        var caller = Caller(b => b.AsyncFunction<CheapFunction, PriceArgs, int>("Cheap"));
+
+        var result = await Invoke(caller, "Cheap", null, new PriceArgs(100));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Value.Should().Be(1);
+        result.Value.Token.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Query_set_is_prefiltered_and_authorized()
+    {
+        var allowed = await Invoke(Caller(b => b.Function<SetCount, NoArgs, int>("SetCount")), "SetCount", null, NoArgs.Value);
+        allowed.Value.Value.Should().Be(2);
+
+        _recorder.Events.Clear();
+        var denied = await Invoke(
+            Caller(b => b.Function<SetCount, NoArgs, int>("SetCount"), p => p.Authorize<DenyProducts>()),
+            "SetCount",
+            null,
+            NoArgs.Value);
+
+        denied.IsSuccess.Should().BeFalse();
+        denied.Problem!.Message.Should().Be("No products for you");
+        _recorder.Events.Should().Equal("SetCount ran");
+    }
+
+    [Fact]
+    public async Task Query_set_with_async_filter_throws_and_SetAsync_works()
+    {
+        var caller = Caller(
+            b => b.Function<SetCount, NoArgs, int>("SetCount").AsyncFunction<AsyncSetCount, NoArgs, int>("AsyncSetCount"),
+            p => p.AsyncFilter<CheapAsyncFilter>());
+
+        var sync = () => Invoke(caller, "SetCount", null, NoArgs.Value);
+        var async = await Invoke(caller, "AsyncSetCount", null, NoArgs.Value);
+
+        await sync.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Product has asynchronous filters; use SetAsync<Product>().");
+        async.Value.Value.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Entity_result_is_reread_through_filters()
+    {
+        var caller = Caller(b => b.Function<ById, IdArgs, Product>("ById"));
+
+        var hidden = await Invoke(caller, "ById", null, new IdArgs(Drill));
+        var visible = await Invoke(caller, "ById", null, new IdArgs(Hammer));
+
+        hidden.IsSuccess.Should().BeTrue();
+        hidden.Value.Value.Should().BeNull();
+        var hammer = visible.Value.Value.Should().BeOfType<Product>().Subject;
+        hammer.Name.Should().Be("Hammer");
+        hammer.Price.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Entity_list_result_keeps_order_and_drops_hidden()
+    {
+        var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
+
+        var result = await Invoke(caller, "ByIds", null, new IdsArgs([Saw, Drill, Hammer]));
+
+        result.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>()
+            .Which.Select(p => p.Name).Should().Equal("Saw", "Hammer");
+    }
+
+    [Fact]
+    public async Task Entity_result_carries_its_concurrency_token()
+    {
+        using var ledger = LedgerDb.CreateSeeded();
+        var services = new ServiceCollection();
+        services.AddScoped(_ => ledger.NewContext());
+        services.AddScoped<FirstAccount>();
+        services.AddSingleton(new ApiModelBuilder()
+            .Entity<Account>("Accounts", _ => { })
+            .Function<FirstAccount, NoArgs, IReadOnlyList<Account>>("FirstAccount")
+            .Build());
+        services.AddInProcessApi<LedgerContext>();
+        await using var provider = services.BuildServiceProvider();
+        var api = (IApiCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+
+        var result = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("FirstAccount", null)!, NoArgs.Value), Ct);
+
+        var account = result.Value.Value.Should().BeAssignableTo<IReadOnlyList<Account>>().Which.Single();
+        account.Name.Should().NotBe("In memory");
+        TokenTable.Find(account).Should().Be(ConcurrencyToken.From([LedgerDb.FirstVersion]));
+    }
+
+    [Fact]
+    public async Task Entity_list_over_the_cap_throws()
+    {
+        var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
+
+        var call = () => Invoke(caller, "ByIds", null, new IdsArgs([Saw, Drill, Hammer]), c => c with { ResultCap = 1 });
+
+        await call.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("The operation ByIds returned 3 entities; at most 1 can be returned.");
+    }
+
+    [Fact]
+    public async Task Lazy_list_result_is_read_no_further_than_past_the_cap()
+    {
+        var caller = Caller(b => b.Function<Endless, NoArgs, IEnumerable<Product>>("Endless"));
+
+        var call = () => Invoke(caller, "Endless", null, NoArgs.Value, c => c with { ResultCap = 1 });
+
+        await call.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("The operation Endless returned 2 entities; at most 1 can be returned.");
+    }
+
+    [Fact]
+    public async Task Value_result_carrying_an_entity_is_refused_at_run_time()
+    {
+        // A list of IMarker is refused at build: an interface element type cannot be shown to hold no entity.
+        var caller = Caller(b => b.Function<Marked, NoArgs, IMarker>("Marked"));
+
+        var one = () => Invoke(caller, "Marked", null, NoArgs.Value);
+
+        await one.Should().ThrowAsync<InvalidOperationException>().WithMessage(
+            "The operation Marked returns IMarker, which can carry entities without their filters; "
+            + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead.");
+    }
+
+    [Fact]
+    public async Task Entity_result_is_filtered_without_the_invocation()
+    {
+        var caller = Caller(
+            b => b.Function<ReadById, IdArgs, Product>("ReadById"),
+            p => p.Filter<RelaxedInsideOperation>(),
+            tenantFilter: false);
+
+        var result = await Invoke(caller, "ReadById", null, new IdArgs(Drill));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Value.Should().BeNull();
+        _recorder.Events.Should().Equal("relaxed ReadById", "read Drill", "relaxed none");
+    }
+
+    [Fact]
+    public async Task Entity_list_result_is_filtered_without_the_invocation()
+    {
+        var caller = Caller(
+            b => b.Function<ReadAll, NoArgs, IReadOnlyList<Product>>("ReadAll"),
+            p => p.Filter<RelaxedInsideOperation>(),
+            tenantFilter: false);
+
+        var result = await Invoke(caller, "ReadAll", null, NoArgs.Value);
+
+        result.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>()
+            .Which.Select(p => p.Name).Should().Equal("Hammer", "Saw");
+        _recorder.Events.Should().Equal("relaxed ReadAll", "read 3", "relaxed none");
+    }
+
+    [Fact]
+    public async Task Collection_function_reads_its_collection_untracked()
+    {
+        var caller = Caller(b => b.AsyncCollectionFunction<TrackedAfterReading, Product, NoArgs, int>("Tracked"));
+
+        var root = await Invoke(caller, "Tracked", typeof(Product), NoArgs.Value);
+        var queried = await Invoke(
+            caller,
+            "Tracked",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Collection = caller.Query<Product>().Where(p => p.Price > 0) });
+
+        root.Value.Value.Should().Be(0);
+        queried.Value.Value.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Collection_call_with_a_path_and_no_collection_is_refused()
+    {
+        var caller = Caller(b => b.CollectionFunction<CountProducts, Product, NoArgs, int>("Count"));
+
+        var call = () => Invoke(
+            caller,
+            "Count",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Path = [new NavigationHop(typeof(Category), "Products")] });
+
+        await call.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("A collection-bound call addresses its collection through Collection, not Path.");
+    }
+
+    [Fact]
+    public async Task Bound_function_locates_through_filters_with_Read()
+    {
+        var caller = Caller(
+            b => b.BoundFunction<ProductName, Product, NoArgs, string>("Name"),
+            p => p.Filter<InvocationRecordingFilter>());
+
+        var hidden = await Invoke(caller, "Name", typeof(Product), NoArgs.Value, c => c with { Key = Drill });
+        _recorder.Events.Clear();
+        var visible = await Invoke(caller, "Name", typeof(Product), NoArgs.Value, c => c with { Key = Hammer });
+
+        hidden.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        hidden.Problem.Message.Should().Be($"There is no Products with key {Drill}.");
+        visible.Value.Value.Should().Be("Hammer");
+        _recorder.Events.Should().Contain("filter Read Name");
+    }
+
+    [Fact]
+    public async Task Async_bound_function_gets_the_located_entity_untracked()
+    {
+        var caller = Caller(b => b.AsyncBoundFunction<AsyncProductName, Product, NoArgs, string>("Name"));
+
+        var result = await Invoke(caller, "Name", typeof(Product), NoArgs.Value, c => c with { Key = Hammer });
+
+        result.Value.Value.Should().Be("Hammer untracked");
+    }
+
+    [Fact]
+    public async Task Bound_type_authorizers_run_with_Read()
+    {
+        var caller = Caller(
+            b => b.BoundFunction<ProductName, Product, NoArgs, string>("Name"),
+            p => p.Authorize<DenyProducts>());
+
+        var result = await Invoke(caller, "Name", typeof(Product), NoArgs.Value, c => c with { Key = Hammer });
+
+        result.Problem!.Message.Should().Be("No products for you");
+        _recorder.Events.Should().NotContain("Name ran");
+    }
+
+    [Fact]
+    public async Task Failed_read_through_Api_fails_the_function_when_the_body_reads_its_value()
+    {
+        var caller = Caller(b => b.AsyncFunction<CheapFunction, PriceArgs, int>("Cheap"), p => p.Authorize<DenyProducts>());
+
+        var result = await Invoke(caller, "Cheap", null, new PriceArgs(100));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Problem!.Message.Should().Be("No products for you");
+        _recorder.Events.Should().Equal("Cheap ran");
+    }
+
+    [Fact]
+    public async Task Failed_read_through_Api_fails_the_function_when_the_body_ignores_it()
+    {
+        var caller = Caller(b => b.AsyncFunction<IgnoresFailedRead, NoArgs, int>("Ignores"), p => p.Authorize<DenyProducts>());
+
+        var result = await Invoke(caller, "Ignores", null, NoArgs.Value);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Problem!.Message.Should().Be("No products for you");
+        _recorder.Events.Should().Equal("Ignores returned -1");
+    }
+
+    [Fact]
+    public async Task Operation_authorizer_runs_with_Invoke()
+    {
+        var allowed = await Invoke(
+            Caller(b => b.AsyncFunction<CheapFunction, PriceArgs, int>("Cheap", o => o.Authorize<RecordingCheapAuthorizer>())),
+            "Cheap",
+            null,
+            new PriceArgs(100));
+        var denied = await Invoke(
+            Caller(b => b.AsyncFunction<CheapFunction, PriceArgs, int>("Cheap", o => o.Authorize<DenyCheap>())),
+            "Cheap",
+            null,
+            new PriceArgs(100));
+
+        allowed.Value.Value.Should().Be(1);
+        _recorder.Operations.Should().Equal(Operation.Invoke);
+        _recorder.Events.Should().Equal("authorize CheapFunction Cheap", "Cheap ran");
+        denied.Problem!.Message.Should().Be("Not cheap");
+        _recorder.Events.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Collection_function_gets_the_filtered_set()
+    {
+        var caller = Caller(b => b
+            .CollectionFunction<CountProducts, Product, NoArgs, int>("Count")
+            .AsyncCollectionFunction<AsyncCountProducts, Product, NoArgs, int>("CountAsync"));
+
+        var whole = await Invoke(caller, "Count", typeof(Product), NoArgs.Value);
+        var narrowed = await Invoke(
+            caller,
+            "CountAsync",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Collection = caller.Query<Product>().Where(p => p.Price > 15) });
+
+        whole.Value.Value.Should().Be(2);
+        narrowed.Value.Value.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Context_used_after_return_throws()
+    {
+        var caller = Caller(b => b.Function<Leaky, NoArgs, int>("Leaky"));
+        await Invoke(caller, "Leaky", null, NoArgs.Value);
+        var context = Leaky.Captured!;
+
+        const string Message = "The context of operation Leaky can no longer be used: the operation has returned.";
+        context.Invoking(c => c.Api).Should().Throw<InvalidOperationException>().WithMessage(Message);
+        context.Invoking(c => c.Query).Should().Throw<InvalidOperationException>().WithMessage(Message);
+        context.Invoking(c => c.User).Should().Throw<InvalidOperationException>().WithMessage(Message);
+        context.Invoking(c => c.Invocation).Should().Throw<InvalidOperationException>().WithMessage(Message);
+        Leaky.CapturedQuery!.Invoking(q => q.Set<Product>()).Should().Throw<InvalidOperationException>().WithMessage(Message);
+        await Leaky.CapturedApi!.Invoking(a => a.Query<Product>().CountAsync(Ct)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage(Message);
+    }
+
+    [Fact]
+    public async Task Function_runs_in_one_outer_operation()
+    {
+        var caller = Caller(b => b.AsyncFunction<CheapFunction, PriceArgs, int>("Cheap"));
+        CountingTenantContext.Applied = 0;
+
+        await Invoke(caller, "Cheap", null, new PriceArgs(100));
+
+        CountingTenantContext.Applied.Should().Be(1);
+    }
+
+    [Fact]
+    public void Function_context_has_no_db() => typeof(FunctionContext).GetProperty("Db").Should().BeNull();
+
+    [Fact]
+    public void Action_context_api_is_the_same_object_through_the_function_context()
+    {
+        var api = new FakeActionApi();
+        var context = new ActionContext(new OperationState(User, new Invocation(typeof(Leaky), "Leaky")) { Api = api });
+
+        ((FunctionContext)context).Api.Should().BeSameAs(api);
+        context.Api.Should().BeSameAs(api);
+    }
+
+    private static Task<ApiResult<OperationOutcome>> Invoke(
+        ApiCaller<ShopContext> caller,
+        string name,
+        Type? boundType,
+        object args,
+        Func<OperationCall, OperationCall>? configure = null)
+    {
+        var api = (IApiCaller)caller;
+        var call = new OperationCall(api.Model.FindOperation(name, boundType)!, args);
+        return api.InvokeAsync(configure is null ? call : configure(call), Ct);
+    }
+
+    private ApiCaller<ShopContext> Caller(
+        Action<ApiModelBuilder> operations,
+        Action<EntityBuilder<Product>>? product = null,
+        bool tenantFilter = true)
+    {
+        var builder = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", p =>
+            {
+                if (tenantFilter)
+                {
+                    p.BaseFilter<ITenantOwned, TenantFilter>();
+                }
+
+                product?.Invoke(p);
+            })
+            .CallerContext<ShopTenant, CountingTenantContext>();
+        operations(builder);
+        var model = builder.Build();
+
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _shop.NewContext());
+        services.AddScoped<MutableTenant>();
+        services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
+        services.AddScoped<CountingTenantContext>();
+        services.AddScoped<TenantFilter>();
+        services.AddScoped<CheapAsyncFilter>();
+        services.AddScoped<DenyProducts>();
+        services.AddScoped<InvocationRecordingFilter>();
+        services.AddScoped<RecordingCheapAuthorizer>();
+        services.AddScoped<DenyCheap>();
+        services.AddScoped<CheapFunction>();
+        services.AddScoped<IgnoresFailedRead>();
+        services.AddScoped<SetCount>();
+        services.AddScoped<AsyncSetCount>();
+        services.AddScoped<ById>();
+        services.AddScoped<ByIds>();
+        services.AddScoped<ProductName>();
+        services.AddScoped<AsyncProductName>();
+        services.AddScoped<CountProducts>();
+        services.AddScoped<AsyncCountProducts>();
+        services.AddScoped<TrackedAfterReading>();
+        services.AddScoped<Leaky>();
+        services.AddScoped<Endless>();
+        services.AddScoped<Marked>();
+        services.AddScoped<ReadById>();
+        services.AddScoped<ReadAll>();
+        services.AddScoped<RelaxedInsideOperation>();
+        services.AddSingleton(_recorder);
+        services.AddSingleton(model);
+        services.AddInProcessApi<ShopContext>();
+        var provider = services.BuildServiceProvider();
+        _providers.Add(provider);
+        return provider.GetRequiredService<IApi<ShopContext>>().For(User).With(new ShopTenant(1));
+    }
+
+    private sealed record ShopTenant(int Id);
+
+    private sealed record PriceArgs(double MaxPrice);
+
+    private sealed record IdArgs(int Id);
+
+    private sealed record IdsArgs(IReadOnlyList<int> Ids);
+
+    private sealed class MutableTenant : ICurrentTenant
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class CountingTenantContext(MutableTenant tenant) : ICallerContext<ShopTenant>
+    {
+        public static int Applied { get; set; }
+
+        public ValueTask Apply(ShopTenant value, CancellationToken cancellationToken)
+        {
+            Applied++;
+            tenant.Id = value.Id;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CheapFunction(Recorder recorder) : IAsyncFunction<PriceArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(PriceArgs args, FunctionContext context, CancellationToken cancellationToken)
+        {
+            recorder.Events.Add("Cheap ran");
+            var count = await context.Api.Query<Product>()
+                .Where(p => !p.Discontinued && p.Price <= args.MaxPrice)
+                .CountAsync(cancellationToken);
+            return count.Value;
+        }
+    }
+
+    private sealed class IgnoresFailedRead(Recorder recorder) : IAsyncFunction<NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+        {
+            var count = await context.Api.Query<Product>().CountAsync(cancellationToken);
+            var value = count.IsSuccess ? count.Value : -1;
+            recorder.Events.Add($"Ignores returned {value}");
+            return value;
+        }
+    }
+
+    private sealed class SetCount(Recorder recorder) : IFunction<NoArgs, int>
+    {
+        public int Invoke(NoArgs args, FunctionContext context)
+        {
+            recorder.Events.Add("SetCount ran");
+            return context.Query.Set<Product>().Count();
+        }
+    }
+
+    private sealed class AsyncSetCount : IAsyncFunction<NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+            => await (await context.Query.SetAsync<Product>(cancellationToken)).CountAsync(cancellationToken);
+    }
+
+    private sealed class ById : IFunction<IdArgs, Product>
+    {
+        public Product Invoke(IdArgs args, FunctionContext context) => new() { Id = args.Id, Name = "In memory", Price = 99 };
+    }
+
+    private sealed class ByIds : IFunction<IdsArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(IdsArgs args, FunctionContext context)
+            => [.. args.Ids.Select(id => new Product { Id = id, Name = "In memory" })];
+    }
+
+    private sealed class ProductName(Recorder recorder) : IBoundFunction<Product, NoArgs, string>
+    {
+        public string Invoke(Product entity, NoArgs args, FunctionContext context)
+        {
+            recorder.Events.Add("Name ran");
+            return entity.Name;
+        }
+    }
+
+    private sealed class AsyncProductName(ShopContext db) : IAsyncBoundFunction<Product, NoArgs, string>
+    {
+        public async ValueTask<string> InvokeAsync(Product entity, NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            return entity.Name + (db.Entry(entity).State == EntityState.Detached ? " untracked" : " tracked");
+        }
+    }
+
+    private sealed class CountProducts : ICollectionFunction<Product, NoArgs, int>
+    {
+        public int Invoke(IQueryable<Product> entities, NoArgs args, FunctionContext context) => entities.Count();
+    }
+
+    private sealed class AsyncCountProducts : IAsyncCollectionFunction<Product, NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(
+            IQueryable<Product> entities,
+            NoArgs args,
+            FunctionContext context,
+            CancellationToken cancellationToken)
+            => await entities.CountAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads its collection and counts what the operation's context tracks afterwards.
+    /// </summary>
+    private sealed class TrackedAfterReading(ShopContext db) : IAsyncCollectionFunction<Product, NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(
+            IQueryable<Product> entities,
+            NoArgs args,
+            FunctionContext context,
+            CancellationToken cancellationToken)
+        {
+            await entities.ToListAsync(cancellationToken);
+            return db.ChangeTracker.Entries().Count();
+        }
+    }
+
+    private sealed class MarkedProduct : Product, IMarker;
+
+    private sealed class Endless : IFunction<NoArgs, IEnumerable<Product>>
+    {
+        public IEnumerable<Product> Invoke(NoArgs args, FunctionContext context)
+        {
+            for (var id = 1; ; id++)
+            {
+                yield return new Product { Id = id };
+            }
+        }
+    }
+
+    private sealed class Marked : IFunction<NoArgs, IMarker>
+    {
+        public IMarker Invoke(NoArgs args, FunctionContext context) => new MarkedProduct { Id = Hammer };
+    }
+
+    private sealed class ReadById(Recorder recorder) : IFunction<IdArgs, Product>
+    {
+        public Product Invoke(IdArgs args, FunctionContext context)
+        {
+            var product = context.Query.Set<Product>().Single(p => p.Id == args.Id);
+            recorder.Events.Add($"read {product.Name}");
+            return product;
+        }
+    }
+
+    private sealed class ReadAll(Recorder recorder) : IFunction<NoArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context)
+        {
+            var products = context.Query.Set<Product>().OrderBy(p => p.Id).ToList();
+            recorder.Events.Add($"read {products.Count}");
+            return products;
+        }
+    }
+
+    private sealed class RelaxedInsideOperation(Recorder recorder) : IFilter<Product>
+    {
+        public Expression<Func<Product, bool>> Filter(ReadContext context)
+        {
+            recorder.Events.Add($"relaxed {context.Invocation?.Name ?? "none"}");
+            return context.Invocation is not null ? p => true : p => p.Id != Drill;
+        }
+    }
+
+    private sealed class FirstAccount : IFunction<NoArgs, IReadOnlyList<Account>>
+    {
+        public IReadOnlyList<Account> Invoke(NoArgs args, FunctionContext context) => [new Account { Id = 1, Name = "In memory" }];
+    }
+
+    private sealed class Leaky : IFunction<NoArgs, int>
+    {
+        public static FunctionContext? Captured { get; private set; }
+
+        public static IApiQuery? CapturedQuery { get; private set; }
+
+        public static IFunctionApi? CapturedApi { get; private set; }
+
+        public int Invoke(NoArgs args, FunctionContext context)
+        {
+            Captured = context;
+            CapturedQuery = context.Query;
+            CapturedApi = context.Api;
+            return 0;
+        }
+    }
+
+    private sealed class InvocationRecordingFilter(Recorder recorder) : IFilter<Product>
+    {
+        public Expression<Func<Product, bool>> Filter(ReadContext context)
+        {
+            recorder.Events.Add($"filter {context.Operation} {context.Invocation?.Name}");
+            return p => true;
+        }
+    }
+
+    private sealed class RecordingCheapAuthorizer(Recorder recorder) : IAuthorize<CheapFunction>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context)
+        {
+            recorder.Operations.Add(context.Operation);
+            recorder.Events.Add($"authorize {context.EntityType.Name} {context.Invocation?.Name}");
+            return HookResult.Continue;
+        }
+    }
+
+    private sealed class DenyCheap : IAuthorize<CheapFunction>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Reject(ProblemKind.Forbidden, "Not cheap");
+    }
+
+    private sealed class FakeActionApi : IActionApi
+    {
+        public ApiQuery<T> Query<T>()
+            where T : class
+            => throw new NotSupportedException();
+
+        public Task<ApiResult<T>> InsertAsync<T>(T item, CancellationToken cancellationToken = default)
+            where T : class
+            => throw new NotSupportedException();
+
+        public Task<ApiResult<Versioned<T>>> UpdateAsync<T>(
+            object key,
+            Action<Changes<T>> changes,
+            ConcurrencyToken? expected = null,
+            CancellationToken cancellationToken = default)
+            where T : class
+            => throw new NotSupportedException();
+
+        public Task<ApiResult<Versioned<T>>> ReplaceAsync<T>(T item, ConcurrencyToken? expected = null, CancellationToken cancellationToken = default)
+            where T : class
+            => throw new NotSupportedException();
+
+        public Task<ApiResult> DeleteAsync<T>(object key, ConcurrencyToken? expected = null, CancellationToken cancellationToken = default)
+            where T : class
+            => throw new NotSupportedException();
+    }
+}

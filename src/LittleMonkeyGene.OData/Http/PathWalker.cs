@@ -10,21 +10,25 @@ namespace LittleMonkeyGene;
 /// and has <see cref="ReadHandler.ReadTargetAsync{TContext, T}"/> write it. Each hop closes the entity type of the next
 /// place through the descriptor visitors, so that no type is made at run time. The query of each place is chained onto
 /// the one before, so each place gets its own filters; each key and each reference not at the end becomes the anchor
-/// whose existence decides <c>404</c>.
+/// whose existence decides <c>404</c>. The path before an operation is walked the same way, and its end handed to the
+/// operation (<see cref="IODataPathEnd"/>).
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 /// <param name="request">The request.</param>
 /// <param name="segments">The path's segments, without a trailing <c>$count</c>; the first is an entity set.</param>
 /// <param name="countOnly">Whether the path ends in <c>$count</c>.</param>
+/// <param name="end">Takes the end of the path instead of the read; <see langword="null"/> to read it.</param>
 internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
     ODataRequest<TContext> request,
     IReadOnlyList<ODataPathSegment> segments,
-    bool countOnly) : IODataSetVisitor
+    bool countOnly,
+    IODataPathEnd? end = null) : IODataSetVisitor
     where TContext : DbContext
 {
     private readonly ODataRequest<TContext> _request = request;
     private readonly IReadOnlyList<ODataPathSegment> _segments = segments;
     private readonly bool _countOnly = countOnly;
+    private readonly IODataPathEnd? _end = end;
 
     /// <summary>
     /// Starts at the entity set, with the caller's query of its type.
@@ -109,10 +113,10 @@ internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMem
         KeySegment? key,
         PathAnchor? anchor)
         where T : class
-        => ReadHandler.ReadTargetAsync(
-            _request,
-            new ODataReadTarget<T>(set, edmSet, query, end, key, anchor, ODataPaths.Navigations(_request.Path)),
-            _countOnly);
+    {
+        var target = new ODataReadTarget<T>(set, edmSet, query, end, key, anchor, ODataPaths.Navigations(_request.Path));
+        return _end is null ? ReadHandler.ReadTargetAsync(_request, target, _countOnly) : _end.EndAsync(target);
+    }
 
     /// <summary>
     /// Hops along a navigation to its target type, the next segment at the given index.

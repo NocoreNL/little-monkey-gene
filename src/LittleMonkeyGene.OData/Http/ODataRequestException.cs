@@ -4,9 +4,9 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// A request the OData adapter refuses, with the status, error code and message that answer it. The message is safe
-/// to return to the client. It covers a construct that cannot be translated (<c>400</c>), a method the resource does
-/// not support (<c>405</c> with an <c>Allow</c> header), a body that is too large (<c>413</c>) and a body that is not
-/// OData JSON (<c>415</c>). The public <see cref="ODataBadRequestException"/>, thrown by hooks, is separate.
+/// to return to the client. It covers a construct that cannot be translated (<c>400</c>), a path that addresses nothing
+/// (<c>404</c>), a method the resource does not support (<c>405</c> with an <c>Allow</c> header), a body that is too
+/// large (<c>413</c>) and a body that is not OData JSON (<c>415</c>). The public <see cref="ODataBadRequestException"/>, thrown by hooks, is separate.
 /// </summary>
 internal sealed class ODataRequestException : Exception
 {
@@ -81,6 +81,14 @@ internal sealed class ODataRequestException : Exception
     /// <returns>The exception.</returns>
     internal static ODataRequestException BadRequest(string message, Exception innerException)
         => new(StatusCodes.Status400BadRequest, "BadRequest", message, innerException);
+
+    /// <summary>
+    /// Makes the exception for a path that addresses nothing: <c>404</c>.
+    /// </summary>
+    /// <param name="message">The message, which is safe to return to the client.</param>
+    /// <returns>The exception.</returns>
+    internal static ODataRequestException NotFound(string message)
+        => new(StatusCodes.Status404NotFound, "NotFound", message);
 
     /// <summary>
     /// Makes the exception for a body that is not OData JSON: <c>415</c>.

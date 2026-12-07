@@ -3,7 +3,8 @@ using Microsoft.CodeAnalysis;
 namespace LittleMonkeyGene.Generators.Analyzers;
 
 /// <summary>
-/// The diagnostics reported about hook classes, scopes and legacy convention methods.
+/// The diagnostics reported about hook classes, caller context classes, operation classes, scopes and legacy
+/// convention methods.
 /// </summary>
 internal static class DiagnosticDescriptors
 {
@@ -162,21 +163,117 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor DuplicateOperation = new(
+        "LMG020",
+        "Two operations with the same name and binding",
+        "'{0}' and '{1}' are both operations named '{2}' {3}; overloads are not supported, so rename one with [OperationName]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor OperationNameCollides = new(
+        "LMG021",
+        "Operation name collides with a set, a member of the bound type, or a reserved segment",
+        "The operation name '{0}' of '{1}' collides with {2}; rename it with [OperationName]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor OperationResultNotAllowed = new(
+        "LMG022",
+        "Action returns a query, or function returns NoResult",
+        "'{0}' {1}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor EntityInOperationRecord = new(
+        "LMG023",
+        "Entity type inside a parameter or result record",
+        "'{0}' carries the entity type '{1}' in {2}; arguments and records cannot contain entities, so that no entity leaves without its filters: only a result can be an entity, an IQueryable<T>, an IReadOnlyList<T> or an array of one",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    internal static readonly DiagnosticDescriptor OperationTypeNotSupported = new(
+        "LMG024",
+        "Parameter or result type the adapters cannot carry",
+        "'{0}' uses '{1}' in {2}: {3}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    internal static readonly DiagnosticDescriptor OperationBindingNotEntity = new(
+        "LMG025",
+        "Bound type is not an entity of the marked context",
+        "'{0}' {1}, so it is not registered",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor OperationCannotBeRegistered = new(
+        "LMG026",
+        "Operation class not sealed, without a public constructor, or with two operation interfaces",
+        "'{0}' implements an operation interface but {1}; an operation must be a sealed, non-generic class with a public constructor that generated code can name, implementing one operation interface",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor OperationTakesApi = new(
+        "LMG027",
+        "Operation takes IApi, IApiCaller or IDbContextFactory",
+        "'{0}' takes '{1}' in its constructor, which reads and writes in another scope and transaction, outside the operation's unit and without its Invocation; use the operation context instead",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor NavigationOverApiQuery = new(
+        "LMG028",
+        "Navigation inside a lambda over ctx.Query",
+        "'{0}' reaches '{1}' inside a lambda over ctx.Query, which filters and authorizes the root only, so '{1}' is read without its filters; compute values from related entities through ctx.Api instead",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor FunctionUsesDbSet = new(
+        "LMG029",
+        "Function uses a DbSet directly",
+        "'{0}' is a function and uses a DbSet directly, which skips the filters and authorizers; read through ctx.Query or ctx.Api instead",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor OperationWithoutContext = new(
+        "LMG030",
+        "Operation class in a project without a marked context",
+        "'{0}' is not registered: this project has no context marked [ApiContext]; move it to the project with the marked context",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     private const string Category = "LittleMonkeyGene";
 
     /// <summary>
-    /// Words the advice of LMG007 for a hook or for a caller context class.
+    /// Words the advice of LMG007 for a hook, a caller context class or an operation.
     /// </summary>
-    internal static string DbContextAdvice(bool callerContext, string className, string parameterType)
-        => callerContext
-            ? $"'{className}' takes a database context in its constructor; caller contexts run before the operation's database context is created, so injecting one creates it before the caller's values are applied"
-            : $"Hooks must use the database context of the current operation through the hook context, for example 'context.Set<T>()'; an injected '{parameterType}' may be a different instance";
+    internal static string DbContextAdvice(ConstructorOwner owner, string className, string parameterType)
+        => owner switch
+        {
+            ConstructorOwner.CallerContext => $"'{className}' takes a database context in its constructor; caller contexts run before the operation's database context is created, so injecting one creates it before the caller's values are applied",
+            ConstructorOwner.Operation => $"'{className}' takes a database context in its constructor; operations must use the database context of their unit through the operation context, such as 'context.Query' or an action's 'context.Db'; an injected '{parameterType}' may be a different instance, outside the operation's transaction",
+            _ => $"Hooks must use the database context of the current operation through the hook context, for example 'context.Set<T>()'; an injected '{parameterType}' may be a different instance",
+        };
 
     /// <summary>
-    /// Words the advice of LMG012 for a hook or for a caller context class.
+    /// Words the advice of LMG012 for a hook, a caller context class or an operation.
     /// </summary>
-    internal static string ServiceProviderAdvice(bool callerContext, string className, string parameterType)
-        => callerContext
-            ? $"'{className}' takes a service provider in its constructor; take the services it fills as constructor parameters instead"
-            : $"'{className}' takes '{parameterType}' in its constructor, which hides what the hook depends on; take the services it needs as constructor parameters instead";
+    internal static string ServiceProviderAdvice(ConstructorOwner owner, string className, string parameterType)
+        => owner switch
+        {
+            ConstructorOwner.CallerContext => $"'{className}' takes a service provider in its constructor; take the services it fills as constructor parameters instead",
+            ConstructorOwner.Operation => $"'{className}' takes a service provider in its constructor; take the services the operation uses as constructor parameters instead",
+            _ => $"'{className}' takes '{parameterType}' in its constructor, which hides what the hook depends on; take the services it needs as constructor parameters instead",
+        };
 }

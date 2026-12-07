@@ -145,7 +145,8 @@ public static class GraphQLApiServiceCollectionExtensions
                 sp.GetRequiredService<ApiModel>(),
                 sp.GetRequiredService<ILoggerFactory>(),
                 options,
-                built);
+                built,
+                sp.GetService<OperationTable<TContext>>());
         });
 
         // Before AddGraphQLServer, whose own warm-up service would otherwise meet a descriptor problem first, wrapped.

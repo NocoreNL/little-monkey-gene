@@ -16,4 +16,7 @@ public enum Operation
 
     /// <summary>An existing entity is being deleted.</summary>
     Delete,
+
+    /// <summary>An operation (function or action) is being invoked; used only for authorizers of the operation itself.</summary>
+    Invoke,
 }

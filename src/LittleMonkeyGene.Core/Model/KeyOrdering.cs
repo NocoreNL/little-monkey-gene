@@ -43,6 +43,34 @@ internal static class KeyOrdering
         return ThenBy(source, keyNames);
     }
 
+    /// <summary>
+    /// Orders a query again by an ordering taken from below it, such as the ordering a composable function returned
+    /// under its root filters: each call is repeated with its own method and key on top of the query.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="source">The query.</param>
+    /// <param name="ordering">The <c>OrderBy</c> call first, then each <c>ThenBy</c> call, all over <typeparamref name="T"/>.</param>
+    /// <returns>The ordered query.</returns>
+    internal static IOrderedQueryable<T> Repeat<T>(IQueryable<T> source, IReadOnlyList<MethodCallExpression> ordering)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(ordering);
+        if (ordering.Count == 0)
+        {
+            throw new ArgumentException("At least one ordering call is needed.", nameof(ordering));
+        }
+
+        var expression = source.Expression;
+        foreach (var call in ordering)
+        {
+            // The closed method of the original call: no generic method is made here.
+            expression = Expression.Call(null, call.Method, expression, call.Arguments[1]);
+        }
+
+        return (IOrderedQueryable<T>)source.Provider.CreateQuery<T>(expression);
+    }
+
     private static IOrderedQueryable<T> ThenBy<T>(IOrderedQueryable<T> source, IEnumerable<string> keyNames)
         where T : class
     {

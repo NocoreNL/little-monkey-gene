@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
 
@@ -66,7 +67,7 @@ internal static class ExpandReader
             next = window.NextLink(request.Http.Request, fit);
         }
 
-        var pages = ExpandPages.Plan(tree.Root, rows, Links(request, requestIsCollection: true));
+        var pages = ExpandPages.Plan(tree.Root, rows, Links(request, tree.Root, requestIsCollection: true));
         await ResourceWriter.WriteExpandedFeedAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, rows, count, next, pages).ConfigureAwait(false);
     }
 
@@ -99,13 +100,41 @@ internal static class ExpandReader
             // A single entity is never cut, only refused: Fit throws when the one entity does not fit, and its
             // result is then always one.
             _ = Fit(request.Options, tree.Root, [item], ExpandPages.Plan(tree.Root, [item], links: null));
-            var pages = ExpandPages.Plan(tree.Root, [item], Links(request, requestIsCollection: false));
+            var pages = ExpandPages.Plan(tree.Root, [item], Links(request, tree.Root, requestIsCollection: false));
             await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages).ConfigureAwait(false);
         }
         else
         {
             await notFound().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Writes a list of entities already read with their expansions, in the order given, as one page without a next
+    /// link: the list of entities a function returned, which cannot be paged.
+    /// </summary>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <param name="request">The request.</param>
+    /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
+    /// <param name="rows">The entities, as the projection built them.</param>
+    /// <returns>A task that completes when the response is written.</returns>
+    /// <exception cref="ODataRequestException">The entities with their expansions are more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities.</exception>
+    internal static Task WriteListAsync<TContext>(ODataRequest<TContext> request, ExpandTree tree, IReadOnlyList<object> rows)
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(rows);
+        if (Fit(request.Options, tree.Root, rows, ExpandPages.Plan(tree.Root, rows, links: null)) < rows.Count)
+        {
+            // A list cannot be cut short: there is no next page to send the rest to.
+            throw ODataRequestException.BadRequest(string.Create(
+                CultureInfo.InvariantCulture,
+                $"$expand: the {rows.Count} {tree.Root.Set.Name} with their expansions are more than MaxEntitiesPerResponse ({request.Options.MaxEntitiesPerResponse}) entities; use a narrower $expand."));
+        }
+
+        var pages = ExpandPages.Plan(tree.Root, rows, Links(request, tree.Root, requestIsCollection: true));
+        return ResourceWriter.WriteExpandedFeedAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, rows, null, null, pages);
     }
 
     /// <summary>
@@ -179,12 +208,18 @@ internal static class ExpandReader
     }
 
     /// <summary>
-    /// Makes the builder of the next links of the request's expanded collections, from the request's own path.
+    /// Makes the builder of the next links of the request's expanded collections, from the request's own path. The
+    /// result of an operation is addressed through its entity set instead, since no key can follow an operation.
     /// </summary>
-    private static ExpandLinks Links<TContext>(ODataRequest<TContext> request, bool requestIsCollection)
+    private static ExpandLinks Links<TContext>(ODataRequest<TContext> request, ExpandLevel root, bool requestIsCollection)
         where TContext : DbContext
     {
         var serviceRoot = request.Parser.ServiceRoot;
+        if (request.Path.Any(s => s is OperationSegment or OperationImportSegment))
+        {
+            return new ExpandLinks(request.Options, serviceRoot, Uri.EscapeDataString(root.EdmSet.Name), requestIsCollection: true);
+        }
+
         var path = (request.Http.Request.PathBase + request.Http.Request.Path).ToUriComponent();
         return new ExpandLinks(request.Options, serviceRoot, ResourcePath(serviceRoot, path), requestIsCollection);
     }

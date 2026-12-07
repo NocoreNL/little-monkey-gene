@@ -17,8 +17,9 @@ internal static class ODataQueryOptions
     /// <param name="request">The request.</param>
     /// <param name="single">Whether the path addresses one entity.</param>
     /// <param name="countOnly">Whether the path ends in <c>$count</c>.</param>
+    /// <param name="allowFormat">Whether <c>$format</c> is accepted, as on the result of an operation.</param>
     /// <exception cref="ODataRequestException">An option is refused.</exception>
-    internal static void Check(HttpRequest request, bool single, bool countOnly)
+    internal static void Check(HttpRequest request, bool single, bool countOnly, bool allowFormat = false)
     {
         // ODataLib matches system option names case-insensitively ($FILTER filters), so they are matched the same way
         // here, so that none is silently ignored and none the parser applies is refused.
@@ -27,6 +28,7 @@ internal static class ODataQueryOptions
             switch (name.ToLowerInvariant())
             {
                 case "$filter" when !single:
+                case "$format" when allowFormat:
                     break;
                 case "$select" or "$expand" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
                     throw ODataRequestException.BadRequest($"The query option '{name}' does not apply to $count.");

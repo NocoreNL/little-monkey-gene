@@ -178,6 +178,11 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
                 ? ApiResult<TResult>.Failure(denied)
                 : ApiResult<TResult>.Success(await execute(_model, operation, session, cancellationToken).ConfigureAwait(false));
         }
+        catch (OperationProblemException e)
+        {
+            // A composable function's body is denied or misses its target while the query is built.
+            return ApiResult<TResult>.Failure(e.Problem);
+        }
         finally
         {
             // A context from the factory belongs to the operation; one from the scope is disposed with it.

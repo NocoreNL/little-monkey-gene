@@ -19,9 +19,13 @@ internal sealed class GraphQLSchemaModel
         IReadOnlyList<Entity> entities,
         IReadOnlyList<EnumModel> enums,
         IReadOnlyList<string> warnings,
-        bool limitsNestedCollectionsInDatabase)
+        bool limitsNestedCollectionsInDatabase,
+        BuiltOperations operations)
     {
         Options = options;
+        Operations = operations.Operations;
+        Records = operations.Records;
+        OperationScalars = operations.Scalars;
         LimitsNestedCollectionsInDatabase = limitsNestedCollectionsInDatabase;
         Entities = entities;
         Enums = enums;
@@ -59,6 +63,23 @@ internal sealed class GraphQLSchemaModel
     internal IReadOnlyList<string> Warnings { get; }
 
     /// <summary>
+    /// Gets the operations in the schema, functions as <c>Query</c> fields and actions as <c>Mutation</c> fields, in
+    /// the order of the API model; none when the context has no operation table.
+    /// </summary>
+    internal IReadOnlyList<OperationModel> Operations { get; }
+
+    /// <summary>
+    /// Gets the records the operations take or return, in the order they were first met.
+    /// </summary>
+    internal IReadOnlyList<RecordModel> Records { get; }
+
+    /// <summary>
+    /// Gets the names of the scalars the operations' arguments and results use, which the schema registers beside
+    /// those of the entity types.
+    /// </summary>
+    internal IReadOnlyCollection<string> OperationScalars { get; }
+
+    /// <summary>
     /// Builds the schema model and logs its warnings.
     /// </summary>
     /// <param name="model">The EF Core model.</param>
@@ -74,13 +95,20 @@ internal sealed class GraphQLSchemaModel
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
     /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
     /// </param>
+    /// <param name="operations">The operations of the API model; <see langword="null"/> for none.</param>
+    /// <param name="entries">
+    /// The entries of the context's operation table, which describe the operations' parameters and records;
+    /// <see langword="null"/> when the context has no table, which leaves every operation out.
+    /// </param>
     /// <returns>The schema model.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="ArgumentException">An entry of <see cref="GraphQLOptions.LateralJoinProviders"/> is <see langword="null"/> or blank.</exception>
     /// <exception cref="InvalidOperationException">
     /// A descriptor does not match the EF model; a key property has no descriptor, no GraphQL scalar or no setter; or
     /// two types or two root fields would have the same name; or a member of an entity type with concurrency has the
-    /// field name <c>concurrencyToken</c>.
+    /// field name <c>concurrencyToken</c>; or an operation has a field name that is not a GraphQL name, a parameter or
+    /// result type without a GraphQL scalar, enum or record, or a parameter whose field name another argument or input
+    /// field of the operation takes (a key field, <c>concurrencyToken</c>, a list argument or another parameter).
     /// </exception>
     internal static GraphQLSchemaModel Build(
         IModel model,
@@ -88,7 +116,9 @@ internal sealed class GraphQLSchemaModel
         GraphQLOptions options,
         ILogger logger,
         string? providerName = null,
-        Func<Type, string, Type, bool, bool>? canNavigate = null)
+        Func<Type, string, Type, bool, bool>? canNavigate = null,
+        IReadOnlyList<OperationBinding>? operations = null,
+        IReadOnlyList<OperationEntry>? entries = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
@@ -97,9 +127,9 @@ internal sealed class GraphQLSchemaModel
         options.Validate();
 
         var builder = new GraphQLSchemaBuilder(model, sets, canNavigate);
-        var entities = builder.Build();
+        var entities = builder.Build(operations ?? [], entries);
         var limit = LimitsInDatabase(options, providerName);
-        var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings, limit);
+        var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings, limit, builder.Operations);
         foreach (var warning in schema.Warnings)
         {
             GraphQLLog.SchemaWarning(logger, warning);
@@ -423,4 +453,224 @@ internal sealed class GraphQLSchemaModel
     /// <param name="ClrType">The CLR enum type.</param>
     /// <param name="Values">The GraphQL value names, in UPPER_SNAKE_CASE, with the CLR member names they stand for.</param>
     internal sealed record EnumModel(string Name, Type ClrType, IReadOnlyList<(string Name, string ClrName)> Values);
+
+    /// <summary>
+    /// The operations of a schema model and what they need besides the entity types.
+    /// </summary>
+    /// <param name="Operations">The operations.</param>
+    /// <param name="Records">The records they take or return.</param>
+    /// <param name="Scalars">The names of the scalars their arguments and results use.</param>
+    internal sealed record BuiltOperations(IReadOnlyList<OperationModel> Operations, IReadOnlyList<RecordModel> Records, IReadOnlyCollection<string> Scalars);
+
+    /// <summary>
+    /// An operation in the schema: a root field of <c>Query</c> for a function and of <c>Mutation</c> for an action.
+    /// </summary>
+    internal sealed class OperationModel
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="OperationModel"/> class.
+        /// </summary>
+        /// <param name="core">Core's operation.</param>
+        /// <param name="entry">The operation's entry in the operation table.</param>
+        /// <param name="fieldName">The root field's name.</param>
+        /// <param name="bound">The entity type the operation is bound to, or <see langword="null"/> when it is unbound.</param>
+        /// <param name="resultEntity">The entity type of the result, or <see langword="null"/> when it returns no entities.</param>
+        /// <param name="arguments">The parameters, as arguments of a function's field or fields of an action's input.</param>
+        /// <param name="inputTypeName">The name of the action's input type, or <see langword="null"/>.</param>
+        /// <param name="resultTypeName">The type of the root field.</param>
+        /// <param name="resultValue">The value result, or <see langword="null"/> when the result is not a value.</param>
+        internal OperationModel(
+            OperationBinding core,
+            OperationEntry entry,
+            string fieldName,
+            Entity? bound,
+            Entity? resultEntity,
+            IReadOnlyList<OperationArgument> arguments,
+            string? inputTypeName,
+            string resultTypeName,
+            ValueModel? resultValue)
+        {
+            Core = core;
+            Entry = entry;
+            FieldName = fieldName;
+            Bound = bound;
+            ResultEntity = resultEntity;
+            Arguments = arguments;
+            InputTypeName = inputTypeName;
+            ResultTypeName = resultTypeName;
+            ResultValue = resultValue;
+        }
+
+        /// <summary>
+        /// Gets Core's operation, which is invoked.
+        /// </summary>
+        internal OperationBinding Core { get; }
+
+        /// <summary>
+        /// Gets the operation's entry in the operation table, which builds its arguments record.
+        /// </summary>
+        internal OperationEntry Entry { get; }
+
+        /// <summary>
+        /// Gets the root field's name: the operation's name in camelCase, followed by the entity type's name when it is
+        /// bound to an entity (<c>discontinueProduct</c>), or by the set's name when it is bound to a collection and its
+        /// name does not already end with it (<c>archiveDiscontinuedProducts</c>, <c>cheapProducts</c>).
+        /// </summary>
+        internal string FieldName { get; }
+
+        /// <summary>
+        /// Gets a value indicating whether the field is a field of <c>Mutation</c>, as an action's is.
+        /// </summary>
+        internal bool IsMutation => Core.Kind == OperationKind.Action;
+
+        /// <summary>
+        /// Gets the entity type the operation is bound to, or <see langword="null"/> when it is unbound.
+        /// </summary>
+        internal Entity? Bound { get; }
+
+        /// <summary>
+        /// Gets the entity type of the result (a connection, an entity or a list of them), or <see langword="null"/>
+        /// when the operation returns no entities.
+        /// </summary>
+        internal Entity? ResultEntity { get; }
+
+        /// <summary>
+        /// Gets the parameters: the field's arguments for a function, after the key arguments of one bound to an entity;
+        /// the input's fields for an action, after the key fields of one bound to an entity.
+        /// </summary>
+        internal IReadOnlyList<OperationArgument> Arguments { get; }
+
+        /// <summary>
+        /// Gets the name of the input type of an action (<c>DiscontinueProductInput</c>), the field's name in
+        /// PascalCase followed by <c>Input</c>; <see langword="null"/> for a function, and for an action without
+        /// parameters that is not bound to an entity, which takes no <c>input</c>.
+        /// </summary>
+        internal string? InputTypeName { get; }
+
+        /// <summary>
+        /// Gets the type of the root field as Hot Chocolate parses it (<c>ProductsConnection</c>, <c>Int</c>,
+        /// <c>[Int!]</c>): always nullable at the field, like every root field, so that a failed operation is null with
+        /// its error alone; <c>Boolean</c> for an action without a result. The C# nullability of a value result applies
+        /// to its list elements and record members.
+        /// </summary>
+        internal string ResultTypeName { get; }
+
+        /// <summary>
+        /// Gets the value the operation returns, or <see langword="null"/> when it returns entities or nothing.
+        /// </summary>
+        internal ValueModel? ResultValue { get; }
+    }
+
+    /// <summary>
+    /// A parameter of an operation, as an argument of a function's field or a field of an action's input, or a member
+    /// of an argument record, as a field of its input type.
+    /// </summary>
+    /// <param name="FieldName">The GraphQL name, the member's name in camelCase.</param>
+    /// <param name="MemberName">The member's name, under which the operation table takes its value.</param>
+    /// <param name="Value">The value's type.</param>
+    internal sealed record OperationArgument(string FieldName, string MemberName, ValueModel Value)
+    {
+        /// <summary>
+        /// Gets the argument's GraphQL type as Hot Chocolate parses it (<c>Float!</c>, <c>[WindowInput!]</c>).
+        /// </summary>
+        internal string Type => Value.TypeReference;
+    }
+
+    /// <summary>
+    /// A member of a result record, as a field of its object type.
+    /// </summary>
+    /// <param name="FieldName">The GraphQL name, the member's name in camelCase.</param>
+    /// <param name="Index">The member's index in the record entry's members, which reads it.</param>
+    /// <param name="Value">The value's type.</param>
+    internal sealed record RecordField(string FieldName, int Index, ValueModel Value);
+
+    /// <summary>
+    /// The type of a value an operation takes or returns: a scalar, an enum or a record, or a list of one of them.
+    /// </summary>
+    /// <param name="ClrType">The CLR type of one value, not <see cref="Nullable{T}"/> (the element type of a list).</param>
+    /// <param name="IsNullable">Whether the value, or the list, may be <see langword="null"/> or left out.</param>
+    /// <param name="IsCollection">Whether the value is a list.</param>
+    /// <param name="ElementIsNullable">Whether an element of the list may be <see langword="null"/>.</param>
+    /// <param name="NamedType">
+    /// The name of the GraphQL type of one value: the scalar's, the enum's, or the record's object type for a result
+    /// and its input type for an argument.
+    /// </param>
+    /// <param name="Enum">The enum type, when the value is an enum.</param>
+    /// <param name="Record">The record, when the value is one.</param>
+    internal sealed record ValueModel(
+        Type ClrType,
+        bool IsNullable,
+        bool IsCollection,
+        bool ElementIsNullable,
+        string NamedType,
+        EnumModel? Enum,
+        RecordModel? Record)
+    {
+        /// <summary>
+        /// Gets the GraphQL type as Hot Chocolate parses it.
+        /// </summary>
+        internal string TypeReference
+        {
+            get
+            {
+                var single = IsCollection ? $"[{NamedType}{(ElementIsNullable ? string.Empty : "!")}]" : NamedType;
+                return IsNullable ? single : single + "!";
+            }
+        }
+    }
+
+    /// <summary>
+    /// A record without a key that an operation takes or returns: an object type named after its CLR type when it is
+    /// returned, and an input type named <c>{ClrName}Input</c> when it is taken.
+    /// </summary>
+    internal sealed class RecordModel
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="RecordModel"/> class.
+        /// </summary>
+        /// <param name="entry">The record's entry in the operation table.</param>
+        internal RecordModel(RecordEntry entry)
+        {
+            Entry = entry;
+            TypeName = entry.ClrType.Name;
+            InputTypeName = entry.ClrType.Name + "Input";
+        }
+
+        /// <summary>
+        /// Gets the record's entry in the operation table, which builds and reads it.
+        /// </summary>
+        internal RecordEntry Entry { get; }
+
+        /// <summary>
+        /// Gets the name of the object type, the CLR type's name (<c>CategoryStats</c>).
+        /// </summary>
+        internal string TypeName { get; }
+
+        /// <summary>
+        /// Gets the name of the input type, the CLR type's name followed by <c>Input</c>.
+        /// </summary>
+        internal string InputTypeName { get; }
+
+        /// <summary>
+        /// Gets the fields of the object type, or <see langword="null"/> when no operation returns the record.
+        /// </summary>
+        internal IReadOnlyList<RecordField>? Fields { get; private set; }
+
+        /// <summary>
+        /// Gets the fields of the input type, or <see langword="null"/> when no operation takes the record.
+        /// </summary>
+        internal IReadOnlyList<OperationArgument>? InputFields { get; private set; }
+
+        /// <summary>
+        /// Sets the fields of the object type, once.
+        /// </summary>
+        /// <param name="fields">The fields.</param>
+        internal void SetFields(IReadOnlyList<RecordField> fields) => Fields = fields;
+
+        /// <summary>
+        /// Sets the fields of the input type, once.
+        /// </summary>
+        /// <param name="fields">The fields.</param>
+        internal void SetInputFields(IReadOnlyList<OperationArgument> fields) => InputFields = fields;
+    }
 }

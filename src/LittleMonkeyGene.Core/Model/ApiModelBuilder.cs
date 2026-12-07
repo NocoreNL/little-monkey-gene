@@ -13,6 +13,7 @@ public sealed class ApiModelBuilder
     private readonly List<EntityBinding> _entities = [];
     private readonly List<NavigationBinding> _navigations = [];
     private readonly List<CallerContextRegistration> _callerContexts = [];
+    private readonly List<OperationBinding> _operations = [];
 
     /// <summary>
     /// Exposes an entity set and registers the hooks of its entity type.
@@ -97,6 +98,219 @@ public sealed class ApiModelBuilder
     }
 
     /// <summary>
+    /// Registers a function.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder Function<TOp, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, IFunction<TArgs, TResult>
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Function,
+            BindingKind.Unbound,
+            null,
+            typeof(TArgs),
+            typeof(TResult),
+            static (op, bound, args, context, ct) => ValueTask.FromResult((object?)op.Invoke((TArgs)args, context)));
+
+    /// <summary>
+    /// Registers an asynchronous function.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder AsyncFunction<TOp, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, IAsyncFunction<TArgs, TResult>
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Function,
+            BindingKind.Unbound,
+            null,
+            typeof(TArgs),
+            typeof(TResult),
+            static async (op, bound, args, context, ct) => (object?)await op.InvokeAsync((TArgs)args, context, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Registers a function bound to one entity.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TEntity">The entity type the operation is bound to.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder BoundFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, IBoundFunction<TEntity, TArgs, TResult>
+        where TEntity : class
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Function,
+            BindingKind.Entity,
+            typeof(TEntity),
+            typeof(TArgs),
+            typeof(TResult),
+            static (op, bound, args, context, ct) => ValueTask.FromResult((object?)op.Invoke((TEntity)bound!, (TArgs)args, context)));
+
+    /// <summary>
+    /// Registers an asynchronous function bound to one entity.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TEntity">The entity type the operation is bound to.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder AsyncBoundFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, IAsyncBoundFunction<TEntity, TArgs, TResult>
+        where TEntity : class
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Function,
+            BindingKind.Entity,
+            typeof(TEntity),
+            typeof(TArgs),
+            typeof(TResult),
+            static async (op, bound, args, context, ct) => (object?)await op.InvokeAsync((TEntity)bound!, (TArgs)args, context, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Registers a function bound to an entity set.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TEntity">The entity type the operation is bound to.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder CollectionFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, ICollectionFunction<TEntity, TArgs, TResult>
+        where TEntity : class
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Function,
+            BindingKind.Collection,
+            typeof(TEntity),
+            typeof(TArgs),
+            typeof(TResult),
+            static (op, bound, args, context, ct) => ValueTask.FromResult((object?)op.Invoke((IQueryable<TEntity>)bound!, (TArgs)args, context)));
+
+    /// <summary>
+    /// Registers an asynchronous function bound to an entity set.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TEntity">The entity type the operation is bound to.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder AsyncCollectionFunction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, IAsyncCollectionFunction<TEntity, TArgs, TResult>
+        where TEntity : class
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Function,
+            BindingKind.Collection,
+            typeof(TEntity),
+            typeof(TArgs),
+            typeof(TResult),
+            static async (op, bound, args, context, ct) => (object?)await op.InvokeAsync((IQueryable<TEntity>)bound!, (TArgs)args, context, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Registers an action.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder Action<TOp, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, IAction<TArgs, TResult>
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Action,
+            BindingKind.Unbound,
+            null,
+            typeof(TArgs),
+            typeof(TResult),
+            static async (op, bound, args, context, ct) =>
+            {
+                var result = await op.InvokeAsync((TArgs)args, (ActionContext)context, ct).ConfigureAwait(false);
+                return (object?)new ActionOutcome(result.Problem, result.IsSuccess ? result.Value : null);
+            });
+
+    /// <summary>
+    /// Registers an action bound to one entity.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TEntity">The entity type the operation is bound to.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder BoundAction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, IBoundAction<TEntity, TArgs, TResult>
+        where TEntity : class
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Action,
+            BindingKind.Entity,
+            typeof(TEntity),
+            typeof(TArgs),
+            typeof(TResult),
+            static async (op, bound, args, context, ct) =>
+            {
+                var result = await op.InvokeAsync((TEntity)bound!, (TArgs)args, (ActionContext)context, ct).ConfigureAwait(false);
+                return (object?)new ActionOutcome(result.Problem, result.IsSuccess ? result.Value : null);
+            });
+
+    /// <summary>
+    /// Registers an action bound to an entity set.
+    /// </summary>
+    /// <typeparam name="TOp">The operation class, resolved from the request's services as itself.</typeparam>
+    /// <typeparam name="TEntity">The entity type the operation is bound to.</typeparam>
+    /// <typeparam name="TArgs">The type of the arguments.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="name">The name of the operation, as used in requests.</param>
+    /// <param name="configure">Registers the hooks of the operation.</param>
+    /// <returns>This builder.</returns>
+    public ApiModelBuilder CollectionAction<TOp, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TEntity, TArgs, [DynamicallyAccessedMembers(Trimming.ResultMembers)] TResult>(string name, Action<OperationBuilder<TOp>>? configure = null)
+        where TOp : class, ICollectionAction<TEntity, TArgs, TResult>
+        where TEntity : class
+        => AddOperation(
+            name,
+            configure,
+            OperationKind.Action,
+            BindingKind.Collection,
+            typeof(TEntity),
+            typeof(TArgs),
+            typeof(TResult),
+            static async (op, bound, args, context, ct) =>
+            {
+                var result = await op.InvokeAsync((IQueryable<TEntity>)bound!, (TArgs)args, (ActionContext)context, ct).ConfigureAwait(false);
+                return (object?)new ActionOutcome(result.Problem, result.IsSuccess ? result.Value : null);
+            });
+
+    /// <summary>
     /// Produces the model.
     /// </summary>
     /// <returns>The hook table.</returns>
@@ -124,11 +338,73 @@ public sealed class ApiModelBuilder
             .Select(g => $"navigation {g.Key.ParentType.Name}.{g.Key.Name} is registered more than once"));
         errors.AddRange(_callerContexts.GroupBy(c => (c.ValueType, c.ClassType)).Where(g => g.Count() > 1)
             .Select(g => $"caller context class {g.Key.ClassType.Name} is registered more than once for {g.Key.ValueType.Name}"));
+        errors.AddRange(ValidateOperations(types));
         if (errors.Count > 0)
         {
             throw new InvalidOperationException($"The API model is not valid: {string.Join("; ", errors)}.");
         }
 
-        return new ApiModel(_entities, _navigations, _callerContexts);
+        return new ApiModel(_entities, _navigations, _callerContexts, _operations);
+    }
+
+    private static string Describe(OperationBinding operation)
+        => $"operation '{operation.Name}' " + (operation.BoundType is { } bound ? $"bound to {bound.Name}" : "(unbound)");
+
+    private ApiModelBuilder AddOperation<TOp>(
+        string name,
+        Action<OperationBuilder<TOp>>? configure,
+        OperationKind kind,
+        BindingKind binding,
+        Type? boundType,
+        Type argsType,
+        [DynamicallyAccessedMembers(Trimming.ResultMembers)] Type resultType,
+        Func<TOp, object?, object, FunctionContext, CancellationToken, ValueTask<object?>> invoke)
+        where TOp : class
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var operation = new OperationBinding<TOp>(name, kind, binding, boundType, argsType, resultType, invoke);
+        configure?.Invoke(new OperationBuilder<TOp>(operation));
+        _operations.Add(operation);
+        return this;
+    }
+
+    private List<string> ValidateOperations(HashSet<Type> entityTypes)
+    {
+        var errors = new List<string>();
+        foreach (var operation in _operations)
+        {
+            operation.Classify(entityTypes);
+            if (operation.BoundType is { } bound && !entityTypes.Contains(bound))
+            {
+                errors.Add($"{Describe(operation)} is bound to a type that has no entity set");
+            }
+
+            if (operation.Kind == OperationKind.Action && operation.Shape == ResultShape.Query)
+            {
+                errors.Add($"{Describe(operation)} is an action and cannot return a query");
+            }
+
+            if (operation.Shape == ResultShape.Value
+                && operation.ResultType.IsGenericType
+                && operation.ResultType.GetGenericTypeDefinition() == typeof(IQueryable<>))
+            {
+                // Only a query over an exposed entity type is filtered, authorized and composed.
+                errors.Add($"{Describe(operation)} returns {TypeNames.Of(operation.ResultType)}; a query result must be over an exposed entity type");
+            }
+            else if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, entityTypes) is { } refusal)
+            {
+                // The list of errors ends with one period of its own.
+                errors.Add(refusal.TrimEnd('.'));
+            }
+
+            if (operation.Kind == OperationKind.Function && operation.Shape == ResultShape.None)
+            {
+                errors.Add($"{Describe(operation)} is a function and cannot return NoResult");
+            }
+        }
+
+        errors.AddRange(_operations.GroupBy(o => (o.Name, o.BoundType)).Where(g => g.Count() > 1)
+            .Select(g => $"{Describe(g.First())} is registered more than once"));
+        return errors;
     }
 }

@@ -117,6 +117,27 @@ public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<Product>
 }
 
 /// <summary>
+/// Makes <see cref="Discontinue"/> the only update through the pipeline that can change
+/// <see cref="Product.Discontinued"/>: any other update or replace that changes it, a plain one or one made inside
+/// another operation, is refused. The test is by operation type, so a rename of the action is a compile error here.
+/// </summary>
+/// <remarks>
+/// It is an update hook, so it does not cover an insert, which may give a new product <c>Discontinued</c>, nor a
+/// direct write through an action's <see cref="ActionContext.Db"/>, which runs no hooks.
+/// </remarks>
+public sealed class DiscontinuedOnlyThroughAction : IBeforeUpdate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.ChangedProperties.Contains(nameof(Product.Discontinued)) && context.Invocation?.Is<Discontinue>() != true
+            ? HookResult.Reject(ProblemKind.Forbidden, "A product is discontinued through the Discontinue action only.")
+            : HookResult.Continue;
+    }
+}
+
+/// <summary>
 /// Refuses a product that names another tenant than the caller's, so that a client cannot insert into another tenant.
 /// </summary>
 /// <param name="tenant">The scope's tenant.</param>

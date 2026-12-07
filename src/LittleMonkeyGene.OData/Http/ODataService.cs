@@ -21,6 +21,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
 
     private readonly IServiceScopeFactory _scopes;
     private readonly Func<IReadOnlyList<ODataEntitySet>> _sets;
+    private readonly OperationTable<TContext>? _operations;
     private readonly Lazy<Task<ODataSchema>> _schema;
 
     /// <summary>
@@ -30,10 +31,17 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     /// <param name="model">The hook table.</param>
     /// <param name="loggers">Creates the adapter's logger.</param>
     /// <param name="sets">Gives the entity set descriptors.</param>
-    internal ODataService(IServiceScopeFactory scopes, ApiModel model, ILoggerFactory loggers, Func<IReadOnlyList<ODataEntitySet>> sets)
+    /// <param name="operations">The operation table, or <see langword="null"/> when none is registered, which leaves every operation out.</param>
+    internal ODataService(
+        IServiceScopeFactory scopes,
+        ApiModel model,
+        ILoggerFactory loggers,
+        Func<IReadOnlyList<ODataEntitySet>> sets,
+        OperationTable<TContext>? operations)
     {
         _scopes = scopes;
         _sets = sets;
+        _operations = operations;
         Model = model;
         Logger = loggers.CreateLogger(LogCategory);
         PipelineLogger = loggers.CreateLogger(Log.Category);
@@ -82,11 +90,18 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     }
 
     // The hook table is checked against the context's model first, so that a navigation or entity the model lacks
-    // stops the host with every fault at once.
+    // stops the host with every fault at once; its warnings go to the core's category.
     private ODataSchema Build(TContext context)
     {
-        ApiModelValidator.Validate(Model, context.Model);
-        var schema = EdmModelFactory.Build(context.Model, _sets(), Logger, typeof(TContext).Namespace, Model.CanNavigate);
+        ApiModelValidator.Validate(Model, context.Model, PipelineLogger);
+        var schema = EdmModelFactory.Build(
+            context.Model,
+            _sets(),
+            Logger,
+            typeof(TContext).Namespace,
+            Model.CanNavigate,
+            Model.Operations,
+            _operations?.Entries ?? []);
         schema.ProviderName = context.Database.ProviderName;
         schema.CheckProjections(Model);
         return schema;

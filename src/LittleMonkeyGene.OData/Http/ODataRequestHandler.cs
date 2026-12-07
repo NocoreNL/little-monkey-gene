@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OData;
+using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
@@ -176,13 +177,27 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             throw ODataRequestException.BadRequest("The path addresses nothing.");
         }
 
-        var last = path.LastSegment;
-        foreach (var segment in path)
+        var segments = path.ToList();
+        for (var i = 0; i < segments.Count; i++)
         {
+            var segment = segments[i];
+            if (Operation(segment) is { } operation)
+            {
+                // Only $count may follow an operation, and only a composable function that returns a collection.
+                var last = i == segments.Count - 1
+                    || (i == segments.Count - 2 && segments[i + 1] is CountSegment && operation is IEdmFunction { IsComposable: true } && operation.ReturnType.IsCollection());
+                if (!last)
+                {
+                    throw ODataRequestException.NotFound($"Nothing can follow the operation {operation.Name} in the path.");
+                }
+
+                return;
+            }
+
             var supported = segment switch
             {
                 EntitySetSegment or KeySegment or NavigationPropertySegment => true,
-                CountSegment or MetadataSegment => segment == last,
+                CountSegment or MetadataSegment => i == segments.Count - 1,
                 _ => false,
             };
             if (!supported)
@@ -193,18 +208,92 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     }
 
     /// <summary>
+    /// Gives the function or action of an operation or operation import segment.
+    /// </summary>
+    private static IEdmOperation? Operation(ODataPathSegment segment) => segment switch
+    {
+        OperationSegment operation => operation.Operations.First(),
+        OperationImportSegment import => import.OperationImports.First().Operation,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Gives the operation segment a path ends in, alone or followed by <c>$count</c>, or <see langword="null"/>.
+    /// </summary>
+    private static ODataPathSegment? OperationSegment(ODataPath path)
+    {
+        var segments = path.ToList();
+        return segments.Count switch
+        {
+            > 0 when Operation(segments[^1]) is not null => segments[^1],
+            > 1 when segments[^1] is CountSegment && Operation(segments[^2]) is not null => segments[^2],
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// Refuses a <c>PATCH</c>, <c>PUT</c> or <c>DELETE</c> of a path that goes on past an entity set and a key, before
     /// its segments are checked, so that the answer gives the reason: a navigation after the key, or any other segment,
     /// such as a property.
     /// </summary>
     private static void CheckWritePath(ODataPath path, string method)
     {
+        // A path that ends in an operation is the operation's, which answers a write method with 405.
         var write = HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
-        if (write && path is [EntitySetSegment, KeySegment, var next, ..])
+        if (write && path is [EntitySetSegment, KeySegment, var next, ..] && OperationSegment(path) is null)
         {
             throw ODataRequestException.BadRequest(next is NavigationPropertySegment
                 ? "Writes through a navigation are not supported; address the entity through its own entity set."
                 : "Only an entity set and a key accept PATCH, PUT and DELETE.");
+        }
+    }
+
+    /// <summary>
+    /// Parses the path. ODataLib refuses most segments after an operation itself, as a malformed URI or an unknown
+    /// segment; when the path parses up to an operation and no further, the answer is the operation's <c>404</c>.
+    /// </summary>
+    private static ODataPath ParsePath(HttpRequest request, ODataSchema schema, ODataUriParser parser)
+    {
+        try
+        {
+            return parser.ParsePath();
+        }
+        catch (ODataException) when (FollowedOperation(request, schema, parser.ServiceRoot) is { } name)
+        {
+            throw ODataRequestException.NotFound($"Nothing can follow the operation {name} in the path.");
+        }
+    }
+
+    /// <summary>
+    /// Gives the name of the operation a refused path goes on past: the path up to its first segment that names an
+    /// operation is parsed once more, and the name is given when that start ends in an operation; otherwise
+    /// <see langword="null"/>. A refused path naming no operation is not parsed again.
+    /// </summary>
+    private static string? FollowedOperation(HttpRequest request, ODataSchema schema, Uri serviceRoot)
+    {
+        var url = request.GetEncodedUrl();
+        var root = serviceRoot.AbsoluteUri;
+        if (!url.StartsWith(root, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var query = url.IndexOf('?', StringComparison.Ordinal);
+        var segments = OperationPrefix.Split(query < 0 ? url[root.Length..] : url[root.Length..query]);
+        if (OperationPrefix.Length(segments, schema.IsOperationName) is not { } count)
+        {
+            return null;
+        }
+
+        var start = new Uri(root + string.Join('/', segments.Take(count)) + (query < 0 ? string.Empty : url[query..]));
+        try
+        {
+            var path = new ODataUriParser(schema.Model, serviceRoot, start) { Resolver = new OperationUriResolver() }.ParsePath();
+            return Operation(path.LastSegment)?.Name;
+        }
+        catch (ODataException)
+        {
+            return null;
         }
     }
 
@@ -238,7 +327,12 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             return;
         }
 
-        var parser = new ODataUriParser(schema.Model, serviceRoot, new Uri(http.Request.GetEncodedUrl()));
+        var parser = new ODataUriParser(schema.Model, serviceRoot, new Uri(http.Request.GetEncodedUrl()))
+        {
+            // Operations resolve by their name alone and qualified, as Core.DefaultNamespace announces; names and
+            // option names still match case-insensitively when no exact match exists, as with the default resolver.
+            Resolver = new OperationUriResolver(),
+        };
 
         // A backstop one above the limits: the translator checks them itself, and names the path or option it refuses.
         parser.Settings.MaximumExpansionDepth = _options.MaxExpandDepth + 1;
@@ -248,6 +342,17 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         {
             RequireGet(http, "$metadata");
             await ODataDocuments.WriteMetadataAsync(http, schema).ConfigureAwait(false);
+            return;
+        }
+
+        if (OperationSegment(path) is { } operationSegment)
+        {
+            var operation = (operationSegment is OperationImportSegment import
+                    ? schema.FindOperation(import.OperationImports.First())
+                    : schema.FindOperation(Operation(operationSegment)!))
+                ?? throw new InvalidOperationException($"The operation segment '{operationSegment.Identifier}' has no descriptor.");
+            var operationRequest = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger);
+            await OperationHandler.HandleAsync(operationRequest, operation, http.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -290,11 +395,18 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         // An unknown path stays ODataUnrecognizedPathException (404); every other parse error names the problem (400).
         try
         {
-            var path = parser.ParsePath();
+            var path = ParsePath(request, schema, parser);
             CheckWritePath(path, request.Method);
             CheckSegments(path);
             if (path.LastSegment is not MetadataSegment)
             {
+                // Before the options are parsed, so that one a function's result does not take is refused in its own
+                // words; a method the operation does not answer is left to its 405.
+                if (HttpMethods.IsGet(request.Method) && OperationSegment(path) is { } operation)
+                {
+                    OperationHandler.CheckOptions(request, Operation(operation)!, path.LastSegment is CountSegment);
+                }
+
                 CheckFilterDepth(request, schema);
                 if (HttpMethods.IsGet(request.Method))
                 {

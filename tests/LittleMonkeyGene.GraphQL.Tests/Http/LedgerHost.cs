@@ -51,8 +51,13 @@ public sealed class LedgerHost : IAsyncDisposable
     /// Starts a host on a new seeded database of the provider the test run selects.
     /// </summary>
     /// <param name="model">Changes the hook table, after the ledger's own hooks.</param>
+    /// <param name="operations">The entries of an operation table to register, or <see langword="null"/> for none.</param>
+    /// <param name="services">Registers the test's own services, such as its operation classes.</param>
     /// <returns>The started host.</returns>
-    public static async Task<LedgerHost> StartAsync(Action<ApiModelBuilder>? model = null)
+    public static async Task<LedgerHost> StartAsync(
+        Action<ApiModelBuilder>? model = null,
+        IReadOnlyList<OperationEntry>? operations = null,
+        Action<IServiceCollection>? services = null)
     {
         var db = await TestDatabase.CreateAsync();
 
@@ -71,6 +76,10 @@ public sealed class LedgerHost : IAsyncDisposable
             .Reference<Posting, Account>("Account", p => p.Account);
         model?.Invoke(apiModel);
         builder.Services.AddSingleton(apiModel.Build());
+        if (operations is not null)
+        {
+            builder.Services.AddSingleton(new OperationTable<LedgerContext>(() => operations));
+        }
 
         var commands = new List<string>();
         builder.Services.AddDbContext<LedgerContext>(o => db
@@ -87,6 +96,7 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.Services.AddScoped<AccountVersionStamp>();
         builder.Services.AddScoped<PostingStamp>();
         builder.Services.AddScoped<HiddenAccountFilter>();
+        services?.Invoke(builder.Services);
         builder.Services.AddInProcessApi<LedgerContext>();
         builder.Services.AddGraphQLApi<LedgerContext>(() => LedgerGraphQL.Sets).DisableIntrospection(false);
 

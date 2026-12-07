@@ -23,4 +23,16 @@ internal static partial class Log
         Level = LogLevel.Warning,
         Message = "Saving the write to {Entity} failed in the database; it was rolled back and answered as a problem.")]
     internal static partial void SaveFailed(ILogger logger, Exception exception, string entity);
+
+    [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Warning,
+        Message = "Operation {Operation}{Binding} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.")]
+    internal static partial void OperationWithoutAuthorizer(ILogger logger, string operation, string binding);
+
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Error,
+        Message = "An after-commit callback of operation {Operation} failed.")]
+    internal static partial void AfterCommitCallbackFailed(ILogger logger, Exception exception, string operation);
 }

@@ -14,13 +14,15 @@ public static class ODataServiceCollectionExtensions
     /// <summary>
     /// Registers what the OData endpoints of <typeparamref name="TContext"/> share, with the entity sets of the
     /// context's entity table, which the generated <c>Add{Context}Api</c> registers. The generated
-    /// <c>Add{Context}OData</c> calls both. The EDM model is built once, when the host starts, from a
-    /// <typeparamref name="TContext"/> resolved in a fresh scope with no caller context applied, so a context that
-    /// reads request state when it is created must allow that state to be missing. A descriptor table that does not
-    /// match the EF Core model, such as a key property without a descriptor, makes the host fail to start. When the
-    /// host starts, the API model is also checked against the EF Core model, and an
-    /// <see cref="ApiModelValidationException"/> listing every fault stops the host. The <see cref="ApiModel"/>, the
-    /// database context and the hooks are registered by the application. A second call for the same context is ignored.
+    /// <c>Add{Context}OData</c> calls both. The operations of the context's operation table, which
+    /// <c>Add{Context}Api</c> registers too, become functions and actions; without the table there are none. The EDM
+    /// model is built once, when the host starts, from a <typeparamref name="TContext"/> resolved in a fresh scope
+    /// with no caller context applied, so a context that reads request state when it is created must allow that state
+    /// to be missing. A descriptor table that does not match the EF Core model, such as a key property without a
+    /// descriptor, or an operation named like a type of the model, makes the host fail to start. When the host starts,
+    /// the API model is also checked against the EF Core model, and an <see cref="ApiModelValidationException"/>
+    /// listing every fault stops the host. The <see cref="ApiModel"/>, the database context and the hooks are
+    /// registered by the application. A second call for the same context is ignored.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
@@ -87,7 +89,8 @@ public static class ODataServiceCollectionExtensions
                 sp.GetRequiredService<IServiceScopeFactory>(),
                 sp.GetRequiredService<ApiModel>(),
                 sp.GetRequiredService<ILoggerFactory>(),
-                built);
+                built,
+                sp.GetService<OperationTable<TContext>>());
         });
         services.AddSingleton<IHostedService>(sp => new ODataSchemaStartup<TContext>(sp.GetRequiredService<ODataService<TContext>>()));
         return services;

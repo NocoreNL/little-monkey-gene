@@ -132,6 +132,40 @@ internal abstract class EntityBinding
 
     internal abstract IQueryable Query(DbContext dbContext);
 
+    /// <summary>
+    /// Calls the visitor with the entity type closed.
+    /// </summary>
+    /// <typeparam name="TResult">The visitor's result type.</typeparam>
+    /// <param name="visitor">The visitor.</param>
+    /// <returns>What the visitor returns.</returns>
+    internal abstract TResult Accept<TResult>(IEntityBindingVisitor<TResult> visitor);
+
+    /// <summary>
+    /// Reads entities again by their keys, untracked, through the root filters (<see cref="Operation.Read"/>), so that
+    /// what an operation returns is what the database holds and the caller may see. Entities the filters hide, and
+    /// <see langword="null"/> items, are dropped; the others keep their order. Each entity read carries its
+    /// concurrency token in the <see cref="TokenTable"/>, as a read with <see cref="ApiQuery{T}.WithConcurrencyTokens"/>
+    /// gives it.
+    /// </summary>
+    /// <param name="items">The entities the operation returned; only their keys are read.</param>
+    /// <param name="scope">The scope to read in; its filters see its <see cref="OperationScope.Invocation"/>.</param>
+    /// <param name="cap">The largest number of items that may be read again.</param>
+    /// <param name="operationName">The name of the operation, for the message.</param>
+    /// <param name="asArray">Whether to give the entities as an array of the entity type, for a result declared as one.</param>
+    /// <param name="cancellationToken">Signals cancellation.</param>
+    /// <returns>
+    /// The entities read, as a <see cref="List{T}"/> of the entity type, or an array of it when
+    /// <paramref name="asArray"/> is set; both are an <see cref="IReadOnlyList{T}"/> of the entity type.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">There are more items than <paramref name="cap"/>.</exception>
+    internal abstract Task<IReadOnlyList<object>> RereadAsync(
+        IReadOnlyList<object?> items,
+        OperationScope scope,
+        int cap,
+        string operationName,
+        bool asArray,
+        CancellationToken cancellationToken);
+
     internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);
 
     /// <summary>

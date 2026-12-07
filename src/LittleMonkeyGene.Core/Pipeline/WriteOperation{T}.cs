@@ -7,7 +7,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// What one kind of write does at each step of the <see cref="WriteRunner"/>: its guard, how it finds its target, its
 /// hooks, and how it stages the change. The runner owns everything the writes share: the pending-changes guard,
-/// authorization, the transaction, and restoring the change tracker.
+/// authorization, the transaction, and restoring the change tracker. Inside a <see cref="UnitOfWork"/> the unit owns
+/// the transaction and the change tracker, and the after-commit hooks wait in its queue.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
 internal abstract class WriteOperation<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>

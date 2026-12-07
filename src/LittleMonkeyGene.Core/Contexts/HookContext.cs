@@ -30,6 +30,11 @@ public abstract class HookContext
     public CancellationToken CancellationToken { get; init; }
 
     /// <summary>
+    /// Gets the operation (function or action) this hook runs inside, or <see langword="null"/> when it runs for a plain read or write.
+    /// </summary>
+    public Invocation? Invocation { get; internal init; }
+
+    /// <summary>
     /// Gets a bag in which hooks can share values for the duration of the operation.
     /// </summary>
     public IDictionary<object, object?> Items { get; init; } = new Dictionary<object, object?>();

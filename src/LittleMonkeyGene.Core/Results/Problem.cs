@@ -9,4 +9,11 @@ namespace LittleMonkeyGene;
 public sealed record Problem(
     ProblemKind Kind,
     string Message,
-    IReadOnlyDictionary<string, string[]>? Details = null);
+    IReadOnlyDictionary<string, string[]>? Details = null)
+{
+    /// <summary>
+    /// Gets a value indicating whether the problem refuses an argument of the adapter's request rather than the data,
+    /// such as a cursor given to a query that orders its rows itself; an adapter answers it as a bad argument.
+    /// </summary>
+    internal bool IsBadArgument { get; init; }
+}

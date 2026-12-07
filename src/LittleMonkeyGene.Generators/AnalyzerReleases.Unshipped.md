@@ -21,3 +21,14 @@ LMG016 | LittleMonkeyGene | Warning | Caller context for a primitive type
 LMG017 | LittleMonkeyGene | Warning | Caller chain without a required value
 LMG018 | LittleMonkeyGene | Warning | Caller context class in a project without a marked context
 LMG019 | LittleMonkeyGene | Error | Marked context cannot be named by generated code
+LMG020 | LittleMonkeyGene | Error | Two operations with the same name and binding
+LMG021 | LittleMonkeyGene | Error | Operation name collides with a set, a member of the bound type, or a reserved segment
+LMG022 | LittleMonkeyGene | Error | Action returns a query, or function returns NoResult
+LMG023 | LittleMonkeyGene | Error | Entity type inside a parameter or result record
+LMG024 | LittleMonkeyGene | Error | Parameter or result type the adapters cannot carry
+LMG025 | LittleMonkeyGene | Error | Bound type is not an entity of the marked context
+LMG026 | LittleMonkeyGene | Error | Operation class not sealed, without a public constructor, or with two operation interfaces
+LMG027 | LittleMonkeyGene | Error | Operation takes IApi, IApiCaller or IDbContextFactory
+LMG028 | LittleMonkeyGene | Warning | Navigation inside a lambda over ctx.Query
+LMG029 | LittleMonkeyGene | Warning | Function uses a DbSet directly
+LMG030 | LittleMonkeyGene | Warning | Operation class in a project without a marked context

@@ -1,5 +1,6 @@
 using System.Xml;
 using System.Xml.Linq;
+using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.OData.Tests.Models;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,6 +9,24 @@ using Microsoft.OData.Edm.Csdl;
 using Microsoft.OData.Edm.Validation;
 
 namespace LittleMonkeyGene.OData.Tests;
+
+public sealed record Window(double From);
+
+public sealed class FirstProduct : IFunction<NoArgs, Product>
+{
+    public Product Invoke(NoArgs args, FunctionContext context) => null!;
+}
+
+public sealed class Mark : IBoundAction<Product, NoArgs, NoResult>
+{
+    public ValueTask<ApiResult<NoResult>> InvokeAsync(Product entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        => ValueTask.FromResult<ApiResult<NoResult>>(NoResult.Value);
+}
+
+public sealed class Counts : IFunction<NoArgs, IList<int>>
+{
+    public IList<int> Invoke(NoArgs args, FunctionContext context) => [];
+}
 
 public sealed class EdmModelFactoryTests
 {
@@ -353,6 +372,125 @@ public sealed class EdmModelFactoryTests
         Permissions("Branch", "Name").Should().BeEmpty();
         Permissions("Account", "Version").Should().BeEmpty("a token has a setter; it is computed, not read-only");
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public void Operation_with_an_unsupported_parameter_leaves_no_complex_type()
+    {
+        var window = new RecordEntry<Window>([new RecordMember<Window>("From", typeof(double), false, false, null, w => w.From)], null);
+
+        var schema = BuildWith(
+            m => m.Function<Total, NoArgs, int>("Odd"),
+            Entry(
+                "Odd",
+                typeof(Total),
+                null,
+                [new ParameterEntry("Window", typeof(Window), false, false, typeof(Window)), new ParameterEntry("Link", typeof(Uri), false, false, null)],
+                [window]));
+
+        schema.Model.SchemaElements.Should().NotContain(e => e.Name == "Window" || e.Name == "Odd");
+        schema.Warnings.Should().Equal("Operation Odd has the parameter Link of type Uri, which has no EDM type; it is left out.");
+    }
+
+    [Fact]
+    public void List_value_of_any_known_collection_is_a_collection()
+    {
+        var schema = BuildWith(m => m.Function<Counts, NoArgs, IList<int>>("Counts"), Entry("Counts", typeof(Counts), null, [], []));
+
+        schema.Model.FindDeclaredOperations("LittleMonkeyGene.OData.Tests.Models.Counts").Single().ReturnType.FullName()
+            .Should().Be("Collection(Edm.Int32)");
+        schema.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Record_parameter_becomes_a_complex_type()
+    {
+        var window = new RecordEntry<Window>([new RecordMember<Window>("From", typeof(double), false, false, null, w => w.From)], null);
+
+        var schema = BuildWith(
+            m => m.Function<Total, NoArgs, int>("Odd"),
+            Entry("Odd", typeof(Total), null, [new ParameterEntry("Window", typeof(Window), true, false, typeof(Window))], [window]));
+
+        var parameter = schema.Model.FindDeclaredOperations("LittleMonkeyGene.OData.Tests.Models.Odd").Single().FindParameter("window");
+        parameter.Type.FullName().Should().Be("LittleMonkeyGene.OData.Tests.Models.Window");
+        parameter.Type.IsNullable.Should().BeTrue();
+        schema.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Operation_bound_to_a_type_without_a_set_is_left_out()
+    {
+        var schema = BuildWith(
+            m => m.BoundAction<Mark, Product, NoArgs, NoResult>("Mark"),
+            Entry("Mark", typeof(Mark), typeof(Product), [], []),
+            CategoriesOnly());
+
+        schema.Model.SchemaElements.Should().NotContain(e => e.Name == "Mark");
+        schema.Warnings.Should().Contain("Operation Mark bound to Product is bound to Product, which has no entity set; it is left out.");
+    }
+
+    [Fact]
+    public void Operation_returning_a_type_without_a_set_is_left_out()
+    {
+        var schema = BuildWith(
+            m => m.Function<FirstProduct, NoArgs, Product>("FirstProduct"),
+            Entry("FirstProduct", typeof(FirstProduct), null, [], []),
+            CategoriesOnly());
+
+        schema.Model.SchemaElements.Should().NotContain(e => e.Name == "FirstProduct");
+        schema.Warnings.Should().Contain("Operation FirstProduct returns Product, which has no entity set; it is left out.");
+    }
+
+    [Fact]
+    public void Operation_named_like_the_container_is_refused()
+    {
+        var act = () => BuildWith(m => m.Action<Touch, NoArgs, NoResult>("Container"), Entry("Container", typeof(Touch), null, [], []));
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("The operation Container (Touch) has the name of the EDM entity container;*");
+    }
+
+    [Fact]
+    public void Unbound_operation_named_like_an_entity_set_is_refused()
+    {
+        var act = () => BuildWith(m => m.Action<Touch, NoArgs, NoResult>("Products"), Entry("Products", typeof(Touch), null, [], []));
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("The unbound operation Products (Touch) has the name of the entity set Products;*");
+    }
+
+    [Fact]
+    public void Parameters_that_camel_case_alike_are_refused()
+    {
+        var act = () => BuildWith(
+            m => m.Function<Total, NoArgs, int>("Odd"),
+            Entry(
+                "Odd",
+                typeof(Total),
+                null,
+                [new ParameterEntry("Price", typeof(double), false, false, null), new ParameterEntry("price", typeof(double), false, false, null)],
+                []));
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("The operation Odd has two parameters named price in the OData model;*");
+    }
+
+    private static OperationEntry Entry(string name, Type operationType, Type? boundType, IReadOnlyList<ParameterEntry> parameters, IReadOnlyList<RecordEntry> records)
+        => new OperationEntry<NoArgs>(name, operationType, boundType, parameters, records, false, _ => NoArgs.Value);
+
+    private static List<ODataEntitySet> CategoriesOnly() => [.. ShopOData.Sets.Where(s => s.Name == "Categories")];
+
+    private static ODataSchema BuildWith(Action<ApiModelBuilder> operations, OperationEntry entry, IReadOnlyList<ODataEntitySet>? sets = null)
+    {
+        var api = new ApiModelBuilder().Entity<Category>("Categories", _ => { }).Entity<Product>("Products", _ => { });
+        operations(api);
+        return EdmModelFactory.Build(
+            ModelOf.Build<ShopContext>(),
+            sets ?? ShopOData.Sets,
+            NullLogger.Instance,
+            "LittleMonkeyGene.OData.Tests.Models",
+            operations: api.Build().Operations,
+            entries: [entry]);
     }
 
     private static XDocument Csdl(IEdmModel model)

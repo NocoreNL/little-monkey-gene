@@ -14,7 +14,8 @@ namespace LittleMonkeyGene;
 /// connection (with <c>totalCount</c>) and an edge type (with <c>cursor</c>) per entity set, the shared
 /// <c>PageInfo</c>, an enum type per CLR enum, the filter input types of <see cref="FilterInputFactory"/>, the sort
 /// input types of <see cref="SortInputFactory"/>, and a <c>Query</c> type with a root list field (with <c>where</c>,
-/// <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per entity set.
+/// <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per entity set, and the function fields of
+/// <see cref="OperationTypeFactory"/>.
 /// </summary>
 /// <remarks>
 /// Root fields are nullable, so that a root field that fails is null on its own instead of nulling every other root
@@ -40,7 +41,7 @@ internal static class GraphQLTypeFactory
             types.Add(EnumType.CreateUnsafe(Enum(model)));
         }
 
-        types.AddRange(GraphQLScalars.Create(schema.Entities.SelectMany(e => e.Scalars).Select(s => s.TypeName)));
+        types.AddRange(GraphQLScalars.Create(schema.Entities.SelectMany(e => e.Scalars).Select(s => s.TypeName).Concat(schema.OperationScalars)));
         types.AddRange(FilterInputFactory.Create(schema));
         types.AddRange(SortInputFactory.Create(schema));
         types.Add(ObjectType.CreateUnsafe(PageInfo(logger)));
@@ -54,17 +55,50 @@ internal static class GraphQLTypeFactory
             query.Fields.Add(Lookup(schema, entity, logger));
         }
 
+        foreach (var field in OperationTypeFactory.QueryFields(schema, logger))
+        {
+            query.Fields.Add(field);
+        }
+
         types.Add(ObjectType.CreateUnsafe(query));
         return types;
     }
 
-    private static ObjectFieldConfiguration List(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
+    /// <summary>
+    /// Wraps a pure resolver that can fail on a server fault, such as a cursor that cannot be written (an enum value
+    /// without a member name in an ordering column), so that the fault is logged and answered as an <c>INTERNAL</c>
+    /// error on the field, through <see cref="ProblemErrors.FromException"/>, like the faults of the other resolvers,
+    /// instead of Hot Chocolate's generic error.
+    /// </summary>
+    /// <param name="logger">Receives the fault.</param>
+    /// <param name="resolve">The resolver.</param>
+    /// <returns>The wrapped resolver.</returns>
+    internal static PureFieldDelegate Guarded(ILogger logger, PureFieldDelegate resolve)
+        => ctx =>
+        {
+            try
+            {
+                return resolve(ctx);
+            }
+            catch (Exception e) when (e is not GraphQLException)
+            {
+                throw new GraphQLException(ProblemErrors.FromException(e, ctx.Path, logger));
+            }
+        };
+
+    /// <summary>
+    /// Adds the arguments and the cost directive of a connection field over an entity type: <c>where</c>,
+    /// <c>order</c> when the entity type can be ordered, <c>first</c> and <c>after</c>, and
+    /// <c>@listSize(slicingArguments: ["first"])</c>.
+    /// </summary>
+    /// <param name="field">The root list field, or a composable function's field.</param>
+    /// <param name="schema">The schema model.</param>
+    /// <param name="entity">The entity type of the connection.</param>
+    internal static void AddListArguments(ObjectFieldConfiguration field, GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
     {
-        var field = new ObjectFieldConfiguration(
-            entity.ListField,
-            $"The {entity.Set.Name} the caller may see, a page at a time, in the order asked for and then by key.",
-            TypeReference.Parse(entity.ConnectionTypeName),
-            resolver: ReadResolvers.List(schema, entity, logger));
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(entity);
         field.Arguments.Add(new ArgumentConfiguration(
             WhereTranslator.Argument,
             $"Conditions the {entity.Set.Name} must meet; through navigations they see only what the caller may see.",
@@ -91,6 +125,16 @@ internal static class GraphQLTypeFactory
             new ArgumentNode("slicingArgumentDefaultValue", schema.Options.PageSize),
             new ArgumentNode("sizedFields", new ListValueNode(new StringValueNode(SelectionBuilder.Edges), new StringValueNode(SelectionBuilder.Nodes))),
             new ArgumentNode("requireOneSlicingArgument", false))));
+    }
+
+    private static ObjectFieldConfiguration List(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
+    {
+        var field = new ObjectFieldConfiguration(
+            entity.ListField,
+            $"The {entity.Set.Name} the caller may see, a page at a time, in the order asked for and then by key.",
+            TypeReference.Parse(entity.ConnectionTypeName),
+            resolver: ReadResolvers.List(schema, entity, logger));
+        AddListArguments(field, schema, entity);
         return field;
     }
 
@@ -236,25 +280,6 @@ internal static class GraphQLTypeFactory
             pureResolver: Guarded(logger, static ctx => ctx.Parent<ConnectionPage>().EndCursor)));
         return type;
     }
-
-    /// <summary>
-    /// Wraps a pure resolver that can fail on a server fault, such as a cursor that cannot be written (an enum value
-    /// without a member name in an ordering column), so that the fault is logged and answered as an <c>INTERNAL</c>
-    /// error on the field, through <see cref="ProblemErrors.FromException"/>, like the faults of the other resolvers,
-    /// instead of Hot Chocolate's generic error.
-    /// </summary>
-    private static PureFieldDelegate Guarded(ILogger logger, PureFieldDelegate resolve)
-        => ctx =>
-        {
-            try
-            {
-                return resolve(ctx);
-            }
-            catch (Exception e) when (e is not GraphQLException)
-            {
-                throw new GraphQLException(ProblemErrors.FromException(e, ctx.Path, logger));
-            }
-        };
 
     private static EnumTypeConfiguration Enum(GraphQLSchemaModel.EnumModel model)
     {

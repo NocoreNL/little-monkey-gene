@@ -86,6 +86,34 @@ internal static class ResourceReader
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(edmSet);
+        var resource = await ReadJsonAsync(http, schema, maxBodySize, reader => ReadResourceAsync(reader, edmSet, update)).ConfigureAwait(false);
+        return Values(schema, set, edmSet.EntityType, resource, update);
+    }
+
+    /// <summary>
+    /// Reads an OData JSON request body with a reader of the request's message: refuses a body that is not
+    /// <c>application/json</c> (<c>415</c>) or is larger than <paramref name="maxBodySize"/> (<c>413</c>), lowers the
+    /// server's own body limit to it where it can, and turns a refusal of the reader into a <c>400</c>, or a <c>415</c>
+    /// for a content type it does not take. Values are kept as JSON gives them, for the caller to convert.
+    /// </summary>
+    /// <typeparam name="TResult">What the body is read into.</typeparam>
+    /// <param name="http">The request.</param>
+    /// <param name="schema">The EDM model.</param>
+    /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
+    /// <param name="read">Reads the body with the message reader, which is disposed afterwards.</param>
+    /// <returns>What <paramref name="read"/> gave.</returns>
+    /// <exception cref="ODataRequestException">
+    /// The body is not OData JSON, is larger than <paramref name="maxBodySize"/>, or is malformed.
+    /// </exception>
+    internal static async Task<TResult> ReadJsonAsync<TResult>(
+        HttpContext http,
+        ODataSchema schema,
+        long maxBodySize,
+        Func<ODataMessageReader, Task<TResult>> read)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(read);
         if (!IsJson(http.Request.ContentType))
         {
             throw ODataRequestException.UnsupportedMediaType("The body must be OData JSON (application/json).");
@@ -109,15 +137,15 @@ internal static class ResourceReader
             Version = ODataVersion.V4,
             MaxProtocolVersion = ODataVersion.V4,
 
-            // Values are kept as JSON gives them and converted here, so that a bad value is refused naming its property.
+            // Values are kept as JSON gives them and converted by the caller, so that a bad value is refused naming
+            // its property or parameter.
             EnablePrimitiveTypeConversion = false,
         };
         var body = new BodyLimitStream(http.Request.Body, maxBodySize);
         var messageReader = new ODataMessageReader(new ODataHttpRequestMessage(http.Request, body), settings, schema.Model);
-        ODataResource resource;
         try
         {
-            resource = await ReadResourceAsync(messageReader, edmSet, update).ConfigureAwait(false);
+            return await read(messageReader).ConfigureAwait(false);
         }
         catch (ODataContentTypeException e)
         {
@@ -131,8 +159,6 @@ internal static class ResourceReader
         {
             messageReader.Dispose();
         }
-
-        return Values(schema, set, edmSet.EntityType, resource, update);
     }
 
     private static bool IsJson(string? contentType)

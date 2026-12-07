@@ -1,5 +1,6 @@
 using HotChocolate.Execution.Configuration;
 using LittleMonkeyGene.Samples.Shop;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
@@ -56,6 +57,9 @@ public abstract class HostScenarios
     /// <param name="options">Changes the adapter's options.</param>
     /// <param name="schema">Changes the schema.</param>
     /// <param name="tenantCallback">Whether to map the endpoint with the sample's <c>X-Tenant</c> callback.</param>
+    /// <param name="model">Adds to the hook table, such as the test's own operations.</param>
+    /// <param name="operations">Entries of the test's own operations, added to the sample's operation table.</param>
+    /// <param name="database">Changes the options of the host's contexts, after the test database's own.</param>
     /// <returns>The started host.</returns>
     protected Task<GraphQLTestHost> StartHostAsync(
         Action<EntityBuilder<Category>>? categories = null,
@@ -64,7 +68,10 @@ public abstract class HostScenarios
         Action<IServiceCollection>? services = null,
         Action<GraphQLOptions>? options = null,
         Action<IRequestExecutorBuilder>? schema = null,
-        bool tenantCallback = true)
+        bool tenantCallback = true,
+        Action<ApiModelBuilder>? model = null,
+        IReadOnlyList<OperationEntry>? operations = null,
+        Action<DbContextOptionsBuilder>? database = null)
         => GraphQLTestHost.StartAsync(
             categories,
             products,
@@ -74,5 +81,8 @@ public abstract class HostScenarios
             schema,
             factory: ContextFactory,
             tenantCallback: tenantCallback,
-            container: Container);
+            container: Container,
+            model: model,
+            operations: operations,
+            database: database);
 }

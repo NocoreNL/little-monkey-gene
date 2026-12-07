@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using HotChocolate;
 using HotChocolate.Language;
 using HotChocolate.Resolvers;
@@ -40,93 +41,37 @@ internal static class ReadResolvers
     /// <param name="logger">Receives the server faults.</param>
     /// <returns>The resolver, which answers a <see cref="ConnectionPage"/>.</returns>
     internal static FieldResolverDelegate List(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
-        => context => ResolveAsync(context, logger, async state =>
+        => context => ResolveAsync(context, logger, state =>
         {
-            var options = schema.Options;
-            state.EnterRootField(options.MaxRootFieldsPerRequest);
-            var first = context.ArgumentValue<int?>(First);
-            if (first < 0)
-            {
-                throw new GraphQLBadRequestException($"The argument '{First}' must not be negative.");
-            }
-
-            var size = Math.Min(first ?? options.PageSize, options.PageSize);
-            var caller = state.Caller(context.Path);
-
-            // Every argument is read before the operation runs, so that a refused one reaches no hook.
-            var where = context.ArgumentLiteral<IValueNode>(WhereTranslator.Argument);
-            var predicate = where is NullValueNode ? null : entity.Set.Where(entity, where, options);
-            var (columns, ordered) = SortInputFactory.Read(
-                entity,
-                SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(SortInputFactory.Argument) : NullValueNode.Default);
-            var signature = CursorCodec.Signature(columns.Select(c => (c.Column.FieldName, c.Descending)));
-            var after = context.ArgumentValue<string?>(After) is { } cursor
-                ? CursorCodec.Decode(cursor, signature, [.. columns.Select(c => c.Column.Descriptor.ValueType)])
-                : null;
-
-            // The cursor's columns are root scalars, loaded with the page through the guarded projection whether
-            // selected or not, so a cursor holds nothing the caller could not have selected.
-            var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth, columns.Select(c => c.Column));
-
-            // One more than the page, to know whether another page follows. The request's cap is reserved before the
-            // load and charged after it while the operation holds the request's lock, so that root fields running side
-            // by side cannot all load past it.
-            var take = size == int.MaxValue ? size : size + 1;
-            IReadOnlyList<object> nodes = [];
-            var result = await OperationGate.RunAsync(
-                state,
-                () => state.Entities.LoadAsync(
-                    take,
-                    items => CheckEntityCount(entity, selection, items, int.MaxValue),
-                    options.MaxEntitiesPerField,
-                    async () =>
-                    {
-                        var loaded = await entity.Set.ListAsync(
-                            caller,
-                            predicate,
-                            [.. columns.Select(c => (c.Column.Descriptor, c.Descending))],
-                            ordered,
-                            after,
-                            selection,
-                            take,
-                            CollectionLimit(schema),
-                            context.RequestAborted).ConfigureAwait(false);
-                        IReadOnlyList<object> extra = [];
-                        if (loaded.IsSuccess)
-                        {
-                            nodes = loaded.Value.Count > size ? [.. loaded.Value.Take(size)] : loaded.Value;
-                            extra = loaded.Value.Count > size ? [.. loaded.Value.Skip(size)] : [];
-                        }
-
-                        return (loaded, nodes, extra);
-                    }),
-                context.RequestAborted).ConfigureAwait(false);
-            if (!result.IsSuccess)
-            {
-                throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
-            }
-
-            var rows = result.Value;
-
-            int? total = null;
-            if (SelectionBuilder.Selects(context.Selection, context, TotalCount))
-            {
-                // Its own operation, with the same where and no cursor or paging.
-                var count = await OperationGate.RunAsync(
-                    state,
-                    () => entity.Set.CountAsync(caller, predicate, context.RequestAborted),
-                    context.RequestAborted).ConfigureAwait(false);
-                total = count.IsSuccess
-                    ? count.Value
-                    : throw new GraphQLException(ProblemErrors.ToError(count.Problem!, state.User, context.Path));
-            }
-
-            return new ConnectionPage(
-                nodes,
-                rows.Count > size,
-                node => CursorCodec.Encode(signature, [.. columns.Select(c => c.Column.Descriptor.GetValue(node))]),
-                total);
+            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
+            return PageAsync(context, state, schema, entity, entity.Set);
         });
+
+    /// <summary>
+    /// Answers a root list field whose root is not the set but the query <paramref name="root"/> starts, such as a
+    /// composable function's: a page as <see cref="List"/> gives it, with the same <c>where</c>, <c>order</c>,
+    /// <c>first</c>, <c>after</c> and <c>totalCount</c>, every read starting from the root. The caller has entered the
+    /// root field and read its own arguments.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="context">The field's resolver context.</param>
+    /// <param name="state">The request's state.</param>
+    /// <param name="schema">The schema model, whose options apply.</param>
+    /// <param name="entity">The field's entity type, of <typeparamref name="T"/>.</param>
+    /// <param name="set">The entity type's set.</param>
+    /// <param name="root">Starts the query on the request's caller.</param>
+    /// <returns>The <see cref="ConnectionPage"/>.</returns>
+    /// <exception cref="GraphQLException">An operation was stopped by a problem.</exception>
+    /// <exception cref="GraphQLBadRequestException">An argument is refused or a cap was reached.</exception>
+    internal static Task<object?> ListAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        IResolverContext context,
+        GraphQLRequestState state,
+        GraphQLSchemaModel schema,
+        GraphQLSchemaModel.Entity entity,
+        GraphQLEntitySet<T> set,
+        Func<IApiCaller, ApiQuery<T>> root)
+        where T : class
+        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(set, root, context.Selection.Field.Name));
 
     /// <summary>
     /// Gives the resolver of a root lookup field: the entity whose key the arguments give, one argument per key
@@ -281,10 +226,107 @@ internal static class ReadResolvers
     /// answered truncated. <see langword="null"/> when the provider cannot limit them in one statement, and nested
     /// lists are loaded in full and counted afterwards.
     /// </summary>
-    private static int? CollectionLimit(GraphQLSchemaModel schema)
+    /// <param name="schema">The schema model.</param>
+    /// <returns>The limit, or <see langword="null"/>.</returns>
+    internal static int? CollectionLimit(GraphQLSchemaModel schema)
         => schema.LimitsNestedCollectionsInDatabase
             ? (schema.Options.MaxEntitiesPerField == int.MaxValue ? int.MaxValue : schema.Options.MaxEntitiesPerField + 1)
             : null;
+
+    /// <summary>
+    /// Reads a page of a root list field from its source, as <see cref="List"/> describes.
+    /// </summary>
+    private static async Task<object?> PageAsync(
+        IResolverContext context,
+        GraphQLRequestState state,
+        GraphQLSchemaModel schema,
+        GraphQLSchemaModel.Entity entity,
+        IGraphQLListSource source)
+    {
+        var options = schema.Options;
+        var first = context.ArgumentValue<int?>(First);
+        if (first < 0)
+        {
+            throw new GraphQLBadRequestException($"The argument '{First}' must not be negative.");
+        }
+
+        var size = Math.Min(first ?? options.PageSize, options.PageSize);
+        var caller = state.Caller(context.Path);
+
+        // Every argument is read before the operation runs, so that a refused one reaches no hook.
+        var where = context.ArgumentLiteral<IValueNode>(WhereTranslator.Argument);
+        var predicate = where is NullValueNode ? null : entity.Set.Where(entity, where, options);
+        var (columns, ordered) = SortInputFactory.Read(
+            entity,
+            SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(SortInputFactory.Argument) : NullValueNode.Default);
+        var signature = CursorCodec.Signature(columns.Select(c => (c.Column.FieldName, c.Descending)));
+        var after = context.ArgumentValue<string?>(After) is { } cursor
+            ? CursorCodec.Decode(cursor, signature, [.. columns.Select(c => c.Column.Descriptor.ValueType)])
+            : null;
+
+        // The cursor's columns are root scalars, loaded with the page through the guarded projection whether
+        // selected or not, so a cursor holds nothing the caller could not have selected.
+        var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth, columns.Select(c => c.Column));
+
+        // One more than the page, to know whether another page follows. The request's cap is reserved before the
+        // load and charged after it while the operation holds the request's lock, so that root fields running side
+        // by side cannot all load past it.
+        var take = size == int.MaxValue ? size : size + 1;
+        IReadOnlyList<object> nodes = [];
+        var result = await OperationGate.RunAsync(
+            state,
+            () => state.Entities.LoadAsync(
+                take,
+                items => CheckEntityCount(entity, selection, items, int.MaxValue),
+                options.MaxEntitiesPerField,
+                async () =>
+                {
+                    var loaded = await source.ListAsync(
+                        caller,
+                        predicate,
+                        [.. columns.Select(c => (c.Column.Descriptor, c.Descending))],
+                        ordered,
+                        after,
+                        selection,
+                        take,
+                        CollectionLimit(schema),
+                        context.RequestAborted).ConfigureAwait(false);
+                    IReadOnlyList<object> extra = [];
+                    if (loaded.IsSuccess)
+                    {
+                        nodes = loaded.Value.Count > size ? [.. loaded.Value.Take(size)] : loaded.Value;
+                        extra = loaded.Value.Count > size ? [.. loaded.Value.Skip(size)] : [];
+                    }
+
+                    return (loaded, nodes, extra);
+                }),
+            context.RequestAborted).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
+        }
+
+        var rows = result.Value;
+
+        int? total = null;
+        if (SelectionBuilder.Selects(context.Selection, context, TotalCount))
+        {
+            // Its own operation, with the same where and no cursor or paging.
+            var count = await OperationGate.RunAsync(
+                state,
+                () => source.CountAsync(caller, predicate, context.RequestAborted),
+                context.RequestAborted).ConfigureAwait(false);
+            total = count.IsSuccess
+                ? count.Value
+                : throw new GraphQLException(ProblemErrors.ToError(count.Problem!, state.User, context.Path));
+        }
+
+        return new ConnectionPage(
+            nodes,
+            rows.Count > size,
+            node => CursorCodec.Encode(signature, [.. columns.Select(c => c.Column.Descriptor.GetValue(node))]),
+            total);
+    }
 
     private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
     {

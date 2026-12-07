@@ -26,6 +26,18 @@ internal static class QueryOperators
         where T : class
         => EntityFrameworkQueryableExtensions.AsNoTracking(source);
 
+    /// <summary>
+    /// Leaves out the navigations the model auto-includes: they would be loaded without their target's filters and
+    /// read authorization.
+    /// </summary>
+    internal static IQueryable<T> IgnoreAutoIncludes<T>(IQueryable<T> source)
+        where T : class
+        => EntityFrameworkQueryableExtensions.IgnoreAutoIncludes(source);
+
+    internal static IQueryable<T> AsTracking<T>(IQueryable<T> source)
+        where T : class
+        => EntityFrameworkQueryableExtensions.AsTracking(source);
+
     internal static IOrderedQueryable<T> OrderBy<T, TKey>(IQueryable<T> source, Expression<Func<T, TKey>> key)
         => source.OrderBy(key);
 

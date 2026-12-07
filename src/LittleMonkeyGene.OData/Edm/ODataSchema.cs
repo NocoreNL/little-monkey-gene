@@ -5,7 +5,7 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The EDM model of a context and the entity sets it exposes, built once at startup.
+/// The EDM model of a context and the entity sets and operations it exposes, built once at startup.
 /// </summary>
 internal sealed class ODataSchema
 {
@@ -13,6 +13,11 @@ internal sealed class ODataSchema
     private readonly Dictionary<string, ODataEntitySet> _byName;
     private readonly Dictionary<Type, ODataEntitySet> _byType;
     private readonly Dictionary<(Type EntityType, string Navigation), string> _projectionProblems = [];
+    private readonly Dictionary<IEdmOperation, ODataOperation> _operations;
+    private readonly Dictionary<IEdmOperationImport, ODataOperation> _imports;
+    private readonly HashSet<string> _operationNames;
+    private readonly IReadOnlyDictionary<IEdmComplexType, RecordEntry> _records;
+    private readonly Lazy<byte[]> _metadata;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataSchema"/> class.
@@ -20,14 +25,25 @@ internal sealed class ODataSchema
     /// <param name="model">The EDM model.</param>
     /// <param name="exposed">What the EDM model exposes of the EF Core model: the sets, properties and navigations.</param>
     /// <param name="warnings">What was left out of the model, and why.</param>
+    /// <param name="operations">The operations in the EDM model.</param>
+    /// <param name="records">The record of every complex type in the EDM model.</param>
     internal ODataSchema(
         IEdmModel model,
         ExposedModel<IPropertyDescriptor, INavigationDescriptor> exposed,
-        IReadOnlyList<string> warnings)
+        IReadOnlyList<string> warnings,
+        IReadOnlyList<ODataOperation> operations,
+        IReadOnlyDictionary<IEdmComplexType, RecordEntry> records)
     {
+        _records = records;
         _exposed = exposed;
         Model = model;
         Warnings = warnings;
+        _operations = operations.ToDictionary(o => o.Edm);
+        _imports = operations.Where(o => o.Import is not null).ToDictionary(o => o.Import!);
+
+        // Case-insensitive, as the URI resolver matches names when nothing matches exactly.
+        _operationNames = new HashSet<string>(operations.Select(o => o.Edm.Name), StringComparer.OrdinalIgnoreCase);
+        _metadata = new Lazy<byte[]>(() => ODataDocuments.Csdl(model), LazyThreadSafetyMode.ExecutionAndPublication);
 
         // The exposed model holds the sets the factory was given, which are all OData's own: the adapter passes only its
         // own sets to the exposed-model pass, so the cast cannot fail.
@@ -51,6 +67,11 @@ internal sealed class ODataSchema
     /// Gets what was left out of the model, and why; each was also logged as a warning.
     /// </summary>
     internal IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>
+    /// Gets the metadata document as UTF-8 CSDL XML, written on first use.
+    /// </summary>
+    internal byte[] Metadata => _metadata.Value;
 
     /// <summary>
     /// Decides whether an exposed property is computed by the service, which <c>$metadata</c> marks with
@@ -87,6 +108,63 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(set);
         return set.Container == Model.EntityContainer ? _byName.GetValueOrDefault(set.Name) : null;
+    }
+
+    /// <summary>
+    /// Tells whether a name, unqualified, is the name of an operation of this model, ignoring case.
+    /// </summary>
+    /// <param name="name">The name.</param>
+    /// <returns>Whether an operation has that name.</returns>
+    internal bool IsOperationName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return _operationNames.Contains(name);
+    }
+
+    /// <summary>
+    /// Finds the operation of an EDM function or action.
+    /// </summary>
+    /// <param name="operation">The EDM function or action, as the URI parser resolved it.</param>
+    /// <returns>The operation, or <see langword="null"/> if it is not in this model.</returns>
+    internal ODataOperation? FindOperation(IEdmOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return _operations.GetValueOrDefault(operation);
+    }
+
+    /// <summary>
+    /// Finds the operation of an EDM function or action import.
+    /// </summary>
+    /// <param name="import">The import, as the URI parser resolved it.</param>
+    /// <returns>The operation, or <see langword="null"/> if the import is not in this model.</returns>
+    internal ODataOperation? FindOperation(IEdmOperationImport import)
+    {
+        ArgumentNullException.ThrowIfNull(import);
+        return _imports.GetValueOrDefault(import);
+    }
+
+    /// <summary>
+    /// Finds the record a complex type describes, whose getters read a complex value.
+    /// </summary>
+    /// <param name="type">The complex type.</param>
+    /// <returns>The record, or <see langword="null"/> if the type is not a record of this model.</returns>
+    internal RecordEntry? FindRecord(IEdmComplexType type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return _records.GetValueOrDefault(type);
+    }
+
+    /// <summary>
+    /// Finds the EDM entity set of an entity set.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <returns>The EDM entity set.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in the EDM model.</exception>
+    internal IEdmEntitySet EdmSet(ODataEntitySet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return Model.EntityContainer.FindEntitySet(set.Name)
+            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in the EDM model.");
     }
 
     /// <summary>
@@ -271,6 +349,28 @@ internal sealed class ODataSchema
                 ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{name}'.");
         }
 
+        return parts.Length == 1 ? parts[0] : parts;
+    }
+
+    /// <summary>
+    /// Gives the key of a read entity as the core takes it, in the order of the EF Core primary key.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="entity">An entity read through the set.</param>
+    /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
+    internal object KeyOf<T>(ODataEntitySet<T> set, T entity)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        var exposed = Entity(set)
+            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
+        var parts = exposed.EntityType.FindPrimaryKey()!.Properties
+            .Select(p => (set.FindProperty(p.Name)
+                    ?? throw new InvalidOperationException($"The key property '{p.Name}' of '{set.Name}' has no descriptor.")).Get(entity)
+                ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{p.Name}'."))
+            .ToArray();
         return parts.Length == 1 ? parts[0] : parts;
     }
 

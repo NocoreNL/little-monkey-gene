@@ -18,8 +18,8 @@ namespace LittleMonkeyGene;
 /// field <c>update{Entity}(input: Update{Entity}Input!): Update{Entity}Payload</c>; and for every entity type, an input
 /// type <c>Delete{Entity}Input</c> with the key fields and, when the entity type has concurrency,
 /// <c>concurrencyToken</c>, a payload type <c>Delete{Entity}Payload</c> with the key fields, and a field
-/// <c>delete{Entity}(input: Delete{Entity}Input!): Delete{Entity}Payload</c>. No <c>Mutation</c> type is built when the
-/// schema has no entity type.
+/// <c>delete{Entity}(input: Delete{Entity}Input!): Delete{Entity}Payload</c>; then the action fields of
+/// <see cref="OperationTypeFactory"/>. No <c>Mutation</c> type is built when the schema has no entity type.
 /// </summary>
 /// <remarks>
 /// Every input field is nullable and may be left out: a property left out keeps the value the entity's constructor
@@ -79,6 +79,11 @@ internal static class MutationTypeFactory
             types.Add(InputObjectType.CreateUnsafe(DeleteInput(entity)));
             types.Add(ObjectType.CreateUnsafe(DeletePayload(entity)));
             mutation.Fields.Add(DeleteField(schema, entity, logger));
+        }
+
+        foreach (var field in OperationTypeFactory.MutationFields(schema, logger))
+        {
+            mutation.Fields.Add(field);
         }
 
         if (mutation.Fields.Count > 0)

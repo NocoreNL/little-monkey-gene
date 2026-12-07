@@ -26,7 +26,7 @@ internal sealed class EdmModelFactory
     private readonly EdmModel _edm = new();
     private readonly string _namespace;
     private readonly EdmTypes _types;
-    private readonly HashSet<string> _typeNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Type> _typeNames = new(StringComparer.Ordinal);
     private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
 
     private EdmModelFactory(string schemaNamespace, Func<Type, string, Type, bool, bool>? canNavigate)
@@ -47,23 +47,31 @@ internal sealed class EdmModelFactory
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
     /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
     /// </param>
-    /// <returns>The model and the sets it exposes.</returns>
+    /// <param name="operations">
+    /// Core's operations, each exposed as a function or action with its entry in <paramref name="entries"/>; an
+    /// operation without one, or with a type the model cannot describe, is left out with a warning.
+    /// </param>
+    /// <param name="entries">The entries of the operation table, which describe the operations' parameters.</param>
+    /// <returns>The model and the sets and operations it exposes.</returns>
     /// <exception cref="InvalidOperationException">
-    /// A descriptor does not match the EF model, or a key property has no descriptor or no EDM type.
+    /// A descriptor does not match the EF model, a key property has no descriptor or no EDM type, or a name is taken
+    /// twice in the namespace or the entity container.
     /// </exception>
     internal static ODataSchema Build(
         IModel model,
         IReadOnlyList<ODataEntitySet> sets,
         ILogger logger,
         string? schemaNamespace = null,
-        Func<Type, string, Type, bool, bool>? canNavigate = null)
+        Func<Type, string, Type, bool, bool>? canNavigate = null,
+        IReadOnlyList<OperationBinding>? operations = null,
+        IReadOnlyList<OperationEntry>? entries = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
         ArgumentNullException.ThrowIfNull(logger);
 
         var factory = new EdmModelFactory(string.IsNullOrEmpty(schemaNamespace) ? DefaultNamespace : schemaNamespace, canNavigate);
-        var schema = factory.Build(model, sets);
+        var schema = factory.Build(model, sets, operations ?? [], entries ?? []);
         foreach (var warning in schema.Warnings)
         {
             ODataLog.ModelWarning(logger, warning);
@@ -79,7 +87,11 @@ internal sealed class EdmModelFactory
     private static EdmMultiplicity Multiplicity(INavigationBase navigation)
         => navigation.IsCollection ? EdmMultiplicity.Many : EdmMultiplicity.ZeroOrOne;
 
-    private ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)
+    private ODataSchema Build(
+        IModel model,
+        IReadOnlyList<ODataEntitySet> sets,
+        IReadOnlyList<OperationBinding> operations,
+        IReadOnlyList<OperationEntry> entries)
     {
         // The rules get their own EdmTypes, so that the enum types they look up are not added to the EDM model yet:
         // each is added where the first property of its type is mapped below, which keeps the order of $metadata.
@@ -99,7 +111,7 @@ internal sealed class EdmModelFactory
             foreach (var property in entity.Properties)
             {
                 // The rules refused every property without an EDM type, so each one has one here.
-                var type = _types.Reference(property.Property.ClrType, property.Property.IsNullable)!;
+                var type = _types.Scalar(property.Property.ClrType, property.Property.IsNullable)!;
                 var edmProperty = edmType.AddStructuralProperty(property.Property.Name, type);
                 structural[property.Property.Name] = edmProperty;
                 AnnotateWrites(edmProperty, property);
@@ -127,7 +139,16 @@ internal sealed class EdmModelFactory
             }
         }
 
-        return new ODataSchema(_edm, exposed, exposed.Warnings);
+        // Last, so that every type an operation's name is checked against is in the model.
+        var operationEdm = new OperationEdm(
+            _edm,
+            container,
+            _namespace,
+            _types,
+            edm.ToDictionary(e => e.Key.Set.ClrType, e => e.Value.Set),
+            name => _typeNames.GetValueOrDefault(name));
+        var added = operationEdm.Add(operations, entries);
+        return new ODataSchema(_edm, exposed, [.. exposed.Warnings, .. operationEdm.Warnings], added, _types.Records());
     }
 
     /// <summary>
@@ -213,7 +234,7 @@ internal sealed class EdmModelFactory
                 $"The type {clrType.Name} in the OData model has the name of the EDM entity container; schema element names must be unique within the namespace.");
         }
 
-        return _typeNames.Add(clrType.Name)
+        return _typeNames.TryAdd(clrType.Name, clrType)
             ? clrType.Name
             : throw new InvalidOperationException(
                 $"Two types in the OData model are named {clrType.Name}; EDM type names must be unique within the namespace.");

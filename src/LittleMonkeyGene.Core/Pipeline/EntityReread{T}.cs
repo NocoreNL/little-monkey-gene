@@ -1,0 +1,124 @@
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore.Metadata;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// Reads the entities an operation returned again, by their keys and through the root filters, as
+/// <see cref="EntityBinding.RereadAsync"/> describes.
+/// </summary>
+/// <typeparam name="T">The entity type.</typeparam>
+internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
+    where T : class
+{
+    // Keys per query: a composite key spends one parameter per part, so a chunk stays well under SQL Server's 2 100.
+    private const int ChunkSize = 100;
+
+    /// <summary>
+    /// Reads the items again.
+    /// </summary>
+    /// <param name="binding">The hooks of the entity type.</param>
+    /// <param name="items">The entities the operation returned.</param>
+    /// <param name="scope">The scope to read in.</param>
+    /// <param name="cap">The largest number of items that may be read again.</param>
+    /// <param name="operationName">The name of the operation, for the message.</param>
+    /// <param name="asArray">Whether to give the entities as an array of <typeparamref name="T"/> instead of a list.</param>
+    /// <param name="cancellationToken">Signals cancellation.</param>
+    /// <returns>
+    /// The entities read, in the order of the items, as a list of <typeparamref name="T"/>, or an array of it when
+    /// <paramref name="asArray"/> is set.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    /// There are more items than <paramref name="cap"/>, or <typeparamref name="T"/> has no primary key.
+    /// </exception>
+    internal static async Task<IReadOnlyList<object>> RunAsync(
+        EntityBinding<T> binding,
+        IReadOnlyList<object?> items,
+        OperationScope scope,
+        int cap,
+        string operationName,
+        bool asArray,
+        CancellationToken cancellationToken)
+    {
+        if (items.Count > cap)
+        {
+            throw new InvalidOperationException(
+                $"The operation {operationName} returned {items.Count} entities; at most {cap} can be returned.");
+        }
+
+        var result = new List<T>(items.Count);
+        if (items.Count == 0)
+        {
+            return asArray ? Array.Empty<T>() : result;
+        }
+
+        var db = scope.DbContext;
+        var type = db.Model.FindEntityType(typeof(T))
+            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
+        var key = type.FindPrimaryKey()?.Properties
+            ?? throw new InvalidOperationException($"{typeof(T).Name} has no primary key, so the operation {operationName} cannot return it.");
+        var tokens = ConcurrencyTokens.Of(type);
+        var keys = items.Select(item => item is null ? null : KeyOf(item, key)).ToList();
+
+        var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+        var found = new Dictionary<object?[], EntityRow<T>>(KeyComparer.Instance);
+        foreach (var chunk in keys.OfType<object?[]>().Distinct(KeyComparer.Instance).Chunk(ChunkSize))
+        {
+            var query = (IQueryable<T>)binding.ApplyFilters(binding.Query(db), filters);
+            query = QueryOperators.Where(query, AnyOf(key, chunk));
+            foreach (var row in await QueryOperators.ToListAsync(EntityRow<T>.Select(query, tokens), cancellationToken).ConfigureAwait(false))
+            {
+                found[KeyOf(row.Item, key)] = row;
+            }
+        }
+
+        foreach (var itemKey in keys)
+        {
+            if (itemKey is not null && found.TryGetValue(itemKey, out var row))
+            {
+                if (tokens.Count > 0)
+                {
+                    TokenTable.Attach(row.Item, row.Tokens);
+                }
+
+                result.Add(row.Item);
+            }
+        }
+
+        return asArray ? result.ToArray() : result;
+    }
+
+    private static object?[] KeyOf(object entity, IReadOnlyList<IProperty> key)
+        => [.. key.Select(p => p.GetGetter().GetClrValue(entity))];
+
+    // e => key(e) == k1 || key(e) == k2 || ..., one equality per key over one shared parameter.
+    private static Expression<Func<T, bool>> AnyOf(IReadOnlyList<IProperty> key, IReadOnlyList<object?[]> keys)
+    {
+        Expression<Func<T, bool>>? result = null;
+        foreach (var values in keys)
+        {
+            var predicate = KeyPredicate.For<T>(key, values!);
+            result = result is null
+                ? predicate
+                : Expression.Lambda<Func<T, bool>>(
+                    Expression.OrElse(result.Body, ParameterReplacer.Inline(predicate, result.Parameters[0])),
+                    result.Parameters);
+        }
+
+        return result!;
+    }
+
+    /// <summary>
+    /// Compares keys by their values, part by part.
+    /// </summary>
+    private sealed class KeyComparer : IEqualityComparer<object?[]>
+    {
+        internal static readonly KeyComparer Instance = new();
+
+        public bool Equals(object?[]? x, object?[]? y) => StructuralComparisons.StructuralEqualityComparer.Equals(x, y);
+
+        public int GetHashCode(object?[] obj) => StructuralComparisons.StructuralEqualityComparer.GetHashCode(obj);
+    }
+}

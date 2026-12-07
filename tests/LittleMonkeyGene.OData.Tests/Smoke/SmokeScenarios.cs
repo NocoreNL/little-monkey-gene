@@ -73,7 +73,9 @@ public abstract class SmokeScenarios
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/xml");
         var csdl = await response.Content.ReadAsStringAsync(Ct);
         csdl.Should().Contain("<EntitySet Name=\"Products\"").And.Contain("<EnumType Name=\"ProductStatus\"")
-            .And.Contain("<PropertyRef Name=\"Warehouse\"");
+            .And.Contain("<PropertyRef Name=\"Warehouse\"")
+            .And.Contain("<Function Name=\"PriceCount\"").And.Contain("<Action Name=\"Discontinue\"")
+            .And.Contain("Org.OData.Core.V1.DefaultNamespace");
     }
 
     [Fact(SkipUnless = nameof(AotScenario), Skip = NotAot)]
@@ -350,6 +352,58 @@ public abstract class SmokeScenarios
         using var secondDeleted = await DeleteAsync($"/odata/Suppliers('{second}')", ifMatch: null);
         firstDeleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
         secondDeleted.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Function_with_a_scalar_result()
+    {
+        using var response = await GetAsync("/odata/PriceCount(minPrice=10)");
+
+        // Hammer (10) and Saw (20) are the only products of tenant 1 that cost at least 10.
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        json.RootElement.GetProperty("value").GetInt32().Should().Be(2);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Composable_function_with_query_options()
+    {
+        using var response = await GetAsync("/odata/CheapProducts(maxPrice=15)?$top=1&$count=true");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        json.RootElement.GetProperty("value").GetArrayLength().Should().Be(1);
+        json.RootElement.GetProperty("@odata.count").GetInt32().Should().Be(TenantOneProducts - 1);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Bound_function_with_a_complex_result()
+    {
+        using var response = await GetAsync("/odata/Categories(1)/CategorySummary()");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await Json(response);
+        json.RootElement.GetProperty("Products").GetInt32().Should().Be(TenantOneProducts);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Bound_action_with_a_json_body()
+    {
+        var name = $"Smoke{Guid.NewGuid():N}";
+        using var created = await PostAsync("/odata/Products", $$"""{"Name":"{{name}}","Price":5,"CategoryId":1}""", tenant: "3");
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        var location = created.Headers.Location!.ToString();
+
+        using var discontinued = await PostAsync(location + "/Discontinue", """{"reason":"smoke"}""", tenant: "3");
+        using var anonymous = await SendAsync(HttpMethod.Post, location + "/Discontinue", new StringContent("""{"reason":"smoke"}""", Encoding.UTF8, "application/json"), user: null, tenant: "3");
+
+        discontinued.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(discontinued))
+        {
+            json.RootElement.GetProperty("Discontinued").GetBoolean().Should().BeTrue();
+        }
+
+        anonymous.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)
