@@ -67,16 +67,21 @@ public sealed class ConfiguredApiTests : IDisposable
         var query = await Caller.Query<Address>().ToListAsync(Ct);
         var insert = await Caller.InsertAsync(new Address { Id = 9, City = "Utrecht", TenantId = 1 }, Ct);
         var update = await Caller.UpdateAsync<Address>(1, c => c.Set(a => a.City, "Utrecht"), cancellationToken: Ct);
+        var replace = await Caller.ReplaceAsync(new Address { Id = 1, City = "Utrecht", TenantId = 1 }, cancellationToken: Ct);
         var delete = await Caller.DeleteAsync<Address>(1, cancellationToken: Ct);
 
-        foreach (var problem in new[] { query.Problem, insert.Problem, update.Problem, delete.Problem })
+        foreach (var problem in new[] { query.Problem, insert.Problem, update.Problem, replace.Problem, delete.Problem })
         {
             problem!.Kind.Should().Be(ProblemKind.NotFound);
             problem.Message.Should().Be("There is no entity set of Address.");
         }
 
         var hop = () => Caller.Query<Customer>().Select(c => c.Address);
-        hop.Should().Throw<NotSupportedException>().WithMessage("*navigation of Customer*");
+        hop.Should().Throw<NotSupportedException>()
+            .WithMessage("'c => c.Address' is not supported: the lambda must read one registered reference navigation of Customer on its parameter.");
+
+        await using var check = Db.NewContext();
+        (await check.Addresses.SingleAsync(a => a.Id == 1, Ct)).City.Should().Be("Amsterdam");
     }
 
     [Fact]
@@ -137,6 +142,107 @@ public sealed class ConfiguredApiTests : IDisposable
 
         result.Problem.Should().BeNull();
         result.Value.Value.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Operation_bound_to_nested_only_type_is_not_found_at_the_top_level_in_process()
+    {
+        LineName.Ran = false;
+        var byKey = await Caller.InvokeOperationAsync<string>("LineName", typeof(OrderLine), 1, null, NoArgs.Value, Ct);
+        var wholeSet = await Caller.InvokeOperationAsync<int>("CountOrderLines", typeof(OrderLine), null, null, NoArgs.Value, Ct);
+        var composed = await Caller.ComposeOperation<OrderLine>("LargeLines", typeof(OrderLine), null, NoArgs.Value).ToListAsync(Ct);
+
+        foreach (var problem in new[] { byKey.Problem, wholeSet.Problem, composed.Problem })
+        {
+            problem!.Kind.Should().Be(ProblemKind.NotFound);
+            problem.Message.Should().Be("There is no entity set of OrderLine.");
+        }
+
+        LineName.Ran.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Operation_bound_to_nested_only_type_runs_on_a_collection_reached_through_a_navigation()
+    {
+        var lines = Caller.Query<Order>().SelectMany(o => o.Lines);
+
+        var result = await Caller.InvokeOperationAsync<int>("CountOrderLines", typeof(OrderLine), null, lines, NoArgs.Value, Ct);
+
+        result.Problem.Should().BeNull();
+        result.Value.Should().Be(2); // tenant 1: Hammer, Saw
+    }
+
+    [Fact]
+    public async Task Nested_only_type_is_readable_through_ctx_Query_and_writable_through_ctx_Api_inside_an_operation()
+    {
+        var api = (IApiCaller)Caller;
+
+        var read = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("ReadLines", null)!, NoArgs.Value), Ct);
+        var write = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("AddLine", null)!, NoArgs.Value), Ct);
+
+        read.Problem.Should().BeNull();
+        read.Value.Value.Should().Be(2);
+        write.Problem.Should().BeNull();
+        await using var check = Db.NewContext();
+        (await check.OrderLines.SingleAsync(l => l.Id == 9, Ct)).ProductName.Should().Be("Nail");
+    }
+
+    [Fact]
+    public async Task Hidden_type_is_not_found_through_ctx_Api_and_ctx_Query()
+    {
+        var api = (IApiCaller)Caller;
+
+        var viaApi = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("QueryAddresses", null)!, NoArgs.Value), Ct);
+        var viaQuery = () => api.InvokeAsync(new OperationCall(api.Model.FindOperation("SetOfAddresses", null)!, NoArgs.Value), Ct);
+
+        viaApi.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        viaApi.Problem.Message.Should().Be("There is no entity set of Address.");
+        await viaQuery.Should().ThrowAsync<InvalidOperationException>().WithMessage("There is no entity set of Address.");
+    }
+
+    [Fact]
+    public void Value_result_carrying_a_hidden_type_stops_build()
+    {
+        var build = () => SalesModel.Build(extra: b => b
+            .Function<AddressCard, NoArgs, Card>("AddressCard")
+            .Function<AddressCollection, NoArgs, ICollection<Address>>("AddressCollection")
+            .Function<AddressesByCity, NoArgs, Dictionary<string, Address>>("AddressesByCity")
+            .Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
+
+        var error = build.Should().Throw<InvalidOperationException>().Which.Message;
+        error.Should().Contain("The operation AddressCard returns Card, which can carry entities without their filters")
+            .And.Contain("The operation AddressCollection returns ICollection<Address>, which can carry entities without their filters")
+            .And.Contain("The operation AddressesByCity returns Dictionary<String, Address>, which can carry entities without their filters");
+    }
+
+    [Theory]
+    [InlineData(typeof(HideDogsContext), "Dog", "Animal")]
+    [InlineData(typeof(HideAnimalsContext), "Animal", "Dog")]
+    public void Hiding_part_of_an_inheritance_hierarchy_stops_build(Type context, string hidden, string exposed)
+    {
+        var build = () => Hierarchy(context).Build();
+
+        build.Should().Throw<InvalidOperationException>().WithMessage(
+            $"*ConfigureApi hides {hidden}, which shares an inheritance hierarchy with the exposed {exposed}; hide the whole hierarchy or none of it*");
+    }
+
+    [Fact]
+    public void Hiding_the_whole_hierarchy_builds()
+    {
+        var model = Hierarchy(typeof(HideHierarchyContext)).Build();
+
+        model.FindEntity(typeof(Animal)).Should().BeNull();
+        model.FindEntity(typeof(Dog)).Should().BeNull();
+        model.FindNavigation(typeof(Animal), "Owner").Should().BeNull();
+    }
+
+    [Fact]
+    public void Hiding_a_navigation_through_a_derived_type_stops_build()
+    {
+        var build = () => Hierarchy(typeof(HideDogOwnerContext)).Build();
+
+        build.Should().Throw<InvalidOperationException>()
+            .WithMessage("*ConfigureApi hides Dog.Owner, which is registered on Animal; hide it as Hide<Animal>*");
     }
 
     [Fact]
@@ -226,7 +332,31 @@ public sealed class ConfiguredApiTests : IDisposable
         => SalesModel.Build(extra: b => b
             .CallerContext<Tenant, TenantContext>()
             .Action<CountLines, NoArgs, int>("CountLines")
+            .Action<AddLine, NoArgs, NoResult>("AddLine")
+            .Action<QueryAddresses, NoArgs, int>("QueryAddresses")
+            .AsyncFunction<ReadLines, NoArgs, int>("ReadLines")
+            .AsyncFunction<SetOfAddresses, NoArgs, int>("SetOfAddresses")
+            .BoundFunction<LineName, OrderLine, NoArgs, string>("LineName")
+            .CollectionFunction<CountOrderLines, OrderLine, NoArgs, int>("CountOrderLines")
+            .CollectionFunction<LargeLines, OrderLine, NoArgs, IQueryable<OrderLine>>("LargeLines")
             .Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
+
+    private static ApiModelBuilder Hierarchy(Type context)
+    {
+        Action<ApiConfigurationRecord> configure = context.Name switch
+        {
+            nameof(HideDogsContext) => static r => ApiConfiguration.Run<HideDogsContext>(r),
+            nameof(HideAnimalsContext) => static r => ApiConfiguration.Run<HideAnimalsContext>(r),
+            nameof(HideHierarchyContext) => static r => ApiConfiguration.Run<HideHierarchyContext>(r),
+            _ => static r => ApiConfiguration.Run<HideDogOwnerContext>(r),
+        };
+        return new ApiModelBuilder()
+            .Entity<Animal>("Animals", _ => { })
+            .Entity<Dog>("Dogs", _ => { })
+            .Entity<Person>("People", _ => { })
+            .Reference<Animal, Person>("Owner", a => a.Owner!)
+            .Configure(configure);
+    }
 
     private ServiceProvider Build()
     {
@@ -236,9 +366,62 @@ public sealed class ConfiguredApiTests : IDisposable
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();
         services.AddScoped<CountLines>();
+        services.AddScoped<AddLine>();
+        services.AddScoped<QueryAddresses>();
+        services.AddScoped<ReadLines>();
+        services.AddScoped<SetOfAddresses>();
+        services.AddScoped<LineName>();
+        services.AddScoped<CountOrderLines>();
+        services.AddScoped<LargeLines>();
         services.AddSingleton(Configured());
         services.AddInProcessApi<SalesContext>();
         return services.BuildServiceProvider();
+    }
+
+    public sealed record Card(string Name, Address Home);
+
+    public class Person
+    {
+        public int Id { get; set; }
+    }
+
+    public class Animal
+    {
+        public int Id { get; set; }
+
+        public Person? Owner { get; set; }
+    }
+
+    public class Dog : Animal
+    {
+        public bool Barks { get; set; }
+    }
+
+    private class HierarchyContext(DbContextOptions options) : DbContext(options)
+    {
+        public DbSet<Animal> Animals => Set<Animal>();
+
+        public DbSet<Dog> Dogs => Set<Dog>();
+    }
+
+    private sealed class HideDogsContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideDogsContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<HideDogsContext> api) => api.Hide(db => db.Dogs);
+    }
+
+    private sealed class HideAnimalsContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideAnimalsContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<HideAnimalsContext> api) => api.Hide(db => db.Animals);
+    }
+
+    private sealed class HideHierarchyContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideHierarchyContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<HideHierarchyContext> api) => api.Hide(db => db.Animals).Hide(db => db.Dogs);
+    }
+
+    private sealed class HideDogOwnerContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideDogOwnerContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<HideDogOwnerContext> api) => api.Hide<Dog>(d => d.Owner);
     }
 
     private sealed class ConfiguredSalesContext(DbContextOptions<SalesContext> options)
@@ -281,6 +464,69 @@ public sealed class ConfiguredApiTests : IDisposable
             var count = await context.Api.Query<OrderLine>().CountAsync(cancellationToken);
             return count.IsSuccess ? ApiResult<int>.Success(count.Value) : ApiResult<int>.Failure(count.Problem!);
         }
+    }
+
+    private sealed class AddLine : IAction<NoArgs, NoResult>
+    {
+        public async ValueTask<ApiResult<NoResult>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            var line = new OrderLine { Id = 9, OrderId = 1, ProductName = "Nail", Quantity = 1, TenantId = 1 };
+            var inserted = await context.Api.InsertAsync(line, cancellationToken);
+            return inserted.IsSuccess ? ApiResult<NoResult>.Success(NoResult.Value) : ApiResult<NoResult>.Failure(inserted.Problem!);
+        }
+    }
+
+    private sealed class QueryAddresses : IAction<NoArgs, int>
+    {
+        public async ValueTask<ApiResult<int>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            var count = await context.Api.Query<Address>().CountAsync(cancellationToken);
+            return count.IsSuccess ? ApiResult<int>.Success(count.Value) : ApiResult<int>.Failure(count.Problem!);
+        }
+    }
+
+    private sealed class ReadLines : IAsyncFunction<NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+            => await (await context.Query.SetAsync<OrderLine>(cancellationToken)).CountAsync(cancellationToken);
+    }
+
+    private sealed class SetOfAddresses : IAsyncFunction<NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+            => await (await context.Query.SetAsync<Address>(cancellationToken)).CountAsync(cancellationToken);
+    }
+
+    private sealed class LineName : IBoundFunction<OrderLine, NoArgs, string>
+    {
+        public static bool Ran { get; set; }
+
+        public string Invoke(OrderLine entity, NoArgs args, FunctionContext context)
+        {
+            Ran = true;
+            return entity.ProductName;
+        }
+    }
+
+    private sealed class LargeLines : ICollectionFunction<OrderLine, NoArgs, IQueryable<OrderLine>>
+    {
+        public IQueryable<OrderLine> Invoke(IQueryable<OrderLine> entities, NoArgs args, FunctionContext context)
+            => entities.Where(l => l.Quantity > 1);
+    }
+
+    private sealed class AddressCard : IFunction<NoArgs, Card>
+    {
+        public Card Invoke(NoArgs args, FunctionContext context) => throw new NotSupportedException();
+    }
+
+    private sealed class AddressCollection : IFunction<NoArgs, ICollection<Address>>
+    {
+        public ICollection<Address> Invoke(NoArgs args, FunctionContext context) => throw new NotSupportedException();
+    }
+
+    private sealed class AddressesByCity : IFunction<NoArgs, Dictionary<string, Address>>
+    {
+        public Dictionary<string, Address> Invoke(NoArgs args, FunctionContext context) => throw new NotSupportedException();
     }
 
     private sealed class Geocode : IBoundFunction<Address, NoArgs, string>

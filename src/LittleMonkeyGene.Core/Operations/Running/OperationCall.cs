@@ -50,6 +50,20 @@ internal sealed record OperationCall(OperationBinding Operation, object Args)
     public int ResultCap { get; init; } = 10_000;
 
     /// <summary>
+    /// Refuses a call from outside an operation that addresses a nested-only set at the top level: an entity of it by
+    /// key, or the whole set. A collection given as <see cref="Collection"/> or an entity given as <see cref="Target"/>
+    /// is reached through navigations, and allowed.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <returns>The not-found problem the set's own reads answer; <see langword="null"/> when the call is allowed.</returns>
+    internal Problem? RefuseTopLevelNestedOnly(ApiModel model)
+        => Operation.BoundType is { } bound
+            && model.IsNestedOnly(bound)
+            && (Operation.Binding == BindingKind.Entity ? Target is null : Collection is null)
+                ? new Problem(ProblemKind.NotFound, $"There is no entity set of {bound.Name}.")
+                : null;
+
+    /// <summary>
     /// Checks that the call addresses what the operation is bound to in the way its binding needs.
     /// </summary>
     /// <exception cref="ArgumentException">

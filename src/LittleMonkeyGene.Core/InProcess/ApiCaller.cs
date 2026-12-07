@@ -264,7 +264,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     }
 
     /// <inheritdoc/>
-    ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call) => new(this, new QuerySource<T>.Invoked(call));
+    ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call)
+        => new(this, new QuerySource<T>.Invoked(call, nestedOnlyAllowed: true));
 
     /// <summary>
     /// Invokes a function or an action by name as one operation. The typed methods the LittleMonkeyGene generator
@@ -283,7 +284,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// <returns>
     /// The result: an entity re-read through the filters (<see langword="null"/> when they hide it), a list of re-read
     /// entities, a value, or <see cref="NoResult.Value"/>; or the problem that stopped the operation, such as an
-    /// operation that is not registered (<see cref="ProblemKind.NotFound"/>).
+    /// operation that is not registered, or one bound to a nested-only set called by key or without
+    /// <paramref name="entities"/> (<see cref="ProblemKind.NotFound"/>).
     /// </returns>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public async Task<ApiResult<TResult>> InvokeOperationAsync<TResult>(
@@ -302,6 +304,11 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         }
 
         var call = new OperationCall(operation, args) { Key = key, Collection = entities };
+        if (call.RefuseTopLevelNestedOnly(_runner.Model) is { } refused)
+        {
+            return ApiResult<TResult>.Failure(refused);
+        }
+
         var result = await ((IApiCaller)this).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
         return result.IsSuccess
             ? ApiResult<TResult>.Success((TResult)result.Value.Value!)
@@ -317,7 +324,10 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// <param name="boundType">The entity type the function is bound to, or <see langword="null"/> for an unbound one.</param>
     /// <param name="key">The key of the bound entity, for a function bound to one entity; otherwise <see langword="null"/>.</param>
     /// <param name="args">The arguments, of the function's argument type.</param>
-    /// <returns>The query description; nothing runs until a terminal call.</returns>
+    /// <returns>
+    /// The query description; nothing runs until a terminal call. A function bound to a nested-only set answers
+    /// <see cref="ProblemKind.NotFound"/> there.
+    /// </returns>
     /// <exception cref="InvalidOperationException">No function with that name and binding is registered.</exception>
     /// <exception cref="ArgumentException">The function does not return <see cref="IQueryable{T}"/> of <typeparamref name="T"/>.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -328,7 +338,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         ArgumentNullException.ThrowIfNull(args);
         var operation = _runner.Model.FindOperation(name, boundType)
             ?? throw new InvalidOperationException(NoOperation(name, boundType));
-        return ((IApiCaller)this).Compose<T>(new OperationCall(operation, args) { Key = key });
+        return new(this, new QuerySource<T>.Invoked(new OperationCall(operation, args) { Key = key }, nestedOnlyAllowed: false));
     }
 
     /// <summary>

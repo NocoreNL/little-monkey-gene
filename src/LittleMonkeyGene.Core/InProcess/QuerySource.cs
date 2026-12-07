@@ -116,16 +116,21 @@ internal abstract class QuerySource<T>
     internal sealed class Invoked : QuerySource<T>
     {
         private readonly OperationCall _call;
+        private readonly bool _nestedOnlyAllowed;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="Invoked"/> class.
         /// </summary>
         /// <param name="call">The composable function, its arguments and what it is bound to.</param>
+        /// <param name="nestedOnlyAllowed">
+        /// Whether the call may address a nested-only set it is bound to at the top level: an adapter, which refuses
+        /// such paths itself, may; an in-process caller may not.
+        /// </param>
         /// <exception cref="ArgumentException">
         /// The operation does not return <see cref="IQueryable{T}"/> of <typeparamref name="T"/>, or the call does not
         /// address what the operation is bound to in the way its binding needs.
         /// </exception>
-        internal Invoked(OperationCall call)
+        internal Invoked(OperationCall call, bool nestedOnlyAllowed)
         {
             ArgumentNullException.ThrowIfNull(call);
             var operation = call.Operation;
@@ -138,6 +143,7 @@ internal abstract class QuerySource<T>
 
             call.Validate();
             _call = call;
+            _nestedOnlyAllowed = nestedOnlyAllowed;
         }
 
         /// <inheritdoc/>
@@ -149,6 +155,11 @@ internal abstract class QuerySource<T>
             if (model.FindEntity(typeof(T)) is null)
             {
                 return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
+            }
+
+            if (!_nestedOnlyAllowed && _call.RefuseTopLevelNestedOnly(model) is { } refused)
+            {
+                return refused;
             }
 
             // The operation's own authorizers run in the body's prelude, with Invoke; the session authorizes the read of T.

@@ -338,8 +338,9 @@ public sealed class ApiModelBuilder
     /// <returns>The hook table.</returns>
     /// <exception cref="InvalidOperationException">
     /// A set name, entity type or caller context class for a value type is registered twice; a navigation refers
-    /// to an entity that is not registered; the configuration names a set or navigation that is not registered; or
-    /// an operation is bound to a hidden type or returns one.
+    /// to an entity that is not registered; the configuration names a set or navigation that is not registered, hides
+    /// part of an inheritance hierarchy, or hides a navigation through a type that does not register it; or an
+    /// operation is bound to a hidden type or returns one.
     /// </exception>
     public ApiModel Build()
     {
@@ -424,6 +425,16 @@ public sealed class ApiModelBuilder
             errors.Add($"ConfigureApi both hides the entity set '{set.Name}' and makes it nested-only");
         }
 
+        foreach (var hidden in hiddenTypes)
+        {
+            // Rows of the hidden type would still flow through the exposed base or derived set.
+            foreach (var exposed in registered.Where(t => t != hidden && !hiddenTypes.Contains(t)
+                && (t.IsAssignableFrom(hidden) || hidden.IsAssignableFrom(t))))
+            {
+                errors.Add($"ConfigureApi hides {hidden.Name}, which shares an inheritance hierarchy with the exposed {exposed.Name}; hide the whole hierarchy or none of it");
+            }
+        }
+
         foreach (var entity in _entities)
         {
             entity.NestedOnly = nestedOnlyTypes.Contains(entity.EntityType) && !hiddenTypes.Contains(entity.EntityType);
@@ -432,11 +443,15 @@ public sealed class ApiModelBuilder
         var dropped = _navigations.Where(n => hiddenTypes.Contains(n.ParentType) || hiddenTypes.Contains(n.ChildType)).ToHashSet();
         foreach (var hidden in Configuration.HiddenNavigations.Distinct())
         {
-            // Looked up as a query looks it up: on the type the lambda was written on, or one of its base types.
+            // Hidden only on the type that registers it: hiding it through a derived type would hide it for every sibling.
             var binding = FindNavigation(hidden.ParentType, hidden.Name);
             if (binding is null)
             {
                 errors.Add($"ConfigureApi hides {hidden.ParentType.Name}.{hidden.Name}, which is not a registered navigation");
+            }
+            else if (binding.ParentType != hidden.ParentType)
+            {
+                errors.Add($"ConfigureApi hides {hidden.ParentType.Name}.{hidden.Name}, which is registered on {binding.ParentType.Name}; hide it as Hide<{binding.ParentType.Name}>");
             }
             else
             {
@@ -463,6 +478,9 @@ public sealed class ApiModelBuilder
     private List<string> ValidateOperations(HashSet<Type> entityTypes, HashSet<Type> hiddenTypes)
     {
         var errors = new List<string>();
+
+        // A value result must not carry a hidden entity either: nothing filters it.
+        var modelTypes = entityTypes.Union(hiddenTypes).ToHashSet();
         foreach (var operation in _operations)
         {
             if (operation.BoundType is { } hiddenBound && hiddenTypes.Contains(hiddenBound))
@@ -497,7 +515,7 @@ public sealed class ApiModelBuilder
                 // Only a query over an exposed entity type is filtered, authorized and composed.
                 errors.Add($"{Describe(operation)} returns {TypeNames.Of(operation.ResultType)}; a query result must be over an exposed entity type");
             }
-            else if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, entityTypes) is { } refusal)
+            else if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, modelTypes) is { } refusal)
             {
                 // The list of errors ends with one period of its own.
                 errors.Add(refusal.TrimEnd('.'));
