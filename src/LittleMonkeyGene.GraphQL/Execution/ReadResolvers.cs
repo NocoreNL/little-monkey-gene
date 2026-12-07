@@ -71,7 +71,7 @@ internal static class ReadResolvers
         GraphQLEntitySet<T> set,
         Func<IApiCaller, ApiQuery<T>> root)
         where T : class
-        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(set, root));
+        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(set, root, context.Selection.Field.Name));
 
     /// <summary>
     /// Gives the resolver of a root lookup field: the entity whose key the arguments give, one argument per key

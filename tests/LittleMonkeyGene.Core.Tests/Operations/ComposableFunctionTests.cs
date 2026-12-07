@@ -99,6 +99,22 @@ public sealed class ComposableFunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Refusing_own_ordering_fails_a_self_ordered_composable_without_caller_ordering()
+    {
+        var caller = Caller(b => b
+            .Function<ByPriceDescending, NoArgs, IQueryable<Product>>("ByPrice")
+            .Function<Cheap, PriceArgs, IQueryable<Product>>("Cheap"));
+
+        var refused = await Compose(caller, "ByPrice", NoArgs.Value).RefuseOwnOrdering("ordered itself").Where(p => p.Id > 0).Take(1).ToListAsync(Ct);
+        var ordered = await Compose(caller, "ByPrice", NoArgs.Value).RefuseOwnOrdering("ordered itself").OrderBy(p => p.Name).Take(1).ToListAsync(Ct);
+        var unordered = await Compose(caller, "Cheap", new PriceArgs(100)).RefuseOwnOrdering("ordered itself").Take(1).ToListAsync(Ct);
+
+        refused.Problem.Should().Be(new Problem(ProblemKind.Invalid, "ordered itself") { IsBadArgument = true });
+        ordered.Value.Select(p => p.Name).Should().Equal("Hammer");
+        unordered.Value.Select(p => p.Name).Should().Equal("Hammer");
+    }
+
+    [Fact]
     public async Task Paging_a_limited_composable_pages_within_its_limit()
     {
         var caller = Caller(b => b.AsyncFunction<Top2, NoArgs, IQueryable<Product>>("Top2"));

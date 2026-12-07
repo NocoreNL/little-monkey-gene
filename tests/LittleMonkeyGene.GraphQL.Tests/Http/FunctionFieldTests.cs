@@ -43,6 +43,15 @@ public sealed class AllAccounts : IFunction<NoArgs, IReadOnlyList<Account>>
         => [.. context.Query.Set<Account>().OrderBy(a => a.Id)];
 }
 
+/// <summary>
+/// A composable function of <see cref="GraphQLTestHost"/> that orders its products itself, cheapest first.
+/// </summary>
+public sealed class ByPrice : IFunction<NoArgs, IQueryable<Product>>
+{
+    public IQueryable<Product> Invoke(NoArgs args, FunctionContext context)
+        => context.Query.Set<Product>().OrderBy(p => p.Price);
+}
+
 public sealed class FunctionFieldTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -256,6 +265,74 @@ public sealed class FunctionFieldTests
         response.Data.GetProperty("firstAccount").GetProperty("balance").GetInt32().Should().Be(10);
         response.Data.GetProperty("allAccounts").EnumerateArray().Select(a => a.GetProperty("name").GetString()).Should().Equal("First");
     }
+
+    [Fact]
+    public async Task Self_ordered_composable_function_keeps_its_order_on_the_first_page()
+    {
+        // Tenant 2 sees the drill (id 3, 30) and the lantern (id 4, 15): by price the lantern comes first, by key the
+        // drill.
+        await using var host = await StartByPriceAsync();
+        var client = host.Client(tenant: "2");
+
+        var all = await client.QueryAsync("{ byPrice { nodes { name } } }", cancellationToken: Ct);
+        var first = await client.QueryAsync("{ byPrice(first: 1) { nodes { name } pageInfo { hasNextPage } } }", cancellationToken: Ct);
+
+        all.ErrorList.Should().BeEmpty();
+        Names(all.Data.GetProperty("byPrice")).Should().Equal("Lantern", "Drill");
+        first.ErrorList.Should().BeEmpty();
+        Names(first.Data.GetProperty("byPrice")).Should().Equal("Lantern");
+        first.Data.GetProperty("byPrice").GetProperty("pageInfo").GetProperty("hasNextPage").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Self_ordered_composable_function_refuses_after_without_order()
+    {
+        await using var host = await StartByPriceAsync();
+        var client = host.Client(tenant: "2");
+        var page = await client.QueryAsync("{ byPrice(first: 1) { pageInfo { endCursor } } }", cancellationToken: Ct);
+        var cursor = page.Data.GetProperty("byPrice").GetProperty("pageInfo").GetProperty("endCursor").GetString();
+
+        var response = await client.QueryAsync(
+            $"{{ byPrice(first: 1, after: \"{cursor}\") {{ nodes {{ name }} }} priceCount(minPrice: 0) }}",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("byPrice orders its results itself; give 'order' to page it with 'after'.");
+        response.Data.GetProperty("byPrice").ValueKind.Should().Be(JsonValueKind.Null);
+        response.Data.GetProperty("priceCount").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Self_ordered_composable_function_pages_with_after_and_order()
+    {
+        await using var host = await StartByPriceAsync();
+        var client = host.Client(tenant: "2");
+
+        var names = new List<string?>();
+        string? after = null;
+        var hasNextPage = true;
+        while (hasNextPage)
+        {
+            names.Count.Should().BeLessThan(3);
+            var argument = after is null ? string.Empty : $"after: \"{after}\"";
+            var page = await client.QueryAsync(
+                $"{{ byPrice(first: 1, order: {{ name: ASC }} {argument}) {{ nodes {{ name }} pageInfo {{ hasNextPage endCursor }} }} }}",
+                cancellationToken: Ct);
+            page.ErrorList.Should().BeEmpty();
+            var byPrice = page.Data.GetProperty("byPrice");
+            names.AddRange(Names(byPrice));
+            after = byPrice.GetProperty("pageInfo").GetProperty("endCursor").GetString();
+            hasNextPage = byPrice.GetProperty("pageInfo").GetProperty("hasNextPage").GetBoolean();
+        }
+
+        names.Should().Equal("Drill", "Lantern");
+    }
+
+    private static Task<GraphQLTestHost> StartByPriceAsync()
+        => GraphQLTestHost.StartAsync(
+            services: s => s.AddScoped<ByPrice>(),
+            model: m => m.Function<ByPrice, NoArgs, IQueryable<Product>>("ByPrice"),
+            operations: [new OperationEntry<NoArgs>("ByPrice", typeof(ByPrice), null, [], [], false, _ => NoArgs.Value)]);
 
     private static Task<LedgerHost> StartLedgerAsync()
     {

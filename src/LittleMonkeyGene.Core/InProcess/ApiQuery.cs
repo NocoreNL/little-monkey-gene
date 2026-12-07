@@ -20,6 +20,7 @@ public sealed class ApiQuery<T>
     private readonly int? _take;
     private readonly EntitySelection? _projection;
     private readonly int? _collectionLimit;
+    private readonly string? _ownOrderingRefusal;
 
     internal ApiQuery(IApiCaller caller, QuerySource<T> source)
         : this(caller, source, [], [], 0, null, null)
@@ -34,7 +35,8 @@ public sealed class ApiQuery<T>
         int skip,
         int? take,
         EntitySelection? projection,
-        int? collectionLimit = null)
+        int? collectionLimit = null,
+        string? ownOrderingRefusal = null)
     {
         _caller = caller;
         _source = source;
@@ -44,6 +46,7 @@ public sealed class ApiQuery<T>
         _take = take;
         _projection = projection;
         _collectionLimit = collectionLimit;
+        _ownOrderingRefusal = ownOrderingRefusal;
     }
 
     /// <summary>
@@ -64,7 +67,7 @@ public sealed class ApiQuery<T>
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ThrowIfPaged(nameof(Where));
-        return new(_caller, _source, [.. _filters, new QueryStep<T>.Filter(predicate)], _ordering, _skip, _take, null);
+        return new(_caller, _source, [.. _filters, new QueryStep<T>.Filter(predicate)], _ordering, _skip, _take, null, null, _ownOrderingRefusal);
     }
 
     /// <summary>
@@ -120,7 +123,7 @@ public sealed class ApiQuery<T>
         ThrowIfProjected(nameof(Skip));
 
         // As in LINQ, skipping after a Take shortens what that Take left.
-        return new(_caller, _source, _filters, _ordering, _skip + count, _take is { } take ? Math.Max(take - count, 0) : null, null);
+        return new(_caller, _source, _filters, _ordering, _skip + count, _take is { } take ? Math.Max(take - count, 0) : null, null, null, _ownOrderingRefusal);
     }
 
     /// <summary>
@@ -134,7 +137,7 @@ public sealed class ApiQuery<T>
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ThrowIfProjected(nameof(Take));
-        return new(_caller, _source, _filters, _ordering, _skip, _take is { } take ? Math.Min(take, count) : count, null);
+        return new(_caller, _source, _filters, _ordering, _skip, _take is { } take ? Math.Min(take, count) : count, null, null, _ownOrderingRefusal);
     }
 
     /// <summary>
@@ -266,7 +269,7 @@ public sealed class ApiQuery<T>
         }
 
         ThrowIfProjected(nameof(Project));
-        return new(_caller, _source, _filters, _ordering, _skip, _take, selection, collectionLimit);
+        return new(_caller, _source, _filters, _ordering, _skip, _take, selection, collectionLimit, _ownOrderingRefusal);
     }
 
     /// <summary>
@@ -300,7 +303,7 @@ public sealed class ApiQuery<T>
     /// <param name="caller">The caller to run on.</param>
     /// <returns>A new description.</returns>
     internal ApiQuery<T> On(IApiCaller caller)
-        => new(caller, _source, _filters, _ordering, _skip, _take, _projection, _collectionLimit);
+        => new(caller, _source, _filters, _ordering, _skip, _take, _projection, _collectionLimit, _ownOrderingRefusal);
 
     /// <summary>
     /// Gives the same description with the filters of its own place, the last place of its path, collected for another
@@ -309,7 +312,22 @@ public sealed class ApiQuery<T>
     /// <param name="operation">The operation of the place.</param>
     /// <returns>A new description.</returns>
     internal ApiQuery<T> AtPlace(Operation operation)
-        => new(_caller, _source.AtPlace(operation), _filters, _ordering, _skip, _take, _projection, _collectionLimit);
+        => new(_caller, _source.AtPlace(operation), _filters, _ordering, _skip, _take, _projection, _collectionLimit, _ownOrderingRefusal);
+
+    /// <summary>
+    /// Gives the same description, refusing to run when no caller ordering is given and the source orders its rows
+    /// itself, as a composable function may: the terminal call then answers an <see cref="ProblemKind.Invalid"/>
+    /// problem with <paramref name="message"/>, marked <see cref="Problem.IsBadArgument"/>. An adapter whose cursor
+    /// describes only the caller's ordering and the key sets it before it pages with a cursor, since rows ordered by
+    /// the source's ordering would not follow the cursor.
+    /// </summary>
+    /// <param name="message">The problem's message, naming what the adapter's caller asked for.</param>
+    /// <returns>A new description.</returns>
+    internal ApiQuery<T> RefuseOwnOrdering(string message)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(message);
+        return new(_caller, _source, _filters, _ordering, _skip, _take, _projection, _collectionLimit, message);
+    }
 
     /// <summary>
     /// Runs the guard of the query as one operation of its caller and gives the guarded, filtered query instead of its
@@ -403,7 +421,7 @@ public sealed class ApiQuery<T>
         }
 
         var step = new QueryStep<T>.Ordering<TKey>(key, descending, then);
-        return new(_caller, _source, _filters, then ? [.. _ordering, step] : [step], _skip, _take, null);
+        return new(_caller, _source, _filters, then ? [.. _ordering, step] : [step], _skip, _take, null, null, _ownOrderingRefusal);
     }
 
     private void ThrowIfProjected(string method)
@@ -477,6 +495,11 @@ public sealed class ApiQuery<T>
 
         // A caller's ordering replaces the source's own; without one, the source's ordering leads.
         var sourceOrdering = _ordering.Length == 0 ? _source.OwnOrdering(query) : [];
+        if (sourceOrdering.Count > 0 && _ownOrderingRefusal is { } refusal)
+        {
+            throw new OperationProblemException(new Problem(ProblemKind.Invalid, refusal) { IsBadArgument = true });
+        }
+
         foreach (var step in _filters.Concat(_ordering))
         {
             query = step.Apply(query, session, _source.Path);

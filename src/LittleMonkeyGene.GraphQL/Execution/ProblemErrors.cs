@@ -22,7 +22,7 @@ internal static class ProblemErrors
 
     /// <summary>
     /// Gives the error of a problem: <c>AUTH_NOT_AUTHENTICATED</c> or <c>AUTH_NOT_AUTHORIZED</c> for a denial,
-    /// depending on whether the user is authenticated, <c>NOT_FOUND</c>, <c>INVALID</c>, <c>CONFLICT</c> or <c>PRECONDITION_FAILED</c>. When the
+    /// depending on whether the user is authenticated, <c>NOT_FOUND</c>, <c>INVALID</c> (<c>INVALID_ARGUMENT</c> for a problem that refuses an argument), <c>CONFLICT</c> or <c>PRECONDITION_FAILED</c>. When the
     /// problem has per-property messages, the error's <c>details</c> extension lists them, each with its <c>target</c>
     /// property and its <c>message</c>, as the OData adapter does.
     /// </summary>
@@ -42,6 +42,7 @@ internal static class ProblemErrors
             ProblemKind.NotFound => GraphQLErrorCodes.NotFound,
             ProblemKind.Conflict => GraphQLErrorCodes.Conflict,
             ProblemKind.PreconditionFailed => GraphQLErrorCodes.PreconditionFailed,
+            _ when problem.IsBadArgument => GraphQLErrorCodes.InvalidArgument,
             _ => GraphQLErrorCodes.Invalid,
         };
         var error = ErrorBuilder.New().SetMessage(problem.Message).SetCode(code).SetPath(path);

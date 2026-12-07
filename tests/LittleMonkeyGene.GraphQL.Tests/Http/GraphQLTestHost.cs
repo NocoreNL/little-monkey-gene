@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
@@ -70,6 +71,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     /// <param name="factory">Whether to register an <see cref="IDbContextFactory{TContext}"/>.</param>
     /// <param name="tenantCallback">Whether to map the endpoint with the sample's <c>X-Tenant</c> callback.</param>
     /// <param name="container">The container to build the host on.</param>
+    /// <param name="model">Adds to the hook table, such as the test's own operations, after the sample's.</param>
+    /// <param name="operations">Entries of the test's own operations, added to the sample's operation table.</param>
     /// <returns>The started host.</returns>
     public static async Task<GraphQLTestHost> StartAsync(
         Action<EntityBuilder<Category>>? categories = null,
@@ -80,7 +83,9 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         Action<IRequestExecutorBuilder>? schema = null,
         bool factory = false,
         bool tenantCallback = true,
-        TestContainer container = TestContainer.Microsoft)
+        TestContainer container = TestContainer.Microsoft,
+        Action<ApiModelBuilder>? model = null,
+        IReadOnlyList<OperationEntry>? operations = null)
     {
         // Every context opens its own connection from the connection string, so contexts from a factory can run side
         // by side.
@@ -135,7 +140,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             .BoundAction<Discontinue, Product, DiscontinueArgs, Product>("Discontinue", static op => op.ResultCheckedAtCompileTime().Authorize<DiscontinueAuthorizer>())
             .Function<PriceCount, PriceCountArgs, int>("PriceCount", static op => op.ResultCheckedAtCompileTime())
             .Action<RestockAll, RestockArgs, NoResult>("RestockAll", static op => op.ResultCheckedAtCompileTime())
-            .Build());
+            .Apply(model));
         var commands = new List<string>();
         void Database(DbContextOptionsBuilder o) => db
             .Use(o)
@@ -156,6 +161,14 @@ public sealed class GraphQLTestHost : IAsyncDisposable
 
         builder.Services.AddScoped<CurrentTenant>();
         builder.Services.AddShopContextApi();
+        if (operations is not null)
+        {
+            // The generated table, with the test's operations after the sample's.
+            var generated = (OperationTable<ShopContext>)builder.Services
+                .Single(d => d.ServiceType == typeof(OperationTable<ShopContext>)).ImplementationInstance!;
+            builder.Services.Replace(ServiceDescriptor.Singleton(new OperationTable<ShopContext>(() => [.. generated.Entries, .. operations])));
+        }
+
         var graphQL = builder.Services.AddShopContextGraphQL(options).DisableIntrospection(false);
         schema?.Invoke(graphQL);
         services?.Invoke(builder.Services);
@@ -282,5 +295,23 @@ public sealed class LogCollector : ILoggerProvider
                 owner._entries.Add((category, logLevel, formatter(state, exception), exception));
             }
         }
+    }
+}
+
+/// <summary>
+/// Adds to a hook table and builds it.
+/// </summary>
+internal static class ApiModelBuilderExtensions
+{
+    /// <summary>
+    /// Applies the test's additions, if any, and builds the table.
+    /// </summary>
+    /// <param name="builder">The builder.</param>
+    /// <param name="model">The additions, or <see langword="null"/>.</param>
+    /// <returns>The table.</returns>
+    public static ApiModel Apply(this ApiModelBuilder builder, Action<ApiModelBuilder>? model)
+    {
+        model?.Invoke(builder);
+        return builder.Build();
     }
 }
