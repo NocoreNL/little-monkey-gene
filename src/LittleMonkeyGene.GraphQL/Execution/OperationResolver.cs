@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using HotChocolate;
+using HotChocolate.Language;
 using HotChocolate.Resolvers;
 using Microsoft.Extensions.Logging;
 
@@ -38,19 +39,54 @@ internal static class OperationResolver
                 var call = Call(op, context, schema.Options);
                 return op.ResultEntity!.Set.Accept(new Composed(context, state, schema, op.ResultEntity, call));
             }),
-            ResultShape.Entity or ResultShape.EntityList => context => ReadResolvers.ResolveAsync(context, logger, state => EntitiesAsync(op, schema, context, state)),
-            _ => context => ReadResolvers.ResolveAsync(context, logger, async state =>
+            ResultShape.Entity or ResultShape.EntityList => context => ReadResolvers.ResolveAsync(context, logger, state =>
             {
                 state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                var call = Call(op, context, schema.Options);
-                var caller = state.Caller(context.Path);
-                var result = await OperationGate.RunAsync(
-                    state,
-                    () => caller.InvokeAsync(call, context.RequestAborted),
-                    context.RequestAborted).ConfigureAwait(false);
-                return result.IsSuccess
-                    ? result.Value.Value
-                    : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
+                return EntitiesAsync(op, schema, context, state, Call(op, context, schema.Options));
+            }),
+            _ => context => ReadResolvers.ResolveAsync(context, logger, state =>
+            {
+                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
+                return ValueAsync(context, state, Call(op, context, schema.Options));
+            }),
+        };
+    }
+
+    /// <summary>
+    /// Gives the resolver of an action's field. The action runs once, as one unit of work of the caller: the key of the
+    /// entity it is bound to comes from its <c>input</c>, and so does the <c>concurrencyToken</c> the entity was read
+    /// with, when the bound type has one. An entity result is answered as the entity type: what the field selects is
+    /// checked before the action runs, so that a selection too deep writes nothing, and the entity Core read again
+    /// after the commit is charged to the request's entities and, when navigations are selected, read once more by key
+    /// with the field's selection. A value is answered as it is, and an action without a result answers
+    /// <see langword="true"/>.
+    /// </summary>
+    /// <param name="op">The action.</param>
+    /// <param name="schema">The schema model, whose options apply when the field runs.</param>
+    /// <param name="logger">Receives the server faults.</param>
+    /// <returns>The resolver.</returns>
+    internal static FieldResolverDelegate Action(GraphQLSchemaModel.OperationModel op, GraphQLSchemaModel schema, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(op);
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(logger);
+        return op.Core.Shape switch
+        {
+            ResultShape.Entity or ResultShape.EntityList => context => ReadResolvers.ResolveAsync(context, logger, state =>
+            {
+                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
+                return EntitiesAsync(op, schema, context, state, ActionCall(op, context, schema.Options));
+            }),
+            ResultShape.None => context => ReadResolvers.ResolveAsync(context, logger, async state =>
+            {
+                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
+                await ValueAsync(context, state, ActionCall(op, context, schema.Options)).ConfigureAwait(false);
+                return true;
+            }),
+            _ => context => ReadResolvers.ResolveAsync(context, logger, state =>
+            {
+                state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
+                return ValueAsync(context, state, ActionCall(op, context, schema.Options));
             }),
         };
     }
@@ -70,21 +106,52 @@ internal static class OperationResolver
     }
 
     /// <summary>
-    /// Invokes a function with an entity or entity-list result, within the request's entities: one is reserved before
-    /// the function runs, and what it answers is charged after, with the field's cap.
+    /// Gives the call of an action: <see cref="Call"/>, with the <c>concurrencyToken</c> of its input when it is bound
+    /// to one entity of a type with concurrency, the only input that has the field.
+    /// </summary>
+    private static OperationCall ActionCall(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
+    {
+        var call = Call(op, context, options);
+        if (op.Core.Binding != BindingKind.Entity || op.Bound is not { HasConcurrency: true })
+        {
+            return call;
+        }
+
+        // Call has read the input as an object already.
+        var input = (ObjectValueNode)context.ArgumentLiteral<IValueNode>(MutationInputs.Argument);
+        return call with { Expected = MutationInputs.Token(input) };
+    }
+
+    /// <summary>
+    /// Invokes an operation with a value result, or none, and answers the value as it is.
+    /// </summary>
+    private static async Task<object?> ValueAsync(IResolverContext context, GraphQLRequestState state, OperationCall call)
+    {
+        var caller = state.Caller(context.Path);
+        var result = await OperationGate.RunAsync(
+            state,
+            () => caller.InvokeAsync(call, context.RequestAborted),
+            context.RequestAborted).ConfigureAwait(false);
+        return result.IsSuccess
+            ? result.Value.Value
+            : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
+    }
+
+    /// <summary>
+    /// Invokes an operation with an entity or entity-list result, within the request's entities: one is reserved before
+    /// the operation runs, and what it answers is charged after, with the field's cap.
     /// </summary>
     private static async Task<object?> EntitiesAsync(
         GraphQLSchemaModel.OperationModel op,
         GraphQLSchemaModel schema,
         IResolverContext context,
-        GraphQLRequestState state)
+        GraphQLRequestState state,
+        OperationCall call)
     {
         var options = schema.Options;
-        state.EnterRootField(options.MaxRootFieldsPerRequest);
         var entity = op.ResultEntity!;
-        var call = Call(op, context, options);
 
-        // Built before the function runs, so that a selection too deep is refused before anything is read.
+        // Built before the operation runs, so that a selection too deep is refused before anything is read or written.
         var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
         var caller = state.Caller(context.Path);
         var result = await OperationGate.RunAsync(

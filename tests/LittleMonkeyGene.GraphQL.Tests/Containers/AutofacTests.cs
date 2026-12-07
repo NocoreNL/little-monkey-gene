@@ -143,3 +143,21 @@ public sealed class AutofacContextFactoryInsertTests : InsertTests
 
     protected override bool ContextFactory => true;
 }
+
+/// <summary>
+/// <see cref="ActionFieldTests"/> under Autofac, with the plain context registration.
+/// </summary>
+public sealed class AutofacActionFieldTests : ActionFieldTests
+{
+    protected override TestContainer Container => TestContainer.Autofac;
+}
+
+/// <summary>
+/// <see cref="ActionFieldTests"/> under Autofac with an <c>IDbContextFactory</c>: every action gets its own context.
+/// </summary>
+public sealed class AutofacContextFactoryActionFieldTests : ActionFieldTests
+{
+    protected override TestContainer Container => TestContainer.Autofac;
+
+    protected override bool ContextFactory => true;
+}

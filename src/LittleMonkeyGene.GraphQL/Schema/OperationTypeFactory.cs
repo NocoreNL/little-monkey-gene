@@ -109,7 +109,7 @@ internal static class OperationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var operation in schema.Operations.Where(o => o.IsMutation))
         {
-            var field = Field(operation, NotServed(operation, logger));
+            var field = Field(operation, OperationResolver.Action(operation, schema, logger));
             if (operation.InputTypeName is { } input)
             {
                 field.Arguments.Add(new ArgumentConfiguration(
@@ -136,15 +136,6 @@ internal static class OperationTypeFactory
             TypeReference.Parse(operation.ResultTypeName),
             resolver: resolver);
     }
-
-    /// <summary>
-    /// Answers every call with an <c>INTERNAL</c> error until the action resolvers serve the field.
-    /// </summary>
-    private static FieldResolverDelegate NotServed(GraphQLSchemaModel.OperationModel operation, ILogger logger)
-        => context => throw new GraphQLException(ProblemErrors.FromException(
-            new NotSupportedException($"The field {operation.FieldName} of operation {operation.Core.Name} is not served yet."),
-            context.Path,
-            logger));
 
     private static InputObjectTypeConfiguration ActionInput(GraphQLSchemaModel.OperationModel operation)
     {
