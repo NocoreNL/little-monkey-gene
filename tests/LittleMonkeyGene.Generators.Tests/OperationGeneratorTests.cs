@@ -613,6 +613,25 @@ public sealed class OperationGeneratorTests
     }
 
     [Fact]
+    public void Colliding_typed_methods_are_both_left_out_and_the_operations_stay_registered()
+    {
+        var run = Run(Model, """
+            namespace Shop
+            {
+                public sealed class ArchiveProducts : IAction<NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }
+                public sealed class Archive : ICollectionAction<Product, NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(System.Linq.IQueryable<Product> entities, NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }
+                public sealed class Keep : IAction<NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(" ArchiveProductsAsync(")
+            .And.Contain("builder.Action<global::Shop.ArchiveProducts,")
+            .And.Contain("builder.CollectionAction<global::Shop.Archive,")
+            .And.Contain($" KeepAsync(this {Context} caller,");
+    }
+
+    [Fact]
     public void Editing_an_operation_body_keeps_the_table_step_cached()
     {
         var first = Run(Model, Operations);

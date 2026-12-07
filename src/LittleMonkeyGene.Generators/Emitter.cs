@@ -166,9 +166,9 @@ internal static class Emitter
             """.Replace("\r\n", "\n"));
         source.Append(entities).Append(relations).Append(operationRegistrations);
         source.Append("            return builder.Build();\n        }\n");
-        foreach (var operation in operations)
+        foreach (var (operation, method) in OperationEmitter.Methods(context, operations))
         {
-            OperationEmitter.AppendMethod(source, context, operation);
+            OperationEmitter.AppendMethod(source, context, operation, method);
         }
 
         foreach (var overload in overloads)

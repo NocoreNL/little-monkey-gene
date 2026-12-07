@@ -12,6 +12,12 @@ internal sealed class OperationIndex
     {
         Entities = entities;
         Operations = operations;
+        Methods = entities.Contexts
+            .Select(c => operations
+                .Where(o => OperationEmitter.BelongsTo(o.Model, c.EntityTypes, entities.EntityNames))
+                .Select(o => (o.Type, o.Model, OperationEmitter.Method(o.Model, c.Exposed)))
+                .ToList())
+            .ToList();
     }
 
     /// <summary>
@@ -23,6 +29,12 @@ internal sealed class OperationIndex
     /// Gets the operation classes the generator wires, with what it reads from them.
     /// </summary>
     internal List<(INamedTypeSymbol Type, OperationModel Model)> Operations { get; }
+
+    /// <summary>
+    /// Gets, for each marked context in the order of <see cref="EntityTypes.Contexts"/>, the operation classes the
+    /// context gets, with the typed in-process method the generator would write for each.
+    /// </summary>
+    internal List<List<(INamedTypeSymbol Type, OperationModel Model, TypedMethod Method)>> Methods { get; }
 
     /// <summary>
     /// Builds the index from the types declared in a compilation.

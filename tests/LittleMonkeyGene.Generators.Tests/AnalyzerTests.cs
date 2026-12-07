@@ -947,6 +947,60 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG026:Op"]);
     }
 
+    [Fact]
+    public async Task LMG031_same_name_and_binding_shape()
+    {
+        // ArchiveProductsAsync(ArchiveArgs args, ct) and ArchiveProductsAsync(ArchiveArgs args, entities = null, ct): a call with args alone is ambiguous.
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record ArchiveArgs(int Days);",
+            Action("ArchiveProducts", "ArchiveArgs", "int"),
+            CollectionAction("Archive", "Product", "ArchiveArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG031:ArchiveProducts", "LMG031:Archive"]);
+    }
+
+    [Fact]
+    public async Task LMG031_optional_parameter_ambiguity()
+    {
+        // ArchiveProductsAsync(ct) against ArchiveProductsAsync(entities = null, ct): a call without arguments is ambiguous.
+        var diagnostics = await AnalyzeDiagnostics(Model, Operations(
+            Action("ArchiveProducts", "NoArgs", "int"),
+            CollectionAction("Archive", "Product", "NoArgs", "int")));
+
+        diagnostics.Select(static d => d.Id + ":" + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+        [
+            "LMG031:'ArchiveProducts' and 'Archive' both get the in-process method 'ArchiveProductsAsync'; rename one with [OperationName]",
+            "LMG031:'Archive' and 'ArchiveProducts' both get the in-process method 'ArchiveProductsAsync'; rename one with [OperationName]",
+        ]);
+    }
+
+    [Fact]
+    public async Task LMG031_composable_functions_with_identical_signatures()
+    {
+        // Both would be CheapProducts(CheapArgs args); the generated code compiles only because neither is written.
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record CheapArgs(double Below);",
+            Function("CheapProducts", "CheapArgs", "IQueryable<Product>"),
+            "public sealed class Cheap : ICollectionFunction<Product, CheapArgs, IQueryable<Product>> { public IQueryable<Product> Invoke(IQueryable<Product> entities, CheapArgs args, FunctionContext context) => entities; }"));
+
+        diagnostics.Should().Equal(["LMG031:CheapProducts", "LMG031:Cheap"]);
+    }
+
+    [Fact]
+    public async Task LMG031_not_reported_for_distinct_shapes()
+    {
+        // ArchiveProductAsync(ArchiveArgs args, ct) against ArchiveProductAsync(object key, ArchiveArgs args, ct); and
+        // ArchiveCategoriesAsync(ArchiveArgs args, ct) against ArchiveCategoriesAsync(OtherArgs args, entities = null, ct).
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record ArchiveArgs(int Days); public sealed record OtherArgs(int Count);",
+            Action("ArchiveProduct", "ArchiveArgs", "int"),
+            "[OperationName(\"Archive\")] public sealed class ArchiveOne : IBoundAction<Product, ArchiveArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(Product entity, ArchiveArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }",
+            Action("ArchiveCategories", "ArchiveArgs", "int"),
+            "[OperationName(\"Archive\")] " + CollectionAction("ArchiveAll", "Category", "OtherArgs", "int")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("public sealed record Args(DateTime When);", "Args", "int")]
     [InlineData("public sealed record Args(List<int> Values);", "Args", "int")]
@@ -1207,4 +1261,7 @@ public class AnalyzerTests
 
     private static string Action(string name, string args, string result)
         => $"public sealed class {name} : IAction<{args}, {result}> {{ public ValueTask<ApiResult<{result}>> InvokeAsync({args} args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }}";
+
+    private static string CollectionAction(string name, string entity, string args, string result)
+        => $"public sealed class {name} : ICollectionAction<{entity}, {args}, {result}> {{ public ValueTask<ApiResult<{result}>> InvokeAsync(System.Linq.IQueryable<{entity}> entities, {args} args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }}";
 }

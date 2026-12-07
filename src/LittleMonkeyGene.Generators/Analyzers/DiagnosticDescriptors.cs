@@ -253,6 +253,14 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor TypedMethodsCollide = new(
+        "LMG031",
+        "Two operations get the same typed in-process method",
+        "'{0}' and '{1}' both get the in-process method '{2}'; rename one with [OperationName]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     private const string Category = "LittleMonkeyGene";
 
     /// <summary>

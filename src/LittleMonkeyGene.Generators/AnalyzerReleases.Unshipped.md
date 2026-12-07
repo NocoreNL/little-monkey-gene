@@ -32,3 +32,4 @@ LMG027 | LittleMonkeyGene | Error | Operation takes IApi, IApiCaller or IDbConte
 LMG028 | LittleMonkeyGene | Warning | Navigation inside a lambda over ctx.Query
 LMG029 | LittleMonkeyGene | Warning | Function uses a DbSet directly
 LMG030 | LittleMonkeyGene | Warning | Operation class in a project without a marked context
+LMG031 | LittleMonkeyGene | Error | Two operations get the same typed in-process method
