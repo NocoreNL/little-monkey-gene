@@ -71,7 +71,7 @@ internal static class OperationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var operation in schema.Operations.Where(o => !o.IsMutation))
         {
-            var field = Field(operation, logger);
+            var field = Field(operation, OperationResolver.Function(operation, schema, logger));
             if (operation.Bound is { } bound && operation.Core.Binding == BindingKind.Entity)
             {
                 foreach (var key in bound.Keys)
@@ -109,7 +109,7 @@ internal static class OperationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var operation in schema.Operations.Where(o => o.IsMutation))
         {
-            var field = Field(operation, logger);
+            var field = Field(operation, NotServed(operation, logger));
             if (operation.InputTypeName is { } input)
             {
                 field.Arguments.Add(new ArgumentConfiguration(
@@ -122,7 +122,7 @@ internal static class OperationTypeFactory
         }
     }
 
-    private static ObjectFieldConfiguration Field(GraphQLSchemaModel.OperationModel operation, ILogger logger)
+    private static ObjectFieldConfiguration Field(GraphQLSchemaModel.OperationModel operation, FieldResolverDelegate resolver)
     {
         var kind = operation.IsMutation ? "action" : "function";
         var binding = operation.Bound is not { } bound
@@ -134,11 +134,11 @@ internal static class OperationTypeFactory
             operation.FieldName,
             $"Invokes the {kind} {operation.Core.Name}{binding}.",
             TypeReference.Parse(operation.ResultTypeName),
-            resolver: NotServed(operation, logger));
+            resolver: resolver);
     }
 
     /// <summary>
-    /// Answers every call with an <c>INTERNAL</c> error until the operation resolvers serve the field.
+    /// Answers every call with an <c>INTERNAL</c> error until the action resolvers serve the field.
     /// </summary>
     private static FieldResolverDelegate NotServed(GraphQLSchemaModel.OperationModel operation, ILogger logger)
         => context => throw new GraphQLException(ProblemErrors.FromException(

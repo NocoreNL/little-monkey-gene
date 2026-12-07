@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// navigations. <see cref="GraphQLDescriptorBuilder"/> builds one per set of the context's entity table; the EF Core
 /// model decides which of them are used.
 /// </summary>
-internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>
+internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>, IGraphQLListSource
 {
     private protected GraphQLEntitySet(string name)
     {
@@ -48,6 +48,31 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
 
     /// <inheritdoc/>
     IGraphQLNavigation? IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.Navigation(string name) => Navigation(name);
+
+    /// <inheritdoc/>
+    Task<ApiResult<IReadOnlyList<object>>> IGraphQLListSource.ListAsync(
+        IApiCaller caller,
+        LambdaExpression? predicate,
+        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
+        int ordered,
+        IReadOnlyList<object?>? after,
+        EntitySelection selection,
+        int take,
+        int? collectionLimit,
+        CancellationToken cancellationToken)
+        => ListAsync(caller, predicate, columns, ordered, after, selection, take, collectionLimit, cancellationToken);
+
+    /// <inheritdoc/>
+    Task<ApiResult<int>> IGraphQLListSource.CountAsync(IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
+        => CountAsync(caller, predicate, cancellationToken);
+
+    /// <summary>
+    /// Visits the set with its entity type closed.
+    /// </summary>
+    /// <typeparam name="TResult">The type of what the visit gives.</typeparam>
+    /// <param name="visitor">The visitor.</param>
+    /// <returns>What the visit gives.</returns>
+    internal abstract TResult Accept<TResult>(IGraphQLSetVisitor<TResult> visitor);
 
     /// <summary>
     /// Finds the descriptor of a property; the schema builder takes it into the schema model, through which everything
@@ -135,6 +160,30 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     internal abstract Task<ApiResult<object?>> FindAsync(
         IApiCaller caller,
         IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        EntitySelection selection,
+        int? collectionLimit,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads entities an operation returned again by their keys, as one operation of the caller, shaped by
+    /// <paramref name="selection"/>, so that their navigations are loaded through the guarded projection as in any
+    /// read: one query per chunk of keys, each key a parameter. The rows come back in the order of
+    /// <paramref name="items"/>; an entity the filters now hide is left out.
+    /// </summary>
+    /// <param name="caller">The request's caller.</param>
+    /// <param name="key">The key properties of <see cref="ClrType"/>, from the schema model, in key order.</param>
+    /// <param name="items">The entities, of <see cref="ClrType"/>.</param>
+    /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys included.</param>
+    /// <param name="collectionLimit">
+    /// The most elements the database reads of every nested collection, per parent, in the order of the element's
+    /// key; <see langword="null"/> reads them all.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The entities as read again, or the problem that stopped the read.</returns>
+    internal abstract Task<ApiResult<IReadOnlyList<object>>> ReadAgainAsync(
+        IApiCaller caller,
+        IReadOnlyList<IGraphQLProperty> key,
+        IReadOnlyList<object> items,
         EntitySelection selection,
         int? collectionLimit,
         CancellationToken cancellationToken);
