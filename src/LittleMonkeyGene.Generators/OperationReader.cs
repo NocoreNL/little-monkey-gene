@@ -40,7 +40,7 @@ internal static class OperationReader
         var parameters = ImmutableArray<ParameterModel>.Empty;
         if (!IsNoArgs(args))
         {
-            if (args is not INamedTypeSymbol argsRecord || !IsRecordCandidate(argsRecord) || !ReadMembers(argsRecord, out parameters))
+            if (args is not INamedTypeSymbol argsRecord || !IsRecordCandidate(argsRecord) || !ReadMembers(argsRecord, forInput: true, out parameters))
             {
                 return null;
             }
@@ -48,7 +48,8 @@ internal static class OperationReader
             roots.AddRange(MemberRecords(argsRecord, parameters).Select(static r => (r, true)));
         }
 
-        if (Describe(result).Record is { } resultRecord)
+        var described = Describe(result);
+        if (described.Record is { } resultRecord)
         {
             roots.Add((resultRecord, false));
         }
@@ -60,6 +61,7 @@ internal static class OperationReader
             bound?.FullName(),
             args.FullName(),
             result.FullName(),
+            described.ClrType,
             new EquatableArray<ParameterModel>(parameters),
             new EquatableArray<RecordModel>(Close(roots)),
             type.IsPublicEverywhere() && implemented.TypeArguments.All(static a => a.IsPublicEverywhere()));
@@ -120,7 +122,7 @@ internal static class OperationReader
                 isRoot |= known.IsRoot;
             }
 
-            var canCreate = ReadMembers(record, out var members);
+            var canCreate = ReadMembers(record, isInput, out var members);
             models[name] = new RecordModel(name, isRoot, isInput, canCreate, new EquatableArray<ParameterModel>(members));
             foreach (var nested in MemberRecords(record, members))
             {
@@ -132,44 +134,43 @@ internal static class OperationReader
     }
 
     /// <summary>
-    /// Reads the members of a record. When generated code can build it, the members are what the build sets: the
-    /// parameters of the widest constructor whose parameters are all properties, then the settable properties it does
-    /// not take. Otherwise the members are every public readable property.
+    /// Reads the members of a record. For an argument record, the members are what a build sets: the parameters of the
+    /// widest public constructor whose parameters are all properties, then the settable properties it does not take.
+    /// For a result-only record, or one generated code cannot build, they are every public readable property.
     /// </summary>
+    /// <param name="record">The record type.</param>
+    /// <param name="forInput">Whether an operation's arguments reach the record.</param>
+    /// <param name="members">The members.</param>
     /// <returns>Whether generated code can build the record.</returns>
-    private static bool ReadMembers(INamedTypeSymbol record, out ImmutableArray<ParameterModel> members)
+    private static bool ReadMembers(INamedTypeSymbol record, bool forInput, out ImmutableArray<ParameterModel> members)
     {
         var properties = Properties(record).ToList();
-        var byName = properties.ToDictionary(static p => p.Name, StringComparer.OrdinalIgnoreCase);
         var constructor = record.InstanceConstructors
-            .Where(c => c.DeclaredAccessibility == Accessibility.Public
-                && c.Parameters.Length > 0
-                && c.Parameters.All(p => byName.TryGetValue(p.Name, out var property) && SymbolEqualityComparer.Default.Equals(property.Type, p.Type)))
-            .OrderByDescending(static c => c.Parameters.Length)
+            .Where(static c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length > 0)
+            .Select(c => (Constructor: c, Properties: MatchParameters(c, properties)))
+            .Where(static c => c.Properties is not null)
+            .OrderByDescending(static c => c.Constructor.Parameters.Length)
             .FirstOrDefault();
         var parameterless = record.InstanceConstructors.Any(static c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0);
+        var canCreate = constructor.Properties is not null || parameterless;
         var builder = ImmutableArray.CreateBuilder<ParameterModel>();
-        if (constructor is null && !parameterless)
+        if (!forInput || !canCreate)
         {
             builder.AddRange(properties.Select(static p => Member(p, inConstructor: false)));
             members = builder.ToImmutable();
-            return false;
+            return canCreate;
         }
 
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-        if (constructor is not null)
+        var taken = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        foreach (var property in constructor.Properties ?? [])
         {
-            foreach (var parameter in constructor.Parameters)
-            {
-                var property = byName[parameter.Name];
-                taken.Add(property.Name);
-                builder.Add(Member(property, inConstructor: true));
-            }
+            taken.Add(property);
+            builder.Add(Member(property, inConstructor: true));
         }
 
         foreach (var property in properties)
         {
-            if (!taken.Contains(property.Name) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public })
+            if (!taken.Contains(property) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public })
             {
                 builder.Add(Member(property, inConstructor: false));
             }
@@ -177,6 +178,31 @@ internal static class OperationReader
 
         members = builder.ToImmutable();
         return true;
+    }
+
+    /// <summary>
+    /// Matches each constructor parameter to a property of the same type: by exact name, or else by name ignoring case
+    /// when exactly one property matches so. Returns <see langword="null"/> when a parameter has no match or two
+    /// parameters match one property.
+    /// </summary>
+    private static List<IPropertySymbol>? MatchParameters(IMethodSymbol constructor, List<IPropertySymbol> properties)
+    {
+        var matched = new List<IPropertySymbol>();
+        foreach (var parameter in constructor.Parameters)
+        {
+            var exact = properties.Where(p => p.Name == parameter.Name).ToList();
+            var candidates = exact.Count > 0 ? exact : properties.Where(p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (candidates.Count != 1
+                || !SymbolEqualityComparer.Default.Equals(candidates[0].Type, parameter.Type)
+                || matched.Contains(candidates[0], SymbolEqualityComparer.Default))
+            {
+                return null;
+            }
+
+            matched.Add(candidates[0]);
+        }
+
+        return matched;
     }
 
     private static ParameterModel Member(IPropertySymbol property, bool inConstructor)

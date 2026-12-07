@@ -24,8 +24,12 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// <param name="scope">The scope to read in.</param>
     /// <param name="cap">The largest number of items that may be read again.</param>
     /// <param name="operationName">The name of the operation, for the message.</param>
+    /// <param name="asArray">Whether to give the entities as an array of <typeparamref name="T"/> instead of a list.</param>
     /// <param name="cancellationToken">Signals cancellation.</param>
-    /// <returns>The entities read, in the order of the items, as a list of <typeparamref name="T"/>.</returns>
+    /// <returns>
+    /// The entities read, in the order of the items, as a list of <typeparamref name="T"/>, or an array of it when
+    /// <paramref name="asArray"/> is set.
+    /// </returns>
     /// <exception cref="InvalidOperationException">
     /// There are more items than <paramref name="cap"/>, or <typeparamref name="T"/> has no primary key.
     /// </exception>
@@ -35,6 +39,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         OperationScope scope,
         int cap,
         string operationName,
+        bool asArray,
         CancellationToken cancellationToken)
     {
         if (items.Count > cap)
@@ -46,7 +51,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         var result = new List<T>(items.Count);
         if (items.Count == 0)
         {
-            return result;
+            return asArray ? [] : result;
         }
 
         var db = scope.DbContext;
@@ -82,7 +87,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
             }
         }
 
-        return result;
+        return asArray ? result.ToArray() : result;
     }
 
     private static object?[] KeyOf(object entity, IReadOnlyList<IProperty> key)

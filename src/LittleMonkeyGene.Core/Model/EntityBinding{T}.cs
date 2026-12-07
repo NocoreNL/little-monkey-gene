@@ -210,8 +210,9 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         OperationScope scope,
         int cap,
         string operationName,
+        bool asArray,
         CancellationToken cancellationToken)
-        => EntityReread<T>.RunAsync(this, items, scope, cap, operationName, cancellationToken);
+        => EntityReread<T>.RunAsync(this, items, scope, cap, operationName, asArray, cancellationToken);
 
     internal override IQueryable ApplyFilters(IQueryable source, object predicates)
     {

@@ -10,6 +10,10 @@ namespace LittleMonkeyGene.Generators;
 /// <param name="BoundType">The fully qualified name of the bound entity type, or <see langword="null"/> for an unbound operation.</param>
 /// <param name="ArgsType">The fully qualified name of the arguments type.</param>
 /// <param name="ResultType">The fully qualified name of the result type, as the interface declares it.</param>
+/// <param name="ResultElementType">
+/// The fully qualified type of one result value: the element type of a collection or query result, without
+/// <c>Nullable</c>. The emitter compares it with the entity types of the marked contexts.
+/// </param>
 /// <param name="Parameters">The members of the arguments record, in construction order; empty for <c>NoArgs</c>.</param>
 /// <param name="Records">The record types the parameters and the result refer to, with the types they refer to in turn.</param>
 /// <param name="IsPublic">Whether the operation class, its bound, argument and result types are all public.</param>
@@ -20,6 +24,7 @@ internal sealed record OperationModel(
     string? BoundType,
     string ArgsType,
     string ResultType,
+    string ResultElementType,
     EquatableArray<ParameterModel> Parameters,
     EquatableArray<RecordModel> Records,
     bool IsPublic)
@@ -27,7 +32,7 @@ internal sealed record OperationModel(
     /// <summary>
     /// Gets the simple name of the operation class.
     /// </summary>
-    internal string ClassName => Type.Substring(Type.LastIndexOf('.') + 1);
+    internal string ClassName => SimpleName(Type);
 
     /// <summary>
     /// Gets a value indicating whether the operation is a function.
@@ -43,4 +48,15 @@ internal sealed record OperationModel(
     /// Gets a value indicating whether the operation is bound to an entity set.
     /// </summary>
     internal bool IsCollectionBound => Interface is OperationInterface.CollectionFunction or OperationInterface.AsyncCollectionFunction or OperationInterface.CollectionAction;
+
+    /// <summary>
+    /// Returns the simple name of a fully qualified, non-generic type name.
+    /// </summary>
+    /// <param name="type">The fully qualified name, such as <c>global::Shop.Product</c>.</param>
+    /// <returns>The simple name, such as <c>Product</c>.</returns>
+    internal static string SimpleName(string type)
+    {
+        var start = Math.Max(type.LastIndexOf('.'), type.LastIndexOf(':'));
+        return type.Substring(start + 1);
+    }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -52,7 +53,7 @@ internal static class OperationEmitter
         var entities = new HashSet<string>(context.Entities.Select(static e => e.Type), StringComparer.Ordinal);
         var caller = SourceText.Core + ".ApiCaller<" + context.Type + ">";
         var access = context.IsPublic && operation.IsPublic ? "public" : "internal";
-        var name = SyntaxFacts.IsValidIdentifier(operation.Name) ? operation.Name : operation.ClassName;
+        var name = MethodName(operation, context);
         var hasArgs = operation.ArgsType != SourceText.Core + ".NoArgs";
         var args = hasArgs ? "args" : SourceText.Core + ".NoArgs.Value";
         var boundType = operation.BoundType is null ? "null" : "typeof(" + operation.BoundType + ")";
@@ -78,7 +79,7 @@ internal static class OperationEmitter
         {
             source.Append("        /// <returns>A query over the function's result; nothing runs until a terminal call.</returns>\n")
                 .Append("        ").Append(access).Append(" static ").Append(SourceText.Core).Append(".ApiQuery<").Append(composed).Append("> ")
-                .Append(name).Append("(this ").Append(caller).Append(" caller");
+                .Append(SourceText.Identifier(name)).Append("(this ").Append(caller).Append(" caller");
             AppendParameter(source, operation.IsEntityBound, "object key");
             AppendParameter(source, hasArgs, operation.ArgsType + " args");
             source.Append(")\n            => caller.ComposeOperation<").Append(composed).Append(">(")
@@ -104,6 +105,48 @@ internal static class OperationEmitter
             .Append("            => caller.InvokeOperationAsync<").Append(result).Append(">(")
             .Append(literal).Append(", ").Append(boundType).Append(", ").Append(key).Append(", ")
             .Append(operation.IsCollectionBound ? "entities" : "null").Append(", ").Append(args).Append(", cancellationToken);\n");
+    }
+
+    /// <summary>
+    /// Lists the operations that belong to a marked context: those whose bound type and result entity type are all
+    /// entities of the context. An operation that names no entity type of any marked context belongs to every one; one
+    /// whose entity types match no context, or span two, belongs to none (the analyzers report it).
+    /// </summary>
+    /// <param name="operations">The operations of the compilation.</param>
+    /// <param name="context">The marked context.</param>
+    /// <param name="allEntities">The entity types of every marked context of the compilation.</param>
+    /// <returns>The operations of the context.</returns>
+    internal static EquatableArray<OperationModel> Of(EquatableArray<OperationModel> operations, ContextModel context, EquatableArray<string> allEntities)
+    {
+        var own = new HashSet<string>(context.Entities.Select(static e => e.Type), StringComparer.Ordinal);
+        var known = new HashSet<string>(allEntities, StringComparer.Ordinal);
+        return new EquatableArray<OperationModel>(operations
+            .Where(o => (o.BoundType is null || own.Contains(o.BoundType)) && (!known.Contains(o.ResultElementType) || own.Contains(o.ResultElementType)))
+            .ToImmutableArray());
+    }
+
+    /// <summary>
+    /// Returns the name of an operation's typed method, without the <c>Async</c> suffix, as the GraphQL root field is
+    /// named, in PascalCase: the operation's name for an unbound operation; followed by the entity type's name for one
+    /// bound to an entity; followed by the set's name for one bound to a set, unless the name already ends with it. An
+    /// operation name that is not an identifier is replaced by the class name.
+    /// </summary>
+    private static string MethodName(OperationModel operation, ContextModel context)
+    {
+        var name = SyntaxFacts.IsValidIdentifier(operation.Name) ? operation.Name : operation.ClassName;
+        if (operation.IsEntityBound)
+        {
+            return name + OperationModel.SimpleName(operation.BoundType!);
+        }
+
+        if (operation.IsCollectionBound
+            && context.Entities.FirstOrDefault(e => e.Type == operation.BoundType) is { } set
+            && !name.EndsWith(set.SetName, StringComparison.OrdinalIgnoreCase))
+        {
+            return name + set.SetName;
+        }
+
+        return name;
     }
 
     /// <summary>

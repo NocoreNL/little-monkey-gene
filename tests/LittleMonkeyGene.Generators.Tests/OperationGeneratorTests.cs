@@ -70,6 +70,18 @@ public sealed class OperationGeneratorTests
                     => new(entities.Where(p => p.Name == args.Name).ToList());
             }
 
+            public sealed class CheapArray : IFunction<CheapArgs, Product[]>
+            {
+                public Product[] Invoke(CheapArgs args, FunctionContext context)
+                    => context.Query.Set<Product>().Where(p => p.Price < args.Below).OrderBy(p => p.Name).ToArray();
+            }
+
+            public sealed class CheapList : IFunction<CheapArgs, List<Product>>
+            {
+                public List<Product> Invoke(CheapArgs args, FunctionContext context)
+                    => context.Query.Set<Product>().Where(p => p.Price < args.Below).OrderBy(p => p.Name).ToList();
+            }
+
             public sealed class Restock : IAction<CheapArgs, NoResult>
             {
                 public ValueTask<ApiResult<NoResult>> InvokeAsync(CheapArgs args, ActionContext context, CancellationToken cancellationToken)
@@ -140,12 +152,17 @@ public sealed class OperationGeneratorTests
                     var caller = provider.GetRequiredService<IApi<ShopContext>>().For(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")));
                     var count = await caller.CountCheapAsync(new CheapArgs(10), cancellationToken);
                     var cheap = await caller.Cheap(new CheapArgs(10)).OrderBy(p => p.Name).ToListAsync(cancellationToken);
-                    var price = await caller.PriceOfAsync(3, cancellationToken);
-                    var summary = await caller.SummaryAsync(caller.Query<Product>().Where(p => p.Price < 10), cancellationToken);
-                    var discontinued = await caller.DiscontinueAsync(1, cancellationToken);
+                    var price = await caller.PriceOfProductAsync(3, cancellationToken);
+                    var summary = await caller.SummaryProductsAsync(caller.Query<Product>().Where(p => p.Price < 10), cancellationToken);
+                    var discontinued = await caller.DiscontinueProductAsync(1, cancellationToken);
                     var after = await caller.Cheap(new CheapArgs(10)).ToListAsync(cancellationToken);
-                    var withdrawn = await caller.WithdrawAsync(new CancelArgs("old"), cancellationToken: cancellationToken);
-                    var missing = await caller.PriceOfAsync(42, cancellationToken);
+                    var withdrawn = await caller.WithdrawProductsAsync(new CancelArgs("old"), cancellationToken: cancellationToken);
+                    var missing = await caller.PriceOfProductAsync(42, cancellationToken);
+                    var array = await caller.CheapArrayAsync(new CheapArgs(100), cancellationToken);
+                    var list = await caller.CheapListAsync(new CheapArgs(100), cancellationToken);
+                    var search = await caller.SearchProductsAsync(new SearchArgs { Name = "Drill", Windows = [new Window(1, null)] }, cancellationToken: cancellationToken);
+                    var siblings = await caller.SiblingsProduct(2).OrderBy(p => p.Name).ToListAsync(cancellationToken);
+                    var restocked = await caller.RestockAsync(new CheapArgs(1), cancellationToken);
                     return string.Join(
                         " | ",
                         count.Value,
@@ -155,7 +172,12 @@ public sealed class OperationGeneratorTests
                         discontinued.IsSuccess + ":" + (discontinued.Value is null),
                         string.Join(",", after.Value.Select(p => p.Name)),
                         withdrawn.Value,
-                        missing.Problem?.Kind);
+                        missing.Problem?.Kind,
+                        array.Value.GetType().Name + ":" + string.Join(",", array.Value.Select(p => p.Name)),
+                        list.Value.GetType().Name + ":" + string.Join(",", list.Value.Select(p => p.Name)),
+                        string.Join(",", search.Value.Select(p => p.Name)),
+                        string.Join(",", siblings.Value.Select(p => p.Name)),
+                        restocked.Value == NoResult.Value);
                 }
             }
         }
@@ -189,7 +211,7 @@ public sealed class OperationGeneratorTests
         text.Should().Contain("(\"Withdraw\", static op => op.ResultCheckedAtCompileTime());");
         text.Should().NotContain("\"DiscontinueAll\"");
         text.Should().Contain("new global::LittleMonkeyGene.OperationEntry<global::Shop.CancelArgs>(\n                    \"Withdraw\",");
-        text.Should().Contain(" WithdrawAsync(this ");
+        text.Should().Contain(" WithdrawProductsAsync(this ");
     }
 
     [Fact]
@@ -247,14 +269,14 @@ public sealed class OperationGeneratorTests
     {
         var text = Run(Model, Operations).Single;
 
-        text.Should().Contain($"public static global::System.Threading.Tasks.Task<global::LittleMonkeyGene.ApiResult<global::Shop.Product?>> DiscontinueAsync(this {Context} caller, object key, global::System.Threading.CancellationToken cancellationToken = default)");
+        text.Should().Contain($"public static global::System.Threading.Tasks.Task<global::LittleMonkeyGene.ApiResult<global::Shop.Product?>> DiscontinueProductAsync(this {Context} caller, object key, global::System.Threading.CancellationToken cancellationToken = default)");
         text.Should().Contain($"public static global::LittleMonkeyGene.ApiQuery<global::Shop.Product> Cheap(this {Context} caller, global::Shop.CheapArgs args)");
-        text.Should().Contain($"public static global::LittleMonkeyGene.ApiQuery<global::Shop.Product> Siblings(this {Context} caller, object key)");
+        text.Should().Contain($"public static global::LittleMonkeyGene.ApiQuery<global::Shop.Product> SiblingsProduct(this {Context} caller, object key)");
         text.Should().Contain($"CountCheapAsync(this {Context} caller, global::Shop.CheapArgs args, global::System.Threading.CancellationToken cancellationToken = default)");
-        text.Should().Contain($"SummaryAsync(this {Context} caller, global::LittleMonkeyGene.ApiQuery<global::Shop.Product>? entities = null, global::System.Threading.CancellationToken cancellationToken = default)");
-        text.Should().Contain($"WithdrawAsync(this {Context} caller, global::Shop.CancelArgs args, global::LittleMonkeyGene.ApiQuery<global::Shop.Product>? entities = null, global::System.Threading.CancellationToken cancellationToken = default)");
+        text.Should().Contain($"SummaryProductsAsync(this {Context} caller, global::LittleMonkeyGene.ApiQuery<global::Shop.Product>? entities = null, global::System.Threading.CancellationToken cancellationToken = default)");
+        text.Should().Contain($"WithdrawProductsAsync(this {Context} caller, global::Shop.CancelArgs args, global::LittleMonkeyGene.ApiQuery<global::Shop.Product>? entities = null, global::System.Threading.CancellationToken cancellationToken = default)");
         text.Should().NotContain(" CheapAsync(");
-        text.Should().NotContain(" Siblings" + "Async(");
+        text.Should().NotContain(" SiblingsProductAsync(");
     }
 
     [Fact]
@@ -270,7 +292,7 @@ public sealed class OperationGeneratorTests
 
         var result = await (Task<string>)runAsync.Invoke(null, [database, TestContext.Current.CancellationToken])!;
 
-        result.Should().Be("2 | Hammer,Saw | 90 | PriceSummary { Min = 5, Max = 8 } | True:True | Saw | 2 | NotFound");
+        result.Should().Be("2 | Hammer,Saw | 90 | PriceSummary { Min = 5, Max = 8 } | True:True | Saw | 2 | NotFound | Product[]:Drill,Saw | List`1:Drill,Saw | Drill | Drill,Saw | True");
     }
 
     [Fact]
@@ -335,6 +357,163 @@ public sealed class OperationGeneratorTests
 
         run.Problems.Should().BeEmpty();
         run.Single.Should().Contain($"internal static global::System.Threading.Tasks.Task<global::LittleMonkeyGene.ApiResult<int>> SecretAsync(this {Context} caller, global::System.Threading.CancellationToken cancellationToken = default)");
+    }
+
+    [Fact]
+    public void Operations_go_to_the_context_whose_entities_they_name()
+    {
+        var run = Run(Model, Zoo, """
+            namespace Shop
+            {
+                public sealed class Discontinue : IBoundAction<Product, NoArgs, NoResult>
+                {
+                    public ValueTask<ApiResult<NoResult>> InvokeAsync(Product entity, NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => new(NoResult.Value);
+                }
+
+                public sealed class Ping : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 1; }
+            }
+
+            namespace Zoo
+            {
+                public sealed class Feed : IBoundAction<Animal, NoArgs, NoResult>
+                {
+                    public ValueTask<ApiResult<NoResult>> InvokeAsync(Animal entity, NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => new(NoResult.Value);
+                }
+
+                public sealed class Oldest : IFunction<NoArgs, Dog?> { public Dog? Invoke(NoArgs args, FunctionContext context) => null; }
+
+                public sealed class Mixed : IBoundFunction<Shop.Product, NoArgs, Dog?> { public Dog? Invoke(Shop.Product entity, NoArgs args, FunctionContext context) => null; }
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        run.Generated.Should().HaveCount(2);
+        var shop = run.Generated.Single(g => g.Contains("class ShopContextApi", StringComparison.Ordinal));
+        var zoo = run.Generated.Single(g => g.Contains("class ZooContextApi", StringComparison.Ordinal));
+        shop.Should().Contain("builder.BoundAction<global::Shop.Discontinue,").And.Contain("builder.Function<global::Shop.Ping,");
+        shop.Should().NotContainAny("Feed", "Oldest", "Mixed");
+        zoo.Should().Contain("builder.BoundAction<global::Zoo.Feed,").And.Contain("builder.Function<global::Zoo.Oldest,").And.Contain("builder.Function<global::Shop.Ping,");
+        zoo.Should().NotContainAny("Discontinue", "Mixed");
+    }
+
+    [Fact]
+    public void Same_named_operations_on_different_bindings_get_distinct_methods()
+    {
+        var run = Run(Model, """
+            namespace Shop
+            {
+                using System.Linq;
+                using System.Threading;
+
+                [OperationName("Archive")]
+                public sealed class ArchiveProduct : IBoundAction<Product, NoArgs, NoResult>
+                {
+                    public ValueTask<ApiResult<NoResult>> InvokeAsync(Product entity, NoArgs args, ActionContext context, CancellationToken cancellationToken) => new(NoResult.Value);
+                }
+
+                [OperationName("Archive")]
+                public sealed class ArchiveCategory : IBoundAction<Category, NoArgs, NoResult>
+                {
+                    public ValueTask<ApiResult<NoResult>> InvokeAsync(Category entity, NoArgs args, ActionContext context, CancellationToken cancellationToken) => new(NoResult.Value);
+                }
+
+                [OperationName("Archive")]
+                public sealed class ArchiveAll : IAction<NoArgs, NoResult>
+                {
+                    public ValueTask<ApiResult<NoResult>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken) => new(NoResult.Value);
+                }
+
+                [OperationName("Archive")]
+                public sealed class ArchiveCategories : ICollectionAction<Category, NoArgs, NoResult>
+                {
+                    public ValueTask<ApiResult<NoResult>> InvokeAsync(IQueryable<Category> entities, NoArgs args, ActionContext context, CancellationToken cancellationToken) => new(NoResult.Value);
+                }
+
+                [OperationName("ArchiveOldProducts")]
+                public sealed class ArchiveOld : ICollectionAction<Product, NoArgs, NoResult>
+                {
+                    public ValueTask<ApiResult<NoResult>> InvokeAsync(IQueryable<Product> entities, NoArgs args, ActionContext context, CancellationToken cancellationToken) => new(NoResult.Value);
+                }
+
+                [OperationName("class")]
+                public sealed class Keyword : IFunction<NoArgs, IQueryable<Product>>
+                {
+                    public IQueryable<Product> Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Product>();
+                }
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        text.Should().Contain($" ArchiveProductAsync(this {Context} caller, object key,");
+        text.Should().Contain($" ArchiveCategoryAsync(this {Context} caller, object key,");
+        text.Should().Contain($" ArchiveAsync(this {Context} caller, global::System.Threading.CancellationToken");
+        text.Should().Contain($" ArchiveCategoriesAsync(this {Context} caller, global::LittleMonkeyGene.ApiQuery<global::Shop.Category>? entities");
+        text.Should().Contain($" ArchiveOldProductsAsync(this {Context} caller, global::LittleMonkeyGene.ApiQuery<global::Shop.Product>? entities");
+        text.Should().Contain($" @class(this {Context} caller)");
+    }
+
+    [Fact]
+    public void Properties_that_differ_only_by_case_are_read()
+    {
+        var run = Run(
+            Model.Replace("public List<Product> Products", "public string NAME => Name; public List<Product> Products", StringComparison.Ordinal),
+            """
+            namespace Shop
+            {
+                public sealed record Pair(int a) { public int A => a; }
+                public sealed class Both { public Both(int value) { Value = value; } public int Value { get; } public int VALUE => Value; }
+                public sealed class First : IFunction<Pair, Category?> { public Category? Invoke(Pair args, FunctionContext context) => null; }
+                public sealed class Second : IFunction<NoArgs, Both> { public Both Invoke(NoArgs args, FunctionContext context) => new(1); }
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        text.Should().Contain("static v => new global::Shop.Pair((int)v[\"a\"]!)");
+        text.Should().Contain("new global::LittleMonkeyGene.RecordMember<global::Shop.Both>(\"VALUE\"");
+        text.Should().Contain("builder.Function<global::Shop.First,");
+        TableEntityBlock(text, "Categories").Should().Contain("(\"NAME\"");
+    }
+
+    [Fact]
+    public void Result_only_record_describes_computed_properties()
+    {
+        var run = Run(Model, """
+            namespace Shop
+            {
+                public sealed record Totals(decimal Net, decimal Vat) { public decimal Gross => Net + Vat; }
+                public sealed class Report : IFunction<NoArgs, Totals> { public Totals Invoke(NoArgs args, FunctionContext context) => new(1, 2); }
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("new global::LittleMonkeyGene.RecordEntry<global::Shop.Totals>([")
+            .And.Contain("RecordMember<global::Shop.Totals>(\"Net\"")
+            .And.Contain("RecordMember<global::Shop.Totals>(\"Vat\"")
+            .And.Contain("RecordMember<global::Shop.Totals>(\"Gross\", typeof(decimal), false, false, null, static r => r.Gross)], null)");
+    }
+
+    [Fact]
+    public void Nested_and_global_namespace_operations_compile()
+    {
+        var run = Run(Model, """
+            public sealed class GlobalOp : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 1; }
+
+            namespace Shop
+            {
+                public static class Ops
+                {
+                    public sealed class Nested : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 1; }
+                }
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain($" GlobalOpAsync(this {Context} caller,")
+            .And.Contain("typeof(global::GlobalOp)")
+            .And.Contain($" NestedAsync(this {Context} caller,")
+            .And.Contain("builder.Function<global::Shop.Ops.Nested,");
     }
 
     [Fact]

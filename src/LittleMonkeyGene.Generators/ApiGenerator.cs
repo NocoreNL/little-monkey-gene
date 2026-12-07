@@ -43,14 +43,21 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var operations = classes.Select(static (all, _) => new EquatableArray<OperationModel>(
             all.Select(static m => m.Operation).OfType<OperationModel>().Distinct().OrderBy(static o => o.Type, StringComparer.Ordinal).ToImmutableArray()));
 
+        // An operation goes to the context whose entities it names, so every context's entity types are needed.
+        var allEntities = contexts
+            .Select(static (marked, _) => marked.Context.Entities)
+            .Collect()
+            .Select(static (all, _) => new EquatableArray<string>(
+                all.SelectMany(static entities => entities.Select(static e => e.Type)).Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
+
         context.RegisterSourceOutput(
-            contexts.Combine(hooks).Combine(callerContexts).Combine(operations),
+            contexts.Combine(hooks).Combine(callerContexts).Combine(operations).Combine(allEntities),
             static (output, input) =>
             {
-                var ((((marked, table), hookModels), callerContextModels), operationModels) = input;
+                var (((((marked, table), hookModels), callerContextModels), operationModels), entityTypes) = input;
                 output.AddSource(
                     $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
-                    Emitter.Emit(marked, table, hookModels, callerContextModels, operationModels));
+                    Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes)));
             });
 
         // The adapters' registration methods depend on the table and the adapters present only, so that an edit to a

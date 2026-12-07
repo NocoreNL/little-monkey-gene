@@ -151,14 +151,19 @@ internal abstract class EntityBinding
     /// <param name="scope">The scope to read in; its filters see its <see cref="OperationScope.Invocation"/>.</param>
     /// <param name="cap">The largest number of items that may be read again.</param>
     /// <param name="operationName">The name of the operation, for the message.</param>
+    /// <param name="asArray">Whether to give the entities as an array of the entity type, for a result declared as one.</param>
     /// <param name="cancellationToken">Signals cancellation.</param>
-    /// <returns>The entities read, as an <see cref="IReadOnlyList{T}"/> of the entity type.</returns>
+    /// <returns>
+    /// The entities read, as a <see cref="List{T}"/> of the entity type, or an array of it when
+    /// <paramref name="asArray"/> is set; both are an <see cref="IReadOnlyList{T}"/> of the entity type.
+    /// </returns>
     /// <exception cref="InvalidOperationException">There are more items than <paramref name="cap"/>.</exception>
     internal abstract Task<IReadOnlyList<object>> RereadAsync(
         IReadOnlyList<object?> items,
         OperationScope scope,
         int cap,
         string operationName,
+        bool asArray,
         CancellationToken cancellationToken);
 
     internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);
