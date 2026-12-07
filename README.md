@@ -39,7 +39,7 @@ var deleted = await caller.DeleteAsync<Product>(key);
 
 ## Operations
 
-Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. In Core, the in-process API and OData now; the GraphQL endpoint follows.
+Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. The in-process API, OData and GraphQL all serve them.
 
 ```csharp
 public sealed record CancelArgs(string Reason);
@@ -102,6 +102,19 @@ A function is a `GET`, an action a `POST` with its parameters as a JSON body; pa
 - Unbound action without a result: `POST /odata/RestockAll` with `{"quantity": 5}` answers `204`.
 
 A wrong method is `405` with `Allow`, a segment after an operation is `404` (but `/$count` after a composable function), and `$filter` and the like on a result that is not a set are `400`. `$metadata` lists each operation with its parameters, function and action imports for the unbound ones, and `Core.DefaultNamespace`.
+
+### Over GraphQL
+
+A function is a field of `Query`, an action a field of `Mutation`. The field is the operation's name in camelCase, followed by the entity type's name for an entity-bound operation (`categorySummaryCategory`, `discontinueProduct`) or by the set's name for a collection-bound one, unless the name already ends with it (`archiveDiscontinuedProducts`). A function takes flat arguments named after its record's members, plus the key fields of an entity-bound one, as the lookup field does; an action takes one `input: {Field}Input!` with its record's members, the key fields of an entity-bound action, and an optional `concurrencyToken: String` when the bound type has a concurrency token; an action with none of these takes no argument. A result record is an object type named after its CLR type, an argument record an input type `{ClrName}Input`, an action without a result returns `Boolean` (`true` on success), and a composable function returns the set's connection, with `where`, `order`, `first` and `after`. Every operation field is nullable, so one refusal leaves the other root fields' data in place. Against the sample:
+
+- Unbound function: `{ priceCount(minPrice: 10) }` answers `2`.
+- Composable function: `{ cheapProducts(maxPrice: 15, where: { name: { neq: "Saw" } }, order: { price: ASC }, first: 1) { totalCount nodes { name } } }` composes as `products` does.
+- Function bound to an entity, with a record result: `{ categorySummaryCategory(id: 1) { products averagePrice } }`.
+- Action bound to an entity: `mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id discontinued } }` answers the product.
+- Action bound to a collection: `mutation { archiveDiscontinuedProducts }` answers the count it deleted.
+- Unbound action without a result: `mutation { restockAll(input: { quantity: 5 }) }` answers `true`.
+
+A hidden or missing bound entity is `NOT_FOUND`, a caller who is not signed in `AUTH_NOT_AUTHENTICATED` and a denied one `AUTH_NOT_AUTHORIZED`, as for the entity fields. Two of the adapter's own root fields (an entity set's or an operation's) with the same name stop startup with a message naming both owners; a field the host adds to `Query` or `Mutation` itself is not checked against them.
 
 ## OData navigation paths
 
