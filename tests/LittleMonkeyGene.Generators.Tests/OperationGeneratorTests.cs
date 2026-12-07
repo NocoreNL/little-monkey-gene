@@ -248,6 +248,60 @@ public sealed class OperationGeneratorTests
     }
 
     [Fact]
+    public void Result_nullability_follows_the_annotation()
+    {
+        const string results = """
+            namespace Shop
+            {
+                public sealed record Stats(int Count);
+
+                public sealed class MaybeName : IFunction<NoArgs, string?>
+                {
+                    public string? Invoke(NoArgs args, FunctionContext context) => null;
+                }
+
+                public sealed class Name : IFunction<NoArgs, string>
+                {
+                    public string Invoke(NoArgs args, FunctionContext context) => "";
+                }
+
+                public sealed class MaybeCount : IFunction<NoArgs, int?>
+                {
+                    public int? Invoke(NoArgs args, FunctionContext context) => null;
+                }
+
+                public sealed class Totals : IFunction<NoArgs, Stats>
+                {
+                    public Stats Invoke(NoArgs args, FunctionContext context) => new(0);
+                }
+
+                public sealed class MaybeTotals : IAsyncFunction<NoArgs, Stats?>
+                {
+                    public ValueTask<Stats?> InvokeAsync(NoArgs args, FunctionContext context, System.Threading.CancellationToken cancellationToken) => new((Stats?)null);
+                }
+            }
+
+            """;
+
+        var text = Run(Model, results).Single;
+
+        bool? ResultIsNullable(string name)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(
+                text,
+                "OperationEntry<[^>]+>\\(\\n\\s+\"" + name + "\",\\n.*?\\n\\s+(true|false),\\n\\s+static v =>",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            return match.Success ? match.Groups[1].Value == "true" : null;
+        }
+
+        ResultIsNullable("MaybeName").Should().BeTrue();
+        ResultIsNullable("Name").Should().BeFalse();
+        ResultIsNullable("MaybeCount").Should().BeTrue();
+        ResultIsNullable("Totals").Should().BeFalse();
+        ResultIsNullable("MaybeTotals").Should().BeTrue();
+    }
+
+    [Fact]
     public void Args_factory_uses_the_primary_constructor()
     {
         var text = Run(Model, Operations).Single;

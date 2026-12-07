@@ -65,6 +65,7 @@ internal static class OperationReader
             args.FullName(),
             result.FullName(),
             described.ClrType,
+            described.IsNullable,
             new EquatableArray<ParameterModel>(parameters),
             new EquatableArray<RecordModel>(Close(roots)),
             type.IsPublicEverywhere() && implemented.TypeArguments.All(static a => a.IsPublicEverywhere()),

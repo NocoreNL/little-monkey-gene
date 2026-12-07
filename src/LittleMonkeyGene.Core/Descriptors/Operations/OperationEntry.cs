@@ -16,12 +16,14 @@ public abstract class OperationEntry
     /// <param name="boundType">The entity type the operation is bound to, or <see langword="null"/> if it is unbound.</param>
     /// <param name="parameters">The parameters of the operation.</param>
     /// <param name="records">The record types the parameters and the result refer to.</param>
+    /// <param name="resultIsNullable">Whether the result may be null.</param>
     private protected OperationEntry(
         string name,
         Type operationType,
         Type? boundType,
         IReadOnlyList<ParameterEntry> parameters,
-        IReadOnlyList<RecordEntry> records)
+        IReadOnlyList<RecordEntry> records,
+        bool resultIsNullable)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(operationType);
@@ -32,6 +34,7 @@ public abstract class OperationEntry
         BoundType = boundType;
         Parameters = parameters;
         Records = records;
+        ResultIsNullable = resultIsNullable;
     }
 
     /// <summary>
@@ -58,6 +61,14 @@ public abstract class OperationEntry
     /// Gets the record types the parameters and the result refer to.
     /// </summary>
     public IReadOnlyList<RecordEntry> Records { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the result may be null: <see langword="true"/> for a <see cref="Nullable{T}"/>
+    /// value type and for a reference type annotated as nullable (<c>string?</c>, <c>Stats?</c>); for a collection,
+    /// whether the collection itself may be null. The adapters declare an entity result nullable whatever this says,
+    /// since the entity's filters can hide it.
+    /// </summary>
+    public bool ResultIsNullable { get; }
 
     /// <summary>
     /// Builds the arguments record from the values by parameter name.

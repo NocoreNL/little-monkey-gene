@@ -16,6 +16,7 @@ public sealed class OperationTableTests
 
         _ = table.Entries;
         table.Entries.Should().ContainSingle().Which.Name.Should().Be("Cancel");
+        table.Entries[0].ResultIsNullable.Should().BeTrue();
 
         calls.Should().Be(1);
     }
@@ -45,6 +46,7 @@ public sealed class OperationTableTests
             null,
             [new ParameterEntry("Reason", typeof(string), true, false, null)],
             [],
+            false,
             values => new CancelArgs((string?)values.GetValueOrDefault("Reason")));
 
         entry.CreateArgs(new Dictionary<string, object?>()).Should().Be(new CancelArgs(null));
@@ -81,6 +83,7 @@ public sealed class OperationTableTests
             null,
             [new ParameterEntry("Price", typeof(Range), false, false, typeof(Range))],
             [range],
+            false,
             values => new Filter((Range)values["Price"]!));
 
         entry.Parameters[0].RecordType.Should().Be<Range>();
@@ -134,6 +137,7 @@ public sealed class OperationTableTests
         null,
         [new ParameterEntry("Reason", typeof(string), false, false, null)],
         [],
+        true,
         values => new CancelArgs((string)values["Reason"]!));
 
     private sealed record CancelArgs(string? Reason);

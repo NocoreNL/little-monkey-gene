@@ -20,6 +20,7 @@ public sealed class OperationEntry<TArgs> : OperationEntry
     /// <param name="boundType">The entity type the operation is bound to, or <see langword="null"/> if it is unbound.</param>
     /// <param name="parameters">The parameters of the operation.</param>
     /// <param name="records">The record types the parameters and the result refer to.</param>
+    /// <param name="resultIsNullable">Whether the result may be null (see <see cref="OperationEntry.ResultIsNullable"/>).</param>
     /// <param name="createArgs">Builds the arguments record from the values by parameter name.</param>
     public OperationEntry(
         string name,
@@ -27,8 +28,9 @@ public sealed class OperationEntry<TArgs> : OperationEntry
         Type? boundType,
         IReadOnlyList<ParameterEntry> parameters,
         IReadOnlyList<RecordEntry> records,
+        bool resultIsNullable,
         Func<IReadOnlyDictionary<string, object?>, TArgs> createArgs)
-        : base(name, operationType, boundType, parameters, records)
+        : base(name, operationType, boundType, parameters, records, resultIsNullable)
     {
         ArgumentNullException.ThrowIfNull(createArgs);
         _createArgs = createArgs;

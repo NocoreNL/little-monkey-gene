@@ -35,6 +35,14 @@ public sealed class Touch : IAction<NoArgs, NoResult>
         => ValueTask.FromResult<ApiResult<NoResult>>(NoResult.Value);
 }
 
+/// <summary>
+/// An unbound function whose result is a nullable reference.
+/// </summary>
+public sealed class Nickname : IFunction<NoArgs, string?>
+{
+    public string? Invoke(NoArgs args, FunctionContext context) => null;
+}
+
 public sealed class OperationMetadataTests
 {
     private const string Namespace = "LittleMonkeyGene.Samples.Shop";
@@ -79,6 +87,7 @@ public sealed class OperationMetadataTests
         summary.IsBound.Should().BeTrue();
         summary.IsComposable.Should().BeFalse();
         summary.Parameters.ElementAt(0).Type.FullName().Should().Be($"{Namespace}.Category");
+        summary.ReturnType.IsNullable.Should().BeFalse("CategorySummary returns a non-nullable CategoryStats");
         var stats = summary.ReturnType.Definition.Should().BeAssignableTo<IEdmComplexType>().Which;
         stats.FullName().Should().Be($"{Namespace}.CategoryStats");
         stats.DeclaredProperties.Select(p => (p.Name, p.Type.FullName(), p.Type.IsNullable))
@@ -107,7 +116,9 @@ public sealed class OperationMetadataTests
     {
         await using var shop = await ShopFactory.StartAsync();
 
-        var csdl = XDocument.Parse(await shop.Client().GetStringAsync("/odata/$metadata", Ct));
+        using var response = await shop.Client().GetAsync("/odata/$metadata", Ct);
+        response.Headers.GetValues("OData-Version").Should().Equal("4.0");
+        var csdl = XDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
 
         XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
         var schema = csdl.Descendants(edm + "Schema").Should().ContainSingle().Which;
@@ -124,15 +135,16 @@ public sealed class OperationMetadataTests
             model: m => m.Function<Total, NoArgs, int>("Total").Function<Above, AboveArgs, int>("Above").Action<Touch, NoArgs, NoResult>("Touch"),
             operations:
             [
-                new OperationEntry<NoArgs>("Total", typeof(Total), null, [], [], _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("Total", typeof(Total), null, [], [], false, _ => NoArgs.Value),
                 new OperationEntry<AboveArgs>(
                     "Above",
                     typeof(Above),
                     null,
                     [new ParameterEntry("Price", typeof(double), false, false, null)],
                     [],
+                    false,
                     v => new AboveArgs((double)v["Price"]!)),
-                new OperationEntry<NoArgs>("Touch", typeof(Touch), null, [], [], _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("Touch", typeof(Touch), null, [], [], false, _ => NoArgs.Value),
             ]);
 
         using var json = JsonDocument.Parse(await host.Client.GetStringAsync("/odata/", Ct));
@@ -147,7 +159,7 @@ public sealed class OperationMetadataTests
     {
         var start = () => ODataTestHost.StartAsync(
             model: m => m.Action<Touch, NoArgs, NoResult>("Product"),
-            operations: [new OperationEntry<NoArgs>("Product", typeof(Touch), null, [], [], _ => NoArgs.Value)]);
+            operations: [new OperationEntry<NoArgs>("Product", typeof(Touch), null, [], [], false, _ => NoArgs.Value)]);
 
         (await start.Should().ThrowAsync<InvalidOperationException>())
             .WithMessage("The operation Product (Touch) has the name of the type Product in the OData model;*");
@@ -162,6 +174,29 @@ public sealed class OperationMetadataTests
 
         metadata.Should().NotContain("Total");
         host.Logs.Entries.Should().Contain(e => e.Message == "OData model: Operation Total has no entry in the operation table; it is left out.");
+    }
+
+    [Fact]
+    public async Task Value_result_nullability_follows_the_table()
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Function<Nickname, NoArgs, string?>("Nickname").Function<Total, NoArgs, int>("Total"),
+            operations:
+            [
+                new OperationEntry<NoArgs>("Nickname", typeof(Nickname), null, [], [], true, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("Total", typeof(Total), null, [], [], false, _ => NoArgs.Value),
+            ]);
+
+        var csdl = XDocument.Parse(await host.Client.GetStringAsync("/odata/$metadata", Ct));
+
+        XNamespace edm = "http://docs.oasis-open.org/odata/ns/edm";
+        string? Nullable(string function)
+            => (string?)csdl.Descendants(edm + "Function").Single(f => (string?)f.Attribute("Name") == function)
+                .Element(edm + "ReturnType")!.Attribute("Nullable");
+
+        // CSDL's default is true, which the EDM library leaves out.
+        (Nullable("Nickname") ?? "true").Should().Be("true");
+        Nullable("Total").Should().Be("false");
     }
 
     private static async Task<IEdmModel> SampleModelAsync()

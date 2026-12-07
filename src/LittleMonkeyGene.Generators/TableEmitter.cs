@@ -84,7 +84,8 @@ internal static class TableEmitter
         AppendList(source, parameters);
         source.Append(",\n");
         AppendList(source, records);
-        source.Append(",\n").Append(EntityIndent).Append("    ").Append(createArgs).Append("),\n");
+        source.Append(",\n").Append(EntityIndent).Append("    ").Append(Bool(operation.ResultIsNullable))
+            .Append(",\n").Append(EntityIndent).Append("    ").Append(createArgs).Append("),\n");
     }
 
     /// <summary>

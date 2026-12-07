@@ -42,6 +42,7 @@ internal sealed class EdmTypes
     private readonly Dictionary<Type, EdmEnumType?> _enums = [];
     private readonly Dictionary<Type, RecordEntry> _records = [];
     private readonly Dictionary<Type, EdmComplexType?> _complex = [];
+    private List<(Type ClrType, IEdmSchemaType Type)>? _pending;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EdmTypes"/> class.
@@ -67,6 +68,42 @@ internal sealed class EdmTypes
         foreach (var record in records)
         {
             _records.TryAdd(record.ClrType, record);
+        }
+    }
+
+    /// <summary>
+    /// Starts holding back the enum and complex types created from here on: they are neither added to the model nor
+    /// given their names until <see cref="Commit"/>, and <see cref="Rollback"/> forgets them, so that what is mapped
+    /// for an operation that is left out leaves nothing behind.
+    /// </summary>
+    internal void Begin() => _pending = [];
+
+    /// <summary>
+    /// Names the types created since <see cref="Begin"/> and adds them to the model.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The name of a type is taken.</exception>
+    internal void Commit()
+    {
+        var pending = _pending ?? [];
+        _pending = null;
+        foreach (var (clrType, type) in pending)
+        {
+            _reserveName(clrType);
+            _model.AddElement(type);
+        }
+    }
+
+    /// <summary>
+    /// Forgets the types created since <see cref="Begin"/>.
+    /// </summary>
+    internal void Rollback()
+    {
+        var pending = _pending ?? [];
+        _pending = null;
+        foreach (var (clrType, _) in pending)
+        {
+            _enums.Remove(clrType);
+            _complex.Remove(clrType);
         }
     }
 
@@ -146,7 +183,7 @@ internal sealed class EdmTypes
             return known;
         }
 
-        var complex = new EdmComplexType(_namespace, _reserveName(record.ClrType));
+        var complex = new EdmComplexType(_namespace, NameOf(record.ClrType));
         _complex[record.ClrType] = complex;
         foreach (var member in record.Members)
         {
@@ -163,7 +200,7 @@ internal sealed class EdmTypes
             complex.AddStructuralProperty(member.Name, type);
         }
 
-        _model.AddElement(complex);
+        Created(record.ClrType, complex);
         return complex;
     }
 
@@ -179,7 +216,7 @@ internal sealed class EdmTypes
         {
             result = new EdmEnumType(
                 _namespace,
-                _reserveName(enumType),
+                NameOf(enumType),
                 underlying,
                 enumType.IsDefined(typeof(FlagsAttribute), inherit: false));
 
@@ -192,10 +229,30 @@ internal sealed class EdmTypes
                 result.AddMember(names[i], new EdmEnumMemberValue(value));
             }
 
-            _model.AddElement(result);
+            Created(enumType, result);
         }
 
         _enums[enumType] = result;
         return result;
+    }
+
+    /// <summary>
+    /// Gives the EDM name of a new type: reserved now, or at <see cref="Commit"/> while types are held back.
+    /// </summary>
+    private string NameOf(Type clrType) => _pending is null ? _reserveName(clrType) : clrType.Name;
+
+    /// <summary>
+    /// Adds a new type to the model, or holds it back until <see cref="Commit"/>.
+    /// </summary>
+    private void Created(Type clrType, IEdmSchemaType type)
+    {
+        if (_pending is null)
+        {
+            _model.AddElement(type);
+        }
+        else
+        {
+            _pending.Add((clrType, type));
+        }
     }
 }

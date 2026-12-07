@@ -73,16 +73,26 @@ internal sealed class OperationEdm
 
         _types.AddRecords(entries.SelectMany(e => e.Records));
 
-        // Every type is mapped before any operation is named, so that a name is checked against every type.
+        // Every type is mapped before any operation is named, so that a name is checked against every type. The types
+        // of one operation are added only when all of them map, so one that is left out leaves no type behind.
         var described = new List<Described>();
         foreach (var operation in operations)
         {
             if (!byKey.TryGetValue((operation.Name, operation.BoundType), out var entry))
             {
                 Leave(operation, "has no entry in the operation table");
+                continue;
             }
-            else if (Describe(operation, entry) is { } description)
+
+            _types.Begin();
+            var description = Describe(operation, entry);
+            if (description is null)
             {
+                _types.Rollback();
+            }
+            else
+            {
+                _types.Commit();
                 described.Add(description);
             }
         }
@@ -139,7 +149,9 @@ internal sealed class OperationEdm
         }
         else if (operation.Shape == ResultShape.Value)
         {
-            returnType = _types.Reference(operation.ResultType, Nullable.GetUnderlyingType(operation.ResultType) is not null);
+            // The table tells the C# nullability of the result, which the CLR type of a reference type does not carry.
+            var isNullable = entry.ResultIsNullable || Nullable.GetUnderlyingType(operation.ResultType) is not null;
+            returnType = _types.Reference(operation.ResultType, isNullable);
             if (returnType is null)
             {
                 return Leave(operation, $"returns {TypeNames.Of(operation.ResultType)}, which has no EDM type");

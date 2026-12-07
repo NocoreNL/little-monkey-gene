@@ -14,6 +14,10 @@ namespace LittleMonkeyGene.Generators;
 /// The fully qualified type of one result value: the element type of a collection or query result, without
 /// <c>Nullable</c>. The emitter compares it with the entity types of the marked contexts.
 /// </param>
+/// <param name="ResultIsNullable">
+/// Whether the result may be null: a <c>Nullable</c> value type or a reference type annotated as nullable. For a
+/// collection, whether the collection itself may be null.
+/// </param>
 /// <param name="Parameters">The members of the arguments record, in construction order; empty for <c>NoArgs</c>.</param>
 /// <param name="Records">The record types the parameters and the result refer to, with the types they refer to in turn.</param>
 /// <param name="IsPublic">Whether the operation class, its bound, argument and result types are all public.</param>
@@ -29,6 +33,7 @@ internal sealed record OperationModel(
     string ArgsType,
     string ResultType,
     string ResultElementType,
+    bool ResultIsNullable,
     EquatableArray<ParameterModel> Parameters,
     EquatableArray<RecordModel> Records,
     bool IsPublic,
