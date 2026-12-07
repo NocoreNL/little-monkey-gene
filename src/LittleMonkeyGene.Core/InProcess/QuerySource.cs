@@ -72,6 +72,86 @@ internal abstract class QuerySource<T>
     }
 
     /// <summary>
+    /// The query a composable function returns, run inside the read that composes it: the function's body runs as
+    /// <see cref="FunctionRunner"/> runs it, on the read's scope with the invocation set, and the query it returns gets
+    /// the root filters of <typeparamref name="T"/> again, collected without the invocation, so that a filter which
+    /// relaxes inside the function relaxes only what the function reads, and a body that bypasses
+    /// <see cref="FunctionContext.Query"/> is filtered all the same.
+    /// </summary>
+    internal sealed class Invoked : QuerySource<T>
+    {
+        private readonly OperationCall _call;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="Invoked"/> class.
+        /// </summary>
+        /// <param name="call">The composable function, its arguments and what it is bound to.</param>
+        /// <exception cref="ArgumentException">
+        /// The operation does not return <see cref="IQueryable{T}"/> of <typeparamref name="T"/>, or the call does not
+        /// address what the operation is bound to in the way its binding needs.
+        /// </exception>
+        internal Invoked(OperationCall call)
+        {
+            ArgumentNullException.ThrowIfNull(call);
+            var operation = call.Operation;
+            if (operation.Shape != ResultShape.Query || operation.ResultEntityType != typeof(T))
+            {
+                throw new ArgumentException(
+                    $"The operation {operation.Name} does not return IQueryable<{typeof(T).Name}>, so it cannot be composed as a query of {typeof(T).Name}.",
+                    nameof(call));
+            }
+
+            call.Validate();
+            _call = call;
+        }
+
+        /// <inheritdoc/>
+        internal override IReadOnlyList<NavigationHop> Path => [];
+
+        /// <inheritdoc/>
+        internal override Problem? Analyse(ApiModel model, GuardSession session)
+        {
+            if (model.FindEntity(typeof(T)) is null)
+            {
+                return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
+            }
+
+            // The operation's own authorizers run in the body's prelude, with Invoke; the session authorizes the read of T.
+            session.Touch(typeof(T));
+            return null;
+        }
+
+        /// <inheritdoc/>
+        /// <exception cref="NotSupportedException">The read runs inside another operation.</exception>
+        /// <exception cref="OperationProblemException">The body was denied, or its bound target was not found.</exception>
+        internal override async ValueTask<IQueryable<T>> BuildAsync(
+            ApiModel model,
+            OperationScope scope,
+            GuardSession session,
+            CancellationToken cancellationToken)
+        {
+            if (scope.Invocation is not null)
+            {
+                throw new NotSupportedException("An operation cannot invoke another operation.");
+            }
+
+            var body = await FunctionRunner.RunBodyAsync(model, scope, _call, cancellationToken).ConfigureAwait(false);
+            if (!body.IsSuccess)
+            {
+                throw new OperationProblemException(body.Problem!);
+            }
+
+            var returned = body.Value as IQueryable<T>
+                ?? throw new InvalidOperationException($"The function {_call.Operation.Name} returned no query.");
+            var binding = model.FindEntity(typeof(T))
+                ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
+            var filters = await binding.CollectFiltersAsync([], Operation.Read, scope with { Invocation = null }, cancellationToken)
+                .ConfigureAwait(false);
+            return (IQueryable<T>)binding.ApplyFilters(QueryOperators.AsNoTracking(returned), filters);
+        }
+    }
+
+    /// <summary>
     /// The entities reached through one navigation from a source of parents: the parents with their filters and
     /// the caller's guarded <c>Where</c>s, then the navigation, then the filters of <typeparamref name="T"/> at the
     /// navigation's place.

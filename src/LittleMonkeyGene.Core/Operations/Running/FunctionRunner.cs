@@ -10,7 +10,8 @@ namespace LittleMonkeyGene;
 /// the bound collection is built with them; the body runs, its reads through <see cref="FunctionContext.Api"/> as steps
 /// of the operation; the read of every entity type <see cref="FunctionContext.Query"/> handed out is authorized,
 /// and a denial discards the value; finally an entity result is read again through the filters without the
-/// invocation. The context cannot be used once the body has returned.
+/// invocation. The context cannot be used once the body has returned. A composable function is not run here: its body
+/// runs through <see cref="RunBodyAsync"/> inside the read of the query composed on it (<see cref="QuerySource{T}.Invoked"/>).
 /// </summary>
 internal static class FunctionRunner
 {
@@ -52,7 +53,21 @@ internal static class FunctionRunner
         return result.IsSuccess ? result.Value : ApiResult<OperationOutcome>.Failure(result.Problem!);
     }
 
-    private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(
+    /// <summary>
+    /// Runs the function's body inside an operation that is already running, without shaping what it returns: the
+    /// invocation is set on the scope, the operation's and the bound type's authorizers run, the bound target is found,
+    /// the body runs, the context is closed, and the read of every entity type <see cref="FunctionContext.Query"/>
+    /// handed out is authorized. Both a function's own operation and a composed query's read run their body here.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="outerScope">The scope of the operation the body runs in, without an invocation.</param>
+    /// <param name="call">The function, its arguments and what it is bound to.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    /// <returns>What the body returned, or the problem that stopped it.</returns>
+    /// <exception cref="ArgumentException">
+    /// The call lacks the key of an entity-bound function, or its collection is not an <see cref="ApiQuery{T}"/> of the bound type.
+    /// </exception>
+    internal static async Task<ApiResult<object?>> RunBodyAsync(
         ApiModel model,
         OperationScope outerScope,
         OperationCall call,
@@ -63,7 +78,7 @@ internal static class FunctionRunner
         var scope = outerScope with { Invocation = invocation };
         if (await operation.AuthorizeAsync(scope, ct).ConfigureAwait(false) is { } denied)
         {
-            return ApiResult<OperationOutcome>.Failure(denied);
+            return ApiResult<object?>.Failure(denied);
         }
 
         var bound = operation.BoundType is { } boundType
@@ -71,7 +86,7 @@ internal static class FunctionRunner
             : null;
         if (bound is not null && await bound.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } boundDenied)
         {
-            return ApiResult<OperationOutcome>.Failure(boundDenied);
+            return ApiResult<object?>.Failure(boundDenied);
         }
 
         var state = new OperationState(scope.User, invocation);
@@ -86,7 +101,7 @@ internal static class FunctionRunner
             var (missing, located) = await bound.Accept(new BoundTarget(call, model, scope, api, ct)).ConfigureAwait(false);
             if (missing is not null)
             {
-                return ApiResult<OperationOutcome>.Failure(missing);
+                return ApiResult<object?>.Failure(missing);
             }
 
             target = located;
@@ -107,13 +122,28 @@ internal static class FunctionRunner
         {
             if (await touched.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } touchedDenied)
             {
-                return ApiResult<OperationOutcome>.Failure(touchedDenied);
+                return ApiResult<object?>.Failure(touchedDenied);
             }
+        }
+
+        return ApiResult<object?>.Success(value);
+    }
+
+    private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(
+        ApiModel model,
+        OperationScope outerScope,
+        OperationCall call,
+        CancellationToken ct)
+    {
+        var body = await RunBodyAsync(model, outerScope, call, ct).ConfigureAwait(false);
+        if (!body.IsSuccess)
+        {
+            return ApiResult<OperationOutcome>.Failure(body.Problem!);
         }
 
         // What leaves the operation is filtered without the invocation, so a filter that relaxes inside it relaxes
         // only what the function reads.
-        return await ShapeAsync(model, scope with { Invocation = null }, call, value, ct).ConfigureAwait(false);
+        return await ShapeAsync(model, outerScope with { Invocation = null }, call, body.Value, ct).ConfigureAwait(false);
     }
 
     private static async Task<ApiResult<OperationOutcome>> ShapeAsync(

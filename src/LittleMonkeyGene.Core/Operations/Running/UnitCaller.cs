@@ -56,6 +56,10 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
         => throw new NotSupportedException("An operation cannot invoke another operation.");
 
     /// <inheritdoc/>
+    ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call)
+        => throw new NotSupportedException("An operation cannot invoke another operation.");
+
+    /// <inheritdoc/>
     async Task<ApiResult<TResult>> IApiCaller.RunAsync<TResult>(
         Func<ApiModel, GuardSession, Problem?> analyse,
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,

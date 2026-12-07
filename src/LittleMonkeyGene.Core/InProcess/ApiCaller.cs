@@ -260,6 +260,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
             : throw new NotSupportedException($"The action {call.Operation.Name} cannot be invoked yet.");
     }
 
+    /// <inheritdoc/>
+    ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call) => new(this, new QuerySource<T>.Invoked(call));
+
     /// <summary>
     /// Enters the request scope of a caller created for a request, without running an operation: the caller becomes
     /// the scope's caller and its caller context classes are applied to the scope. Used by protocol adapters once per
