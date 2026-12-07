@@ -22,8 +22,9 @@ public sealed class ActionTests : IDisposable
     private readonly ShopDb _shop = ShopDb.CreateSeeded();
     private readonly Recorder _recorder = new();
     private readonly Script _script = new();
-    private readonly RecordingLoggerProvider _logs = new();
+    private readonly RecordingLoggerProvider _logs = new("LittleMonkeyGene");
     private readonly List<ServiceProvider> _providers = [];
+    private Func<DbContextOptions<ShopContext>, ShopContext>? _create;
 
     public enum AnswerMode
     {
@@ -478,6 +479,8 @@ public sealed class ActionTests : IDisposable
     public async Task Target_that_addresses_more_than_one_entity_throws()
     {
         var caller = Caller(b => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue"));
+        var tracked = new List<int>();
+        _create = options => new TrackedAtDisposeContext(options, tracked);
 
         // Tenant 1 sees the hammer and the saw.
         var call = () => Invoke(caller, "Discontinue", typeof(Product), NoArgs.Value, c => c with { Target = caller.Query<Product>() });
@@ -485,6 +488,9 @@ public sealed class ActionTests : IDisposable
         await call.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("The target of operation Discontinue addresses more than one entity.");
         (await StoredDiscontinued(Hammer)).Should().BeFalse();
+
+        // The read tracked the rows it found; the throw detaches them, so the context is left as it was.
+        tracked.Should().Equal(0);
     }
 
     [Fact]
@@ -697,7 +703,7 @@ public sealed class ActionTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(_logs));
-        services.AddScoped(_ => _shop.NewContext(orderedRowLimits: true)); // A Target's locate reads two rows: in order.
+        services.AddScoped(_ => _shop.NewContext(orderedRowLimits: true, create: _create)); // A Target's locate reads two rows: in order.
         services.AddScoped<MutableTenant>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
         services.AddScoped<TenantContext>();
@@ -727,6 +733,24 @@ public sealed class ActionTests : IDisposable
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
         return provider;
+    }
+
+    /// <summary>
+    /// A shop context that notes, as it is disposed, how many entities it still tracks.
+    /// </summary>
+    private sealed class TrackedAtDisposeContext(DbContextOptions<ShopContext> options, List<int> tracked) : ShopContext(options)
+    {
+        public override void Dispose()
+        {
+            tracked.Add(ChangeTracker.Entries().Count());
+            base.Dispose();
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            tracked.Add(ChangeTracker.Entries().Count());
+            await base.DisposeAsync();
+        }
     }
 
     private sealed record ShopTenant(int Id);
@@ -950,49 +974,5 @@ public sealed class ActionTests : IDisposable
             => context.ChangedProperties.Contains(nameof(Product.Discontinued)) && context.Invocation?.Is<Discontinue>() != true
                 ? HookResult.Reject(ProblemKind.Forbidden, "Discontinued changes through Discontinue.")
                 : HookResult.Continue;
-    }
-
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        private readonly List<(EventId EventId, LogLevel Level, string Message, Exception? Exception)> _entries = [];
-
-        public IReadOnlyList<(EventId EventId, LogLevel Level, string Message, Exception? Exception)> Entries
-        {
-            get
-            {
-                lock (_entries)
-                {
-                    return [.. _entries];
-                }
-            }
-        }
-
-        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class Logger(RecordingLoggerProvider owner, string category) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull
-                => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                if (category != "LittleMonkeyGene")
-                {
-                    return;
-                }
-
-                lock (owner._entries)
-                {
-                    owner._entries.Add((eventId, logLevel, formatter(state, exception), exception));
-                }
-            }
-        }
     }
 }

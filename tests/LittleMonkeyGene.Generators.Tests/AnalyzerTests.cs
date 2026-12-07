@@ -948,7 +948,7 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG031_same_name_and_binding_shape()
+    public async Task LMG031_unbound_and_set_bound_with_the_same_method_name()
     {
         // ArchiveProductsAsync(ArchiveArgs args, ct) and ArchiveProductsAsync(ArchiveArgs args, entities = null, ct): a call with args alone is ambiguous.
         var diagnostics = await Analyze(Model, Operations(
@@ -997,6 +997,32 @@ public class AnalyzerTests
             "[OperationName(\"Archive\")] public sealed class ArchiveOne : IBoundAction<Product, ArchiveArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(Product entity, ArchiveArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }",
             Action("ArchiveCategories", "ArchiveArgs", "int"),
             "[OperationName(\"Archive\")] " + CollectionAction("ArchiveAll", "Category", "OtherArgs", "int")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG031_not_reported_for_entity_bound_and_collection_bound_with_the_same_method_name()
+    {
+        // With the set named Product, Archive bound to the entity and ArchiveProduct bound to the set (which already ends
+        // with the set's name) are both ArchiveProductAsync, as (object key, ArchiveArgs args, ct) and (OtherArgs args, entities = null, ct).
+        var model = Model.Replace("DbSet<Product> Products =>", "DbSet<Product> Product =>", StringComparison.Ordinal);
+        var diagnostics = await Analyze(model, Operations(
+            "public sealed record ArchiveArgs(int Days); public sealed record OtherArgs(int Count);",
+            "[OperationName(\"Archive\")] public sealed class ArchiveOne : IBoundAction<Product, ArchiveArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(Product entity, ArchiveArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }",
+            "[OperationName(\"ArchiveProduct\")] " + CollectionAction("ArchiveAll", "Product", "OtherArgs", "int")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG031_not_reported_for_composable_functions_with_distinct_parameter_types()
+    {
+        // CheapProduct(object key, EntityArgs args) bound to the entity against CheapProduct(UnboundArgs args).
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record EntityArgs(double Below); public sealed record UnboundArgs(double Above);",
+            "[OperationName(\"Cheap\")] public sealed class CheapOne : IBoundFunction<Product, EntityArgs, IQueryable<Product>> { public IQueryable<Product> Invoke(Product entity, EntityArgs args, FunctionContext context) => null!; }",
+            Function("CheapProduct", "UnboundArgs", "IQueryable<Product>")));
 
         diagnostics.Should().BeEmpty();
     }

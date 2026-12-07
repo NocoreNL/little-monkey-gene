@@ -197,11 +197,11 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         TokenValues? read = null;
         if (tracked)
         {
-            target = await FirstAsync(query, tooMany, ct).ConfigureAwait(false);
+            target = await FirstAsync(query, tooMany, db, ct).ConfigureAwait(false);
         }
         else
         {
-            var row = await FirstAsync(EntityRow<T>.Select(query, tokens), tooMany, ct).ConfigureAwait(false);
+            var row = await FirstAsync(EntityRow<T>.Select(query, tokens), tooMany, null, ct).ConfigureAwait(false);
             (target, read) = (row?.Item, row?.Tokens);
         }
 
@@ -240,9 +240,11 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     }
 
     /// <summary>
-    /// Reads the first row; with <paramref name="tooMany"/>, reads two and throws with it when there is a second.
+    /// Reads the first row; with <paramref name="tooMany"/>, reads two and throws with it when there is a second. When
+    /// <paramref name="tracking"/> is given, the rows are tracked entities, and the entities that read loaded are
+    /// detached before the throw, so that the context is left as it was.
     /// </summary>
-    private static async Task<TRow?> FirstAsync<TRow>(IQueryable<TRow> query, string? tooMany, CancellationToken ct)
+    private static async Task<TRow?> FirstAsync<TRow>(IQueryable<TRow> query, string? tooMany, DbContext? tracking, CancellationToken ct)
         where TRow : class
     {
         if (tooMany is null)
@@ -250,8 +252,22 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
             return await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
         }
 
+        var before = tracking?.ChangeTracker.Entries().Select(static e => e.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
         var rows = await QueryOperators.ToListAsync(QueryOperators.Take(query, 2), ct).ConfigureAwait(false);
-        return rows.Count > 1 ? throw new InvalidOperationException(tooMany) : rows.FirstOrDefault();
+        if (rows.Count > 1)
+        {
+            if (tracking is not null)
+            {
+                foreach (var row in rows.Where(r => !before!.Contains(r)))
+                {
+                    tracking.Entry(row).State = EntityState.Detached;
+                }
+            }
+
+            throw new InvalidOperationException(tooMany);
+        }
+
+        return rows.FirstOrDefault();
     }
 
     /// <summary>

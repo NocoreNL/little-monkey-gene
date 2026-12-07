@@ -18,7 +18,7 @@ public sealed class FunctionTests : IDisposable
 
     private readonly ShopDb _shop = ShopDb.CreateSeeded();
     private readonly Recorder _recorder = new();
-    private readonly RecordingLoggerProvider _logs = new();
+    private readonly RecordingLoggerProvider _logs = new("LittleMonkeyGene");
     private readonly List<ServiceProvider> _providers = [];
 
     private interface IMarker;
@@ -705,49 +705,5 @@ public sealed class FunctionTests : IDisposable
         public Task<ApiResult> DeleteAsync<T>(object key, ConcurrencyToken? expected = null, CancellationToken cancellationToken = default)
             where T : class
             => throw new NotSupportedException();
-    }
-
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        private readonly List<(EventId EventId, LogLevel Level, string Message, Exception? Exception)> _entries = [];
-
-        public IReadOnlyList<(EventId EventId, LogLevel Level, string Message, Exception? Exception)> Entries
-        {
-            get
-            {
-                lock (_entries)
-                {
-                    return [.. _entries];
-                }
-            }
-        }
-
-        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class Logger(RecordingLoggerProvider owner, string category) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull
-                => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                if (category != "LittleMonkeyGene")
-                {
-                    return;
-                }
-
-                lock (owner._entries)
-                {
-                    owner._entries.Add((eventId, logLevel, formatter(state, exception), exception));
-                }
-            }
-        }
     }
 }

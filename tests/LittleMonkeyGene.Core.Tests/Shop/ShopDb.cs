@@ -33,7 +33,7 @@ public sealed class ShopDb : IDisposable
         return db;
     }
 
-    public ShopContext NewContext(bool logged = true, bool retrying = false, bool orderedRowLimits = false)
+    public ShopContext NewContext(bool logged = true, bool retrying = false, bool orderedRowLimits = false, Func<DbContextOptions<ShopContext>, ShopContext>? create = null)
     {
         var options = Database.Use(
             new DbContextOptionsBuilder<ShopContext>(),
@@ -50,7 +50,7 @@ public sealed class ShopDb : IDisposable
             options.ConfigureWarnings(w => w.Throw(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.RowLimitingOperationWithoutOrderByWarning));
         }
 
-        return new ShopContext(options.Options);
+        return create is null ? new ShopContext(options.Options) : create(options.Options);
     }
 
     public void Dispose() => Database.Dispose();

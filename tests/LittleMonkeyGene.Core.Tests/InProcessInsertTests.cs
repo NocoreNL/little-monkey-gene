@@ -244,46 +244,4 @@ public sealed class InProcessInsertTests : IDisposable
         public ValueTask AfterInsertCommitted(OrderLine item, WriteContext<OrderLine> context)
             => throw new InvalidOperationException("The side effect failed.");
     }
-
-    /// <summary>
-    /// Keeps what every logger it creates was given, with the logger's category.
-    /// </summary>
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        private readonly List<(string Category, LogLevel Level, string Message)> _entries = [];
-
-        public IReadOnlyList<(string Category, LogLevel Level, string Message)> Entries
-        {
-            get
-            {
-                lock (_entries)
-                {
-                    return [.. _entries];
-                }
-            }
-        }
-
-        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class Logger(RecordingLoggerProvider owner, string category) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull
-                => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                lock (owner._entries)
-                {
-                    owner._entries.Add((category, logLevel, formatter(state, exception)));
-                }
-            }
-        }
-    }
 }

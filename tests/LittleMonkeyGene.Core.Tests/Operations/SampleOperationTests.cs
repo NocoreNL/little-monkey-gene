@@ -19,6 +19,9 @@ public sealed class SampleOperationTests : IDisposable
     private const int Drill = 3;
     private const int Rake = 50;
 
+    // The event id of Log.OperationWithoutAuthorizer in the core, which is internal to it.
+    private const int OperationWithoutAuthorizerEventId = 3;
+
     private static readonly ClaimsPrincipal Alice = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice")], "test"));
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
@@ -195,7 +198,7 @@ public sealed class SampleOperationTests : IDisposable
 
         ApiModelValidator.Validate(ShopContextApi.BuildModel(), context.Model, logger);
 
-        var warnings = _logs.Entries.Where(e => e.EventId.Id == 3).ToList();
+        var warnings = _logs.Entries.Where(e => e.EventId.Id == OperationWithoutAuthorizerEventId).ToList();
         warnings.Should().OnlyContain(e => e.Level == LogLevel.Warning);
         warnings.Should().ContainSingle(e => e.Message
             == "Operation CheapProducts has no IAuthorize<CheapProducts>; it is allowed to every caller the bound type allows.");
@@ -218,7 +221,7 @@ public sealed class SampleOperationTests : IDisposable
         ApiModelValidator.Validate(model, context.Model, logger);
         ApiModelValidator.Validate(model, context.Model, logger);
 
-        _logs.Entries.Where(e => e.EventId.Id == 3).Select(e => e.Message.Split(' ')[1])
+        _logs.Entries.Where(e => e.EventId.Id == OperationWithoutAuthorizerEventId).Select(e => e.Message.Split(' ')[1])
             .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
     }
 
@@ -229,44 +232,5 @@ public sealed class SampleOperationTests : IDisposable
     {
         await using var scope = _services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.AsNoTracking().SingleAsync(p => p.Id == id, Ct);
-    }
-
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        private readonly List<(EventId EventId, LogLevel Level, string Message)> _entries = [];
-
-        public IReadOnlyList<(EventId EventId, LogLevel Level, string Message)> Entries
-        {
-            get
-            {
-                lock (_entries)
-                {
-                    return [.. _entries];
-                }
-            }
-        }
-
-        public ILogger CreateLogger(string categoryName) => new Logger(this);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class Logger(RecordingLoggerProvider owner) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull
-                => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                lock (owner._entries)
-                {
-                    owner._entries.Add((eventId, logLevel, formatter(state, exception)));
-                }
-            }
-        }
     }
 }

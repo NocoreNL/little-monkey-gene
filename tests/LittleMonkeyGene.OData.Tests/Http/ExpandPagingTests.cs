@@ -38,6 +38,8 @@ public sealed class ExpandPagingTests
         var response = await host.Client.GetAsync("/odata/Customers(1)?$expand=Orders($filter=Id gt @p)&@p=5", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        error.RootElement.GetProperty("error").GetProperty("message").GetString().Should().Be("$filter: ParameterAlias is not supported.");
     }
 
     [Fact]
@@ -48,6 +50,8 @@ public sealed class ExpandPagingTests
         var response = await host.Client.GetAsync("/odata/Orders?$filter=Id gt @p&@p=5", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        error.RootElement.GetProperty("error").GetProperty("message").GetString().Should().Be("$filter: ParameterAlias is not supported.");
     }
 
     [Fact]
