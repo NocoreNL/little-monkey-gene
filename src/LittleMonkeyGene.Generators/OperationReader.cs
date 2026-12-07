@@ -183,6 +183,26 @@ internal static class OperationReader
     }
 
     /// <summary>
+    /// Lists the public instance fields of a type and its base types. Records are described by their properties only,
+    /// so a field is never carried; the checker refuses one, so that it hides nothing.
+    /// </summary>
+    /// <param name="record">The type.</param>
+    /// <returns>The fields.</returns>
+    internal static IEnumerable<IFieldSymbol> Fields(INamedTypeSymbol record)
+    {
+        for (var current = record; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IFieldSymbol { IsStatic: false, IsConst: false, DeclaredAccessibility: Accessibility.Public, IsImplicitlyDeclared: false } field)
+                {
+                    yield return field;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Lists the public instance properties with a public getter, inherited ones first, each name once.
     /// </summary>
     internal static IEnumerable<IPropertySymbol> Properties(INamedTypeSymbol record)

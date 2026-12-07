@@ -869,6 +869,50 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG023:" + result]);
     }
 
+    [Theory]
+    [InlineData("NoArgs", "Holder")]
+    [InlineData("Holder", "int")]
+    [InlineData("NoArgs", "Summary")]
+    [InlineData("Summary", "int")]
+    [InlineData("NoArgs", "ListHolder")]
+    public async Task LMG023_entity_type_in_a_public_field_of_a_record(string args, string result)
+    {
+        // Records are described by their properties; a field must not hide an entity from the check.
+        const string Records = "public sealed class Holder { public int Count { get; set; } public Product Product = null!; } "
+            + "public sealed class Inner { public Product Product = null!; } public sealed record Summary(string Name, Inner Inner); "
+            + "public sealed class ListHolder { public List<Product> Products = []; }";
+
+        var diagnostics = await Analyze(Model, Operations(Records, Function("Op", args, result)));
+
+        diagnostics.Should().Equal(["LMG023:" + (args == "NoArgs" ? result : args)]);
+    }
+
+    [Theory]
+    [InlineData("NoArgs", "Holder")]
+    [InlineData("Holder", "int")]
+    [InlineData("NoArgs", "Summary")]
+    [InlineData("Summary", "int")]
+    public async Task LMG024_public_field_of_a_record(string args, string result)
+    {
+        const string Records = "public sealed class Holder { public int Count { get; set; } public int Extra; } "
+            + "public sealed class Inner { public string Name = \"\"; } public sealed record Summary(string Name, Inner Inner);";
+
+        var diagnostics = await Analyze(Model, Operations(Records, Function("Op", args, result)));
+
+        diagnostics.Should().Equal(["LMG024:" + (args == "NoArgs" ? result : args)]);
+    }
+
+    [Fact]
+    public async Task LMG024_not_reported_for_static_or_non_public_fields_of_a_record()
+    {
+        const string Records = "public sealed class Holder { public static int Shared; public const int Max = 3; private int _count; internal int Hidden; "
+            + "public int Count { get => _count; set => _count = value; } }";
+
+        var diagnostics = await Analyze(Model, Operations(Records, Function("Op", "Holder", "Holder")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task LMG023_and_LMG024_are_not_configurable()
     {

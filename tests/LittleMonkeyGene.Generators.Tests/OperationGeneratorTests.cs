@@ -226,6 +226,26 @@ public sealed class OperationGeneratorTests
     }
 
     [Fact]
+    public void Result_with_a_public_field_is_not_marked_checked()
+    {
+        const string Source = """
+            namespace Shop
+            {
+                public sealed class Inner { public Product P = null!; }
+                public sealed record Summary(Inner Inner);
+                public sealed class Scalar { public int Count; }
+                public sealed class Leaky : IFunction<NoArgs, Summary> { public Summary Invoke(NoArgs args, FunctionContext context) => null!; }
+                public sealed class Fielded : IFunction<NoArgs, Scalar> { public Scalar Invoke(NoArgs args, FunctionContext context) => null!; }
+            }
+            """;
+
+        var text = Run(Model, Source).Single;
+
+        text.Should().Contain("builder.Function<global::Shop.Leaky, global::LittleMonkeyGene.NoArgs, global::Shop.Summary>(\"Leaky\");");
+        text.Should().Contain("builder.Function<global::Shop.Fielded, global::LittleMonkeyGene.NoArgs, global::Shop.Scalar>(\"Fielded\");");
+    }
+
+    [Fact]
     public void OperationName_attribute_overrides_the_name()
     {
         var text = Run(Model, Operations).Single;

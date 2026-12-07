@@ -189,6 +189,24 @@ internal sealed class OperationTypeChecker
             return;
         }
 
+        // A public field is never described, so it must hide no entity and carry nothing.
+        foreach (var field in OperationReader.Fields(record))
+        {
+            var member = $"the member '{record.Name}.{field.Name}'";
+            if (FindEntity(field.Type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) is { } entity)
+            {
+                ReportEntity(entity, member);
+            }
+            else
+            {
+                Report(
+                    DiagnosticDescriptors.OperationTypeNotSupported,
+                    field.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    member,
+                    "it is a field, and records are described by their properties only; make it a property");
+            }
+        }
+
         if (!OperationReader.SelectMembers(record, input, out var members) && input)
         {
             Report(
@@ -258,8 +276,8 @@ internal sealed class OperationTypeChecker
         => _found.Add(Diagnostic.Create(descriptor, _location, [_operation.Name, .. arguments]));
 
     /// <summary>
-    /// Finds an entity type anywhere inside a type: the type itself, its element or type arguments, or the properties of
-    /// a type declared in the user's code (a class, struct or interface, abstract or generic too), at any depth.
+    /// Finds an entity type anywhere inside a type: the type itself, its element or type arguments, or the public
+    /// properties and fields of a type declared in the user's code (a class, struct or interface, abstract or generic too), at any depth.
     /// </summary>
     private ITypeSymbol? FindEntity(ITypeSymbol type, HashSet<ITypeSymbol> seen)
     {
@@ -288,9 +306,10 @@ internal sealed class OperationTypeChecker
 
                 if (!OperationReader.IsLibraryType(named))
                 {
-                    foreach (var property in OperationReader.Properties(named))
+                    foreach (var member in OperationReader.Properties(named).Select(static p => p.Type)
+                        .Concat(OperationReader.Fields(named).Select(static f => f.Type)))
                     {
-                        if (FindEntity(property.Type, seen) is { } inMember)
+                        if (FindEntity(member, seen) is { } inMember)
                         {
                             return inMember;
                         }
