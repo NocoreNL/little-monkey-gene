@@ -83,6 +83,28 @@ public sealed class OperationModelTests
     }
 
     [Fact]
+    public void Query_result_over_a_type_that_is_not_an_exposed_entity_is_refused()
+    {
+        QueryRefused<IQueryable<int>>("IQueryable<Int32>");
+        QueryRefused<IQueryable<Summary>>("IQueryable<Summary>");
+        QueryRefused<IQueryable<SpecialProduct>>("IQueryable<SpecialProduct>");
+        QueryRefused<IQueryable<ITenantOwned>>("IQueryable<ITenantOwned>");
+    }
+
+    [Fact]
+    public void Entity_collection_results_the_typed_method_can_return_are_accepted()
+    {
+        var model = Builder()
+            .Function<Op<IReadOnlyList<Product>>, NoArgs, IReadOnlyList<Product>>("ReadOnlyList")
+            .Function<Op<List<Product>>, NoArgs, List<Product>>("List")
+            .Function<Op<IEnumerable<Product>>, NoArgs, IEnumerable<Product>>("Enumerable")
+            .Function<Op<Product[]>, NoArgs, Product[]>("Array")
+            .Build();
+
+        model.Operations.Should().AllSatisfy(o => o.Shape.Should().Be(ResultShape.EntityList));
+    }
+
+    [Fact]
     public void Member_types_that_cannot_be_inspected_are_refused_with_their_own_message()
     {
         Opaque<IReadOnlyList<IDisposable>>("IReadOnlyList<IDisposable>", "IDisposable");
@@ -206,6 +228,12 @@ public sealed class OperationModelTests
             .Which.Message.Should().Contain(
                 $"The operation Leak returns {typeName}, which can carry entities without their filters; "
                 + "return the entity, IQueryable<T>, IReadOnlyList<T> or T[] instead");
+
+    private static void QueryRefused<TResult>(string typeName)
+        => Builder().Function<Op<TResult>, NoArgs, TResult>("Browse")
+            .Invoking(b => b.Build()).Should().Throw<InvalidOperationException>()
+            .Which.Message.Should().Be(
+                $"The API model is not valid: operation 'Browse' (unbound) returns {typeName}; a query result must be over an exposed entity type.");
 
     private static void Opaque<TResult>(string typeName, string memberType)
         => Builder().Function<Op<TResult>, NoArgs, TResult>("Opaque")

@@ -384,7 +384,14 @@ public sealed class ApiModelBuilder
                 errors.Add($"{Describe(operation)} is an action and cannot return a query");
             }
 
-            if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, entityTypes) is { } refusal)
+            if (operation.Shape == ResultShape.Value
+                && operation.ResultType.IsGenericType
+                && operation.ResultType.GetGenericTypeDefinition() == typeof(IQueryable<>))
+            {
+                // Only a query over an exposed entity type is filtered, authorized and composed.
+                errors.Add($"{Describe(operation)} returns {TypeNames.Of(operation.ResultType)}; a query result must be over an exposed entity type");
+            }
+            else if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, entityTypes) is { } refusal)
             {
                 // The list of errors ends with one period of its own.
                 errors.Add(refusal.TrimEnd('.'));
