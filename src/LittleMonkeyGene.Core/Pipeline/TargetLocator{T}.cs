@@ -78,7 +78,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         var source = tracked ? QueryOperators.IgnoreAutoIncludes(db.Set<T>()) : (IQueryable<T>)binding.Query(db);
         var query = (IQueryable<T>)binding.ApplyFilters(source, filters);
         query = QueryOperators.Where(query, KeyPredicate.For<T>(type.FindPrimaryKey()!.Properties, values));
-        return await FindAsync(query, KeyText.NotFound(binding.SetName, key), expected, tokens, model, db, ct, tracked).ConfigureAwait(false);
+        return await FindAsync(query, KeyText.NotFound(binding.SetName, key), null, expected, tokens, model, db, ct, tracked).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -93,6 +93,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     /// ignored; at most one entity.
     /// </param>
     /// <param name="notFound">The problem to answer when the query addresses no visible entity.</param>
+    /// <param name="operationName">The name of the operation the target is located for, for the message of a query that addresses more.</param>
     /// <param name="expected">The concurrency token the caller read the entity with, or <see langword="null"/> to compare none.</param>
     /// <param name="scope">The operation's services, database context and caller.</param>
     /// <param name="model">The API model, to tell whether a derived entity has a set of its own.</param>
@@ -103,10 +104,12 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     /// <see cref="ProblemKind.PreconditionFailed"/> problems of the locate by key.
     /// </returns>
     /// <exception cref="ArgumentException">A token is expected of an entity type that has no concurrency tokens.</exception>
+    /// <exception cref="InvalidOperationException">The query addresses more than one entity, a programming mistake.</exception>
     internal static Task<(Problem? Problem, T? Target)> LocateAsync(
         EntityBinding<T> binding,
         IQueryable<T> query,
         Problem notFound,
+        string operationName,
         ConcurrencyToken? expected,
         OperationScope scope,
         ApiModel model,
@@ -116,6 +119,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(notFound);
+        ArgumentException.ThrowIfNullOrEmpty(operationName);
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(model);
         var db = scope.DbContext;
@@ -129,7 +133,8 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
                 nameof(expected));
         }
 
-        return FindAsync(tracked ? QueryOperators.AsTracking(query) : query, notFound, expected, tokens, model, db, ct, tracked);
+        var tooMany = $"The target of operation {operationName} addresses more than one entity.";
+        return FindAsync(tracked ? QueryOperators.AsTracking(query) : query, notFound, tooMany, expected, tokens, model, db, ct, tracked);
     }
 
     /// <summary>
@@ -167,11 +172,14 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
 
     /// <summary>
     /// Loads the one entity the query addresses, refuses one whose own type has a set of its own between it and
-    /// <typeparamref name="T"/>, and compares its concurrency token with the expected one.
+    /// <typeparamref name="T"/>, and compares its concurrency token with the expected one. With
+    /// <paramref name="tooMany"/>, the query is not narrowed by a key the locate gave it: two rows are read, and a
+    /// second one throws with that message.
     /// </summary>
     private static async Task<(Problem? Problem, T? Target)> FindAsync(
         IQueryable<T> query,
         Problem notFound,
+        string? tooMany,
         ConcurrencyToken? expected,
         IReadOnlyList<IProperty> tokens,
         ApiModel model,
@@ -183,11 +191,11 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         TokenValues? read = null;
         if (tracked)
         {
-            target = await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
+            target = await FirstAsync(query, tooMany, ct).ConfigureAwait(false);
         }
         else
         {
-            var row = await QueryOperators.FirstOrDefaultAsync(EntityRow<T>.Select(query, tokens), ct).ConfigureAwait(false);
+            var row = await FirstAsync(EntityRow<T>.Select(query, tokens), tooMany, ct).ConfigureAwait(false);
             (target, read) = (row?.Item, row?.Tokens);
         }
 
@@ -223,6 +231,21 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         }
 
         return (null, target);
+    }
+
+    /// <summary>
+    /// Reads the first row; with <paramref name="tooMany"/>, reads two and throws with it when there is a second.
+    /// </summary>
+    private static async Task<TRow?> FirstAsync<TRow>(IQueryable<TRow> query, string? tooMany, CancellationToken ct)
+        where TRow : class
+    {
+        if (tooMany is null)
+        {
+            return await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
+        }
+
+        var rows = await QueryOperators.ToListAsync(QueryOperators.Take(query, 2), ct).ConfigureAwait(false);
+        return rows.Count > 1 ? throw new InvalidOperationException(tooMany) : rows.FirstOrDefault();
     }
 
     /// <summary>

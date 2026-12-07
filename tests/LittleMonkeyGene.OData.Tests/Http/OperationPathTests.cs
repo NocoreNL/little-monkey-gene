@@ -184,14 +184,13 @@ public sealed class OperationPathTests
 
         var response = await PostAsync(host.Client, "/odata/Branches(1)/Accounts(1)/RenameAccount", """{"name":"Renamed"}""");
 
-        // Before the body's update: the anchor check of the branch, the action's locate through the whole path, and
-        // the body's own locate of the account it updates; no separate check of the account under its branch.
+        // The walk's commands, those that reach the branch: its anchor check, then the action's one locate of the
+        // account through it; no separate check of the account under its branch.
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var beforeWrite = commands.Texts.TakeWhile(t => !t.Contains("UPDATE", StringComparison.Ordinal)).ToList();
-        beforeWrite.Should().HaveCount(3);
-        beforeWrite[0].Should().Contain("Branches").And.NotContain("Accounts");
-        beforeWrite[1].Should().Contain("Branches").And.Contain("Accounts");
-        beforeWrite[2].Should().NotContain("Branches");
+        var walk = commands.Texts.Where(t => t.Contains("Branches", StringComparison.Ordinal)).ToList();
+        walk.Should().HaveCount(2);
+        walk[0].Should().NotContain("Accounts");
+        walk[1].Should().Contain("Accounts").And.NotContain("EXISTS");
     }
 
     [Fact]

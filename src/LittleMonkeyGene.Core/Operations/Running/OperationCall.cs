@@ -54,14 +54,25 @@ internal sealed record OperationCall(OperationBinding Operation, object Args)
     /// </summary>
     /// <exception cref="ArgumentException">
     /// A collection-bound call gives a path but no collection: the collection at a path is given as
-    /// <see cref="Collection"/>, so a path alone would silently address the root set; or a call gives both a key and a
-    /// target, which could address two entities.
+    /// <see cref="Collection"/>, so a path alone would silently address the root set; or a call gives a target to an
+    /// operation not bound to one entity, or gives a target together with a key or a path, which could address two
+    /// entities.
     /// </exception>
     internal void Validate()
     {
+        if (Target is not null && Operation.Binding != BindingKind.Entity)
+        {
+            throw new ArgumentException($"A Target addresses one entity; operation {Operation.Name} is not bound to an entity.");
+        }
+
         if (Key is not null && Target is not null)
         {
             throw new ArgumentException("An entity-bound call addresses its entity through Key or Target, not both.");
+        }
+
+        if (Target is not null && Path.Count > 0)
+        {
+            throw new ArgumentException("An entity-bound call with a Target takes its path from the Target, not Path.");
         }
 
         if (Operation.Binding == BindingKind.Collection && Collection is null && Path.Count > 0)

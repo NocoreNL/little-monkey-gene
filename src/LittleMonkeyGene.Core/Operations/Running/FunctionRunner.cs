@@ -344,7 +344,7 @@ internal static class FunctionRunner
                 var notFound = call.TargetMissing
                     ?? new Problem(ProblemKind.NotFound, $"The {kind} {name} addresses no visible entity of '{binding.SetName}'.");
                 var (missing, located) = await TargetLocator<T>
-                    .LocateAsync(binding, built.Value, notFound, call.Expected, scope, model, ct, tracked: action)
+                    .LocateAsync(binding, built.Value, notFound, name, call.Expected, scope, model, ct, tracked: action)
                     .ConfigureAwait(false);
                 return (missing, located);
             }

@@ -370,7 +370,7 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
-    public async Task Target_locates_through_every_hop_with_update_filters()
+    public async Task Target_locates_through_every_hop_in_the_operation()
     {
         static void Operations(ApiModelBuilder b) => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue");
         static Func<OperationCall, OperationCall> AtTheHammer(ApiCaller<ShopContext> caller)
@@ -436,6 +436,55 @@ public sealed class ActionTests : IDisposable
 
         await call.Should().ThrowAsync<ArgumentException>()
             .WithMessage("An entity-bound call addresses its entity through Key or Target, not both.");
+    }
+
+    [Fact]
+    public async Task Target_on_a_call_not_bound_to_an_entity_is_refused()
+    {
+        var caller = Caller(b => b.CollectionAction<ArchiveDiscontinued, Product, NoArgs, int>("ArchiveDiscontinued"));
+
+        var call = () => Invoke(
+            caller,
+            "ArchiveDiscontinued",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Target = caller.Query<Product>().Where(p => p.Id == Hammer) });
+
+        await call.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("A Target addresses one entity; operation ArchiveDiscontinued is not bound to an entity.");
+    }
+
+    [Fact]
+    public async Task Call_with_target_and_path_is_refused()
+    {
+        var caller = Caller(b => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue"));
+
+        var call = () => Invoke(
+            caller,
+            "Discontinue",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with
+            {
+                Target = caller.Query<Category>().SelectMany(c => c.Products).Where(p => p.Id == Hammer),
+                Path = [new NavigationHop(typeof(Category), "Products")],
+            });
+
+        await call.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("An entity-bound call with a Target takes its path from the Target, not Path.");
+    }
+
+    [Fact]
+    public async Task Target_that_addresses_more_than_one_entity_throws()
+    {
+        var caller = Caller(b => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue"));
+
+        // Tenant 1 sees the hammer and the saw.
+        var call = () => Invoke(caller, "Discontinue", typeof(Product), NoArgs.Value, c => c with { Target = caller.Query<Product>() });
+
+        await call.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("The target of operation Discontinue addresses more than one entity.");
+        (await StoredDiscontinued(Hammer)).Should().BeFalse();
     }
 
     [Fact]
