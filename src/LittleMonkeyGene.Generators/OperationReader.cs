@@ -152,20 +152,33 @@ internal static class OperationReader
     /// the framework's and the core library's namespaces. Entity types pass too; the emitter leaves them out.
     /// </summary>
     internal static bool IsRecordCandidate(INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Class && type.SpecialType == SpecialType.None && !type.IsAbstract && !type.IsStatic
+            && !type.IsOpenGeneric() && type.IsAccessibleFromAssembly() && !IsLibraryType(type);
+
+    /// <summary>
+    /// Tells whether a type belongs to the framework (a namespace under <c>System</c> or <c>Microsoft</c>) or to the
+    /// library, whose public types are all in the <c>LittleMonkeyGene</c> namespace itself. A namespace below it, such
+    /// as <c>LittleMonkeyGene.Samples.Shop</c>, is the user's.
+    /// </summary>
+    internal static bool IsLibraryType(INamedTypeSymbol type)
     {
-        if (type.TypeKind != TypeKind.Class || type.SpecialType != SpecialType.None || type.IsAbstract || type.IsStatic
-            || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        var root = type.ContainingNamespace;
+        if (root is null || root.IsGlobalNamespace)
         {
             return false;
         }
 
-        var root = type.ContainingNamespace;
+        if (root is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true })
+        {
+            return true;
+        }
+
         while (root is { ContainingNamespace.IsGlobalNamespace: false })
         {
             root = root.ContainingNamespace;
         }
 
-        return root is null || root.IsGlobalNamespace || root.Name is not ("System" or "Microsoft" or KnownNames.Namespace);
+        return root.Name is "System" or "Microsoft";
     }
 
     /// <summary>

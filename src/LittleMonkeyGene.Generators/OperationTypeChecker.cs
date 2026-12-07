@@ -133,21 +133,6 @@ internal sealed class OperationTypeChecker
     }
 
     /// <summary>
-    /// Tells whether a type is declared outside the framework's and the core library's namespaces, so that its members
-    /// are the user's.
-    /// </summary>
-    private static bool IsUserType(INamedTypeSymbol type)
-    {
-        var root = type.ContainingNamespace;
-        while (root is { ContainingNamespace.IsGlobalNamespace: false })
-        {
-            root = root.ContainingNamespace;
-        }
-
-        return root is null || root.IsGlobalNamespace || root.Name is not ("System" or "Microsoft" or KnownNames.Namespace);
-    }
-
-    /// <summary>
     /// Checks the arguments type: <c>NoArgs</c>, or a record class generated code can build, made of supported members.
     /// </summary>
     private void CheckArguments(ITypeSymbol args)
@@ -301,7 +286,7 @@ internal sealed class OperationTypeChecker
                     }
                 }
 
-                if (IsUserType(named))
+                if (!OperationReader.IsLibraryType(named))
                 {
                     foreach (var property in OperationReader.Properties(named))
                     {

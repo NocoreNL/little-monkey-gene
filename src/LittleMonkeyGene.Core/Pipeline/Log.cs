@@ -25,6 +25,12 @@ internal static partial class Log
     internal static partial void SaveFailed(ILogger logger, Exception exception, string entity);
 
     [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Warning,
+        Message = "Operation {Operation} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.")]
+    internal static partial void OperationWithoutAuthorizer(ILogger logger, string operation);
+
+    [LoggerMessage(
         EventId = 4,
         Level = LogLevel.Error,
         Message = "An after-commit callback of operation {Operation} failed.")]

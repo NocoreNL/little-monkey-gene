@@ -947,6 +947,19 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG024_not_reported_for_records_in_a_namespace_below_the_library()
+    {
+        // Only the library's own namespace is the library's; LittleMonkeyGene.Samples.Shop is the user's.
+        const string Source = "namespace LittleMonkeyGene.Samples.Shop { public sealed record Args(double Max); public sealed record Stats(int Count); "
+            + "public sealed class Op : IFunction<Args, Stats> { public Stats Invoke(Args args, FunctionContext context) => default!; } }";
+
+        var diagnostics = await Analyze(Model, Source);
+
+        diagnostics.Should().BeEmpty();
+        Run(Model, Source).Generated.Should().Contain(g => g.Contains("ResultCheckedAtCompileTime()", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task LMG025_bound_type_is_not_an_entity()
     {
         var diagnostics = await Analyze(Model, Operations("public class Other { }", BoundFunction("Op", "Other", "NoArgs", "int")));

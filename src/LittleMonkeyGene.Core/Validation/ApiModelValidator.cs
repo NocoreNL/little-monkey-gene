@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -10,12 +11,15 @@ namespace LittleMonkeyGene;
 public static class ApiModelValidator
 {
     /// <summary>
-    /// Validates the hook table and reports every fault at once.
+    /// Validates the hook table and reports every fault at once. When it passes, every operation without an
+    /// <see cref="IAuthorize{T}"/> of its own is logged once, as a warning: it is allowed to every caller the bound
+    /// type allows.
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="efModel">The model of the database context the API is served from.</param>
+    /// <param name="logger">The logger of the host's startup, or <see langword="null"/> to log nothing.</param>
     /// <exception cref="ApiModelValidationException">The hook table does not match the model.</exception>
-    public static void Validate(ApiModel model, IModel efModel)
+    public static void Validate(ApiModel model, IModel efModel, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(efModel);
@@ -83,6 +87,22 @@ public static class ApiModelValidator
         if (errors.Count > 0)
         {
             throw new ApiModelValidationException(errors);
+        }
+
+        if (logger is not null)
+        {
+            LogOperationsWithoutAuthorizer(model, logger);
+        }
+    }
+
+    /// <summary>
+    /// Logs every operation that has no authorizer of its own, once each, in name order.
+    /// </summary>
+    private static void LogOperationsWithoutAuthorizer(ApiModel model, ILogger logger)
+    {
+        foreach (var operation in model.Operations.Where(o => !o.HasAuthorizers).OrderBy(o => o.Name, StringComparer.Ordinal))
+        {
+            Log.OperationWithoutAuthorizer(logger, operation.Name);
         }
     }
 

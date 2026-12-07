@@ -97,8 +97,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         var logs = new LogCollector();
         builder.Logging.AddProvider(logs);
 
-        // The sample's hook table, as its generator writes it, with the test's hooks added; registered before
-        // AddShopContextApi, whose TryAdd then keeps it.
+        // The sample's hook table, as its generator writes it but without its operations, with the test's hooks added;
+        // registered before AddShopContextApi, whose TryAdd then keeps it.
         builder.Services.AddSingleton(new ApiModelBuilder()
             .Entity<Category>("Categories", entity =>
             {
@@ -113,7 +113,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                     .Filter<RetiredHiddenFilter>()
                     .Validate<TenantCheck>()
                     .BaseFilter<ITenantOwned, TenantFilter>()
-                    .BeforeInsert<TenantStamp>();
+                    .BeforeInsert<TenantStamp>()
+                    .BeforeUpdate<DiscontinuedOnlyThroughAction>();
                 products?.Invoke(entity);
             })
             .Entity<StockLevel>("StockLevels", entity =>

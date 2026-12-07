@@ -15,6 +15,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
     <ProjectReference Include="..\LittleMonkeyGene.Testing\LittleMonkeyGene.Testing.csproj" />
+    <!-- The sample's operations, which the adapters are tested against, are tested here through its generated methods. -->
+    <ProjectReference Include="..\..\samples\LittleMonkeyGene.Samples.Shop\LittleMonkeyGene.Samples.Shop.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="AwesomeAssertions" />

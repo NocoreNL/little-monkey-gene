@@ -9,7 +9,7 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **API reference:** https://nocore.mintlify.site
 
-**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. The API will change.
+**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. Operations (functions and actions) exist in Core and the in-process API. The API will change.
 
 ## Install
 
@@ -36,6 +36,58 @@ var deleted = await caller.DeleteAsync<Product>(key);
 - OData: `PATCH`, `PUT` and `DELETE` by key (`/odata/Suppliers('A/B')`) go through the same pipeline. Every entity read or written carries a weak ETag (`W/"…"`, `@odata.etag` in a feed) when its type has a concurrency token, and `$metadata` marks those sets with the `OptimisticConcurrency` annotation, marks every exposed token property, generated key and property generated on insert and update or computed with `Core.Computed`, every property with a database default with `Core.ComputedDefaultValue` and `Core.Immutable`, every property generated only on update with `Core.Immutable`, and every property without a setter with `Core.Permissions` `Read`. As OData 4.01 §11.4.2 and §11.4.3 require, a `POST`, `PATCH` or `PUT` body may give the computed and read-only ones, and an update's body its key and any generated property, even a key that differs from the URL: the values are ignored, so the body of a read, `@odata.etag` and the token included, can be sent back as it is. A key the client supplies (one the database does not generate, such as `Supplier.Code`) is taken on `POST`, as is a value for a property with a database default (which applies when the body gives none) or one generated only on update. A body value equal to the CLR default (for example `Priority: 0`) also gets the database default, as in EF Core; use a nullable property or `HasSentinel` to tell them apart. Unknown properties, navigations, `@odata.bind`, `null` for a non-nullable property and malformed values stay `400`. `If-Match` takes one tag or `*`, and it is the check, not a token in the body; a stale tag is `412`, a hidden row `404` like a missing one, and with `If-Match: *` a hidden or missing row is `412` (RFC 9110: `*` needs a current row), with the same message. A key no visible row has answers `404` with the same message for a read and a write, for example `There is no StockLevels with key (1, Nowhere).` `If-Match` stays optional. `PATCH` and `PUT` answer `204` with the new ETag (and `Preference-Applied: return=minimal` when asked for it), or the entity with `Prefer: return=representation`; `PUT` resets the properties OData exposes and keeps the rest (shadow tokens included).
 - The sample's `Supplier` shows a shadow version stamped by an `IAroundInsert`/`IBeforeUpdate` hook, and a soft delete: an `IAroundDelete` that archives instead of calling `next`, with a filter that hides archived rows. `Archived` has a private setter, so no insert or update can set it past the delete hooks and authorizers: OData marks it read-only and ignores a value for it, and GraphQL has no input field for it.
 - GraphQL: every entity type with a concurrency token has a `concurrencyToken: String!` field, readable at any depth, holding the same string as the OData ETag without `W/"…"` and the in-process token. It is the token read when the entity was projected: an entity object a host field caches and serves again carries the token from that read, and one materialized outside a projection has none, which makes the field an `INTERNAL` error. `update{T}(input: Update{T}Input!)` takes the key, the fields to change and an optional `concurrencyToken: String`: a field left out keeps its value, `null` clears it (a non-nullable one is `INVALID_ARGUMENT`), and the payload holds the key and the entity as it reads back, token included, ready for the next write. `delete{T}(input: Delete{T}Input!)` takes the key and the same optional `concurrencyToken: String` and answers the key. A stale token is `PRECONDITION_FAILED`, a hidden row `NOT_FOUND` with the missing-key message whatever token is sent, and a malformed token `INVALID_ARGUMENT`. Token properties are never input fields, of `Create{T}Input` or `Update{T}Input` (the database or a host hook supplies them). As in OData, `Create{T}Input` has a field for a property with a database default (applied when the field is left out) or one generated only on update, and `Update{T}Input` has none for a generated property; there is no GraphQL replace, and an entity type with concurrency that already has a `concurrencyToken` field fails at startup.
+
+## Operations
+
+Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. In Core and the in-process API now; the OData and GraphQL endpoints follow.
+
+```csharp
+public sealed record CancelArgs(string Reason);
+
+public sealed class Cancel(IClock clock) : IBoundAction<Order, CancelArgs, Order>
+{
+    public async ValueTask<ApiResult<Order>> InvokeAsync(Order order, CancelArgs args, ActionContext ctx, CancellationToken ct)
+    {
+        var result = await ctx.Api.UpdateAsync<Order>(order.Id, c => c
+            .Set(o => o.Status, OrderStatus.Cancelled)
+            .Set(o => o.CancelReason, args.Reason)
+            .Set(o => o.CancelledAt, clock.Now), cancellationToken: ct);
+        return result.IsSuccess ? result.Value.Item : result.Problem!;
+    }
+}
+
+public sealed record TopRatedArgs(int MinRating);
+
+public sealed class TopRatedProducts : IFunction<TopRatedArgs, IQueryable<Product>>
+{
+    public IQueryable<Product> Invoke(TopRatedArgs args, FunctionContext ctx)
+        => ctx.Query.Set<Product>().Where(p => p.Rating >= args.MinRating);
+}
+```
+
+```csharp
+var cancelled = await caller.CancelOrderAsync(orderId, new CancelArgs("Out of stock"));
+var page = await caller.TopRatedProducts(new TopRatedArgs(4)).OrderBy(p => p.Name).Take(10).ToListAsync();
+```
+
+- **Interfaces:** `IFunction`, `IAsyncFunction`, `IBoundFunction`, `IAsyncBoundFunction`, `ICollectionFunction` and `IAsyncCollectionFunction` for functions; `IAction`, `IBoundAction` and `ICollectionAction` for actions. Arguments are `NoArgs` or a record of supported members; an action without a result returns `NoResult`. The name is the class name, or `[OperationName("…")]`.
+- **Typed methods** are named as the GraphQL root field will be: `{Name}Async` for an unbound operation, `{Name}{EntityType}Async` for one bound to an entity (`CancelOrderAsync`), `{Name}{Set}Async` for one bound to a set unless the name already ends with it. A composable function (`IQueryable<TEntity>` result) gets `{Name}(…)` without `Async`, which starts a query the caller composes further; the core filters its result again. An entity result is `ApiResult<TEntity?>`, because a filter can hide it.
+- **Contexts:** a function gets `FunctionContext` (`Api` for guarded reads, `Query` for prefiltered sets, `User`, `Invocation`); an action gets `ActionContext`, which adds the write surface on `Api`, the raw `Db`, and `AfterCommit`. A context cannot be used after the body returns.
+- **One unit of work per action:** hooked writes through `ctx.Api` and direct writes through `ctx.Db` commit together or not at all, inside EF's execution strategy, so the body must be safe to run twice; work outside the database goes in `AfterCommit`.
+- **Authorization:** an `IAuthorize<TOperation>` (with `Operation.Invoke`) authorizes the operation, and the bound type's own authorizers run as for a read (function) or an update (action). An operation without an authorizer of its own is allowed; `ApiModelValidator.Validate`, given a logger, logs each one as a warning (event 3), and the OData and GraphQL endpoints will pass theirs at startup.
+- **Hooks know the enclosing operation:** `HookContext.Invocation` names it, so a hook can make an action the only way to change a property. What leaves the service (the filtering of a result) runs without it.
+
+```csharp
+public sealed class StatusOnlyThroughActions : IBeforeUpdate<Order>
+{
+    public ValueTask<HookResult> BeforeUpdate(Order item, WriteContext<Order> context)
+        => context.ChangedProperties.Contains(nameof(Order.Status)) && context.Invocation is null
+            ? HookResult.Reject(ProblemKind.Forbidden, "Status changes through Approve or Cancel.")
+            : HookResult.Continue;
+}
+```
+
+The sample's `Operations.cs` has one operation of each common shape: `CheapProducts` (composable), `CategorySummary` (bound, record result), `PriceCount` (scalar), `Discontinue` (bound action with its own authorizer, and `DiscontinuedOnlyThroughAction`, which refuses any other change to `Discontinued`), `ArchiveDiscontinued` (collection action deleting with `ExecuteDeleteAsync`) and `RestockAll` (unbound action with an `AfterCommit` log).
 
 ## OData navigation paths
 
