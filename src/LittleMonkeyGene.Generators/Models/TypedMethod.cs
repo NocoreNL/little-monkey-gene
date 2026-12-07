@@ -12,8 +12,10 @@ internal sealed record TypedMethod(string Name, string? ComposedType, EquatableA
 {
     /// <summary>
     /// Tells whether two methods would collide: C# rejects them as duplicates, or a call that omits optional arguments
-    /// cannot choose between them. That is when the names are equal and either the parameter lists are identical
-    /// after the optional parameters are removed, or one list is a prefix of the other and the rest is optional.
+    /// cannot choose between them. That is when the names are equal and the parameter lists are identical after the
+    /// optional parameters are removed. This covers one list that is the other plus optional parameters only: the
+    /// generator puts the required parameters first and makes a parameter optional by its type, so their required
+    /// parameters are the same.
     /// </summary>
     /// <param name="other">The other method.</param>
     /// <returns><see langword="true"/> when the methods collide.</returns>
@@ -24,16 +26,9 @@ internal sealed record TypedMethod(string Name, string? ComposedType, EquatableA
             return false;
         }
 
-        return Required(this).SequenceEqual(Required(other), StringComparer.Ordinal)
-            || IsOptionalExtension(this, other)
-            || IsOptionalExtension(other, this);
+        return Required(this).SequenceEqual(Required(other), StringComparer.Ordinal);
     }
 
     private static IEnumerable<string> Required(TypedMethod method)
         => method.Parameters.Where(static p => p.Default is null).Select(static p => p.Type);
-
-    private static bool IsOptionalExtension(TypedMethod shorter, TypedMethod longer)
-        => shorter.Parameters.Count <= longer.Parameters.Count
-            && shorter.Parameters.Select(static p => p.Type).SequenceEqual(longer.Parameters.Take(shorter.Parameters.Count).Select(static p => p.Type), StringComparer.Ordinal)
-            && longer.Parameters.Skip(shorter.Parameters.Count).All(static p => p.Default is not null);
 }

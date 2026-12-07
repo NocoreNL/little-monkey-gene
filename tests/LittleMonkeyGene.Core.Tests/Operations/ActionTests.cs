@@ -697,7 +697,7 @@ public sealed class ActionTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(_logs));
-        services.AddScoped(_ => _shop.NewContext());
+        services.AddScoped(_ => _shop.NewContext(orderedRowLimits: true)); // A Target's locate reads two rows: in order.
         services.AddScoped<MutableTenant>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
         services.AddScoped<TenantContext>();

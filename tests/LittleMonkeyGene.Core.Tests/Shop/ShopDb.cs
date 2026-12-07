@@ -33,7 +33,7 @@ public sealed class ShopDb : IDisposable
         return db;
     }
 
-    public ShopContext NewContext(bool logged = true, bool retrying = false)
+    public ShopContext NewContext(bool logged = true, bool retrying = false, bool orderedRowLimits = false)
     {
         var options = Database.Use(
             new DbContextOptionsBuilder<ShopContext>(),
@@ -42,6 +42,12 @@ public sealed class ShopDb : IDisposable
         if (logged && _log is not null)
         {
             options.LogTo(_log, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]);
+        }
+
+        if (orderedRowLimits)
+        {
+            // A row limit without an ordering reads rows in no defined order: here it fails the test instead of warning.
+            options.ConfigureWarnings(w => w.Throw(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.RowLimitingOperationWithoutOrderByWarning));
         }
 
         return new ShopContext(options.Options);

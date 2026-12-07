@@ -194,6 +194,21 @@ public sealed class OperationPathTests
     }
 
     [Fact]
+    public async Task Path_bound_action_orders_the_rows_its_locate_limits()
+    {
+        // The locate reads two rows through the walked path; a row limit without an ordering throws here.
+        await using var host = await ActionTests.AccountHostAsync(
+            Wider,
+            services: s => s.ConfigureDbContext<LedgerContext>(
+                o => o.ConfigureWarnings(w => w.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning))));
+
+        var response = await PostAsync(host.Client, "/odata/Branches(1)/Accounts(1)/RenameAccount", """{"name":"Renamed"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AccountAsync(host, 1)).Name.Should().Be("Renamed");
+    }
+
+    [Fact]
     public async Task Middle_hop_hidden_after_the_walk_is_404()
     {
         // The branch passes the walk's anchor check and is hidden from then on, inside the action's locate.

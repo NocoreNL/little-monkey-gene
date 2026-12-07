@@ -78,7 +78,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         var source = tracked ? QueryOperators.IgnoreAutoIncludes(db.Set<T>()) : (IQueryable<T>)binding.Query(db);
         var query = (IQueryable<T>)binding.ApplyFilters(source, filters);
         query = QueryOperators.Where(query, KeyPredicate.For<T>(type.FindPrimaryKey()!.Properties, values));
-        return await FindAsync(query, KeyText.NotFound(binding.SetName, key), null, expected, tokens, model, db, ct, tracked).ConfigureAwait(false);
+        return await FindAsync(query, key, KeyText.NotFound(binding.SetName, key), null, expected, tokens, model, db, ct, tracked).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -133,8 +133,12 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
                 nameof(expected));
         }
 
+        // Two rows are read to tell a query that addresses more than one entity: in key order, so that the read is
+        // deterministic and Entity Framework has no row limit without an ordering to warn about.
         var tooMany = $"The target of operation {operationName} addresses more than one entity.";
-        return FindAsync(tracked ? QueryOperators.AsTracking(query) : query, notFound, tooMany, expected, tokens, model, db, ct, tracked);
+        var keyNames = type.FindPrimaryKey()!.Properties.Select(p => p.Name).ToList();
+        var ordered = KeyOrdering.OrderByKey(tracked ? QueryOperators.AsTracking(query) : query, keyNames);
+        return FindAsync(ordered, null, notFound, tooMany, expected, tokens, model, db, ct, tracked);
     }
 
     /// <summary>
@@ -174,10 +178,12 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
     /// Loads the one entity the query addresses, refuses one whose own type has a set of its own between it and
     /// <typeparamref name="T"/>, and compares its concurrency token with the expected one. With
     /// <paramref name="tooMany"/>, the query is not narrowed by a key the locate gave it: two rows are read, and a
-    /// second one throws with that message.
+    /// second one throws with that message. The messages give the caller's <paramref name="key"/>, or, without one, the
+    /// key read from the entity found.
     /// </summary>
     private static async Task<(Problem? Problem, T? Target)> FindAsync(
         IQueryable<T> query,
+        object? key,
         Problem notFound,
         string? tooMany,
         ConcurrencyToken? expected,
@@ -213,7 +219,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
                 return (
                     new Problem(
                         ProblemKind.Invalid,
-                        $"The entity with key {KeyText.Format(KeyOf(db, target))} is a {actual.Name}; change it through the set of {own.SetName}."),
+                        $"The entity with key {KeyText.Format(key ?? KeyOf(db, target))} is a {actual.Name}; change it through the set of {own.SetName}."),
                     null);
             }
         }
