@@ -175,11 +175,16 @@ internal abstract class QuerySource<T>
 
             var returned = body.Value as IQueryable<T>
                 ?? throw new InvalidOperationException($"The function {_call.Operation.Name} returned no query.");
-            if (IncludeFinder.Finds(returned.Expression))
+            switch (RefusedCallFinder.Find(returned.Expression))
             {
-                // Included entities would be read without their filters and their read authorization.
-                throw new InvalidOperationException(
-                    $"The function {_call.Operation.Name} returns a query with Include; related entities are read through $expand or a projection, where their filters apply.");
+                case nameof(EntityFrameworkQueryableExtensions.Include):
+                    // Included entities would be read without their filters and their read authorization.
+                    throw new InvalidOperationException(
+                        $"The function {_call.Operation.Name} returns a query with Include; related entities are read through $expand or a projection, where their filters apply.");
+                case nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters):
+                    // The switch would drop the host's EF Core query filters for the whole composed read, $expand included.
+                    throw new InvalidOperationException(
+                        $"The function {_call.Operation.Name} returns a query with IgnoreQueryFilters; the host's query filters apply to every read of the API.");
             }
 
             var binding = model.FindEntity(typeof(T))
@@ -244,20 +249,25 @@ internal abstract class QuerySource<T>
         }
 
         /// <summary>
-        /// Finds a call of <c>Include</c> or <c>ThenInclude</c> anywhere in a query.
+        /// Finds a call a composable function's query must not make, anywhere in it: <c>Include</c> or
+        /// <c>ThenInclude</c>, which would read related entities past their filters, or <c>IgnoreQueryFilters</c>,
+        /// which would drop the host's query filters.
         /// </summary>
-        private sealed class IncludeFinder : ExpressionVisitor
+        private sealed class RefusedCallFinder : ExpressionVisitor
         {
-            private bool _found;
+            private string? _found;
 
             /// <summary>
-            /// Tells whether a query includes related entities.
+            /// Finds the first refused call in a query.
             /// </summary>
             /// <param name="expression">The query's expression.</param>
-            /// <returns>Whether it calls <c>Include</c> or <c>ThenInclude</c>.</returns>
-            internal static bool Finds(Expression expression)
+            /// <returns>
+            /// <c>Include</c> for <c>Include</c> or <c>ThenInclude</c>, <c>IgnoreQueryFilters</c>, or
+            /// <see langword="null"/> when the query makes no refused call.
+            /// </returns>
+            internal static string? Find(Expression expression)
             {
-                var finder = new IncludeFinder();
+                var finder = new RefusedCallFinder();
                 finder.Visit(expression);
                 return finder._found;
             }
@@ -265,11 +275,18 @@ internal abstract class QuerySource<T>
             /// <inheritdoc/>
             protected override Expression VisitMethodCall(MethodCallExpression node)
             {
-                if (node.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions)
-                    && node.Method.Name is nameof(EntityFrameworkQueryableExtensions.Include)
-                        or nameof(EntityFrameworkQueryableExtensions.ThenInclude))
+                var refused = node.Method.DeclaringType != typeof(EntityFrameworkQueryableExtensions)
+                    ? null
+                    : node.Method.Name switch
+                    {
+                        nameof(EntityFrameworkQueryableExtensions.Include)
+                            or nameof(EntityFrameworkQueryableExtensions.ThenInclude) => nameof(EntityFrameworkQueryableExtensions.Include),
+                        nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters) => nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters),
+                        _ => null,
+                    };
+                if (refused is not null)
                 {
-                    _found = true;
+                    _found ??= refused;
                     return node;
                 }
 

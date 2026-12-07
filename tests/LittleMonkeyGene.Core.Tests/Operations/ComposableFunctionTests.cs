@@ -141,6 +141,22 @@ public sealed class ComposableFunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Composable_with_IgnoreQueryFilters_is_refused()
+    {
+        var caller = Caller(b => b
+            .Function<Unfiltered, NoArgs, IQueryable<Product>>("Unfiltered")
+            .Function<UnfilteredByName, NoArgs, IQueryable<Product>>("UnfilteredByName"));
+
+        foreach (var name in new[] { "Unfiltered", "UnfilteredByName" })
+        {
+            var read = () => Compose(caller, name, NoArgs.Value).ToListAsync(Ct);
+
+            await read.Should().ThrowAsync<InvalidOperationException>().WithMessage(
+                $"The function {name} returns a query with IgnoreQueryFilters; the host's query filters apply to every read of the API.");
+        }
+    }
+
+    [Fact]
     public async Task Composable_rows_are_not_tracked_even_when_the_function_asks_for_tracking()
     {
         using var shared = _shop.NewContext();
@@ -269,6 +285,8 @@ public sealed class ComposableFunctionTests : IDisposable
         services.AddScoped<ByPriceDescending>();
         services.AddScoped<WithCategory>();
         services.AddScoped<WithCategoryByName>();
+        services.AddScoped<Unfiltered>();
+        services.AddScoped<UnfilteredByName>();
         services.AddScoped<Tracked>();
         services.AddSingleton(_recorder);
         services.AddSingleton(model);
@@ -373,6 +391,18 @@ public sealed class ComposableFunctionTests : IDisposable
     {
         public IQueryable<Product> Invoke(NoArgs args, FunctionContext context)
             => context.Query.Set<Product>().Include(nameof(Product.Category));
+    }
+
+    private sealed class Unfiltered : IFunction<NoArgs, IQueryable<Product>>
+    {
+        public IQueryable<Product> Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Product>().IgnoreQueryFilters().Where(p => p.Price > 0);
+    }
+
+    private sealed class UnfilteredByName : IFunction<NoArgs, IQueryable<Product>>
+    {
+        public IQueryable<Product> Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Product>().IgnoreQueryFilters(["Tenant"]);
     }
 
     private sealed class Tracked : IFunction<NoArgs, IQueryable<Product>>
