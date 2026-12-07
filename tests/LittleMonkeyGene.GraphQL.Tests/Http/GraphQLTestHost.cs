@@ -74,6 +74,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     /// <param name="model">Adds to the hook table, such as the test's own operations, after the sample's.</param>
     /// <param name="operations">Entries of the test's own operations, added to the sample's operation table.</param>
     /// <param name="database">Changes the options of the host's contexts, after the test database's own.</param>
+    /// <param name="environment">The host environment to run in, or <see langword="null"/> for the builder's default.</param>
+    /// <param name="introspection">Whether to switch introspection on for the tests; <see langword="false"/> keeps Hot Chocolate's default.</param>
     /// <returns>The started host.</returns>
     public static async Task<GraphQLTestHost> StartAsync(
         Action<EntityBuilder<Category>>? categories = null,
@@ -87,13 +89,15 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         TestContainer container = TestContainer.Microsoft,
         Action<ApiModelBuilder>? model = null,
         IReadOnlyList<OperationEntry>? operations = null,
-        Action<DbContextOptionsBuilder>? database = null)
+        Action<DbContextOptionsBuilder>? database = null,
+        string? environment = null,
+        bool introspection = true)
     {
         // Every context opens its own connection from the connection string, so contexts from a factory can run side
         // by side.
         var db = await TestDatabase.CreateAsync();
 
-        var builder = WebApplication.CreateSlimBuilder();
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
         if (container == TestContainer.Autofac)
         {
@@ -174,7 +178,12 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             builder.Services.Replace(ServiceDescriptor.Singleton(new OperationTable<ShopContext>(() => [.. generated.Entries, .. operations])));
         }
 
-        var graphQL = builder.Services.AddShopContextGraphQL(options).DisableIntrospection(false);
+        var graphQL = builder.Services.AddShopContextGraphQL(options);
+        if (introspection)
+        {
+            graphQL.DisableIntrospection(false);
+        }
+
         schema?.Invoke(graphQL);
         services?.Invoke(builder.Services);
         builder.Services

@@ -107,6 +107,8 @@ A wrong method is `405` with `Allow`, a segment after an operation is `404` (but
 
 ### Over GraphQL
 
+**Schema:** clients fetch the SDL at `GET {path}?sdl` (`GET /graphql?sdl` by default), in every environment; introspection is off outside Development.
+
 A function is a field of `Query`, an action a field of `Mutation`. The field is the operation's name in camelCase, followed by the entity type's name for an entity-bound operation (`categorySummaryCategory`, `discontinueProduct`) or by the set's name for a collection-bound one, unless the name already ends with it (`archiveDiscontinuedProducts`). A function takes flat arguments named after its record's members, plus the key fields of an entity-bound one, as the lookup field does; an action takes one `input: {Field}Input!` with its record's members, the key fields of an entity-bound action, and an optional `concurrencyToken: String` when the bound type has a concurrency token; an action with none of these takes no argument. A result record is an object type named after its CLR type, an argument record an input type `{ClrName}Input`, an action without a result returns `Boolean` (`true` on success), and a composable function returns the set's connection, with `where`, `order`, `first` and `after`. Every operation field is nullable, so one refusal leaves the other root fields' data in place. Against the sample:
 
 - Unbound function: `{ priceCount(minPrice: 10) }` answers `2`.
