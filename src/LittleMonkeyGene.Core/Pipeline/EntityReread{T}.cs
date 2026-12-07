@@ -51,7 +51,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         var result = new List<T>(items.Count);
         if (items.Count == 0)
         {
-            return asArray ? [] : result;
+            return asArray ? Array.Empty<T>() : result;
         }
 
         var db = scope.DbContext;

@@ -159,6 +159,7 @@ public sealed class OperationGeneratorTests
                     var withdrawn = await caller.WithdrawProductsAsync(new CancelArgs("old"), cancellationToken: cancellationToken);
                     var missing = await caller.PriceOfProductAsync(42, cancellationToken);
                     var array = await caller.CheapArrayAsync(new CheapArgs(100), cancellationToken);
+                    var emptyArray = await caller.CheapArrayAsync(new CheapArgs(1), cancellationToken);
                     var list = await caller.CheapListAsync(new CheapArgs(100), cancellationToken);
                     var search = await caller.SearchProductsAsync(new SearchArgs { Name = "Drill", Windows = [new Window(1, null)] }, cancellationToken: cancellationToken);
                     var siblings = await caller.SiblingsProduct(2).OrderBy(p => p.Name).ToListAsync(cancellationToken);
@@ -174,6 +175,7 @@ public sealed class OperationGeneratorTests
                         withdrawn.Value,
                         missing.Problem?.Kind,
                         array.Value.GetType().Name + ":" + string.Join(",", array.Value.Select(p => p.Name)),
+                        emptyArray.Value.GetType().Name + ":" + emptyArray.Value.Length,
                         list.Value.GetType().Name + ":" + string.Join(",", list.Value.Select(p => p.Name)),
                         string.Join(",", search.Value.Select(p => p.Name)),
                         string.Join(",", siblings.Value.Select(p => p.Name)),
@@ -292,7 +294,7 @@ public sealed class OperationGeneratorTests
 
         var result = await (Task<string>)runAsync.Invoke(null, [database, TestContext.Current.CancellationToken])!;
 
-        result.Should().Be("2 | Hammer,Saw | 90 | PriceSummary { Min = 5, Max = 8 } | True:True | Saw | 2 | NotFound | Product[]:Drill,Saw | List`1:Drill,Saw | Drill | Drill,Saw | True");
+        result.Should().Be("2 | Hammer,Saw | 90 | PriceSummary { Min = 5, Max = 8 } | True:True | Saw | 2 | NotFound | Product[]:Drill,Saw | Product[]:0 | List`1:Drill,Saw | Drill | Drill,Saw | True");
     }
 
     [Fact]
