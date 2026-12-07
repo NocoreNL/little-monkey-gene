@@ -339,8 +339,8 @@ public sealed class ApiModelBuilder
     /// <exception cref="InvalidOperationException">
     /// A set name, entity type or caller context class for a value type is registered twice; a navigation refers
     /// to an entity that is not registered; the configuration names a set that is not registered, hides or marks
-    /// nested-only part of an inheritance hierarchy, or hides a registered navigation through a type that does not
-    /// register it; or an operation is bound to a hidden type or returns one. A hidden navigation that is not registered,
+    /// nested-only part of an inheritance hierarchy, or hides a navigation through a type derived from the top-most type
+    /// that registers it; or an operation is bound to a hidden type or returns one. A hidden navigation that is not registered,
     /// such as one to a type without a set, is accepted here; the validator checks it against the EF Core model.
     /// </exception>
     public ApiModel Build()
@@ -363,7 +363,7 @@ public sealed class ApiModelBuilder
             .Select(g => $"navigation {g.Key.ParentType.Name}.{g.Key.Name} is registered more than once"));
         errors.AddRange(_callerContexts.GroupBy(c => (c.ValueType, c.ClassType)).Where(g => g.Count() > 1)
             .Select(g => $"caller context class {g.Key.ClassType.Name} is registered more than once for {g.Key.ValueType.Name}"));
-        var (hiddenTypes, droppedNavigations, unregisteredNavigations) = ApplyConfiguration(errors);
+        var (hiddenTypes, droppedNavigations, namedNavigations) = ApplyConfiguration(errors);
         types.ExceptWith(hiddenTypes);
         errors.AddRange(ValidateOperations(types, hiddenTypes));
         if (errors.Count > 0)
@@ -378,7 +378,7 @@ public sealed class ApiModelBuilder
             _operations,
             new ConfiguredOmissions(
                 hiddenTypes,
-                droppedNavigations.Select(n => (n.ParentType, n.Name)).Concat(unregisteredNavigations),
+                droppedNavigations.Select(n => (n.ParentType, n.Name)).Concat(namedNavigations),
                 Configuration.HiddenNavigations.Distinct().Select(n => (n.ParentType, n.Name))));
     }
 
@@ -405,15 +405,16 @@ public sealed class ApiModelBuilder
 
     /// <summary>
     /// Applies the API configuration to the registrations: marks the nested-only entities, and finds the hidden types
-    /// and the navigations dropped with them or by name. Set names that match no registration are errors; a hidden
-    /// navigation that matches no registration is returned apart, for the adapters to leave out silently.
+    /// and the navigations dropped with them or by name. Set names that match no registration are errors. A navigation
+    /// hidden by name is dropped on the named type and on every type derived from it; it is returned apart as well,
+    /// so that the adapters leave it out silently on those types even where it is not registered.
     /// </summary>
     /// <param name="errors">Where errors in the configuration are added.</param>
     /// <returns>
-    /// The hidden entity types, the navigation registrations to drop, and the hidden navigations that are not
-    /// registered.
+    /// The hidden entity types, the navigation registrations to drop, and the navigations hidden by name, each by the
+    /// type it is named on.
     /// </returns>
-    private (HashSet<Type> HiddenTypes, HashSet<NavigationBinding> DroppedNavigations, List<(Type ParentType, string Name)> UnregisteredNavigations) ApplyConfiguration(List<string> errors)
+    private (HashSet<Type> HiddenTypes, HashSet<NavigationBinding> DroppedNavigations, List<(Type ParentType, string Name)> NamedNavigations) ApplyConfiguration(List<string> errors)
     {
         var registered = _entities.Select(e => e.EntityType).ToHashSet();
         foreach (var set in Configuration.HiddenSets.Where(s => !registered.Contains(s.EntityType)).Distinct())
@@ -459,41 +460,46 @@ public sealed class ApiModelBuilder
         }
 
         var dropped = _navigations.Where(n => hiddenTypes.Contains(n.ParentType) || hiddenTypes.Contains(n.ChildType)).ToHashSet();
-        var unregistered = new List<(Type ParentType, string Name)>();
+        var named = new List<(Type ParentType, string Name)>();
         foreach (var hidden in Configuration.HiddenNavigations.Distinct())
         {
-            // Hidden only on the type that registers it: hiding it through a derived type would hide it for every sibling.
-            var binding = FindNavigation(hidden.ParentType, hidden.Name);
-            if (binding is null)
+            // Hidden only on the top-most type that registers it: hiding it through a derived type would leave it on
+            // the base, and so on every sibling and on the base set, or hide it for every sibling.
+            if (DeclaringType(hidden.ParentType, hidden.Name) is { } declaring && declaring != hidden.ParentType)
             {
-                // Not registered, for example because its target has no set: the validator checks it against the EF
-                // Core model, and the adapters leave it out without a warning.
-                unregistered.Add((hidden.ParentType, hidden.Name));
+                errors.Add($"ConfigureApi hides {hidden.ParentType.Name}.{hidden.Name}, which is registered on {declaring.Name}; hide it as Hide<{declaring.Name}>");
+                continue;
             }
-            else if (binding.ParentType != hidden.ParentType)
-            {
-                errors.Add($"ConfigureApi hides {hidden.ParentType.Name}.{hidden.Name}, which is registered on {binding.ParentType.Name}; hide it as Hide<{binding.ParentType.Name}>");
-            }
-            else
-            {
-                dropped.Add(binding);
-            }
+
+            // Dropped on the type and on every type derived from it: an inherited navigation is registered on each
+            // entity type with a set, and a query on a derived type would find the derived registration. One that is
+            // not registered at all, for example because its target has no set, is checked by the validator against
+            // the EF Core model, and the adapters leave it out without a warning.
+            dropped.UnionWith(_navigations.Where(n => n.Name == hidden.Name && hidden.ParentType.IsAssignableFrom(n.ParentType)));
+            named.Add((hidden.ParentType, hidden.Name));
         }
 
-        return (hiddenTypes, dropped, unregistered);
+        return (hiddenTypes, dropped, named);
     }
 
-    private NavigationBinding? FindNavigation(Type parentType, string name)
+    /// <summary>
+    /// Finds the top-most type that registers a navigation, among a type and its base types.
+    /// </summary>
+    /// <param name="parentType">The type the navigation is named on.</param>
+    /// <param name="name">The name of the navigation.</param>
+    /// <returns>The base-most type with a registration of that name; <see langword="null"/> when none has one.</returns>
+    private Type? DeclaringType(Type parentType, string name)
     {
+        Type? declaring = null;
         for (var type = parentType; type is not null; type = type.BaseType)
         {
-            if (_navigations.FirstOrDefault(n => n.ParentType == type && n.Name == name) is { } binding)
+            if (_navigations.Any(n => n.ParentType == type && n.Name == name))
             {
-                return binding;
+                declaring = type;
             }
         }
 
-        return null;
+        return declaring;
     }
 
     private List<string> ValidateOperations(HashSet<Type> entityTypes, HashSet<Type> hiddenTypes)

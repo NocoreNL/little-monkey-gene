@@ -16,8 +16,9 @@ internal sealed class ConfiguredOmissions
     /// <param name="hiddenTypes">The entity types that are hidden.</param>
     /// <param name="hiddenNavigations">
     /// The navigations left out: the registered ones that were dropped, each by the type that registered it (those
-    /// hidden by name and those that connect a hidden type), and those hidden by name that are not registered at all,
-    /// such as a navigation to a type without a set.
+    /// hidden by name, on the named type and the types derived from it, and those that connect a hidden type), and
+    /// those hidden by name, each by the type named, whether registered or not (such as a navigation to a type without
+    /// a set); <see cref="OmitsNavigation"/> also leaves them out on every derived type.
     /// </param>
     /// <param name="namedNavigations">The navigations the configuration hides by name, as it names them.</param>
     internal ConfiguredOmissions(

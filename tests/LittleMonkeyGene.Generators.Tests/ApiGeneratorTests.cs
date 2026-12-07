@@ -903,6 +903,42 @@ public partial class ApiGeneratorTests
         assembly.GetType("Shop.ShopContext", throwOnError: true)!.GetField("Configured")!.GetValue(null).Should().Be(true);
     }
 
+    // The generator registers an inherited navigation on every entity type with a set; hiding it on the declaring type
+    // must drop every one of those registrations, and hiding it on a derived type must stop the build.
+    [Theory]
+    [InlineData("Animal", null)]
+    [InlineData("Dog", "*ConfigureApi hides Dog.Owner, which is registered on Animal; hide it as Hide<Animal>*")]
+    public void Inherited_navigation_hidden_in_ConfigureApi(string hiddenOn, string? error)
+    {
+        var run = Run(Zoo
+            .Replace("public class Animal { public int Id { get; set; } }", "public class Person { public int Id { get; set; } }\n    public class Animal { public int Id { get; set; } public Person? Owner { get; set; } }", StringComparison.Ordinal)
+            .Replace("public class ZooContext : DbContext", "public class ZooContext : DbContext, IConfigureApi<ZooContext>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Dog> Dogs => Set<Dog>();",
+                "public DbSet<Dog> Dogs => Set<Dog>();\n        public DbSet<Person> People => Set<Person>();\n        public static void ConfigureApi(ApiConfiguration<ZooContext> api) => api.Hide<" + hiddenOn + ">(a => a.Owner);",
+                StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("builder.Reference<global::Zoo.Animal, global::Zoo.Person>(\"Owner\"")
+            .And.Contain("builder.Reference<global::Zoo.Dog, global::Zoo.Person>(\"Owner\"");
+
+        var assembly = Load(run);
+        var build = () => (ApiModel)assembly.GetType("Zoo.ZooContextApi", throwOnError: true)!.GetMethod("BuildModel")!.Invoke(null, null)!;
+
+        if (error is not null)
+        {
+            build.Should().Throw<System.Reflection.TargetInvocationException>()
+                .WithInnerException<InvalidOperationException>().WithMessage(error);
+            return;
+        }
+
+        var model = build();
+        var findNavigation = typeof(ApiModel).GetMethod("FindNavigation", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        foreach (var type in new[] { "Zoo.Animal", "Zoo.Dog" })
+        {
+            findNavigation.Invoke(model, [assembly.GetType(type, throwOnError: true), "Owner"]).Should().BeNull(type);
+        }
+    }
+
     [Fact]
     public void No_call_for_the_interface_of_another_context()
     {

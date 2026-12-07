@@ -57,9 +57,12 @@ public sealed class ApiConfiguration<TContext>
     }
 
     /// <summary>
-    /// Leaves one navigation out of the API.
+    /// Leaves one navigation out of the API, on the entity type and on every type derived from it.
     /// </summary>
-    /// <typeparam name="TEntity">The entity type that declares the navigation.</typeparam>
+    /// <typeparam name="TEntity">
+    /// The entity type that declares the navigation: the top-most one with a set. Naming a derived type of one that
+    /// has the navigation registered stops the model build.
+    /// </typeparam>
     /// <param name="navigation">The navigation property, as in <c>o =&gt; o.InternalNotes</c>.</param>
     /// <returns>This configuration.</returns>
     /// <exception cref="ArgumentException"><paramref name="navigation"/> is not a property of the entity.</exception>

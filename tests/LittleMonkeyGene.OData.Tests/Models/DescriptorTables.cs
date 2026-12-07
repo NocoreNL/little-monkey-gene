@@ -189,3 +189,44 @@ internal static class BoxOData
             []),
     ];
 }
+
+/// <summary>
+/// The descriptors the generator writes for <see cref="KennelContext"/>: the inherited <c>Owner</c> on both
+/// <see cref="Pet"/> and <see cref="Hound"/>.
+/// </summary>
+internal static class KennelOData
+{
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    [
+        new ODataEntitySet<Keeper>(
+            "Keepers",
+            () => new Keeper(),
+            [
+                new ODataProperty<Keeper, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+            ],
+            [
+                new ODataCollection<Keeper, Pet>("Pets", e => e.Pets),
+            ]),
+        new ODataEntitySet<Pet>(
+            "Pets",
+            () => new Pet(),
+            [
+                new ODataProperty<Pet, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Pet, int?>("OwnerId", e => e.OwnerId, e => e.OwnerId, (e, v) => e.OwnerId = v),
+            ],
+            [
+                new ODataReference<Pet, Keeper>("Owner", e => e.Owner),
+            ]),
+        new ODataEntitySet<Hound>(
+            "Hounds",
+            () => new Hound(),
+            [
+                new ODataProperty<Hound, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new ODataProperty<Hound, int?>("OwnerId", e => e.OwnerId, e => e.OwnerId, (e, v) => e.OwnerId = v),
+                new ODataProperty<Hound, bool>("Barks", e => e.Barks, e => e.Barks, (e, v) => e.Barks = v),
+            ],
+            [
+                new ODataReference<Hound, Keeper>("Owner", e => e.Owner),
+            ]),
+    ];
+}

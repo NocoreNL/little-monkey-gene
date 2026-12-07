@@ -215,6 +215,40 @@ public sealed class EdmModelFactoryTests
         schema.Warnings.Should().ContainSingle().Which.Should().Contain("Dog");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Navigation_hidden_on_the_base_type_is_left_out_of_every_derived_set_without_a_warning(bool generatorShaped)
+    {
+        // The generator registers the inherited Owner on both types; by hand it may be registered on the derived one only.
+        var builder = new ApiModelBuilder()
+            .Entity<Keeper>("Keepers", _ => { })
+            .Entity<Pet>("Pets", _ => { })
+            .Entity<Hound>("Hounds", _ => { })
+            .Collection<Keeper, Pet>("Pets", k => k.Pets)
+            .Reference<Hound, Keeper>("Owner", h => h.Owner!)
+            .Configure(static r => new ApiConfiguration<KennelContext>(r).Hide<Pet>(p => p.Owner));
+        if (generatorShaped)
+        {
+            builder.Reference<Pet, Keeper>("Owner", p => p.Owner!);
+        }
+
+        var api = builder.Build();
+
+        var schema = EdmModelFactory.Build(
+            ModelOf.Build<KennelContext>(),
+            KennelOData.Sets,
+            NullLogger.Instance,
+            "LittleMonkeyGene.OData.Tests.Models",
+            api.CanNavigate,
+            configured: api);
+
+        schema.Model.FindDeclaredEntitySet("Pets").EntityType.FindProperty("Owner").Should().BeNull();
+        schema.Model.FindDeclaredEntitySet("Hounds").EntityType.FindProperty("Owner").Should().BeNull();
+        schema.Model.FindDeclaredEntitySet("Keepers").EntityType.FindProperty("Pets").Should().NotBeNull();
+        schema.Warnings.Should().BeEmpty();
+    }
+
     [Fact]
     public void Key_without_descriptor_fails()
     {
