@@ -21,9 +21,9 @@ internal sealed class OperationUriResolver : UnqualifiedODataUriResolver
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(identifier);
-        var imports = base.ResolveOperationImports(model, identifier);
+        var imports = base.ResolveOperationImports(model, identifier).ToList();
         var dot = identifier.LastIndexOf('.');
-        if (dot <= 0 || imports.Any())
+        if (dot <= 0 || imports.Count > 0)
         {
             return imports;
         }

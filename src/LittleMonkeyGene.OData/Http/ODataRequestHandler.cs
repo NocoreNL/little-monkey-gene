@@ -265,8 +265,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     }
 
     /// <summary>
-    /// Gives the name of the operation that the longest parsable start of a path that does not parse ends in, or
-    /// <see langword="null"/> when that start does not end in an operation. Only a refused path pays for this.
+    /// Gives the name of the operation a refused path goes on past: the path up to its first segment that names an
+    /// operation is parsed once more, and the name is given when that start ends in an operation; otherwise
+    /// <see langword="null"/>. A refused path naming no operation is not parsed again.
     /// </summary>
     private static string? FollowedOperation(HttpRequest request, ODataSchema schema, Uri serviceRoot)
     {
@@ -278,56 +279,22 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         var query = url.IndexOf('?', StringComparison.Ordinal);
-        var relative = query < 0 ? url[root.Length..] : url[root.Length..query];
-        var segments = PathSegments(relative);
-        for (var count = segments.Count - 1; count > 0; count--)
+        var segments = OperationPrefix.Split(query < 0 ? url[root.Length..] : url[root.Length..query]);
+        if (OperationPrefix.Length(segments, schema.IsOperationName) is not { } count)
         {
-            var start = new Uri(root + string.Join('/', segments.Take(count)) + (query < 0 ? string.Empty : url[query..]));
-            ODataPath path;
-            try
-            {
-                path = new ODataUriParser(schema.Model, serviceRoot, start) { Resolver = new OperationUriResolver() }.ParsePath();
-            }
-            catch (ODataException)
-            {
-                continue;
-            }
+            return null;
+        }
 
+        var start = new Uri(root + string.Join('/', segments.Take(count)) + (query < 0 ? string.Empty : url[query..]));
+        try
+        {
+            var path = new ODataUriParser(schema.Model, serviceRoot, start) { Resolver = new OperationUriResolver() }.ParsePath();
             return Operation(path.LastSegment)?.Name;
         }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Splits a relative path at the slashes outside parentheses and string literals.
-    /// </summary>
-    private static List<string> PathSegments(string path)
-    {
-        var segments = new List<string>();
-        var (depth, quoted, start) = (0, false, 0);
-        for (var i = 0; i < path.Length; i++)
+        catch (ODataException)
         {
-            switch (path[i])
-            {
-                case '\'':
-                    quoted = !quoted;
-                    break;
-                case '(' when !quoted:
-                    depth++;
-                    break;
-                case ')' when !quoted:
-                    depth--;
-                    break;
-                case '/' when !quoted && depth == 0:
-                    segments.Add(path[start..i]);
-                    start = i + 1;
-                    break;
-            }
+            return null;
         }
-
-        segments.Add(path[start..]);
-        return segments;
     }
 
     // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.

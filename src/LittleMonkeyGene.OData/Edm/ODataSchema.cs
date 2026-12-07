@@ -15,6 +15,7 @@ internal sealed class ODataSchema
     private readonly Dictionary<(Type EntityType, string Navigation), string> _projectionProblems = [];
     private readonly Dictionary<IEdmOperation, ODataOperation> _operations;
     private readonly Dictionary<IEdmOperationImport, ODataOperation> _imports;
+    private readonly HashSet<string> _operationNames;
     private readonly Lazy<byte[]> _metadata;
 
     /// <summary>
@@ -35,6 +36,9 @@ internal sealed class ODataSchema
         Warnings = warnings;
         _operations = operations.ToDictionary(o => o.Edm);
         _imports = operations.Where(o => o.Import is not null).ToDictionary(o => o.Import!);
+
+        // Case-insensitive, as the URI resolver matches names when nothing matches exactly.
+        _operationNames = new HashSet<string>(operations.Select(o => o.Edm.Name), StringComparer.OrdinalIgnoreCase);
         _metadata = new Lazy<byte[]>(() => ODataDocuments.Csdl(model), LazyThreadSafetyMode.ExecutionAndPublication);
 
         // The exposed model holds the sets the factory was given, which are all OData's own: the adapter passes only its
@@ -100,6 +104,17 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(set);
         return set.Container == Model.EntityContainer ? _byName.GetValueOrDefault(set.Name) : null;
+    }
+
+    /// <summary>
+    /// Tells whether a name, unqualified, is the name of an operation of this model, ignoring case.
+    /// </summary>
+    /// <param name="name">The name.</param>
+    /// <returns>Whether an operation has that name.</returns>
+    internal bool IsOperationName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return _operationNames.Contains(name);
     }
 
     /// <summary>

@@ -8,6 +8,16 @@ namespace LittleMonkeyGene.OData.Tests.Http;
 
 public sealed record Span(double From, double? To);
 
+public sealed record JoinArgs(IReadOnlyList<string> Words);
+
+/// <summary>
+/// An unbound function over a collection of a non-nullable reference type.
+/// </summary>
+public sealed class Join : IFunction<JoinArgs, string>
+{
+    public string Invoke(JoinArgs args, FunctionContext context) => string.Join(" ", args.Words);
+}
+
 public sealed record TallyArgs(ProductStatus Status, IReadOnlyList<int> Counts, Span Window, string? Note);
 
 /// <summary>
@@ -174,6 +184,48 @@ public sealed class FunctionTests
     }
 
     [Fact]
+    public async Task Null_in_a_collection_parameter_is_400()
+    {
+        await using var host = await TallyHostAsync();
+
+        var joined = await host.Client.GetAsync("/odata/Join(words=['a','b'])", Ct);
+        var withNull = await host.Client.GetAsync("/odata/Join(words=['a',null])", Ct);
+
+        joined.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(joined))
+        {
+            json.RootElement.GetProperty("value").GetString().Should().Be("a b");
+        }
+
+        // The EDM declares the elements non-nullable, so ODataLib refuses the null before the adapter sees it.
+        withNull.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(withNull)).Message.Should().Be("Cannot bind the literal 'null' to the non-nullable type 'Edm.String'. Non-nullable types must have a value.");
+    }
+
+    [Fact]
+    public async Task Unknown_extra_parameter_is_404()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/PriceCount(minPrice=10,other=1)", Ct);
+
+        // No overload of PriceCount takes these parameters, so ODataLib finds no such resource.
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("Resource not found for the segment 'PriceCount'.");
+    }
+
+    [Fact]
+    public async Task Alias_cycle_is_400()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/PriceCount(minPrice=@p)?@p=@p", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Code.Should().Be("BadRequest");
+    }
+
+    [Fact]
     public async Task POST_to_a_function_is_405_with_Allow_GET()
     {
         await using var shop = await ShopFactory.StartAsync();
@@ -223,6 +275,41 @@ public sealed class FunctionTests
         error.Message.Should().Be("Nothing can follow the operation PriceCount in the path.");
     }
 
+    [Fact]
+    public async Task Refused_paths_keep_their_own_error()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var nope = await client.GetAsync("/odata/Products(1)/Category/Nope", Ct);
+        var one = await client.GetAsync("/odata/Products/x", Ct);
+        var several = await client.GetAsync("/odata/Products" + string.Concat(Enumerable.Repeat("/x", 50)), Ct);
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var many = await client.GetAsync("/odata/Products" + string.Concat(Enumerable.Repeat("/x", 2000)), Ct);
+        started.Stop();
+
+        nope.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(nope)).Message.Should().Be("Resource not found for the segment 'Nope'.");
+        several.StatusCode.Should().Be(one.StatusCode);
+        (await ErrorOf(several)).Message.Should().Be((await ErrorOf(one)).Message);
+        many.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(many)).Message.Should().Be("Too many segments in URI.");
+        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void A_refused_path_is_parsed_again_at_most_once()
+    {
+        var junk = OperationPrefix.Split(string.Join('/', Enumerable.Repeat("x", 2000)));
+        var lookups = 0;
+
+        OperationPrefix.Length(junk, _ => ++lookups < 0).Should().BeNull();
+        lookups.Should().Be(1999);
+        OperationPrefix.Length(OperationPrefix.Split("Products(1)/Ns.PriceCount(minPrice=1)/x/y"), n => n == "PriceCount").Should().Be(2);
+        OperationPrefix.Length(OperationPrefix.Split("Suppliers('a/b')/x"), _ => false).Should().BeNull();
+        OperationPrefix.Split("Suppliers('a/b')/x").Should().Equal("Suppliers('a/b')", "x");
+    }
+
     private static Task<ODataTestHost> TallyHostAsync()
     {
         var span = new RecordEntry<Span>(
@@ -232,7 +319,7 @@ public sealed class FunctionTests
             ],
             v => new Span((double)v["From"]!, v.TryGetValue("To", out var to) ? (double?)to : null));
         return ODataTestHost.StartAsync(
-            model: m => m.Function<Tally, TallyArgs, string>("Tally"),
+            model: m => m.Function<Tally, TallyArgs, string>("Tally").Function<Join, JoinArgs, string>("Join"),
             operations:
             [
                 new OperationEntry<TallyArgs>(
@@ -252,8 +339,16 @@ public sealed class FunctionTests
                         [.. ((System.Collections.IEnumerable)v["Counts"]!).Cast<int>()],
                         (Span)v["Window"]!,
                         v.TryGetValue("Note", out var note) ? (string?)note : null)),
+                new OperationEntry<JoinArgs>(
+                    "Join",
+                    typeof(Join),
+                    null,
+                    [new ParameterEntry("Words", typeof(string), false, true, null)],
+                    [],
+                    false,
+                    v => new JoinArgs([.. ((System.Collections.IEnumerable)v["Words"]!).Cast<string>()])),
             ],
-            services: s => s.AddScoped<Tally>());
+            services: s => s.AddScoped<Tally>().AddScoped<Join>());
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)

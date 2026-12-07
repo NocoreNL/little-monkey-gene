@@ -146,11 +146,15 @@ internal static class OperationArguments
                 throw Invalid(name, type, value);
             }
 
-            var element = type.AsCollection().ElementType();
+            // The table's nullability is the collection's; its elements are taken as non-nullable, value and
+            // reference types alike.
+            if (collection.Items.Any(item => item is null or ODataNullValue))
+            {
+                throw ODataRequestException.BadRequest($"The parameter {name} of {operation.Entry.Name} cannot contain null.");
+            }
 
-            // The table does not describe the elements' nullability: a null element is taken only where the element
-            // type itself can hold it.
-            var single = shape with { IsNullable = !shape.ClrType.IsValueType, IsCollection = false };
+            var element = type.AsCollection().ElementType();
+            var single = shape with { IsNullable = false, IsCollection = false };
             return collection.Items.Select(item => Convert(operation, name, single, element, item)).ToList();
         }
 
