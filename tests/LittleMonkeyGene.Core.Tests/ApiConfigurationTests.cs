@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using LittleMonkeyGene.Core.Tests.Shop;
+using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Core.Tests;
 
@@ -12,6 +14,9 @@ public sealed class ApiConfigurationTests
             { api => api.Hide<Product>(p => p.Category.Products), "p => p.Category.Products" },
             { api => api.Hide<Product>(p => p.Name.Length), "p => Convert(p.Name.Length, Object)" },
             { api => api.Hide<Product>(p => p), "p => p" },
+            { api => api.Hide(db => (DbSet<Product>)db.Products), "db => Convert(db.Products, DbSet`1)" },
+            { api => api.Hide<Product>(p => (object)(long)p.TenantId), "p => Convert(Convert(p.TenantId, Int64), Object)" },
+            { api => api.Hide<StrongBox<Category>>(b => b.Value), "b => b.Value" },
         };
 
     [Fact]
@@ -55,8 +60,20 @@ public sealed class ApiConfigurationTests
             .Which.Message.Should().Be($"ConfigureApi: '{lambda}' is not a property of the context or entity.");
     }
 
+    [Fact]
+    public void Captured_variable_is_refused()
+    {
+        var api = new ApiConfiguration<ShopContext>(new ApiConfigurationRecord());
+        var product = new Product();
+
+        var act = () => api.Hide<Product>(p => product.Category);
+
+        act.Should().Throw<ArgumentException>()
+            .Which.Message.Should().StartWith("ConfigureApi: 'p => value(").And.EndWith(".product.Category' is not a property of the context or entity.");
+    }
+
     private static class Detached
     {
-        public static Microsoft.EntityFrameworkCore.DbSet<Product> Products => null!;
+        public static DbSet<Product> Products => null!;
     }
 }

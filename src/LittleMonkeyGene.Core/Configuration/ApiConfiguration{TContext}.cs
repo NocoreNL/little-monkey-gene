@@ -74,8 +74,9 @@ public sealed class ApiConfiguration<TContext>
     {
         ArgumentNullException.ThrowIfNull(lambda);
 
-        // A value-typed property is boxed to object, which wraps the access in a conversion.
-        var body = lambda.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert
+        // A value-typed property is boxed to object, which wraps the access in a conversion to object. Any other
+        // conversion is not a plain property access.
+        var body = lambda.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert && convert.Type == typeof(object)
             ? convert.Operand
             : lambda.Body;
         if (body is MemberExpression { Member: PropertyInfo property } member && member.Expression == lambda.Parameters[0])

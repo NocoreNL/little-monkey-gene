@@ -11,6 +11,7 @@ public partial class ApiGeneratorTests
     private const string AsyncFilter = "public ValueTask<Expression<Func<Product, bool>>> FilterAsync(ReadContext context) => new(p => true);";
     private const string Tenant = "public sealed record Tenant(int Id);";
     private const string Apply = "public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;";
+    private const string ConfigureCall = "builder.Configure(static record => global::LittleMonkeyGene.ApiConfiguration.Run<global::Shop.ShopContext>(record));";
     private const string Scope = "public static void Scope(FilterScope<Product> scope) => scope.AtRoot();";
 
     [Fact]
@@ -880,16 +881,56 @@ public partial class ApiGeneratorTests
     [Fact]
     public void ConfigureApi_is_called_from_BuildModel()
     {
-        var run = Run(Model
-            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
-            .Replace(
-                "public DbSet<Product> Products => Set<Product>();",
-                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.NestedOnly(db => db.Products).Hide<Category>(c => c.Products);",
-                StringComparison.Ordinal));
+        var run = Run(Configured(
+            "IConfigureApi<ShopContext>",
+            "public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.NestedOnly(db => db.Products).Hide<Category>(c => c.Products);"));
         run.Problems.Should().BeEmpty();
-        const string Call = "builder.Configure(static record => global::Shop.ShopContext.ConfigureApi(new global::LittleMonkeyGene.ApiConfiguration<global::Shop.ShopContext>(record)));";
-        run.Single.Should().Contain(Call);
-        run.Single.IndexOf(Call, StringComparison.Ordinal).Should().BeLessThan(run.Single.IndexOf("return builder.Build();", StringComparison.Ordinal));
+        run.Single.Should().Contain(ConfigureCall);
+        run.Single.IndexOf(ConfigureCall, StringComparison.Ordinal).Should().BeLessThan(run.Single.IndexOf("return builder.Build();", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Explicit_ConfigureApi_is_called_from_BuildModel()
+    {
+        var run = Run(Configured(
+            "IConfigureApi<ShopContext>",
+            "public static bool Configured; static void IConfigureApi<ShopContext>.ConfigureApi(ApiConfiguration<ShopContext> api) { Configured = true; api.NestedOnly(db => db.Products); }"));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain(ConfigureCall);
+
+        var assembly = Load(run);
+        assembly.GetType("Shop.ShopContextApi", throwOnError: true)!.GetMethod("BuildModel")!.Invoke(null, null).Should().BeOfType<ApiModel>();
+        assembly.GetType("Shop.ShopContext", throwOnError: true)!.GetField("Configured")!.GetValue(null).Should().Be(true);
+    }
+
+    [Fact]
+    public void No_call_for_the_interface_of_another_context()
+    {
+        var run = Run(
+            Configured("IConfigureApi<OtherContext>", "public static void ConfigureApi(ApiConfiguration<OtherContext> api) { }"),
+            "namespace Shop { public class OtherContext : DbContext { } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("builder.Configure(");
+    }
+
+    // A base class that implements the interface for the context counts; one that implements it for itself does not.
+    [Theory]
+    [InlineData("ShopContext", true)]
+    [InlineData("ConfiguredBase", false)]
+    public void Base_class_implementation_counts_only_for_the_context_itself(string target, bool called)
+    {
+        var run = Run(
+            Model.Replace("public class ShopContext : DbContext", "public class ShopContext : ConfiguredBase", StringComparison.Ordinal),
+            "namespace Shop { public class ConfiguredBase : DbContext, IConfigureApi<" + target + "> { public ConfiguredBase(DbContextOptions options) : base(options) { } public static void ConfigureApi(ApiConfiguration<" + target + "> api) { } } }");
+        run.Problems.Should().BeEmpty();
+        if (called)
+        {
+            run.Single.Should().Contain(ConfigureCall);
+        }
+        else
+        {
+            run.Single.Should().NotContain("builder.Configure(");
+        }
     }
 
     [Fact]
@@ -930,6 +971,11 @@ public partial class ApiGeneratorTests
             .Replace(Start, "    internal static class Outer {\n    [ApiContext]\n    public class ShopContext", StringComparison.Ordinal)
             .Replace(End, End + "    }\n", StringComparison.Ordinal);
     }
+
+    private static string Configured(string configureInterface, string member)
+        => Model
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, " + configureInterface, StringComparison.Ordinal)
+            .Replace("public DbSet<Product> Products => Set<Product>();", "public DbSet<Product> Products => Set<Product>();\n        " + member, StringComparison.Ordinal);
 
     private static string Caller(string name, string value, string access = "public", bool optional = false)
         => (optional ? "[OptionalCallerContext] " : string.Empty) + access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";

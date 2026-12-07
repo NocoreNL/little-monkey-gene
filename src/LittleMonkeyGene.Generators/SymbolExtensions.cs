@@ -104,7 +104,8 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
-    /// Tells whether a context implements <c>IConfigureApi</c> for itself.
+    /// Tells whether a context implements <c>IConfigureApi</c> for itself, directly or through a base class. A base
+    /// class that implements it for another type, such as itself, does not count.
     /// </summary>
     internal static bool ConfiguresApi(this INamedTypeSymbol context)
     {

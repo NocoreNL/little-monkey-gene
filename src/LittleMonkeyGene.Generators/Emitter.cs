@@ -167,8 +167,9 @@ internal static class Emitter
         source.Append(entities).Append(relations).Append(operationRegistrations);
         if (context.ConfiguresApi)
         {
-            source.Append("            builder.Configure(static record => ").Append(context.Type).Append(".ConfigureApi(new ")
-                .Append(SourceText.Core).Append(".ApiConfiguration<").Append(context.Type).Append(">(record)));\n");
+            // Through the constraint of a generic method, so that an explicit implementation is called too.
+            source.Append("            builder.Configure(static record => ").Append(SourceText.Core).Append(".ApiConfiguration.Run<")
+                .Append(context.Type).Append(">(record));\n");
         }
 
         source.Append("            return builder.Build();\n        }\n");

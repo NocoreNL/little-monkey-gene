@@ -322,6 +322,7 @@ public sealed class ApiModelBuilder
     /// </summary>
     /// <param name="apply">Fills the record, typically through an <see cref="ApiConfiguration{TContext}"/>.</param>
     /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentException">A lambda of the configuration is not a plain property access on its parameter.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public ApiModelBuilder Configure(Action<ApiConfigurationRecord> apply)
     {
