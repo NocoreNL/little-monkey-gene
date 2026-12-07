@@ -18,7 +18,7 @@ internal static class ODataDocuments
     private static readonly XNamespace Edm = "http://docs.oasis-open.org/odata/ns/edm";
 
     /// <summary>
-    /// Writes the service document, which lists every entity set, as OData JSON.
+    /// Writes the service document, which lists every entity set but the nested-only ones, as OData JSON.
     /// </summary>
     /// <param name="http">The request.</param>
     /// <param name="schema">The EDM model.</param>
@@ -32,7 +32,11 @@ internal static class ODataDocuments
         var writer = new ODataMessageWriter(new ODataHttpResponseMessage(http.Response), settings, schema.Model);
         await using (writer.ConfigureAwait(false))
         {
-            await writer.WriteServiceDocumentAsync(schema.Model.GenerateServiceDocument()).ConfigureAwait(false);
+            // GenerateServiceDocument lists every entity set; a nested-only one is marked as not included, and left out.
+            var document = schema.Model.GenerateServiceDocument();
+            var container = schema.Model.EntityContainer;
+            document.EntitySets = [.. document.EntitySets.Where(s => container.FindEntitySet(s.Name) is not { IncludeInServiceDocument: false })];
+            await writer.WriteServiceDocumentAsync(document).ConfigureAwait(false);
         }
     }
 

@@ -236,6 +236,26 @@ public sealed class ConfiguredApiTests : IDisposable
         model.FindNavigation(typeof(Animal), "Owner").Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(typeof(NestDogsContext), "Dog", "Animal")]
+    [InlineData(typeof(NestAnimalsContext), "Animal", "Dog")]
+    public void Nested_only_on_part_of_an_inheritance_hierarchy_stops_build(Type context, string nested, string topLevel)
+    {
+        var build = () => Hierarchy(context).Build();
+
+        build.Should().Throw<InvalidOperationException>().WithMessage(
+            $"*ConfigureApi marks {nested} nested-only, which shares an inheritance hierarchy with the top-level {topLevel}; mark the whole hierarchy or none of it*");
+    }
+
+    [Fact]
+    public void Nested_only_on_the_whole_hierarchy_builds()
+    {
+        var model = Hierarchy(typeof(NestHierarchyContext)).Build();
+
+        model.IsNestedOnly(typeof(Animal)).Should().BeTrue();
+        model.IsNestedOnly(typeof(Dog)).Should().BeTrue();
+    }
+
     [Fact]
     public void Hiding_a_navigation_through_a_derived_type_stops_build()
     {
@@ -348,6 +368,9 @@ public sealed class ConfiguredApiTests : IDisposable
             nameof(HideDogsContext) => static r => ApiConfiguration.Run<HideDogsContext>(r),
             nameof(HideAnimalsContext) => static r => ApiConfiguration.Run<HideAnimalsContext>(r),
             nameof(HideHierarchyContext) => static r => ApiConfiguration.Run<HideHierarchyContext>(r),
+            nameof(NestDogsContext) => static r => ApiConfiguration.Run<NestDogsContext>(r),
+            nameof(NestAnimalsContext) => static r => ApiConfiguration.Run<NestAnimalsContext>(r),
+            nameof(NestHierarchyContext) => static r => ApiConfiguration.Run<NestHierarchyContext>(r),
             _ => static r => ApiConfiguration.Run<HideDogOwnerContext>(r),
         };
         return new ApiModelBuilder()
@@ -417,6 +440,21 @@ public sealed class ConfiguredApiTests : IDisposable
     private sealed class HideHierarchyContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideHierarchyContext>
     {
         public static void ConfigureApi(ApiConfiguration<HideHierarchyContext> api) => api.Hide(db => db.Animals).Hide(db => db.Dogs);
+    }
+
+    private sealed class NestDogsContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<NestDogsContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<NestDogsContext> api) => api.NestedOnly(db => db.Dogs);
+    }
+
+    private sealed class NestAnimalsContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<NestAnimalsContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<NestAnimalsContext> api) => api.NestedOnly(db => db.Animals);
+    }
+
+    private sealed class NestHierarchyContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<NestHierarchyContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<NestHierarchyContext> api) => api.NestedOnly(db => db.Animals).NestedOnly(db => db.Dogs);
     }
 
     private sealed class HideDogOwnerContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideDogOwnerContext>

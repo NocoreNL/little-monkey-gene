@@ -339,8 +339,8 @@ public sealed class ApiModelBuilder
     /// <exception cref="InvalidOperationException">
     /// A set name, entity type or caller context class for a value type is registered twice; a navigation refers
     /// to an entity that is not registered; the configuration names a set or navigation that is not registered, hides
-    /// part of an inheritance hierarchy, or hides a navigation through a type that does not register it; or an
-    /// operation is bound to a hidden type or returns one.
+    /// or marks nested-only part of an inheritance hierarchy, or hides a navigation through a type that does not
+    /// register it; or an operation is bound to a hidden type or returns one.
     /// </exception>
     public ApiModel Build()
     {
@@ -432,6 +432,16 @@ public sealed class ApiModelBuilder
                 && (t.IsAssignableFrom(hidden) || hidden.IsAssignableFrom(t))))
             {
                 errors.Add($"ConfigureApi hides {hidden.Name}, which shares an inheritance hierarchy with the exposed {exposed.Name}; hide the whole hierarchy or none of it");
+            }
+        }
+
+        foreach (var nested in nestedOnlyTypes.Where(t => registered.Contains(t) && !hiddenTypes.Contains(t)))
+        {
+            // Rows of the nested-only type would still be read at the top level through the base or derived set.
+            foreach (var topLevel in registered.Where(t => t != nested && !nestedOnlyTypes.Contains(t) && !hiddenTypes.Contains(t)
+                && (t.IsAssignableFrom(nested) || nested.IsAssignableFrom(t))))
+            {
+                errors.Add($"ConfigureApi marks {nested.Name} nested-only, which shares an inheritance hierarchy with the top-level {topLevel.Name}; mark the whole hierarchy or none of it");
             }
         }
 

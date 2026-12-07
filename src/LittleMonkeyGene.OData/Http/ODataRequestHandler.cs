@@ -232,6 +232,18 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     }
 
     /// <summary>
+    /// Refuses a path that starts at a nested-only entity set, whatever follows it and whatever the method: the set is
+    /// in the model only as the target of navigations, so it is answered as ODataLib answers a set it does not know.
+    /// </summary>
+    private static void RefuseNestedOnlyRoot(ODataPath path, ODataSchema schema)
+    {
+        if (path.FirstSegment is EntitySetSegment { EntitySet: { } set } && schema.IsNestedOnly(set))
+        {
+            throw UnknownSegment(set);
+        }
+    }
+
+    /// <summary>
     /// Refuses a <c>PATCH</c>, <c>PUT</c> or <c>DELETE</c> of a path that goes on past an entity set and a key, before
     /// its segments are checked, so that the answer gives the reason: a navigation after the key, or any other segment,
     /// such as a property.
@@ -250,7 +262,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     /// <summary>
     /// Parses the path. ODataLib refuses most segments after an operation itself, as a malformed URI or an unknown
-    /// segment; when the path parses up to an operation and no further, the answer is the operation's <c>404</c>.
+    /// segment; when the path parses up to an operation and no further, the answer is the operation's <c>404</c>. A
+    /// refused path that starts at a nested-only set is answered as one that starts at an unknown set, whatever else
+    /// is wrong with it.
     /// </summary>
     private static ODataPath ParsePath(HttpRequest request, ODataSchema schema, ODataUriParser parser)
     {
@@ -258,9 +272,36 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         {
             return parser.ParsePath();
         }
+        catch (ODataException) when (NestedOnlyStart(request, schema, parser.ServiceRoot) is { } set)
+        {
+            throw UnknownSegment(set);
+        }
         catch (ODataException) when (FollowedOperation(request, schema, parser.ServiceRoot) is { } name)
         {
             throw ODataRequestException.NotFound($"Nothing can follow the operation {name} in the path.");
+        }
+    }
+
+    /// <summary>
+    /// Gives the nested-only set a refused path starts at, by parsing its first segment alone; otherwise
+    /// <see langword="null"/>. Without nested-only sets the path is not parsed again.
+    /// </summary>
+    private static IEdmEntitySet? NestedOnlyStart(HttpRequest request, ODataSchema schema, Uri serviceRoot)
+    {
+        if (!schema.HasNestedOnlySets || RelativeSegments(request, serviceRoot) is not { } relative)
+        {
+            return null;
+        }
+
+        try
+        {
+            var start = new Uri(serviceRoot.AbsoluteUri + relative.Segments[0]);
+            var path = new ODataUriParser(schema.Model, serviceRoot, start) { Resolver = new OperationUriResolver() }.ParsePath();
+            return path.FirstSegment is EntitySetSegment { EntitySet: { } set } && schema.IsNestedOnly(set) ? set : null;
+        }
+        catch (ODataException)
+        {
+            return null;
         }
     }
 
@@ -271,21 +312,13 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     /// </summary>
     private static string? FollowedOperation(HttpRequest request, ODataSchema schema, Uri serviceRoot)
     {
-        var url = request.GetEncodedUrl();
-        var root = serviceRoot.AbsoluteUri;
-        if (!url.StartsWith(root, StringComparison.Ordinal))
+        if (RelativeSegments(request, serviceRoot) is not var (segments, query)
+            || OperationPrefix.Length(segments, schema.IsOperationName) is not { } count)
         {
             return null;
         }
 
-        var query = url.IndexOf('?', StringComparison.Ordinal);
-        var segments = OperationPrefix.Split(query < 0 ? url[root.Length..] : url[root.Length..query]);
-        if (OperationPrefix.Length(segments, schema.IsOperationName) is not { } count)
-        {
-            return null;
-        }
-
-        var start = new Uri(root + string.Join('/', segments.Take(count)) + (query < 0 ? string.Empty : url[query..]));
+        var start = new Uri(serviceRoot.AbsoluteUri + string.Join('/', segments.Take(count)) + query);
         try
         {
             var path = new ODataUriParser(schema.Model, serviceRoot, start) { Resolver = new OperationUriResolver() }.ParsePath();
@@ -296,6 +329,32 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             return null;
         }
     }
+
+    /// <summary>
+    /// Splits the request's path, relative to the service root, into its segments, and gives its query string with
+    /// its <c>?</c>, or an empty string; <see langword="null"/> when the URL is not under the service root.
+    /// </summary>
+    private static (List<string> Segments, string Query)? RelativeSegments(HttpRequest request, Uri serviceRoot)
+    {
+        var url = request.GetEncodedUrl();
+        var root = serviceRoot.AbsoluteUri;
+        if (!url.StartsWith(root, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var query = url.IndexOf('?', StringComparison.Ordinal);
+        return query < 0
+            ? (OperationPrefix.Split(url[root.Length..]), string.Empty)
+            : (OperationPrefix.Split(url[root.Length..query]), url[query..]);
+    }
+
+    /// <summary>
+    /// Builds ODataLib's own answer to a path that starts at a set it does not know, for a nested-only set, which is
+    /// in the model only as the target of navigations; its resource string is internal to ODataLib.
+    /// </summary>
+    private static ODataUnrecognizedPathException UnknownSegment(IEdmEntitySet set)
+        => new($"Resource not found for the segment '{set.Name}'.");
 
     // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
     private void LogLimiting(ODataSchema schema)
@@ -396,6 +455,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         try
         {
             var path = ParsePath(request, schema, parser);
+            RefuseNestedOnlyRoot(path, schema);
             CheckWritePath(path, request.Method);
             CheckSegments(path);
             if (path.LastSegment is not MetadataSegment)

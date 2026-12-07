@@ -26,6 +26,10 @@ internal static class ExposedModelBuilder
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
     /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
     /// </param>
+    /// <param name="configured">
+    /// The API model whose configuration applies: its hidden sets and the navigations it omits are left out without a
+    /// warning, and its nested-only sets are marked. <see langword="null"/> applies no configuration.
+    /// </param>
     /// <returns>The exposed entities and the warnings.</returns>
     /// <exception cref="InvalidOperationException">
     /// The sets do not fit the EF model, a descriptor does not match it, or a key property is refused.
@@ -34,7 +38,8 @@ internal static class ExposedModelBuilder
         IModel model,
         IReadOnlyList<IEntitySetDescriptor<TProperty, TNavigation>> sets,
         ExposureRules<TProperty, TNavigation> rules,
-        Func<Type, string, Type, bool, bool>? canNavigate)
+        Func<Type, string, Type, bool, bool>? canNavigate,
+        ApiModel? configured = null)
         where TProperty : class, IPropertyDescriptor
         where TNavigation : class, INavigationDescriptor
     {
@@ -47,9 +52,16 @@ internal static class ExposedModelBuilder
         CheckSets(sets, entityTypes, rules);
 
         // First every entity, so that navigations can lead to any of them afterwards.
+        var omissions = configured?.ConfiguredOmissions ?? ConfiguredOmissions.None;
         var entities = new List<ExposedEntity<TProperty, TNavigation>>();
         foreach (var set in sets)
         {
+            // The configuration hides it, which is no fault to warn about.
+            if (omissions.IsHidden(set.ClrType))
+            {
+                continue;
+            }
+
             var entityType = entityTypes[set.ClrType];
             if (entityType.FindPrimaryKey() is not { } key)
             {
@@ -63,16 +75,18 @@ internal static class ExposedModelBuilder
                 continue;
             }
 
-            entities.Add(BuildEntity(set, entityType, key, rules, warnings));
+            var entity = BuildEntity(set, entityType, key, rules, warnings);
+            entity.NestedOnly = configured?.IsNestedOnly(set.ClrType) == true;
+            entities.Add(entity);
         }
 
         var byClrType = entities.ToDictionary(e => e.Set.ClrType);
         foreach (var entity in entities)
         {
-            entity.SetNavigations(BuildNavigations(entity, byClrType, rules, canNavigate, warnings));
+            entity.SetNavigations(BuildNavigations(entity, byClrType, rules, canNavigate, omissions, warnings));
         }
 
-        WarnAboutTypesWithoutSet(model, sets, warnings);
+        WarnAboutTypesWithoutSet(model, sets, omissions, warnings);
         return new ExposedModel<TProperty, TNavigation>(entities, warnings);
     }
 
@@ -197,6 +211,7 @@ internal static class ExposedModelBuilder
         Dictionary<Type, ExposedEntity<TProperty, TNavigation>> entities,
         ExposureRules<TProperty, TNavigation> rules,
         Func<Type, string, Type, bool, bool>? canNavigate,
+        ConfiguredOmissions omissions,
         List<string> warnings)
         where TProperty : class, IPropertyDescriptor
         where TNavigation : class, INavigationDescriptor
@@ -218,6 +233,12 @@ internal static class ExposedModelBuilder
             {
                 throw new InvalidOperationException(
                     $"The descriptor of navigation '{navigation.Name}' of entity type {name} disagrees with the EF Core model about whether it is a collection.");
+            }
+
+            if (omissions.OmitsNavigation(entity.EntityType.ClrType, navigation.Name, targetType))
+            {
+                // Hidden by the configuration, or leading to or from a hidden type: left out as configured.
+                continue;
             }
 
             if (canNavigate is not null && !canNavigate(entity.EntityType.ClrType, navigation.Name, targetType, isCollection))
@@ -248,6 +269,7 @@ internal static class ExposedModelBuilder
     private static void WarnAboutTypesWithoutSet<TProperty, TNavigation>(
         IModel model,
         IReadOnlyList<IEntitySetDescriptor<TProperty, TNavigation>> sets,
+        ConfiguredOmissions omissions,
         List<string> warnings)
         where TProperty : class, IPropertyDescriptor
         where TNavigation : class, INavigationDescriptor
@@ -256,6 +278,12 @@ internal static class ExposedModelBuilder
         foreach (var entityType in model.GetEntityTypes())
         {
             if (entityType.IsOwned() || entityType.HasSharedClrType || withSet.Contains(entityType.ClrType))
+            {
+                continue;
+            }
+
+            // A derived type of a hidden hierarchy is hidden with it.
+            if (entityType.GetAllBaseTypes().Any(b => omissions.IsHidden(b.ClrType)))
             {
                 continue;
             }
