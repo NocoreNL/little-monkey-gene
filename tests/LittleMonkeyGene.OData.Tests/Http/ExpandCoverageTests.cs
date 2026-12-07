@@ -75,6 +75,32 @@ public sealed class ExpandCoverageTests
     }
 
     [Fact]
+    public async Task Filtered_references_reached_from_an_unfiltered_root_stay_filtered()
+    {
+        // The sample's stock levels, an untenanted root with a reference to filtered products, are nested-only and lost
+        // their way back to the product; the sales model's order lines, with no root filter here, stand in for them.
+        await using var host = await SalesHost.StartAsync(linesAtRoot: true);
+
+        using var response = await host.Client.GetAsync("/odata/OrderLines?$expand=Item,Order($expand=Customer($expand=Addresses))&$orderby=Id", Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var json = JsonDocument.Parse(body);
+
+        var lines = json.RootElement.GetProperty("value").EnumerateArray().ToList();
+        lines.Select(l => l.GetProperty("Id").GetInt32()).Should().Equal(1, 2, 3);
+
+        // Line 1's bolt is visible, line 2's secret item is hidden by its filter, line 3 has none.
+        lines[0].GetProperty("Item").GetProperty("Name").GetString().Should().Be("Bolt");
+        lines[1].GetProperty("Item").ValueKind.Should().Be(JsonValueKind.Null);
+        lines[2].GetProperty("Item").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // Two levels below the root, the customer's addresses keep their filter: Berlin is hidden.
+        lines.Select(l => l.GetProperty("Order").GetProperty("Customer").GetProperty("Addresses").EnumerateArray()
+                .Select(a => a.GetProperty("City").GetString()).Order(StringComparer.Ordinal).ToList())
+            .Should().AllSatisfy(cities => cities.Should().Equal("Amsterdam", "Utrecht"));
+    }
+
+    [Fact]
     public async Task Hidden_rows_never_count()
     {
         await using var shop = await ShopFactory.StartAsync();

@@ -160,14 +160,16 @@ public abstract class ReadTests : HostScenarios
     }
 
     [Theory]
-    [InlineData("{ product(id: 1) { name } }", "product")]
-    [InlineData("""{ stockLevel(productId: 1, warehouse: "North") { quantity } }""", "stockLevel")]
-    public async Task Malformed_tenant_header_fails_lookups_with_INVALID_ARGUMENT(string query, string field)
+    [InlineData("{ product(id: 1) { name } }", "product", false)]
+    [InlineData("""{ stockLevel(productId: 1, warehouse: "North") { quantity } }""", "stockLevel", true)]
+    public async Task Malformed_tenant_header_fails_lookups_with_INVALID_ARGUMENT(string query, string field, bool onTestHost)
     {
-        // On the test host, which maps the sample's X-Tenant callback: the sample's stock levels are nested-only.
-        await using var shop = await StartHostAsync();
+        // The stock-level lookup on the test host, which maps the sample's X-Tenant callback: the sample's stock levels
+        // are nested-only, so it has no such lookup.
+        await using IAsyncDisposable host = onTestHost ? await StartHostAsync() : await StartShopAsync();
+        var client = host is GraphQLTestHost test ? test.Client(tenant: "abc") : ((ShopFactory)host).Client(tenant: "abc");
 
-        var response = await shop.Client(tenant: "abc").QueryAsync(query, cancellationToken: Ct);
+        var response = await client.QueryAsync(query, cancellationToken: Ct);
 
         response.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
         response.ErrorList[0].GetProperty("message").GetString().Should().Be("X-Tenant must be a positive number.");

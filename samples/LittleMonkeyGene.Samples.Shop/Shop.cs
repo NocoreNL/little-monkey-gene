@@ -168,7 +168,7 @@ public class StockLevel
 }
 
 /// <summary>
-/// A record of one committed update of a product, written by <see cref="ProductAudit"/>. The API hides the set (see
+/// A record of one update of a product, staged by <see cref="ProductAudit"/> and saved in the update's transaction. The API hides the set (see
 /// <see cref="ShopContext.ConfigureApi"/>): no client reads or writes it, and the host reads it through EF Core.
 /// </summary>
 public class AuditEntry

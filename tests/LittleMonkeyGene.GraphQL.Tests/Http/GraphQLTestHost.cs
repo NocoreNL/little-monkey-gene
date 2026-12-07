@@ -129,7 +129,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                     .BaseFilter<ITenantOwned, TenantFilter>()
                     .BeforeInsert<TenantStamp>()
                     .BeforeUpdate<DiscontinuedOnlyThroughAction>()
-                    .AfterUpdateCommitted<ProductAudit>();
+                    .AfterUpdate<ProductAudit>();
                 products?.Invoke(entity);
             })
             .Entity<StockLevel>("StockLevels", entity =>

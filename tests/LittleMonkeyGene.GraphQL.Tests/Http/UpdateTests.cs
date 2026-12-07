@@ -322,6 +322,27 @@ public sealed class UpdateTests
         (await FindProductAsync(host, 1)).Price.Should().NotBe(1234);
     }
 
+    [Fact]
+    public async Task Audit_entry_is_saved_with_the_update_and_rolled_back_with_it()
+    {
+        // The sample's ProductAudit stages its entry in an after-step; a later after-step that rejects rolls back the
+        // update and the entry together.
+        await using var committed = await GraphQLTestHost.StartAsync();
+        await using var rejected = await GraphQLTestHost.StartAsync(
+            products: p => p.AfterUpdate<RejectAfterUpdate>(order: 1),
+            services: s => s.AddScoped<RejectAfterUpdate>());
+
+        var saved = await committed.Client(tenant: "1").QueryAsync("mutation { updateProduct(input: { id: 1, price: 11 }) { id } }", cancellationToken: Ct);
+        var refused = await rejected.Client(tenant: "1").QueryAsync("mutation { updateProduct(input: { id: 1, price: 11 }) { id } }", cancellationToken: Ct);
+
+        saved.ErrorList.Should().BeEmpty();
+        (await AuditAsync(committed)).Should().Equal("1 Price alice");
+        refused.ErrorCodes.Should().Equal("CONFLICT");
+        refused.ErrorList[0].GetProperty("message").GetString().Should().Be("Rejected after the audit by the test.");
+        (await AuditAsync(rejected)).Should().BeEmpty();
+        (await FindProductAsync(rejected, 1)).Price.Should().Be(10.0);
+    }
+
     private static async Task<string> AccountTokenAsync(LedgerHost host, int id)
     {
         var response = await host.QueryAsync($"{{ account(id: {id}) {{ concurrencyToken }} }}");
@@ -349,6 +370,13 @@ public sealed class UpdateTests
         return await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.Id == id, Ct);
     }
 
+    private static async Task<List<string>> AuditAsync(GraphQLTestHost host)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var entries = await scope.ServiceProvider.GetRequiredService<ShopContext>().AuditEntries.AsNoTracking().OrderBy(a => a.Id).ToListAsync(Ct);
+        return [.. entries.Select(a => $"{a.ProductId} {a.Changed} {a.User}")];
+    }
+
     /// <summary>
     /// Denies every update of a product, and nothing else.
     /// </summary>
@@ -358,5 +386,14 @@ public sealed class UpdateTests
             => context.Operation == Operation.Update
                 ? HookResult.Reject(ProblemKind.Forbidden, "Updates are denied by the test.")
                 : HookResult.Continue;
+    }
+
+    /// <summary>
+    /// Rejects every update of a product after it is saved, so that the transaction rolls back.
+    /// </summary>
+    public sealed class RejectAfterUpdate : IAfterUpdate<Product>
+    {
+        public ValueTask<HookResult> AfterUpdate(Product item, WriteContext<Product> context)
+            => HookResult.Reject(ProblemKind.Conflict, "Rejected after the audit by the test.");
     }
 }

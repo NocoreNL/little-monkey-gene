@@ -267,32 +267,26 @@ public sealed class ArchivedSupplierFilter : IFilter<Supplier>
 }
 
 /// <summary>
-/// Records every committed update of a product in the audit trail, <see cref="ShopContext.AuditEntries"/>, which the
-/// API hides: clients cannot read or change it, while a hook writes it through the database context as usual. It runs
-/// after the commit, so the entry is saved on its own: a failure is logged and does not undo the update, and the entry
-/// is detached again either way, so that it never rides along with a later save in the same scope.
+/// Records every update of a product in the audit trail, <see cref="ShopContext.AuditEntries"/>, which the API hides:
+/// clients cannot read or change it, while a hook stages entries in it through the database context as usual. It is
+/// an after-step, so the entry is saved in the update's own transaction: an update that is rolled back, by a later
+/// step or a failed save, leaves no entry, and a committed one always has its entry. Like every hook it only stages
+/// the change; the pipeline saves it.
 /// </summary>
-public sealed class ProductAudit : IAfterUpdateCommitted<Product>
+public sealed class ProductAudit : IAfterUpdate<Product>
 {
     /// <inheritdoc/>
-    public async ValueTask AfterUpdateCommitted(Product item, WriteContext<Product> context)
+    public ValueTask<HookResult> AfterUpdate(Product item, WriteContext<Product> context)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(context);
-        var entry = context.Set<AuditEntry>().Add(new AuditEntry
+        context.Set<AuditEntry>().Add(new AuditEntry
         {
             ProductId = item.Id,
             Changed = string.Join(",", context.ChangedProperties.Order(StringComparer.Ordinal)),
             User = context.User.Identity?.Name,
             At = DateTimeOffset.UtcNow,
         });
-        try
-        {
-            await context.DbContext.SaveChangesAsync(context.CancellationToken);
-        }
-        finally
-        {
-            entry.State = EntityState.Detached;
-        }
+        return HookResult.Continue;
     }
 }

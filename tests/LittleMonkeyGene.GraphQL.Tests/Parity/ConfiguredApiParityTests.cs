@@ -105,6 +105,9 @@ public sealed class ConfiguredApiParityTests
         using var keyed = await client.GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')", Ct);
         using var count = await client.GetAsync("/odata/StockLevels/$count", Ct);
         using var insert = await PostAsync(client, "/odata/StockLevels", """{"ProductId":1,"Warehouse":"East","Quantity":7}""");
+        using var patch = await SendAsync(client, HttpMethod.Patch, "/odata/StockLevels(ProductId=1,Warehouse='North')", """{"Quantity":9}""");
+        using var put = await SendAsync(client, HttpMethod.Put, "/odata/StockLevels(ProductId=1,Warehouse='North')", """{"ProductId":1,"Warehouse":"North","Quantity":9}""");
+        using var delete = await SendAsync(client, HttpMethod.Delete, "/odata/StockLevels(ProductId=1,Warehouse='North')", null);
         var serviceDocument = await ServiceDocumentSetsAsync(client);
         var query = await GraphQLFieldNamesAsync(shop, "Query");
         var mutation = await GraphQLFieldNamesAsync(shop, "Mutation");
@@ -115,8 +118,10 @@ public sealed class ConfiguredApiParityTests
         var read = await InProcessAsync(shop, caller => caller.Query<StockLevel>().ToListAsync(Ct));
         var written = await InProcessAsync(shop, caller => caller.InsertAsync(new StockLevel { ProductId = Hammer, Warehouse = "East", Quantity = 7 }, Ct));
         var updated = await InProcessAsync(shop, caller => caller.UpdateAsync<StockLevel>(new object[] { Hammer, "North" }, c => c.Set(s => s.Quantity, 9), cancellationToken: Ct));
+        var replaced = await InProcessAsync(shop, caller => caller.ReplaceAsync(new StockLevel { ProductId = Hammer, Warehouse = "North", Quantity = 9 }, cancellationToken: Ct));
+        var deleted = await InProcessAsync(shop, caller => caller.DeleteAsync<StockLevel>(new object[] { Hammer, "North" }, cancellationToken: Ct));
 
-        foreach (var response in new[] { set, keyed, count, insert })
+        foreach (var response in new[] { set, keyed, count, insert, patch, put, delete })
         {
             response.StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await ODataMessageAsync(response)).Should().Be("Resource not found for the segment 'StockLevels'.");
@@ -127,7 +132,7 @@ public sealed class ConfiguredApiParityTests
         mutation.Should().Contain("updateProduct").And.NotContain(["createStockLevel", "updateStockLevel", "deleteStockLevel"]);
         root.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString().Should().Contain("stockLevels");
         create.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString().Should().Contain("createStockLevel");
-        foreach (var problem in new[] { read.Problem, written.Problem, updated.Problem })
+        foreach (var problem in new[] { read.Problem, written.Problem, updated.Problem, replaced.Problem, deleted.Problem })
         {
             problem!.Kind.Should().Be(ProblemKind.NotFound);
             problem.Message.Should().Be("There is no entity set of StockLevel.");
@@ -260,6 +265,15 @@ public sealed class ConfiguredApiParityTests
     {
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         return await client.PostAsync(path, content, Ct);
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, string? body)
+    {
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        return await client.SendAsync(request, Ct);
     }
 
     private static async Task<JsonElement> GraphQLTypeAsync(ShopFactory shop, string type)
