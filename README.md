@@ -72,7 +72,7 @@ var page = await caller.TopRatedProducts(new TopRatedArgs(4)).OrderBy(p => p.Nam
 
 - **Interfaces:** `IFunction`, `IAsyncFunction`, `IBoundFunction`, `IAsyncBoundFunction`, `ICollectionFunction` and `IAsyncCollectionFunction` for functions; `IAction`, `IBoundAction` and `ICollectionAction` for actions. Arguments are `NoArgs` or a record of supported members; an action without a result returns `NoResult`. The name is the class name, or `[OperationName("…")]`.
 - **Typed methods** are named as the GraphQL root field will be: `{Name}Async` for an unbound operation, `{Name}{EntityType}Async` for one bound to an entity (`CancelOrderAsync`), `{Name}{Set}Async` for one bound to a set unless the name already ends with it. A composable function (`IQueryable<TEntity>` result) gets `{Name}(…)` without `Async`, which starts a query the caller composes further; the core filters its result again. An entity result is `ApiResult<TEntity?>`, because a filter can hide it.
-- **Contexts:** a function gets `FunctionContext` (`Api` for guarded reads, `Query` for prefiltered sets, `User`, `Invocation`); an action gets `ActionContext`, which adds the write surface on `Api`, the raw `Db`, and `AfterCommit`. A context cannot be used after the body returns.
+- **Contexts:** a function gets `FunctionContext` (`Api` for guarded reads, `Query` for prefiltered sets, `User`, `Invocation`); an action gets `ActionContext`, which adds the write surface on `Api`, the raw `Db`, and `AfterCommit`. A context cannot be used after the body returns. A function returns a value, not a problem, so a read through `ctx.Api` that fails (a denial, say) fails the function with that read's problem, whether the body reads the failed result's value or goes on without it.
 - **One unit of work per action:** hooked writes through `ctx.Api` and direct writes through `ctx.Db` commit together or not at all, inside EF's execution strategy, so the body must be safe to run twice; work outside the database goes in `AfterCommit`.
 - **Authorization:** an `IAuthorize<TOperation>` (with `Operation.Invoke`) authorizes the operation, and the bound type's own authorizers run as for a read (function) or an update (action). An operation without an authorizer of its own is allowed; `ApiModelValidator.Validate`, given a logger, logs each one as a warning (event 3), and the OData and GraphQL endpoints will pass theirs at startup.
 - **Hooks know the enclosing operation:** `HookContext.Invocation` names it, so a hook can make an action the only way to change a property. What leaves the service (the filtering of a result) runs without it.
@@ -81,13 +81,14 @@ var page = await caller.TopRatedProducts(new TopRatedArgs(4)).OrderBy(p => p.Nam
 public sealed class StatusOnlyThroughActions : IBeforeUpdate<Order>
 {
     public ValueTask<HookResult> BeforeUpdate(Order item, WriteContext<Order> context)
-        => context.ChangedProperties.Contains(nameof(Order.Status)) && context.Invocation is null
+        => context.ChangedProperties.Contains(nameof(Order.Status))
+            && context.Invocation?.Is<Approve>() != true && context.Invocation?.Is<Cancel>() != true
             ? HookResult.Reject(ProblemKind.Forbidden, "Status changes through Approve or Cancel.")
             : HookResult.Continue;
 }
 ```
 
-The sample's `Operations.cs` has one operation of each common shape: `CheapProducts` (composable), `CategorySummary` (bound, record result), `PriceCount` (scalar), `Discontinue` (bound action with its own authorizer, and `DiscontinuedOnlyThroughAction`, which refuses any other change to `Discontinued`), `ArchiveDiscontinued` (collection action deleting with `ExecuteDeleteAsync`) and `RestockAll` (unbound action with an `AfterCommit` log).
+The sample's `Operations.cs` has one operation of each common shape: `CheapProducts` (composable), `CategorySummary` (bound, record result), `PriceCount` (scalar), `Discontinue` (bound action with its own authorizer, and `DiscontinuedOnlyThroughAction`, which refuses a change to `Discontinued` in any other update through the pipeline; an insert and a direct write through `ctx.Db` are not covered), `ArchiveDiscontinued` (collection action deleting with `ExecuteDeleteAsync`, so no delete hook or `Delete` authorizer runs; its own authorizer admits signed-in callers only) and `RestockAll` (unbound action with an `AfterCommit` log).
 
 ## OData navigation paths
 

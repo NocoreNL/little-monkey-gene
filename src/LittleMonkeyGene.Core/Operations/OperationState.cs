@@ -14,6 +14,7 @@ namespace LittleMonkeyGene;
 internal sealed class OperationState(ClaimsPrincipal user, Invocation invocation)
 {
     private volatile bool _returned;
+    private Problem? _failedRead;
 
     /// <summary>
     /// Gets the caller.
@@ -65,6 +66,18 @@ internal sealed class OperationState(ClaimsPrincipal user, Invocation invocation
     /// Gets or sets what registers an after-commit callback of an action.
     /// </summary>
     internal Action<Func<CancellationToken, ValueTask>>? AfterCommit { get; set; }
+
+    /// <summary>
+    /// Gets the problem of the first read through <see cref="Api"/> that failed in a function, or <see langword="null"/>.
+    /// It stays readable after the operation has returned, so that the runner can answer with it.
+    /// </summary>
+    internal Problem? FailedRead => Volatile.Read(ref _failedRead);
+
+    /// <summary>
+    /// Records a failed read of a function; the first one recorded is kept.
+    /// </summary>
+    /// <param name="problem">The problem the read answered.</param>
+    internal void RecordFailedRead(Problem problem) => Interlocked.CompareExchange(ref _failedRead, problem, null);
 
     /// <summary>
     /// Marks the operation as returned: from now on every part throws.

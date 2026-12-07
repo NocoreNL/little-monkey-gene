@@ -150,15 +150,20 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
     {
         state.ThrowIfUnusable();
         var session = new GuardSession(model, scope);
-        if (analyse(model, session) is { } missing)
+        var problem = analyse(model, session) ?? await session.PrepareAsync(cancellationToken).ConfigureAwait(false);
+        if (problem is null)
         {
-            return ApiResult<TResult>.Failure(missing);
+            return ApiResult<TResult>.Success(await execute(model, scope, session, cancellationToken).ConfigureAwait(false));
         }
 
-        var denied = await session.PrepareAsync(cancellationToken).ConfigureAwait(false);
-        return denied is not null
-            ? ApiResult<TResult>.Failure(denied)
-            : ApiResult<TResult>.Success(await execute(model, scope, session, cancellationToken).ConfigureAwait(false));
+        // A function returns a value, not a result, so the runner answers with its first failed read; an action
+        // returns a result of its own and decides what a failed read means.
+        if (scope.Unit is null)
+        {
+            state.RecordFailedRead(problem);
+        }
+
+        return ApiResult<TResult>.Failure(problem);
     }
 
     // A write as a step of the action: an entity type that is not exposed is not found; otherwise the binding runs the

@@ -265,6 +265,30 @@ public sealed class FunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Failed_read_through_Api_fails_the_function_when_the_body_reads_its_value()
+    {
+        var caller = Caller(b => b.AsyncFunction<CheapFunction, PriceArgs, int>("Cheap"), p => p.Authorize<DenyProducts>());
+
+        var result = await Invoke(caller, "Cheap", null, new PriceArgs(100));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Problem!.Message.Should().Be("No products for you");
+        _recorder.Events.Should().Equal("Cheap ran");
+    }
+
+    [Fact]
+    public async Task Failed_read_through_Api_fails_the_function_when_the_body_ignores_it()
+    {
+        var caller = Caller(b => b.AsyncFunction<IgnoresFailedRead, NoArgs, int>("Ignores"), p => p.Authorize<DenyProducts>());
+
+        var result = await Invoke(caller, "Ignores", null, NoArgs.Value);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Problem!.Message.Should().Be("No products for you");
+        _recorder.Events.Should().Equal("Ignores returned -1");
+    }
+
+    [Fact]
     public async Task Operation_authorizer_runs_with_Invoke()
     {
         var allowed = await Invoke(
@@ -389,6 +413,7 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<RecordingCheapAuthorizer>();
         services.AddScoped<DenyCheap>();
         services.AddScoped<CheapFunction>();
+        services.AddScoped<IgnoresFailedRead>();
         services.AddScoped<SetCount>();
         services.AddScoped<AsyncSetCount>();
         services.AddScoped<ById>();
@@ -446,6 +471,17 @@ public sealed class FunctionTests : IDisposable
                 .Where(p => !p.Discontinued && p.Price <= args.MaxPrice)
                 .CountAsync(cancellationToken);
             return count.Value;
+        }
+    }
+
+    private sealed class IgnoresFailedRead(Recorder recorder) : IAsyncFunction<NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+        {
+            var count = await context.Api.Query<Product>().CountAsync(cancellationToken);
+            var value = count.IsSuccess ? count.Value : -1;
+            recorder.Events.Add($"Ignores returned {value}");
+            return value;
         }
     }
 

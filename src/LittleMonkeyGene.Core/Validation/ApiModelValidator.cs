@@ -11,6 +11,14 @@ namespace LittleMonkeyGene;
 public static class ApiModelValidator
 {
     /// <summary>
+    /// Validates the hook table and reports every fault at once.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="efModel">The model of the database context the API is served from.</param>
+    /// <exception cref="ApiModelValidationException">The hook table does not match the model.</exception>
+    public static void Validate(ApiModel model, IModel efModel) => Validate(model, efModel, logger: null);
+
+    /// <summary>
     /// Validates the hook table and reports every fault at once. When it passes, every operation without an
     /// <see cref="IAuthorize{T}"/> of its own is logged once, as a warning: it is allowed to every caller the bound
     /// type allows.
@@ -19,7 +27,7 @@ public static class ApiModelValidator
     /// <param name="efModel">The model of the database context the API is served from.</param>
     /// <param name="logger">The logger of the host's startup, or <see langword="null"/> to log nothing.</param>
     /// <exception cref="ApiModelValidationException">The hook table does not match the model.</exception>
-    public static void Validate(ApiModel model, IModel efModel, ILogger? logger = null)
+    public static void Validate(ApiModel model, IModel efModel, ILogger? logger)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(efModel);
@@ -96,13 +104,19 @@ public static class ApiModelValidator
     }
 
     /// <summary>
-    /// Logs every operation that has no authorizer of its own, once each, in name order.
+    /// Logs every operation that has no authorizer of its own, once each, in name order; a bound operation is named
+    /// with the set it is bound to, so that operations of the same name can be told apart.
     /// </summary>
     private static void LogOperationsWithoutAuthorizer(ApiModel model, ILogger logger)
     {
-        foreach (var operation in model.Operations.Where(o => !o.HasAuthorizers).OrderBy(o => o.Name, StringComparer.Ordinal))
+        var unauthorized = model.Operations
+            .Where(o => !o.HasAuthorizers)
+            .Select(o => (o.Name, Binding: o.BoundType is { } bound ? $" bound to {model.FindEntity(bound)?.SetName ?? bound.Name}" : string.Empty))
+            .OrderBy(o => o.Name, StringComparer.Ordinal)
+            .ThenBy(o => o.Binding, StringComparer.Ordinal);
+        foreach (var (name, binding) in unauthorized)
         {
-            Log.OperationWithoutAuthorizer(logger, operation.Name);
+            Log.OperationWithoutAuthorizer(logger, name, binding);
         }
     }
 

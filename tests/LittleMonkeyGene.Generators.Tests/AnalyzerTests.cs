@@ -960,6 +960,15 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG024_reported_for_a_record_in_the_library_namespace_itself()
+    {
+        // The library's own namespace stays the library's: a record declared in it is not described.
+        var diagnostics = await Analyze(Model, "namespace LittleMonkeyGene { public sealed record LibraryArgs(double Max); }", Operations(Function("Op", "LittleMonkeyGene.LibraryArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG024:LittleMonkeyGene.LibraryArgs"]);
+    }
+
+    [Fact]
     public async Task LMG025_bound_type_is_not_an_entity()
     {
         var diagnostics = await Analyze(Model, Operations("public class Other { }", BoundFunction("Op", "Other", "NoArgs", "int")));

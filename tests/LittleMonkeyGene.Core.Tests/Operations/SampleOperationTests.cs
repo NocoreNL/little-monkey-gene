@@ -136,6 +136,36 @@ public sealed class SampleOperationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_read_inside_a_function_answers_its_problem()
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var anonymous = scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>()
+            .For(new ClaimsPrincipal(new ClaimsIdentity())).For(new Tenant(1));
+
+        var summary = await anonymous.CategorySummaryCategoryAsync(Tools, Ct);
+
+        summary.IsSuccess.Should().BeFalse();
+        summary.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
+        summary.Problem.Message.Should().Be("Sign in to work with products.");
+    }
+
+    [Fact]
+    public async Task ArchiveDiscontinued_needs_a_signed_in_caller()
+    {
+        await using (var scope = _services.CreateAsyncScope())
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>()
+                .For(new ClaimsPrincipal(new ClaimsIdentity())).For(new Tenant(1))
+                .ArchiveDiscontinuedProductsAsync(cancellationToken: Ct);
+
+            result.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
+            result.Problem.Message.Should().Be("Sign in to archive products.");
+        }
+
+        (await Stored(Saw)).Discontinued.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task RestockAll_restocks_the_visible_products_and_logs_after_the_commit()
     {
         await using (var scope = _services.CreateAsyncScope())
@@ -169,9 +199,11 @@ public sealed class SampleOperationTests : IDisposable
         warnings.Should().OnlyContain(e => e.Level == LogLevel.Warning);
         warnings.Should().ContainSingle(e => e.Message
             == "Operation CheapProducts has no IAuthorize<CheapProducts>; it is allowed to every caller the bound type allows.");
+        warnings.Should().ContainSingle(e => e.Message
+            == "Operation CategorySummary bound to Categories has no IAuthorize<CategorySummary>; it is allowed to every caller the bound type allows.");
         warnings.Should().NotContain(e => e.Message.StartsWith("Operation Discontinue ", StringComparison.Ordinal));
         warnings.Select(e => e.Message.Split(' ')[1])
-            .Should().Equal("ArchiveDiscontinued", "CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
+            .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
     }
 
     private ApiCaller<ShopContext> Caller(AsyncServiceScope scope)

@@ -27,8 +27,8 @@ internal static partial class Log
     [LoggerMessage(
         EventId = 3,
         Level = LogLevel.Warning,
-        Message = "Operation {Operation} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.")]
-    internal static partial void OperationWithoutAuthorizer(ILogger logger, string operation);
+        Message = "Operation {Operation}{Binding} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.")]
+    internal static partial void OperationWithoutAuthorizer(ILogger logger, string operation, string binding);
 
     [LoggerMessage(
         EventId = 4,

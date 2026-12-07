@@ -36,8 +36,8 @@ public sealed record CategoryStats(int Products, double AveragePrice);
 /// </summary>
 /// <remarks>
 /// It is asynchronous because <see cref="FunctionContext.Api"/> is. A caller the read is not authorized for (see
-/// <see cref="ProductAuthorizer"/>) makes the read fail; a function returns a value, not a problem, so the failure
-/// leaves the function as an exception.
+/// <see cref="ProductAuthorizer"/>) makes the read fail, and a failed read through <see cref="FunctionContext.Api"/>
+/// fails the function with the read's problem, so reading its value here is safe.
 /// </remarks>
 public sealed class CategorySummary : IAsyncBoundFunction<Category, NoArgs, CategoryStats>
 {
@@ -80,8 +80,9 @@ public sealed class PriceCount : IFunction<PriceCountArgs, int>
 public sealed record DiscontinueArgs(string Reason);
 
 /// <summary>
-/// Discontinues one product. It is the only way to change <see cref="Product.Discontinued"/>:
-/// <see cref="DiscontinuedOnlyThroughAction"/> refuses the change in any other update. The change goes through
+/// Discontinues one product. It is the only update through the pipeline that can change
+/// <see cref="Product.Discontinued"/>: <see cref="DiscontinuedOnlyThroughAction"/> refuses the change in any other
+/// update (inserts and direct writes through <see cref="ActionContext.Db"/> are not covered). The change goes through
 /// <see cref="ActionContext.Api"/>, so the product's update hooks run, and they see this action as the
 /// <see cref="HookContext.Invocation"/>.
 /// </summary>
@@ -138,14 +139,35 @@ public sealed class DiscontinueAuthorizer : IAuthorize<Discontinue>
 /// <summary>
 /// Deletes the discontinued products among those it is bound to, which are the products the caller sees, and returns
 /// how many it deleted. It deletes in the database with <c>ExecuteDeleteAsync</c> on the action's
-/// <see cref="ActionContext.Db"/>, inside the action's transaction, so no delete hook runs; their stock levels go
-/// with them through the database's cascade.
+/// <see cref="ActionContext.Db"/>, inside the action's transaction; their stock levels go with them through the
+/// database's cascade.
 /// </summary>
+/// <remarks>
+/// By design the body bypasses the delete pipeline: no delete hook and no <see cref="Operation.Delete"/> authorizer
+/// runs. The bound collection is authorized and filtered for <see cref="Operation.Update"/>, as for every action, and
+/// <see cref="ArchiveDiscontinuedAuthorizer"/> lets only signed-in callers run it.
+/// </remarks>
 public sealed class ArchiveDiscontinued : ICollectionAction<Product, NoArgs, int>
 {
     /// <inheritdoc/>
     public async ValueTask<ApiResult<int>> InvokeAsync(IQueryable<Product> entities, NoArgs args, ActionContext context, CancellationToken cancellationToken)
         => await entities.Where(p => p.Discontinued).ExecuteDeleteAsync(cancellationToken);
+}
+
+/// <summary>
+/// Lets signed-in users only archive discontinued products, since <see cref="ArchiveDiscontinued"/> deletes without
+/// the delete pipeline.
+/// </summary>
+public sealed class ArchiveDiscontinuedAuthorizer : IAuthorize<ArchiveDiscontinued>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.User.Identity?.IsAuthenticated == true
+            ? HookResult.Continue
+            : HookResult.Reject(ProblemKind.Forbidden, "Sign in to archive products.");
+    }
 }
 
 /// <summary>

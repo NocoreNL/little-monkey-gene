@@ -117,10 +117,14 @@ public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<Product>
 }
 
 /// <summary>
-/// Makes <see cref="Discontinue"/> the only way to change <see cref="Product.Discontinued"/>: any other update that
-/// changes it, a plain update or one made inside another operation, is refused. The test is by operation type, so a
-/// rename of the action is a compile error here.
+/// Makes <see cref="Discontinue"/> the only update through the pipeline that can change
+/// <see cref="Product.Discontinued"/>: any other update or replace that changes it, a plain one or one made inside
+/// another operation, is refused. The test is by operation type, so a rename of the action is a compile error here.
 /// </summary>
+/// <remarks>
+/// It is an update hook, so it does not cover an insert, which may give a new product <c>Discontinued</c>, nor a
+/// direct write through an action's <see cref="ActionContext.Db"/>, which runs no hooks.
+/// </remarks>
 public sealed class DiscontinuedOnlyThroughAction : IBeforeUpdate<Product>
 {
     /// <inheritdoc/>

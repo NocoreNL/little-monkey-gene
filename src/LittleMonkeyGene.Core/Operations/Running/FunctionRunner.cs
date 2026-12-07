@@ -8,8 +8,8 @@ namespace LittleMonkeyGene;
 /// it, in this order: the invocation is set on the scope; the operation's authorizers run (<see cref="Operation.Invoke"/>),
 /// then the bound type's (<see cref="Operation.Read"/>); the bound entity is located untracked through its filters, or
 /// the bound collection is built with them; the body runs, its reads through <see cref="FunctionContext.Api"/> as steps
-/// of the operation; the read of every entity type <see cref="FunctionContext.Query"/> handed out is authorized,
-/// and a denial discards the value; finally an entity result is read again through the filters without the
+/// of the operation, and the first of them that fails fails the function with its problem; the read of every entity
+/// type <see cref="FunctionContext.Query"/> handed out is authorized, and a denial discards the value; finally an entity result is read again through the filters without the
 /// invocation. The context cannot be used once the body has returned. A composable function is not run here: its body
 /// runs through <see cref="RunBodyAsync"/> inside the read of the query composed on it (<see cref="QuerySource{T}.Invoked"/>).
 /// </summary>
@@ -95,9 +95,21 @@ internal static class FunctionRunner
         {
             value = await operation.InvokeAsync(scope.Services, target, call.Args, new FunctionContext(state), ct).ConfigureAwait(false);
         }
+        catch (Exception exception) when (state.FailedRead is not null && exception is not OperationCanceledException)
+        {
+            // The body read a failed result (its Value throws, say); the failed read is the function's answer.
+            value = null;
+        }
         finally
         {
             state.Return();
+        }
+
+        // A function cannot return a problem, so a read through ctx.Api that failed fails the function with that
+        // read's problem, whether the body went on or not.
+        if (state.FailedRead is { } failedRead)
+        {
+            return ApiResult<object?>.Failure(failedRead);
         }
 
         // Functions only read, so a value computed from a set the caller may not read is simply discarded.
