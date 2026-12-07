@@ -5,7 +5,7 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The EDM model of a context and the entity sets it exposes, built once at startup.
+/// The EDM model of a context and the entity sets and operations it exposes, built once at startup.
 /// </summary>
 internal sealed class ODataSchema
 {
@@ -13,6 +13,9 @@ internal sealed class ODataSchema
     private readonly Dictionary<string, ODataEntitySet> _byName;
     private readonly Dictionary<Type, ODataEntitySet> _byType;
     private readonly Dictionary<(Type EntityType, string Navigation), string> _projectionProblems = [];
+    private readonly Dictionary<IEdmOperation, ODataOperation> _operations;
+    private readonly Dictionary<IEdmOperationImport, ODataOperation> _imports;
+    private readonly Lazy<byte[]> _metadata;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataSchema"/> class.
@@ -20,14 +23,19 @@ internal sealed class ODataSchema
     /// <param name="model">The EDM model.</param>
     /// <param name="exposed">What the EDM model exposes of the EF Core model: the sets, properties and navigations.</param>
     /// <param name="warnings">What was left out of the model, and why.</param>
+    /// <param name="operations">The operations in the EDM model.</param>
     internal ODataSchema(
         IEdmModel model,
         ExposedModel<IPropertyDescriptor, INavigationDescriptor> exposed,
-        IReadOnlyList<string> warnings)
+        IReadOnlyList<string> warnings,
+        IReadOnlyList<ODataOperation> operations)
     {
         _exposed = exposed;
         Model = model;
         Warnings = warnings;
+        _operations = operations.ToDictionary(o => o.Edm);
+        _imports = operations.Where(o => o.Import is not null).ToDictionary(o => o.Import!);
+        _metadata = new Lazy<byte[]>(() => ODataDocuments.Csdl(model), LazyThreadSafetyMode.ExecutionAndPublication);
 
         // The exposed model holds the sets the factory was given, which are all OData's own: the adapter passes only its
         // own sets to the exposed-model pass, so the cast cannot fail.
@@ -51,6 +59,11 @@ internal sealed class ODataSchema
     /// Gets what was left out of the model, and why; each was also logged as a warning.
     /// </summary>
     internal IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>
+    /// Gets the metadata document as UTF-8 CSDL XML, written on first use.
+    /// </summary>
+    internal byte[] Metadata => _metadata.Value;
 
     /// <summary>
     /// Decides whether an exposed property is computed by the service, which <c>$metadata</c> marks with
@@ -87,6 +100,28 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(set);
         return set.Container == Model.EntityContainer ? _byName.GetValueOrDefault(set.Name) : null;
+    }
+
+    /// <summary>
+    /// Finds the operation of an EDM function or action.
+    /// </summary>
+    /// <param name="operation">The EDM function or action, as the URI parser resolved it.</param>
+    /// <returns>The operation, or <see langword="null"/> if it is not in this model.</returns>
+    internal ODataOperation? FindOperation(IEdmOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return _operations.GetValueOrDefault(operation);
+    }
+
+    /// <summary>
+    /// Finds the operation of an EDM function or action import.
+    /// </summary>
+    /// <param name="import">The import, as the URI parser resolved it.</param>
+    /// <returns>The operation, or <see langword="null"/> if the import is not in this model.</returns>
+    internal ODataOperation? FindOperation(IEdmOperationImport import)
+    {
+        ArgumentNullException.ThrowIfNull(import);
+        return _imports.GetValueOrDefault(import);
     }
 
     /// <summary>

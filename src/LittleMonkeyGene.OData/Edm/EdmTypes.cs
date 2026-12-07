@@ -3,7 +3,8 @@ using Microsoft.OData.Edm;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Maps CLR property types to EDM type references, creating an EDM enum type the first time an enum is seen.
+/// Maps CLR types to EDM type references, creating an EDM enum or complex type the first time an enum or a record is
+/// seen.
 /// </summary>
 internal sealed class EdmTypes
 {
@@ -39,12 +40,14 @@ internal sealed class EdmTypes
     private readonly string _namespace;
     private readonly Func<Type, string> _reserveName;
     private readonly Dictionary<Type, EdmEnumType?> _enums = [];
+    private readonly Dictionary<Type, RecordEntry> _records = [];
+    private readonly Dictionary<Type, EdmComplexType?> _complex = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EdmTypes"/> class.
     /// </summary>
-    /// <param name="model">The model new enum types are added to.</param>
-    /// <param name="schemaNamespace">The namespace of new enum types.</param>
+    /// <param name="model">The model new enum and complex types are added to.</param>
+    /// <param name="schemaNamespace">The namespace of new enum and complex types.</param>
     /// <param name="reserveName">Gives the EDM name of a new type, refusing one that is already taken.</param>
     internal EdmTypes(EdmModel model, string schemaNamespace, Func<Type, string> reserveName)
     {
@@ -54,12 +57,26 @@ internal sealed class EdmTypes
     }
 
     /// <summary>
-    /// Gives the EDM type of a scalar property.
+    /// Makes record types known, so that <see cref="Reference"/> maps them to complex types. A record type already
+    /// known keeps its first description.
+    /// </summary>
+    /// <param name="records">The record types an operation refers to.</param>
+    internal void AddRecords(IEnumerable<RecordEntry> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        foreach (var record in records)
+        {
+            _records.TryAdd(record.ClrType, record);
+        }
+    }
+
+    /// <summary>
+    /// Gives the EDM type of a scalar property: a primitive or an enum.
     /// </summary>
     /// <param name="clrType">The CLR type of the property, possibly <see cref="Nullable{T}"/>.</param>
     /// <param name="isNullable">Whether the property may be null.</param>
     /// <returns>The type reference, or <see langword="null"/> if the type is not supported.</returns>
-    internal IEdmTypeReference? Reference(Type clrType, bool isNullable)
+    internal IEdmTypeReference? Scalar(Type clrType, bool isNullable)
     {
         var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
         if (Primitives.TryGetValue(type, out var kind))
@@ -68,6 +85,86 @@ internal sealed class EdmTypes
         }
 
         return type.IsEnum && Enum(type) is { } enumType ? new EdmEnumTypeReference(enumType, isNullable) : null;
+    }
+
+    /// <summary>
+    /// Gives the EDM type of an operation's parameter or result: a scalar (<see cref="Scalar"/>), a record made known
+    /// by <see cref="AddRecords"/> as a complex type, or an <see cref="IReadOnlyList{T}"/>, <see cref="List{T}"/>,
+    /// <see cref="IEnumerable{T}"/> or array of one of those as a collection. The elements of a collection are
+    /// nullable when they are <see cref="Nullable{T}"/>.
+    /// </summary>
+    /// <param name="clrType">The CLR type, possibly <see cref="Nullable{T}"/>.</param>
+    /// <param name="isNullable">Whether the value may be null; ignored for a collection.</param>
+    /// <returns>The type reference, or <see langword="null"/> if the type, or a member of a record, is not supported.</returns>
+    internal IEdmTypeReference? Reference(Type clrType, bool isNullable)
+    {
+        ArgumentNullException.ThrowIfNull(clrType);
+        if (Scalar(clrType, isNullable) is { } scalar)
+        {
+            return scalar;
+        }
+
+        if (_records.TryGetValue(clrType, out var record))
+        {
+            return Complex(record) is { } complex ? new EdmComplexTypeReference(complex, isNullable) : null;
+        }
+
+        return ElementOf(clrType) is { } element && Reference(element, Nullable.GetUnderlyingType(element) is not null) is { } elementType
+            ? new EdmCollectionTypeReference(new EdmCollectionType(elementType))
+            : null;
+    }
+
+    /// <summary>
+    /// Gives the element type of a collection type an operation may take or return.
+    /// </summary>
+    private static Type? ElementOf(Type type)
+    {
+        if (type.IsArray)
+        {
+            return type.GetArrayRank() == 1 ? type.GetElementType() : null;
+        }
+
+        if (!type.IsGenericType)
+        {
+            return null;
+        }
+
+        var definition = type.GetGenericTypeDefinition();
+        return definition == typeof(IReadOnlyList<>) || definition == typeof(List<>) || definition == typeof(IEnumerable<>)
+            ? type.GetGenericArguments()[0]
+            : null;
+    }
+
+    /// <summary>
+    /// Gives the complex type of a record, creating it on first use. It is registered before its members are mapped, so
+    /// that a record that refers to itself maps; a record with a member that has no EDM type has none, and is removed.
+    /// </summary>
+    private EdmComplexType? Complex(RecordEntry record)
+    {
+        if (_complex.TryGetValue(record.ClrType, out var known))
+        {
+            return known;
+        }
+
+        var complex = new EdmComplexType(_namespace, _reserveName(record.ClrType));
+        _complex[record.ClrType] = complex;
+        foreach (var member in record.Members)
+        {
+            var single = member.RecordType ?? member.ClrType;
+            var type = member.IsCollection
+                ? Reference(single, isNullable: false) is { } element ? new EdmCollectionTypeReference(new EdmCollectionType(element)) : null
+                : Reference(single, member.IsNullable);
+            if (type is null)
+            {
+                _complex[record.ClrType] = null;
+                return null;
+            }
+
+            complex.AddStructuralProperty(member.Name, type);
+        }
+
+        _model.AddElement(complex);
+        return complex;
     }
 
     private EdmEnumType? Enum(Type enumType)

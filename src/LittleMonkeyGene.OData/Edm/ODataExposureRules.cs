@@ -16,7 +16,7 @@ internal sealed class ODataExposureRules(EdmTypes types) : ExposureRules<IProper
 
     /// <inheritdoc/>
     internal override string? RefuseProperty(IProperty property, IPropertyDescriptor descriptor)
-        => types.Reference(property.ClrType, property.IsNullable) is null
+        => types.Scalar(property.ClrType, property.IsNullable) is null
             ? $"has type {TypeNames.Of(property.ClrType)}, which has no EDM type"
             : null;
 }
