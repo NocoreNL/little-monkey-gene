@@ -352,17 +352,17 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     /// <summary>
     /// Builds ODataLib's own answer to a path that starts at a set it does not know, for a nested-only set, which is
     /// in the model only as the target of navigations; its resource string is internal to ODataLib. The segment is
-    /// named as the client typed it, before any key, as ODataLib names an unknown one, so that its casing does not
-    /// tell that the set exists.
+    /// named as the client typed it, unescaped and cut before any key (an escaped one too), as ODataLib names an
+    /// unknown one, so that its casing does not tell that the set exists.
     /// </summary>
     private static ODataUnrecognizedPathException UnknownSegment(HttpRequest request, Uri serviceRoot, IEdmEntitySet set)
     {
         var typed = set.Name;
         if (RelativeSegments(request, serviceRoot) is { } relative)
         {
-            var first = relative.Segments[0];
+            var first = Uri.UnescapeDataString(relative.Segments[0]);
             var open = first.IndexOf('(', StringComparison.Ordinal);
-            typed = Uri.UnescapeDataString(open < 0 ? first : first[..open]);
+            typed = open < 0 ? first : first[..open];
         }
 
         return new($"Resource not found for the segment '{typed}'.");

@@ -66,6 +66,7 @@ public sealed class ConfiguredApiTests
     [InlineData("GET", "/odata/orderlines(1)")]
     [InlineData("GET", "/odata/OrderLines(1)/Nope")]
     [InlineData("GET", "/odata/orderlines(1)/Nope")]
+    [InlineData("GET", "/odata/orderlines%281%29")]
     [InlineData("GET", "/odata/OrderLines/LineCount()/Nope")]
     [InlineData("GET", "/odata/OrderLines(1)/LineName()/$count")]
     public async Task Nested_only_top_level_is_404_for_get_count_and_writes(string method, string path)
@@ -80,7 +81,7 @@ public sealed class ConfiguredApiTests
         var response = await host.Client.SendAsync(request, Ct);
 
         // Named as typed, so that /orderlines answers 'orderlines', as an unknown set would.
-        var typed = path.Split('/')[2].Split('(')[0];
+        var typed = Uri.UnescapeDataString(path.Split('/')[2]).Split('(')[0];
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await Message(response)).Should().Be($"Resource not found for the segment '{typed}'.");
         await using var scope = host.Services.CreateAsyncScope();
