@@ -73,6 +73,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     /// <param name="container">The container to build the host on.</param>
     /// <param name="model">Adds to the hook table, such as the test's own operations, after the sample's.</param>
     /// <param name="operations">Entries of the test's own operations, added to the sample's operation table.</param>
+    /// <param name="database">Changes the options of the host's contexts, after the test database's own.</param>
     /// <returns>The started host.</returns>
     public static async Task<GraphQLTestHost> StartAsync(
         Action<EntityBuilder<Category>>? categories = null,
@@ -85,7 +86,8 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         bool tenantCallback = true,
         TestContainer container = TestContainer.Microsoft,
         Action<ApiModelBuilder>? model = null,
-        IReadOnlyList<OperationEntry>? operations = null)
+        IReadOnlyList<OperationEntry>? operations = null,
+        Action<DbContextOptionsBuilder>? database = null)
     {
         // Every context opens its own connection from the connection string, so contexts from a factory can run side
         // by side.
@@ -142,9 +144,9 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             .Action<RestockAll, RestockArgs, NoResult>("RestockAll", static op => op.ResultCheckedAtCompileTime())
             .Apply(model));
         var commands = new List<string>();
-        void Database(DbContextOptionsBuilder o) => db
-            .Use(o)
-            .LogTo(
+        void Database(DbContextOptionsBuilder o)
+        {
+            db.Use(o).LogTo(
                 message =>
                 {
                     lock (commands)
@@ -153,6 +155,9 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                     }
                 },
                 [RelationalEventId.CommandExecuted]);
+            database?.Invoke(o);
+        }
+
         builder.Services.AddDbContext<ShopContext>(Database);
         if (factory)
         {

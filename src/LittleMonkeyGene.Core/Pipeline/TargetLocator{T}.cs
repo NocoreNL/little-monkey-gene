@@ -73,8 +73,9 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
 
         // A tracking query for a write, which changes the entity it loads; an untracked one for a read, which reads the
         // token values beside the entity, as the tracker is not there to give them. The filters come first, as in a read.
+        // Neither loads the navigations the model auto-includes: their targets' filters would not apply.
         var filters = await binding.CollectFiltersAsync(path, operation, scope, ct).ConfigureAwait(false);
-        var source = tracked ? db.Set<T>() : (IQueryable<T>)binding.Query(db);
+        var source = tracked ? QueryOperators.IgnoreAutoIncludes(db.Set<T>()) : (IQueryable<T>)binding.Query(db);
         var query = (IQueryable<T>)binding.ApplyFilters(source, filters);
         query = QueryOperators.Where(query, KeyPredicate.For<T>(type.FindPrimaryKey()!.Properties, values));
         T? target;

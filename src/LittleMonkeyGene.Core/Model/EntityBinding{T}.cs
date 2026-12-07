@@ -200,8 +200,11 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     /// <summary>
     /// Starts a query at the entity set without tracking: the context may already track entities this operation's
     /// filters hide, and a tracking query would fix navigations up to them; nor should a read leave entities behind.
+    /// Nor does it load the navigations the model auto-includes, which would pass their targets' filters and read
+    /// authorization by.
     /// </summary>
-    internal override IQueryable Query(DbContext dbContext) => QueryOperators.AsNoTracking(dbContext.Set<T>());
+    internal override IQueryable Query(DbContext dbContext)
+        => QueryOperators.AsNoTracking(QueryOperators.IgnoreAutoIncludes(dbContext.Set<T>()));
 
     internal override TResult Accept<TResult>(IEntityBindingVisitor<TResult> visitor) => visitor.Visit(this);
 

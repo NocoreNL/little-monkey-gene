@@ -186,7 +186,11 @@ internal abstract class QuerySource<T>
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
             var filters = await binding.CollectFiltersAsync([], Operation.Read, scope with { Invocation = null }, cancellationToken)
                 .ConfigureAwait(false);
-            return (IQueryable<T>)binding.ApplyFilters(QueryOperators.AsNoTracking(returned), filters);
+
+            // The navigations the model auto-includes stay unloaded, as in every read of the API.
+            return (IQueryable<T>)binding.ApplyFilters(
+                QueryOperators.AsNoTracking(QueryOperators.IgnoreAutoIncludes(returned)),
+                filters);
         }
 
         /// <inheritdoc/>
@@ -226,7 +230,8 @@ internal abstract class QuerySource<T>
                     && declaring == typeof(EntityFrameworkQueryableExtensions)
                     && call.Method.Name is nameof(EntityFrameworkQueryableExtensions.AsNoTracking)
                         or nameof(EntityFrameworkQueryableExtensions.AsTracking)
-                        or nameof(EntityFrameworkQueryableExtensions.AsNoTrackingWithIdentityResolution))
+                        or nameof(EntityFrameworkQueryableExtensions.AsNoTrackingWithIdentityResolution)
+                        or nameof(EntityFrameworkQueryableExtensions.IgnoreAutoIncludes))
                 {
                     expression = call.Arguments[0];
                     continue;

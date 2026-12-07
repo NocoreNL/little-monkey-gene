@@ -255,7 +255,7 @@ internal static class WriteRunner
         // The query filters of the model do not apply: the row was just written, whatever a filter would show.
         var entry = db.Entry(entity);
         var values = key.Properties.Select(p => entry.Property(p).CurrentValue!).ToList();
-        var row = QueryOperators.Where(db.Set<T>().IgnoreQueryFilters(), KeyPredicate.For<T>(key.Properties, values));
+        var row = QueryOperators.Where(QueryOperators.IgnoreAutoIncludes(db.Set<T>()).IgnoreQueryFilters(), KeyPredicate.For<T>(key.Properties, values));
         var read = await QueryOperators.FirstOrDefaultAsync(QueryOperators.Select(row, ConcurrencyTokens.Reader<T>(tokens)), ct)
             .ConfigureAwait(false);
         return read is null ? null : ConcurrencyToken.From(read.ToList());

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
@@ -35,6 +36,31 @@ public sealed class Exclaim : ICollectionAction<Product, NoArgs, IReadOnlyList<P
         }
 
         return ValueTask.FromResult<ApiResult<IReadOnlyList<Product>>>(products);
+    }
+}
+
+/// <summary>
+/// Hides every category, so that a navigation to one must come back null.
+/// </summary>
+public sealed class HideAllCategories : IFilter<Category>
+{
+    public System.Linq.Expressions.Expression<Func<Category, bool>> Filter(ReadContext context) => _ => false;
+}
+
+/// <summary>
+/// Makes the model auto-include a product's category, which EF would then load with every query of products, past
+/// the category's filters; on SQL Server it keeps the test database's key sequences.
+/// </summary>
+public sealed class AutoIncludeCategoryCustomizer(ModelCustomizerDependencies dependencies) : RelationalModelCustomizer(dependencies)
+{
+    public override void Customize(ModelBuilder modelBuilder, DbContext context)
+    {
+        base.Customize(modelBuilder, context);
+        modelBuilder.Entity<Product>().Navigation(p => p.Category).AutoInclude();
+        if (context.Database.IsSqlServer())
+        {
+            SqlServerModelBuilderExtensions.UseKeySequences(modelBuilder);
+        }
     }
 }
 
@@ -317,6 +343,33 @@ public abstract class ActionFieldTests : HostScenarios
         product.GetProperty("discontinued").GetBoolean().Should().BeTrue();
         product.GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null);
         (await ProductAsync(host, 1)).Discontinued.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Committed_entity_does_not_answer_an_auto_included_hidden_navigation()
+    {
+        await using var host = await StartHostAsync(
+            categories: c => c.Filter<HideAllCategories>(),
+            services: s => s.AddScoped<HideAllCategories>(),
+            options: o =>
+            {
+                o.PageSize = 2;
+                o.MaxEntitiesPerField = 2;
+            },
+            database: o => o.ReplaceService<IModelCustomizer, AutoIncludeCategoryCustomizer>());
+
+        // The hammer and its two stock levels are three entities, so the selection cannot be read in full; the
+        // committed entity answers instead, and its hidden category must not come with it.
+        var response = await host.Client().QueryAsync(
+            """mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id stockLevels { warehouse } category { name } } }""",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INVALID");
+        response.ErrorList[0].GetProperty("message").GetString().Should().StartWith(
+            "The action Discontinue has committed, but its selection could not be read in full");
+        var product = response.Data.GetProperty("discontinueProduct");
+        product.GetProperty("id").GetInt32().Should().Be(1);
+        product.GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
