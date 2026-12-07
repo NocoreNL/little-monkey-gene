@@ -114,7 +114,10 @@ internal static class ModelReader
     internal static bool HasTypedOverload(CallerContextModel caller, string valueType)
         => valueType != "global::" + KnownNames.ClaimsPrincipal && !caller.PrincipalValueTypes.Contains(valueType);
 
-    private static ITypeSymbol? ElementType(ITypeSymbol type)
+    /// <summary>
+    /// Returns the element type of a generic collection type with one type argument, or <see langword="null"/>.
+    /// </summary>
+    internal static ITypeSymbol? ElementType(ITypeSymbol type)
     {
         if (type is not INamedTypeSymbol { TypeArguments.Length: 1 } named)
         {

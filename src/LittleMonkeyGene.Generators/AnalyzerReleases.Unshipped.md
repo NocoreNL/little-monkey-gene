@@ -33,3 +33,5 @@ LMG028 | LittleMonkeyGene | Warning | Navigation inside a lambda over ctx.Query
 LMG029 | LittleMonkeyGene | Warning | Function uses a DbSet directly
 LMG030 | LittleMonkeyGene | Warning | Operation class in a project without a marked context
 LMG031 | LittleMonkeyGene | Error | Two operations get the same typed in-process method
+LMG032 | LittleMonkeyGene | Error | ConfigureApi lambda is not a property access
+LMG033 | LittleMonkeyGene | Warning | Navigation to a type without a DbSet

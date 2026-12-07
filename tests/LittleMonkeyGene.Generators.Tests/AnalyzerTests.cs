@@ -25,6 +25,10 @@ public class AnalyzerTests
     private const string AnimalsOnly = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Dog : Animal { } "
         + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Animal> Animals => Set<Animal>(); } }";
 
+    private const string ConfigureHelpers = "namespace Shop { public static class Detached { public static DbSet<Product> Products => null!; } public class Box { public Category Value = null!; } }";
+
+    private const string SetlessTypes = "namespace Shop { public class Supplier { public int Id { get; set; } } public class Tag { public int Id { get; set; } } }";
+
     [Fact]
     public async Task Clean_shop_has_no_diagnostics()
     {
@@ -1266,6 +1270,141 @@ public class AnalyzerTests
         Run(Model, Zoo, source).Generated.Should().NotContain(g => g.Contains("TryAddScoped<global::Shop.Op", StringComparison.Ordinal) || g.Contains("TryAddScoped<global::Shop.Outer.Op", StringComparison.Ordinal));
         (await Analyze(Model, Zoo, source)).Should().Contain(expected);
     }
+
+    [Theory]
+    [InlineData(".Hide(db => db.Set<Product>())", "db => db.Set<Product>()")]
+    [InlineData(".NestedOnly(db => Detached.Products)", "db => Detached.Products")]
+    [InlineData(".Hide<Product>(p => p.Category.Products)", "p => p.Category.Products")]
+    [InlineData(".Hide<Product>(p => p.Name.Length)", "p => p.Name.Length")]
+    [InlineData(".Hide<Product>(p => p)", "p => p")]
+    [InlineData(".Hide(db => (DbSet<Product>)db.Products)", "db => (DbSet<Product>)db.Products")]
+    [InlineData(".Hide<Product>(p => (object)(long)p.TenantId)", "p => (object)(long)p.TenantId")]
+    [InlineData(".Hide<Box>(b => b.Value)", "b => b.Value")]
+    public async Task LMG032_lambda_that_is_not_a_plain_property(string call, string lambda)
+    {
+        var diagnostics = await Analyze(Configured(call), ConfigureHelpers);
+
+        diagnostics.Should().Equal(["LMG032:" + lambda]);
+    }
+
+    [Fact]
+    public async Task LMG032_message_names_the_lambda()
+    {
+        var diagnostics = await AnalyzeDiagnostics(Configured(".Hide<Product>(p => p.Category.Products)"));
+
+        diagnostics.Should().ContainSingle().Subject.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'p => p.Category.Products' is not a property of the context or entity; ConfigureApi accepts only plain property access");
+    }
+
+    [Fact]
+    public async Task LMG032_not_reported_for_plain_property_access()
+    {
+        // A cast to object is the one conversion the core accepts; parentheses and '!' leave no trace in the expression.
+        var diagnostics = await Analyze(Configured(
+            ".Hide(db => db.Categories).NestedOnly(db => (db.Products)).Hide<Product>(p => p.Price)"
+            + ".Hide<Category>(c => (object)c.Products).Hide<Product>(p => p.Category!).Hide<Product>((Product p) => (object?)(p.TenantId))"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_navigation_to_a_type_without_a_set()
+    {
+        var diagnostics = await AnalyzeDiagnostics(WithSetlessNavigations(), SetlessTypes);
+
+        diagnostics.Select(static d => d.Id + ":" + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+        [
+            "LMG033:Navigation 'Product.Maker' leads to 'Supplier', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
+            "LMG033:Navigation 'Product.Tags' leads to 'Tag', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
+        ]);
+        (await Analyze(WithSetlessNavigations(), SetlessTypes)).Should().Equal(["LMG033:Maker", "LMG033:Tags"]);
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_a_navigation_hidden_in_ConfigureApi()
+    {
+        var diagnostics = await Analyze(Configured(".Hide<Product>(p => p.Maker)", WithSetlessNavigations()), SetlessTypes);
+
+        diagnostics.Should().Equal(["LMG033:Tags"]);
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_navigations_hidden_in_an_explicit_ConfigureApi()
+    {
+        var model = WithSetlessNavigations()
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        static void IConfigureApi<ShopContext>.ConfigureApi(ApiConfiguration<ShopContext> api) { api.Hide<Product>(p => p.Maker); api.Hide<Product>(p => p.Tags); }",
+                StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, SetlessTypes);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_navigations_of_a_hidden_set()
+    {
+        var diagnostics = await Analyze(Configured(".Hide(db => db.Products)", WithSetlessNavigations()), SetlessTypes);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_reported_when_hidden_outside_ConfigureApi()
+    {
+        // Only the calls in ConfigureApi run when the model is built.
+        var model = WithSetlessNavigations().Replace(
+            "public DbSet<Product> Products => Set<Product>();",
+            "public DbSet<Product> Products => Set<Product>();\n        public static void Elsewhere(ApiConfiguration<ShopContext> api) => api.Hide<Product>(p => p.Maker).Hide<Product>(p => p.Tags);",
+            StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, SetlessTypes);
+
+        diagnostics.Should().Equal(["LMG033:Maker", "LMG033:Tags"]);
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_without_a_marked_context()
+    {
+        var diagnostics = await Analyze(WithSetlessNavigations().Replace("[ApiContext]", string.Empty, StringComparison.Ordinal), SetlessTypes);
+
+        diagnostics.Should().NotContain(d => d.StartsWith("LMG033", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_properties_that_are_not_navigations()
+    {
+        const string Members = "public Category Category { get; set; } = null!;\n"
+            + "        public List<string> Labels { get; set; } = new();\n"
+            + "        public Uri? Site { get; set; }\n"
+            + "        public byte[] Photo { get; set; } = [];\n"
+            + "        public List<DateTime> Dates { get; set; } = new();\n"
+            + "        public ITenantOwned? Owner { get; set; }\n"
+            + "        public Address Address { get; set; } = null!;\n"
+            + "        [System.ComponentModel.DataAnnotations.Schema.NotMapped] public Supplier Ignored { get; set; } = null!;\n"
+            + "        internal Supplier Internal { get; set; } = null!;";
+        var model = Model.Replace("public Category Category { get; set; } = null!;", Members, StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, SetlessTypes, "namespace Shop { [Owned] public class Address { public string Street { get; set; } = \"\"; } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    private static string Configured(string chain, string model = Model)
+        => model
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api" + chain + ";",
+                StringComparison.Ordinal);
+
+    private static string WithSetlessNavigations()
+        => Model.Replace(
+            "public Category Category { get; set; } = null!;",
+            "public Category Category { get; set; } = null!;\n        public Supplier Maker { get; set; } = null!;\n        public List<Tag> Tags { get; set; } = new();",
+            StringComparison.Ordinal);
 
     private static string Caller(string declaration, string body = Apply)
         => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";

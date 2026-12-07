@@ -17,11 +17,14 @@ internal static class KnownNames
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
     internal const string ConfigureApi = "IConfigureApi";
+    internal const string ApiConfiguration = "ApiConfiguration";
     internal const string DbContext = "Microsoft.EntityFrameworkCore.DbContext";
     internal const string ServiceProvider = "System.IServiceProvider";
     internal const string HttpContextAccessor = "Microsoft.AspNetCore.Http.IHttpContextAccessor";
     internal const string ClaimsPrincipal = "System.Security.Claims.ClaimsPrincipal";
     internal const string NotMappedAttribute = "System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute";
+    internal const string ComplexTypeAttribute = "System.ComponentModel.DataAnnotations.Schema.ComplexTypeAttribute";
+    internal const string OwnedAttribute = "Microsoft.EntityFrameworkCore.OwnedAttribute";
 
     internal static bool TryGetHookKind(string interfaceName, out HookKind kind)
     {

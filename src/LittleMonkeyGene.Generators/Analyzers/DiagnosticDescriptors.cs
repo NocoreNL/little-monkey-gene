@@ -261,7 +261,31 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor ConfigureApiLambdaNotProperty = new(
+        "LMG032",
+        "ConfigureApi lambda is not a property access",
+        "'{0}' is not a property of the context or entity; ConfigureApi accepts only plain property access",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor NavigationToTypeWithoutSet = new(
+        "LMG033",
+        "Navigation to a type without a DbSet",
+        "Navigation '{0}.{1}' leads to '{2}', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: NavigationToTypeWithoutSetDescription);
+
     private const string Category = "LittleMonkeyGene";
+
+    private const string NavigationToTypeWithoutSetDescription =
+        "An entity type without a DbSet has no binding, so a navigation to it cannot be served. The check reads the "
+        + "DbSet properties of the marked context, the public properties of its entity types and the Hide calls in "
+        + "ConfigureApi whose lambdas it can read; startup checks the real model and is authoritative. It cannot see "
+        + "OnModelCreating: an owned type configured there with OwnsOne is a known false alarm, which a project can "
+        + "suppress, and a shadow navigation is missed.";
 
     /// <summary>
     /// Words the advice of LMG007 for a hook, a caller context class or an operation.
