@@ -72,7 +72,10 @@ internal abstract class QuerySource<T>
     /// <summary>
     /// The entity set of <typeparamref name="T"/>, filtered at the root.
     /// </summary>
-    internal sealed class Root : QuerySource<T>
+    /// <param name="nestedOnlyAllowed">
+    /// Whether a nested-only set may be addressed: by the code of an operation, but not by an in-process caller.
+    /// </param>
+    internal sealed class Root(bool nestedOnlyAllowed) : QuerySource<T>
     {
         /// <inheritdoc/>
         internal override IReadOnlyList<NavigationHop> Path => [];
@@ -80,7 +83,7 @@ internal abstract class QuerySource<T>
         /// <inheritdoc/>
         internal override Problem? Analyse(ApiModel model, GuardSession session)
         {
-            if (model.FindEntity(typeof(T)) is null)
+            if (model.FindEntity(typeof(T)) is not { } binding || (binding.NestedOnly && !nestedOnlyAllowed))
             {
                 return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
             }

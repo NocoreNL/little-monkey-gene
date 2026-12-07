@@ -332,12 +332,14 @@ public sealed class ApiModelBuilder
     }
 
     /// <summary>
-    /// Produces the model.
+    /// Produces the model, with the API configuration applied: hidden entity types are left out with every navigation
+    /// to or from them, hidden navigations are left out, and nested-only entities are marked.
     /// </summary>
     /// <returns>The hook table.</returns>
     /// <exception cref="InvalidOperationException">
-    /// A set name, entity type or caller context class for a value type is registered twice, or a navigation refers
-    /// to an entity that is not registered.
+    /// A set name, entity type or caller context class for a value type is registered twice; a navigation refers
+    /// to an entity that is not registered; the configuration names a set or navigation that is not registered; or
+    /// an operation is bound to a hidden type or returns one.
     /// </exception>
     public ApiModel Build()
     {
@@ -359,13 +361,20 @@ public sealed class ApiModelBuilder
             .Select(g => $"navigation {g.Key.ParentType.Name}.{g.Key.Name} is registered more than once"));
         errors.AddRange(_callerContexts.GroupBy(c => (c.ValueType, c.ClassType)).Where(g => g.Count() > 1)
             .Select(g => $"caller context class {g.Key.ClassType.Name} is registered more than once for {g.Key.ValueType.Name}"));
-        errors.AddRange(ValidateOperations(types));
+        var (hiddenTypes, droppedNavigations) = ApplyConfiguration(errors);
+        types.ExceptWith(hiddenTypes);
+        errors.AddRange(ValidateOperations(types, hiddenTypes));
         if (errors.Count > 0)
         {
             throw new InvalidOperationException($"The API model is not valid: {string.Join("; ", errors)}.");
         }
 
-        return new ApiModel(_entities, _navigations, _callerContexts, _operations);
+        return new ApiModel(
+            _entities.Where(e => !hiddenTypes.Contains(e.EntityType)),
+            _navigations.Where(n => !droppedNavigations.Contains(n)),
+            _callerContexts,
+            _operations,
+            new ConfiguredOmissions(hiddenTypes, droppedNavigations.Select(n => (n.ParentType, n.Name))));
     }
 
     private static string Describe(OperationBinding operation)
@@ -389,11 +398,87 @@ public sealed class ApiModelBuilder
         return this;
     }
 
-    private List<string> ValidateOperations(HashSet<Type> entityTypes)
+    /// <summary>
+    /// Applies the API configuration to the registrations: marks the nested-only entities, and finds the hidden types
+    /// and the navigations dropped with them or by name. Names that match no registration are errors.
+    /// </summary>
+    /// <param name="errors">Where errors in the configuration are added.</param>
+    /// <returns>The hidden entity types and the navigation registrations to drop.</returns>
+    private (HashSet<Type> HiddenTypes, HashSet<NavigationBinding> DroppedNavigations) ApplyConfiguration(List<string> errors)
+    {
+        var registered = _entities.Select(e => e.EntityType).ToHashSet();
+        foreach (var set in Configuration.HiddenSets.Where(s => !registered.Contains(s.EntityType)).Distinct())
+        {
+            errors.Add($"ConfigureApi hides the entity set '{set.Name}', which is not registered");
+        }
+
+        foreach (var set in Configuration.NestedOnlySets.Where(s => !registered.Contains(s.EntityType)).Distinct())
+        {
+            errors.Add($"ConfigureApi makes the entity set '{set.Name}' nested-only, which is not registered");
+        }
+
+        var hiddenTypes = Configuration.HiddenSets.Select(s => s.EntityType).Where(registered.Contains).ToHashSet();
+        var nestedOnlyTypes = Configuration.NestedOnlySets.Select(s => s.EntityType).ToHashSet();
+        foreach (var set in Configuration.HiddenSets.Where(s => nestedOnlyTypes.Contains(s.EntityType)).Distinct())
+        {
+            errors.Add($"ConfigureApi both hides the entity set '{set.Name}' and makes it nested-only");
+        }
+
+        foreach (var entity in _entities)
+        {
+            entity.NestedOnly = nestedOnlyTypes.Contains(entity.EntityType) && !hiddenTypes.Contains(entity.EntityType);
+        }
+
+        var dropped = _navigations.Where(n => hiddenTypes.Contains(n.ParentType) || hiddenTypes.Contains(n.ChildType)).ToHashSet();
+        foreach (var hidden in Configuration.HiddenNavigations.Distinct())
+        {
+            // Looked up as a query looks it up: on the type the lambda was written on, or one of its base types.
+            var binding = FindNavigation(hidden.ParentType, hidden.Name);
+            if (binding is null)
+            {
+                errors.Add($"ConfigureApi hides {hidden.ParentType.Name}.{hidden.Name}, which is not a registered navigation");
+            }
+            else
+            {
+                dropped.Add(binding);
+            }
+        }
+
+        return (hiddenTypes, dropped);
+    }
+
+    private NavigationBinding? FindNavigation(Type parentType, string name)
+    {
+        for (var type = parentType; type is not null; type = type.BaseType)
+        {
+            if (_navigations.FirstOrDefault(n => n.ParentType == type && n.Name == name) is { } binding)
+            {
+                return binding;
+            }
+        }
+
+        return null;
+    }
+
+    private List<string> ValidateOperations(HashSet<Type> entityTypes, HashSet<Type> hiddenTypes)
     {
         var errors = new List<string>();
         foreach (var operation in _operations)
         {
+            if (operation.BoundType is { } hiddenBound && hiddenTypes.Contains(hiddenBound))
+            {
+                errors.Add($"operation '{operation.Name}' is bound to {hiddenBound.Name}, which ConfigureApi hides");
+                continue;
+            }
+
+            // Classified against the hidden types first, to find a result that carries one of them.
+            operation.Classify(hiddenTypes);
+            if (operation.ResultEntityType is { } hiddenResult)
+            {
+                errors.Add($"{Describe(operation)} returns {TypeNames.Of(operation.ResultType)}, and ConfigureApi hides {hiddenResult.Name}");
+                continue;
+            }
+
             operation.Classify(entityTypes);
             if (operation.BoundType is { } bound && !entityTypes.Contains(bound))
             {

@@ -17,6 +17,12 @@ internal abstract class EntityBinding
     internal abstract Type EntityType { get; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the entity set is reachable only through navigations: the external
+    /// surfaces do not address it at the top level. Set from the API configuration when the model is built.
+    /// </summary>
+    internal bool NestedOnly { get; set; }
+
+    /// <summary>
     /// Gets or sets the model the binding belongs to; the model sets it when it is built.
     /// </summary>
     /// <exception cref="InvalidOperationException">The binding is not part of a model yet.</exception>

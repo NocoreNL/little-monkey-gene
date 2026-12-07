@@ -36,7 +36,9 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
         where T : class
     {
         state.ThrowIfUnusable();
-        return new(this, new QuerySource<T>.Root());
+
+        // The operation is the host's own code: it may address a nested-only set at the top level.
+        return new(this, new QuerySource<T>.Root(nestedOnlyAllowed: true));
     }
 
     /// <summary>

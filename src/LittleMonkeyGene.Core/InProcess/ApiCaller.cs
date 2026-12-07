@@ -68,7 +68,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// <returns>An empty query description.</returns>
     public ApiQuery<T> Query<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
         where T : class
-        => new(this, new QuerySource<T>.Root());
+        => new(this, new QuerySource<T>.Root(nestedOnlyAllowed: false));
 
     /// <summary>
     /// Inserts one item into the entity set of <typeparamref name="T"/> as one operation, running the insert hooks of
@@ -349,7 +349,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
             ? $"There is no operation {name}."
             : $"There is no operation {name} bound to {_runner.Model.FindEntity(boundType)?.SetName ?? boundType.Name}.";
 
-    // A write as one operation: an entity type that is not exposed is not found; otherwise the binding runs the write.
+    // A write as one operation: an entity type that is not exposed, or exposed only through navigations, is not found;
+    // otherwise the binding runs the write.
     // A write that the runner stops (a denial) and one its pipeline stops both come back as the result's problem.
     private async Task<WriteResult> WriteAsync<T>(
         Func<EntityBinding, OperationScope, CancellationToken, Task<WriteResult>> write,
@@ -359,7 +360,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         var result = await _runner.RunAsync(
             _user,
             _values,
-            static (model, _) => model.FindEntity(typeof(T)) is null
+            static (model, _) => model.FindEntity(typeof(T)) is not { NestedOnly: false }
                 ? new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.")
                 : null,
             (model, scope, _, ct) => write(model.FindEntity(typeof(T))!, scope, ct),

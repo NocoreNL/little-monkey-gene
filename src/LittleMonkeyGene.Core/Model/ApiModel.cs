@@ -19,8 +19,10 @@ public sealed class ApiModel
         IEnumerable<EntityBinding> entities,
         IEnumerable<NavigationBinding> navigations,
         IEnumerable<CallerContextRegistration> callerContexts,
-        IEnumerable<OperationBinding>? operations = null)
+        IEnumerable<OperationBinding>? operations = null,
+        ConfiguredOmissions? configuredOmissions = null)
     {
+        ConfiguredOmissions = configuredOmissions ?? ConfiguredOmissions.None;
         _bySet = entities.ToDictionary(e => e.SetName, StringComparer.Ordinal);
         _byType = _bySet.Values.ToDictionary(e => e.EntityType);
         foreach (var entity in _bySet.Values)
@@ -51,6 +53,11 @@ public sealed class ApiModel
     internal IReadOnlyCollection<NavigationBinding> Navigations => _navigations.Values;
 
     /// <summary>
+    /// Gets what the API configuration left out of the model, so that adapters can leave it out without a warning.
+    /// </summary>
+    internal ConfiguredOmissions ConfiguredOmissions { get; }
+
+    /// <summary>
     /// Gets every caller context registration, in registration order.
     /// </summary>
     internal IReadOnlyList<CallerContextRegistration> CallerContexts { get; }
@@ -70,6 +77,14 @@ public sealed class ApiModel
     internal EntityBinding? FindEntity(string setName) => _bySet.GetValueOrDefault(setName);
 
     internal EntityBinding? FindEntity(Type entityType) => _byType.GetValueOrDefault(entityType);
+
+    /// <summary>
+    /// Tells whether an entity type is reachable only through navigations: in-process callers, like the external
+    /// surfaces, cannot query or write it at the top level, though the code of an operation can.
+    /// </summary>
+    /// <param name="entityType">The entity type.</param>
+    /// <returns><see langword="true"/> when the type is registered as nested-only; otherwise <see langword="false"/>.</returns>
+    internal bool IsNestedOnly(Type entityType) => FindEntity(entityType)?.NestedOnly == true;
 
     /// <summary>
     /// Gets the caller context classes registered for a value type, in the order they run.

@@ -57,6 +57,11 @@ public static class ApiModelValidator
                     {
                         errors.Add($"The scope of {hookType.Name} names {hop.ParentType.Name}.{hop.Navigation}, which is not a navigation in the model.");
                     }
+                    else if (model.ConfiguredOmissions.OmitsNavigation(hop.ParentType, hop.Navigation, navigation.TargetEntityType.ClrType))
+                    {
+                        // The scope could never match: no request reaches the place through a navigation the API leaves out.
+                        errors.Add($"The scope of {hookType.Name} names {hop.ParentType.Name}.{hop.Navigation}, which ConfigureApi hides.");
+                    }
                     else if (!filteredType.IsAssignableFrom(navigation.TargetEntityType.ClrType))
                     {
                         errors.Add($"The scope of {hookType.Name} names {hop.ParentType.Name}.{hop.Navigation}, which leads to {navigation.TargetEntityType.ClrType.Name}, not to {filteredType.Name}.");
