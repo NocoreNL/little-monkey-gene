@@ -10,16 +10,16 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Builds the mutations of a schema model, per entity type that is not nested-only, in the order of their sets: for
 /// every entity type that <see cref="GraphQLSchemaModel.Entity.CanInsert"/>, an input type <c>Create{Entity}Input</c>
-/// with a field per insert input property, a payload type <c>Create{Entity}Payload</c> with the new entity's key fields and the entity itself,
-/// and a field <c>create{Entity}(input: Create{Entity}Input!): Create{Entity}Payload</c> of the <c>Mutation</c> type;
-/// for every entity type that <see cref="GraphQLSchemaModel.Entity.CanUpdate"/>, an input type <c>Update{Entity}Input</c>
-/// with the key fields, a field per update input property and, when the entity type has concurrency,
-/// <c>concurrencyToken</c>, a payload type <c>Update{Entity}Payload</c> with the key fields and the entity itself, and a
-/// field <c>update{Entity}(input: Update{Entity}Input!): Update{Entity}Payload</c>; and for every entity type, an input
-/// type <c>Delete{Entity}Input</c> with the key fields and, when the entity type has concurrency,
+/// with a field per insert input property, a payload type <c>Create{Entity}Payload</c> with the new entity's key fields
+/// and the entity itself, and a field <c>create{Entity}(input: Create{Entity}Input!): Create{Entity}Payload</c> of the
+/// <c>Mutation</c> type; for every entity type that <see cref="GraphQLSchemaModel.Entity.CanUpdate"/>, an input type
+/// <c>Update{Entity}Input</c> with the key fields, a field per update input property and, when the entity type has
+/// concurrency, <c>concurrencyToken</c>, a payload type <c>Update{Entity}Payload</c> with the key fields and the entity
+/// itself, and a field <c>update{Entity}(input: Update{Entity}Input!): Update{Entity}Payload</c>; and for every entity
+/// type, an input type <c>Delete{Entity}Input</c> with the key fields and, when the entity type has concurrency,
 /// <c>concurrencyToken</c>, a payload type <c>Delete{Entity}Payload</c> with the key fields, and a field
 /// <c>delete{Entity}(input: Delete{Entity}Input!): Delete{Entity}Payload</c>; then the action fields of
-/// <see cref="OperationTypeFactory"/>. No <c>Mutation</c> type is built when the schema has no entity type.
+/// <see cref="OperationTypeFactory"/>. No <c>Mutation</c> type is built when it would have no field.
 /// </summary>
 /// <remarks>
 /// Every input field is nullable and may be left out: a property left out keeps the value the entity's constructor
@@ -42,7 +42,7 @@ internal static class MutationTypeFactory
     /// </summary>
     /// <param name="schema">The schema model.</param>
     /// <param name="logger">Receives the server faults of the resolvers.</param>
-    /// <returns>The types; none when the schema has no entity type.</returns>
+    /// <returns>The types; none when the schema has no mutation field.</returns>
     internal static IReadOnlyList<ITypeSystemMember> Create(
         GraphQLSchemaModel schema,
         ILogger logger)

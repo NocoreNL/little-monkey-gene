@@ -135,7 +135,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     private GraphQLSchemaModel Build(TContext context)
     {
         ApiModelValidator.Validate(Model, context.Model, PipelineLogger);
-        return GraphQLSchemaModel.Build(
+        var schema = GraphQLSchemaModel.Build(
             context.Model,
             _sets(),
             Options,
@@ -145,5 +145,14 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
             Model.Operations,
             _operations?.Entries,
             Model);
+
+        // GraphQL requires a Query type with at least one field; without one the schema could not be served at all.
+        if (!schema.HasQueryFields)
+        {
+            throw new InvalidOperationException(
+                $"The GraphQL schema of {typeof(TContext).Name} has no Query fields: every entity set is hidden or nested-only and there are no functions.");
+        }
+
+        return schema;
     }
 }

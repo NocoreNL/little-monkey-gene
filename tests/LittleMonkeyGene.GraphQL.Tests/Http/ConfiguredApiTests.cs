@@ -22,6 +22,24 @@ public sealed class StockTotal : ICollectionFunction<StockLevel, NoArgs, int>
 }
 
 /// <summary>
+/// An action bound to a stock level, which the configuration makes nested-only.
+/// </summary>
+public sealed class Recount : IBoundAction<StockLevel, NoArgs, NoResult>
+{
+    public ValueTask<ApiResult<NoResult>> InvokeAsync(StockLevel entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        => ValueTask.FromResult<ApiResult<NoResult>>(NoResult.Value);
+}
+
+/// <summary>
+/// The stock levels below four: an unbound composable function over the nested-only stock levels, which an operation
+/// may read at the root.
+/// </summary>
+public sealed class LowStock : IFunction<NoArgs, IQueryable<StockLevel>>
+{
+    public IQueryable<StockLevel> Invoke(NoArgs args, FunctionContext context) => context.Query.Set<StockLevel>().Where(s => s.Quantity < 4);
+}
+
+/// <summary>
 /// The API configuration over GraphQL: suppliers are hidden, stock levels are nested-only, and a product's
 /// replacement is a hidden navigation.
 /// </summary>
@@ -120,11 +138,49 @@ public sealed class ConfiguredApiTests
         await using var host = await StartAsync();
 
         var query = await FieldNamesAsync(host, "Query");
+        var mutation = await FieldNamesAsync(host, "Mutation");
 
         query.Should().NotContain(["stockNoteStockLevel", "stockTotalStockLevels", "stockTotal"]);
+        mutation.Should().Contain("discontinueProduct").And.NotContain(["recountStockLevel", "recount"]);
+        (await TypeAsync(host, "RecountStockLevelInput")).ValueKind.Should().Be(JsonValueKind.Null);
         var warnings = Warnings(host);
+        warnings.Should().Contain("GraphQL schema: Operation Recount is bound to StockLevel, which is reachable only through navigations; it is left out.");
         warnings.Should().Contain("GraphQL schema: Operation StockNote is bound to StockLevel, which is reachable only through navigations; it is left out.");
         warnings.Should().Contain("GraphQL schema: Operation StockTotal is bound to StockLevel, which is reachable only through navigations; it is left out.");
+    }
+
+    [Fact]
+    public async Task Function_returning_nested_only_type_is_served_through_its_connection()
+    {
+        await using var host = await StartAsync();
+
+        var field = (await TypeAsync(host, "Query")).GetProperty("fields").EnumerateArray()
+            .Single(f => f.GetProperty("name").GetString() == "lowStock");
+        var response = await host.Client().QueryAsync(
+            "{ lowStock(order: [{ quantity: ASC }]) { totalCount nodes { warehouse quantity product { name } } } }",
+            cancellationToken: Ct);
+
+        field.GetProperty("type").GetProperty("name").GetString().Should().Be("StockLevelsConnection");
+        response.ErrorList.Should().BeEmpty();
+        var low = response.Data.GetProperty("lowStock");
+        low.GetProperty("totalCount").GetInt32().Should().Be(3);
+        low.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("quantity").GetInt32()).Should().Equal(0, 2, 3);
+        low.GetProperty("nodes")[0].GetProperty("product").GetProperty("name").GetString().Should().Be("Hammer");
+    }
+
+    [Fact]
+    public async Task Schema_without_query_fields_stops_startup()
+    {
+        var start = () => LedgerHost.StartAsync(model: m => m.Configure(static r => new ApiConfiguration<Models.LedgerContext>(r)
+            .Hide(db => db.Memos)
+            .Hide(db => db.LineItems)
+            .NestedOnly(db => db.Accounts)
+            .NestedOnly(db => db.SavingsAccounts)
+            .NestedOnly(db => db.Postings)
+            .NestedOnly(db => db.Branches)));
+
+        (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage(
+            "The GraphQL schema of LedgerContext has no Query fields: every entity set is hidden or nested-only and there are no functions.");
     }
 
     [Fact]
@@ -146,6 +202,8 @@ public sealed class ConfiguredApiTests
             model: m => m
                 .BoundFunction<StockNote, StockLevel, NoArgs, string>("StockNote")
                 .CollectionFunction<StockTotal, StockLevel, NoArgs, int>("StockTotal")
+                .BoundAction<Recount, StockLevel, NoArgs, NoResult>("Recount")
+                .Function<LowStock, NoArgs, IQueryable<StockLevel>>("LowStock")
                 .Configure(static r => new ApiConfiguration<ShopContext>(r)
                     .Hide(db => db.Suppliers)
                     .NestedOnly(db => db.StockLevels)
@@ -154,8 +212,10 @@ public sealed class ConfiguredApiTests
             [
                 new OperationEntry<NoArgs>("StockNote", typeof(StockNote), typeof(StockLevel), [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("StockTotal", typeof(StockTotal), typeof(StockLevel), [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("Recount", typeof(Recount), typeof(StockLevel), [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("LowStock", typeof(LowStock), null, [], [], false, _ => NoArgs.Value),
             ],
-            services: s => s.AddScoped<StockNote>().AddScoped<StockTotal>());
+            services: s => s.AddScoped<StockNote>().AddScoped<StockTotal>().AddScoped<Recount>().AddScoped<LowStock>());
 
     private static List<string> Warnings(GraphQLTestHost host)
         => host.Logs.Entries

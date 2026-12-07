@@ -69,6 +69,12 @@ internal sealed class GraphQLSchemaModel
     internal IReadOnlyList<OperationModel> Operations { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the <c>Query</c> type has a field: the root fields of an entity set that is not
+    /// nested-only, or a function.
+    /// </summary>
+    internal bool HasQueryFields => Entities.Any(e => !e.NestedOnly) || Operations.Any(o => !o.IsMutation);
+
+    /// <summary>
     /// Gets the records the operations take or return, in the order they were first met.
     /// </summary>
     internal IReadOnlyList<RecordModel> Records { get; }
