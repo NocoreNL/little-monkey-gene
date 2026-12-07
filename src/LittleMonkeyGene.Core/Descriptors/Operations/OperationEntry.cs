@@ -1,0 +1,69 @@
+using System.ComponentModel;
+
+namespace LittleMonkeyGene;
+
+/// <summary>
+/// One operation of the neutral descriptor table, seen without its arguments type.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public abstract class OperationEntry
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OperationEntry"/> class.
+    /// </summary>
+    /// <param name="name">The operation name.</param>
+    /// <param name="operationType">The operation class.</param>
+    /// <param name="boundType">The entity type the operation is bound to, or <see langword="null"/> if it is unbound.</param>
+    /// <param name="parameters">The parameters of the operation.</param>
+    /// <param name="records">The record types the parameters and the result refer to.</param>
+    private protected OperationEntry(
+        string name,
+        Type operationType,
+        Type? boundType,
+        IReadOnlyList<ParameterEntry> parameters,
+        IReadOnlyList<RecordEntry> records)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(operationType);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(records);
+        Name = name;
+        OperationType = operationType;
+        BoundType = boundType;
+        Parameters = parameters;
+        Records = records;
+    }
+
+    /// <summary>
+    /// Gets the operation name.
+    /// </summary>
+    public string Name { get; }
+
+    /// <summary>
+    /// Gets the operation class.
+    /// </summary>
+    public Type OperationType { get; }
+
+    /// <summary>
+    /// Gets the entity type the operation is bound to, or <see langword="null"/> if it is unbound.
+    /// </summary>
+    public Type? BoundType { get; }
+
+    /// <summary>
+    /// Gets the parameters of the operation.
+    /// </summary>
+    public IReadOnlyList<ParameterEntry> Parameters { get; }
+
+    /// <summary>
+    /// Gets the record types the parameters and the result refer to.
+    /// </summary>
+    public IReadOnlyList<RecordEntry> Records { get; }
+
+    /// <summary>
+    /// Builds the arguments record from the values by parameter name.
+    /// </summary>
+    /// <param name="values">The values by parameter name.</param>
+    /// <returns>The arguments record.</returns>
+    /// <exception cref="ArgumentException">A non-nullable parameter has no value.</exception>
+    public abstract object CreateArgs(IReadOnlyDictionary<string, object?> values);
+}
