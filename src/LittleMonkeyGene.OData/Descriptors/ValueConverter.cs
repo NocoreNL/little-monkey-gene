@@ -20,6 +20,27 @@ internal static class ValueConverter
     internal static bool TryConvert<TValue>(object? value, out TValue result)
     {
         result = default!;
+        if (!TryConvert(value, typeof(TValue), out var converted))
+        {
+            return false;
+        }
+
+        // A boxed T unboxes to T and to T?; null is only ever given for a type that accepts it.
+        result = (TValue)converted!;
+        return true;
+    }
+
+    /// <summary>
+    /// Converts a value to a type known only at run time, as an operation parameter's type is.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="target">The CLR type to convert to; <see cref="Nullable{T}"/> accepts <see langword="null"/>.</param>
+    /// <param name="result">The converted value, boxed.</param>
+    /// <returns>Whether the value fits <paramref name="target"/>.</returns>
+    internal static bool TryConvert(object? value, Type target, out object? result)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        result = null;
         if (value is ODataEnumValue enumValue)
         {
             // ODataLib gives a parsed enum literal as its number ("0") and a body value as its name; a bare string
@@ -32,34 +53,20 @@ internal static class ValueConverter
         if (value is null)
         {
             // Reference types and nullable value types accept null.
-            return default(TValue) is null;
+            return !target.IsValueType || Nullable.GetUnderlyingType(target) is not null;
         }
 
-        if (value is TValue typed)
+        var underlying = Nullable.GetUnderlyingType(target) ?? target;
+        if (underlying.IsInstanceOfType(value))
         {
-            result = typed;
+            result = value;
             return true;
         }
 
-        var target = Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue);
-        object? converted;
-        if (target.IsEnum)
-        {
-            converted = ToEnum(value, target);
-        }
-        else
-        {
-            NumberConversion.TryConvert(value, target, out converted);
-        }
-
-        if (converted is null)
-        {
-            return false;
-        }
-
-        // A boxed T unboxes to T and to T?.
-        result = (TValue)converted;
-        return true;
+        result = underlying.IsEnum
+            ? ToEnum(value, underlying)
+            : NumberConversion.TryConvert(value, underlying, out var converted) ? converted : null;
+        return result is not null;
     }
 
     private static object? ToEnum(object value, Type enumType)

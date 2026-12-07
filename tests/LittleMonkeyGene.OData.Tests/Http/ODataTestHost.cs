@@ -149,7 +149,8 @@ public sealed class ODataTestHost : IAsyncDisposable
         Action<EntityBuilder<Category>>? categories = null,
         IReadOnlyList<ODataEntitySet>? sets = null,
         Action<EntityBuilder<Product>>? products = null,
-        IReadOnlyList<OperationEntry>? operations = null)
+        IReadOnlyList<OperationEntry>? operations = null,
+        Action<IServiceCollection>? services = null)
     {
         var db = await TestDatabase.CreateAsync();
 
@@ -179,6 +180,7 @@ public sealed class ODataTestHost : IAsyncDisposable
             builder.Services.AddSingleton(new OperationTable<ShopContext>(() => operations));
         }
 
+        services?.Invoke(builder.Services);
         builder.Services.AddOData<ShopContext>(() => sets ?? ShopOData.Sets);
         if (requireAuthorization)
         {

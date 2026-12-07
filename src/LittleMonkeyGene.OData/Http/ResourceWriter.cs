@@ -165,6 +165,26 @@ internal static class ResourceWriter
     }
 
     /// <summary>
+    /// Writes a single primitive or enum value with status <c>200</c>, as a property response:
+    /// <c>{"@odata.context": "…/$metadata#Edm.Int32", "value": 2}</c>.
+    /// </summary>
+    /// <param name="http">The request; its response must not have started.</param>
+    /// <param name="schema">The EDM model.</param>
+    /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
+    /// <param name="value">The value, not <see langword="null"/>.</param>
+    /// <returns>A task that completes when the value is written.</returns>
+    internal static async Task WriteValueAsync(HttpContext http, ODataSchema schema, ODataUri uri, object value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        http.Response.StatusCode = StatusCodes.Status200OK;
+        var messageWriter = CreateWriter(http, schema, uri);
+        await using (messageWriter.ConfigureAwait(false))
+        {
+            await messageWriter.WritePropertyAsync(new ODataProperty { Name = "value", Value = Value(value) }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Gives a property value as the OData library writes it: an enum as an <see cref="ODataEnumValue"/>, anything
     /// else as it is.
     /// </summary>
