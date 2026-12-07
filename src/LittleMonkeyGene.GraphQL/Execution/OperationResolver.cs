@@ -42,7 +42,7 @@ internal static class OperationResolver
             ResultShape.Entity or ResultShape.EntityList => context => ReadResolvers.ResolveAsync(context, logger, state =>
             {
                 state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                return EntitiesAsync(op, schema, context, state, Call(op, context, schema.Options));
+                return EntitiesAsync(op, schema, context, state, Call(op, context, schema.Options), logger);
             }),
             _ => context => ReadResolvers.ResolveAsync(context, logger, state =>
             {
@@ -58,7 +58,8 @@ internal static class OperationResolver
     /// with, when the bound type has one. An entity result is answered as the entity type: what the field selects is
     /// checked before the action runs, so that a selection too deep writes nothing, and the entity Core read again
     /// after the commit is charged to the request's entities and, when navigations are selected, read once more by key
-    /// with the field's selection. A value is answered as it is, and an action without a result answers
+    /// with the field's selection; a failure of these after the commit leaves the committed entities answered, with an
+    /// error reported on the field. A value is answered as it is, and an action without a result answers
     /// <see langword="true"/>.
     /// </summary>
     /// <param name="op">The action.</param>
@@ -75,7 +76,7 @@ internal static class OperationResolver
             ResultShape.Entity or ResultShape.EntityList => context => ReadResolvers.ResolveAsync(context, logger, state =>
             {
                 state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-                return EntitiesAsync(op, schema, context, state, ActionCall(op, context, schema.Options));
+                return EntitiesAsync(op, schema, context, state, ActionCall(op, context, schema.Options), logger);
             }),
             ResultShape.None => context => ReadResolvers.ResolveAsync(context, logger, async state =>
             {
@@ -139,14 +140,18 @@ internal static class OperationResolver
 
     /// <summary>
     /// Invokes an operation with an entity or entity-list result, within the request's entities: one is reserved before
-    /// the operation runs, and what it answers is charged after, with the field's cap.
+    /// the operation runs, and what it answers is charged after, with the field's cap. What refuses the field before
+    /// an action has committed stays a refusal; once it has committed, a failure of what follows (the read with the
+    /// field's selection, the request's or the field's cap) does not null the field, which answers the entities Core
+    /// read again after the commit, without their navigations, and reports one <c>INVALID</c> error on its path.
     /// </summary>
     private static async Task<object?> EntitiesAsync(
         GraphQLSchemaModel.OperationModel op,
         GraphQLSchemaModel schema,
         IResolverContext context,
         GraphQLRequestState state,
-        OperationCall call)
+        OperationCall call,
+        ILogger logger)
     {
         var options = schema.Options;
         var entity = op.ResultEntity!;
@@ -154,52 +159,91 @@ internal static class OperationResolver
         // Built before the operation runs, so that a selection too deep is refused before anything is read or written.
         var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
         var caller = state.Caller(context.Path);
-        var result = await OperationGate.RunAsync(
-            state,
-            () => state.Entities.LoadAsync(
-                1,
-                items => ReadResolvers.CheckEntityCount(entity, selection, items, int.MaxValue),
-                options.MaxEntitiesPerField,
-                async () =>
-                {
-                    var invoked = await caller.InvokeAsync(call, context.RequestAborted).ConfigureAwait(false);
-                    if (!invoked.IsSuccess)
-                    {
-                        return (ApiResult<IReadOnlyList<object>>.Failure(invoked.Problem!), (IReadOnlyList<object>)[], (IReadOnlyList<object>)[]);
-                    }
 
-                    IReadOnlyList<object> items = invoked.Value.Value switch
+        // Set once an action has committed: what Core read again after the commit, and why the field's selection of it
+        // could not be answered, if it could not.
+        IReadOnlyList<object>? committed = null;
+        string? reason = null;
+        ApiResult<IReadOnlyList<object>> result;
+        try
+        {
+            result = await OperationGate.RunAsync(
+                state,
+                () => state.Entities.LoadAsync(
+                    1,
+                    items => ReadResolvers.CheckEntityCount(entity, selection, items, int.MaxValue),
+                    options.MaxEntitiesPerField,
+                    async () =>
                     {
-                        null => [],
-                        System.Collections.IEnumerable list when op.Core.Shape == ResultShape.EntityList => [.. list.Cast<object>()],
-                        { } item => [item],
-                    };
-                    if (items.Count > 0 && selection.Navigations.Count > 0)
-                    {
-                        var read = await entity.Set.ReadAgainAsync(
-                            caller,
-                            [.. entity.Keys.Select(k => k.Descriptor)],
-                            items,
-                            selection,
-                            ReadResolvers.CollectionLimit(schema),
-                            context.RequestAborted).ConfigureAwait(false);
-                        if (!read.IsSuccess)
+                        var invoked = await caller.InvokeAsync(call, context.RequestAborted).ConfigureAwait(false);
+                        if (!invoked.IsSuccess)
                         {
-                            return (read, (IReadOnlyList<object>)[], (IReadOnlyList<object>)[]);
+                            return (ApiResult<IReadOnlyList<object>>.Failure(invoked.Problem!), (IReadOnlyList<object>)[], (IReadOnlyList<object>)[]);
                         }
 
-                        items = read.Value;
-                    }
+                        IReadOnlyList<object> items = invoked.Value.Value switch
+                        {
+                            null => [],
+                            System.Collections.IEnumerable list when op.Core.Shape == ResultShape.EntityList => [.. list.Cast<object>()],
+                            { } item => [item],
+                        };
+                        if (op.IsMutation)
+                        {
+                            committed = items;
+                        }
 
-                    return (ApiResult<IReadOnlyList<object>>.Success(items), items, (IReadOnlyList<object>)[]);
-                }),
-            context.RequestAborted).ConfigureAwait(false);
+                        if (items.Count > 0 && selection.Navigations.Count > 0)
+                        {
+                            var read = await entity.Set.ReadAgainAsync(
+                                caller,
+                                [.. entity.Keys.Select(k => k.Descriptor)],
+                                items,
+                                selection,
+                                ReadResolvers.CollectionLimit(schema),
+                                context.RequestAborted).ConfigureAwait(false);
+                            if (!read.IsSuccess)
+                            {
+                                if (committed is null)
+                                {
+                                    return (read, (IReadOnlyList<object>)[], (IReadOnlyList<object>)[]);
+                                }
+
+                                // The committed entities are answered instead, and charged as such.
+                                reason = read.Problem!.Message;
+                                return (ApiResult<IReadOnlyList<object>>.Success(committed), committed, (IReadOnlyList<object>)[]);
+                            }
+
+                            items = read.Value;
+                        }
+
+                        return (ApiResult<IReadOnlyList<object>>.Success(items), items, (IReadOnlyList<object>)[]);
+                    }),
+                context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception e) when (committed is not null && !(e is OperationCanceledException && context.RequestAborted.IsCancellationRequested))
+        {
+            // A cap refusal gives its message; a server fault is logged and gives none of its detail.
+            reason ??= ProblemErrors.FromException(e, context.Path, logger).Message;
+            result = ApiResult<IReadOnlyList<object>>.Success(committed);
+        }
+
         if (!result.IsSuccess)
         {
             throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
         }
 
-        return op.Core.Shape == ResultShape.Entity ? result.Value.FirstOrDefault() : result.Value;
+        var answered = result.Value;
+        if (reason is not null)
+        {
+            answered = committed!;
+            context.ReportError(ErrorBuilder.New()
+                .SetMessage($"The action {op.Core.Name} has committed, but its selection could not be read in full: {reason}")
+                .SetCode(GraphQLErrorCodes.Invalid)
+                .SetPath(context.Path)
+                .Build());
+        }
+
+        return op.Core.Shape == ResultShape.Entity ? answered.FirstOrDefault() : answered;
     }
 
     /// <summary>

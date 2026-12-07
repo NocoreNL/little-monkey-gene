@@ -21,6 +21,35 @@ public sealed class RenameSupplier : IBoundAction<Supplier, RenameSupplierArgs, 
 }
 
 /// <summary>
+/// A test-host action bound to the products the caller sees: it marks each of them with a "!" through the tracked
+/// collection and returns them, an entity-list result.
+/// </summary>
+public sealed class Exclaim : ICollectionAction<Product, NoArgs, IReadOnlyList<Product>>
+{
+    public ValueTask<ApiResult<IReadOnlyList<Product>>> InvokeAsync(IQueryable<Product> entities, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+    {
+        var products = entities.OrderBy(p => p.Id).ToList();
+        foreach (var product in products)
+        {
+            product.Name += "!";
+        }
+
+        return ValueTask.FromResult<ApiResult<IReadOnlyList<Product>>>(products);
+    }
+}
+
+/// <summary>
+/// Lets everyone but bob rename suppliers: an operation authorizer that refuses one signed-in user.
+/// </summary>
+public sealed class NoRenameForBob : IAuthorize<RenameSupplier>
+{
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+        => context.User.Identity?.Name == "bob"
+            ? HookResult.Reject(ProblemKind.Forbidden, "Bob may not rename suppliers.")
+            : HookResult.Continue;
+}
+
+/// <summary>
 /// Refuses a negative stock, so that a restock by a negative quantity fails at the stock level that would go below
 /// zero, after the levels before it were written.
 /// </summary>
@@ -217,8 +246,9 @@ public abstract class ActionFieldTests : HostScenarios
     {
         await using var host = await StartHostAsync(stockLevels: s => s.Validate<NoNegativeStock>(), services: s => s.AddScoped<NoNegativeStock>());
 
-        // a fails at the hammer's empty South stock after it may have written other levels; b and c must see none of
-        // a's writes, and each commits on its own.
+        // a fails at the hammer's empty South stock (its unit rolls back); b and c each run as a unit of their own.
+        // The totals prove that no tracked change of a carries over into b or c and that b and c both committed (c
+        // builds on b's committed write).
         var response = await host.Client().QueryAsync(
             """
             mutation {
@@ -261,6 +291,74 @@ public abstract class ActionFieldTests : HostScenarios
         var hammer = await ProductAsync(host, 1);
         hammer.Name.Should().Be("Claw hammer");
         hammer.Discontinued.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Committed_entity_over_the_field_cap_is_answered_with_an_error()
+    {
+        await using var host = await StartHostAsync(options: o =>
+        {
+            o.PageSize = 1;
+            o.MaxEntitiesPerField = 1;
+        });
+
+        // The Tools category has two products tenant 1 sees, so the selection loads four entities.
+        var response = await host.Client().QueryAsync(
+            """mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id discontinued category { products { name } } } }""",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INVALID");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be(
+            "The action Discontinue has committed, but its selection could not be read in full: "
+            + "The selection loads more than 1 entities, the most one root field may load; select fewer nested lists or ask for fewer with 'first'.");
+        Path(response.ErrorList[0]).Should().Equal("discontinueProduct");
+        var product = response.Data.GetProperty("discontinueProduct");
+        product.GetProperty("id").GetInt32().Should().Be(1);
+        product.GetProperty("discontinued").GetBoolean().Should().BeTrue();
+        product.GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null);
+        (await ProductAsync(host, 1)).Discontinued.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Committed_entity_list_over_the_field_cap_is_answered_with_an_error()
+    {
+        await using var host = await StartHostAsync(
+            options: o =>
+            {
+                o.PageSize = 2;
+                o.MaxEntitiesPerField = 2;
+            },
+            services: s => s.AddScoped<Exclaim>(),
+            model: m => m.CollectionAction<Exclaim, Product, NoArgs, IReadOnlyList<Product>>("Exclaim"),
+            operations: [new OperationEntry<NoArgs>("Exclaim", typeof(Exclaim), typeof(Product), [], [], false, _ => NoArgs.Value)]);
+
+        // Tenant 1 sees the hammer and the saw; with their categories the selection loads four entities.
+        var response = await host.Client().QueryAsync("mutation { exclaimProducts { name category { name } } }", cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INVALID");
+        response.ErrorList[0].GetProperty("message").GetString().Should().StartWith(
+            "The action Exclaim has committed, but its selection could not be read in full: The selection loads more than 2 entities");
+        Path(response.ErrorList[0]).Should().Equal("exclaimProducts");
+        var products = response.Data.GetProperty("exclaimProducts").EnumerateArray().ToList();
+        products.Select(p => p.GetProperty("name").GetString()).Should().Equal("Hammer!", "Saw!");
+        products.Should().AllSatisfy(p => p.GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null));
+        (await ProductAsync(host, 1)).Name.Should().Be("Hammer!");
+        (await ProductAsync(host, 2)).Name.Should().Be("Saw!");
+    }
+
+    [Fact]
+    public async Task Forbidden_signed_in_caller_is_AUTH_NOT_AUTHORIZED()
+    {
+        await using var host = await StartRenameSupplierAsync(forBob: true);
+
+        var response = await host.Client(user: "bob").QueryAsync(
+            """mutation { renameSupplier(input: { code: "A/B", name: "Renamed" }) { name } }""",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("AUTH_NOT_AUTHORIZED");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("Bob may not rename suppliers.");
+        response.Data.GetProperty("renameSupplier").ValueKind.Should().Be(JsonValueKind.Null);
+        (await SupplierNameAsync(host)).Should().Be("Slash Supplies");
     }
 
     [Theory]
@@ -311,10 +409,18 @@ public abstract class ActionFieldTests : HostScenarios
         return read.Data.GetProperty("supplier").GetProperty("concurrencyToken").GetString();
     }
 
-    private Task<GraphQLTestHost> StartRenameSupplierAsync()
+    private Task<GraphQLTestHost> StartRenameSupplierAsync(bool forBob = false)
         => StartHostAsync(
-            services: s => s.AddScoped<RenameSupplier>(),
-            model: m => m.BoundAction<RenameSupplier, Supplier, RenameSupplierArgs, Supplier>("Rename"),
+            services: s => s.AddScoped<RenameSupplier>().AddScoped<NoRenameForBob>(),
+            model: m => m.BoundAction<RenameSupplier, Supplier, RenameSupplierArgs, Supplier>(
+                "Rename",
+                op =>
+                {
+                    if (forBob)
+                    {
+                        op.Authorize<NoRenameForBob>();
+                    }
+                }),
             operations:
             [
                 new OperationEntry<RenameSupplierArgs>(
