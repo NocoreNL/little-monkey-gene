@@ -36,6 +36,15 @@ public abstract class RecordEntry
     public abstract object CreateRecord(IReadOnlyDictionary<string, object?> values, string operationName);
 
     /// <summary>
+    /// Reads one member of a record through its getter, for an adapter that writes a result record without knowing its
+    /// type.
+    /// </summary>
+    /// <param name="record">The record, of <see cref="ClrType"/>.</param>
+    /// <param name="member">The index of the member in <see cref="Members"/>.</param>
+    /// <returns>The member's value.</returns>
+    internal abstract object? Read(object record, int member);
+
+    /// <summary>
     /// Checks that every non-nullable member has a value.
     /// </summary>
     /// <param name="values">The values by member name.</param>

@@ -1,4 +1,7 @@
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
 
@@ -8,7 +11,8 @@ namespace LittleMonkeyGene;
 /// Writes entities as OData JSON with the asynchronous writer: a feed or a single resource, with
 /// <c>@odata.context</c>, holding only the given properties, read with the descriptors' typed getters. Each entity
 /// read with a concurrency token carries its ETag as <c>@odata.etag</c>, whether or not the token's properties are
-/// selected. Expanded entities are written with their navigations nested, from the projection's objects.
+/// selected. Expanded entities are written with their navigations nested, from the projection's objects. The value
+/// results of functions are written as properties, collections and complex resources.
 /// </summary>
 internal static class ResourceWriter
 {
@@ -165,22 +169,82 @@ internal static class ResourceWriter
     }
 
     /// <summary>
-    /// Writes a single primitive or enum value with status <c>200</c>, as a property response:
-    /// <c>{"@odata.context": "…/$metadata#Edm.Int32", "value": 2}</c>.
+    /// Writes the value result of a function with status <c>200</c>, or <c>204</c> when it is <see langword="null"/>: a
+    /// primitive or enum as a property response (<c>{"@odata.context": "…#Edm.Int32", "value": 2}</c>), a complex value
+    /// as a resource read through its record's getters, and a collection of either as a collection or a resource set.
     /// </summary>
-    /// <param name="http">The request; its response must not have started.</param>
-    /// <param name="schema">The EDM model.</param>
-    /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
-    /// <param name="value">The value, not <see langword="null"/>.</param>
+    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
+    /// <param name="request">The request; its response must not have started.</param>
+    /// <param name="type">The EDM type of the value: the function's return type.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="cancellationToken">Signals cancellation of the request.</param>
     /// <returns>A task that completes when the value is written.</returns>
-    internal static async Task WriteValueAsync(HttpContext http, ODataSchema schema, ODataUri uri, object value)
+    /// <exception cref="InvalidOperationException">A complex type of the value has no record in the schema.</exception>
+    internal static async Task WriteValueAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        ODataRequest<TContext> request,
+        IEdmTypeReference type,
+        object? value,
+        CancellationToken cancellationToken)
+        where TContext : DbContext
     {
-        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(type);
+        var http = request.Http;
+        if (value is null)
+        {
+            // A value that is null has no representation: OData answers it with 204.
+            http.Response.StatusCode = StatusCodes.Status204NoContent;
+            ODataHeaders.SetVersion(http.Response);
+            return;
+        }
+
         http.Response.StatusCode = StatusCodes.Status200OK;
-        var messageWriter = CreateWriter(http, schema, uri);
+        var schema = request.Schema;
+        var messageWriter = CreateWriter(http, schema, request.ParsedUri());
         await using (messageWriter.ConfigureAwait(false))
         {
-            await messageWriter.WritePropertyAsync(new ODataProperty { Name = "value", Value = Value(value) }).ConfigureAwait(false);
+            if (type.IsCollection())
+            {
+                var element = type.AsCollection().ElementType();
+                if (element.IsComplex())
+                {
+                    var complex = element.AsComplex().ComplexDefinition();
+                    var writer = await messageWriter.CreateODataResourceSetWriterAsync(null, complex).ConfigureAwait(false);
+                    await writer.WriteStartAsync(new ODataResourceSet()).ConfigureAwait(false);
+                    foreach (var item in (IEnumerable)value)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        await WriteComplexAsync(writer, schema, complex, item).ConfigureAwait(false);
+                    }
+
+                    await writer.WriteEndAsync().ConfigureAwait(false);
+                    await writer.FlushAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    var writer = await messageWriter.CreateODataCollectionWriterAsync(element).ConfigureAwait(false);
+                    await writer.WriteStartAsync(new ODataCollectionStart()).ConfigureAwait(false);
+                    foreach (var item in (IEnumerable)value)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        await writer.WriteItemAsync(Value(item)).ConfigureAwait(false);
+                    }
+
+                    await writer.WriteEndAsync().ConfigureAwait(false);
+                    await writer.FlushAsync().ConfigureAwait(false);
+                }
+            }
+            else if (type.IsComplex())
+            {
+                var complex = type.AsComplex().ComplexDefinition();
+                var writer = await messageWriter.CreateODataResourceWriterAsync(null, complex).ConfigureAwait(false);
+                await WriteComplexAsync(writer, schema, complex, value).ConfigureAwait(false);
+                await writer.FlushAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await messageWriter.WritePropertyAsync(new ODataProperty { Name = "value", Value = Value(value) }).ConfigureAwait(false);
+            }
         }
     }
 
@@ -244,6 +308,79 @@ internal static class ResourceWriter
             {
                 await writer.WriteStartAsync((ODataResource?)null).ConfigureAwait(false);
                 await writer.WriteEndAsync().ConfigureAwait(false);
+            }
+
+            await writer.WriteEndAsync().ConfigureAwait(false);
+        }
+
+        await writer.WriteEndAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes one complex value, or <see langword="null"/>, read through the getters of its record: scalars and
+    /// collections of scalars as properties, members that are records as nested resources or resource sets.
+    /// </summary>
+    private static async Task WriteComplexAsync(ODataWriter writer, ODataSchema schema, IEdmComplexType type, object? value)
+    {
+        if (value is null)
+        {
+            await writer.WriteStartAsync((ODataResource?)null).ConfigureAwait(false);
+            await writer.WriteEndAsync().ConfigureAwait(false);
+            return;
+        }
+
+        var record = schema.FindRecord(type)
+            ?? throw new InvalidOperationException($"The complex type '{type.FullName()}' has no record.");
+        var properties = new List<ODataProperty>();
+        var nested = new List<(RecordMember Member, IEdmComplexType Type, object Value)>();
+        for (var i = 0; i < record.Members.Count; i++)
+        {
+            var member = record.Members[i];
+            var memberValue = record.Read(value, i);
+            var memberType = type.FindProperty(member.Name)?.Type
+                ?? throw new InvalidOperationException($"The complex type '{type.FullName()}' has no property '{member.Name}'.");
+            if (memberValue is null)
+            {
+                properties.Add(new ODataProperty { Name = member.Name, Value = null });
+            }
+            else if (member.RecordType is not null)
+            {
+                var complex = (member.IsCollection ? memberType.AsCollection().ElementType() : memberType).AsComplex().ComplexDefinition();
+                nested.Add((member, complex, memberValue));
+            }
+            else if (member.IsCollection)
+            {
+                var items = new List<object?>();
+                foreach (var item in (IEnumerable)memberValue)
+                {
+                    items.Add(Value(item));
+                }
+
+                properties.Add(new ODataProperty { Name = member.Name, Value = new ODataCollectionValue { Items = items } });
+            }
+            else
+            {
+                properties.Add(new ODataProperty { Name = member.Name, Value = Value(memberValue) });
+            }
+        }
+
+        await writer.WriteStartAsync(new ODataResource { Properties = properties }).ConfigureAwait(false);
+        foreach (var (member, complex, memberValue) in nested)
+        {
+            await writer.WriteStartAsync(new ODataNestedResourceInfo { Name = member.Name, IsCollection = member.IsCollection }).ConfigureAwait(false);
+            if (member.IsCollection)
+            {
+                await writer.WriteStartAsync(new ODataResourceSet()).ConfigureAwait(false);
+                foreach (var item in (IEnumerable)memberValue)
+                {
+                    await WriteComplexAsync(writer, schema, complex, item).ConfigureAwait(false);
+                }
+
+                await writer.WriteEndAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await WriteComplexAsync(writer, schema, complex, memberValue).ConfigureAwait(false);
             }
 
             await writer.WriteEndAsync().ConfigureAwait(false);

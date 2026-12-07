@@ -16,6 +16,7 @@ internal sealed class ODataSchema
     private readonly Dictionary<IEdmOperation, ODataOperation> _operations;
     private readonly Dictionary<IEdmOperationImport, ODataOperation> _imports;
     private readonly HashSet<string> _operationNames;
+    private readonly IReadOnlyDictionary<IEdmComplexType, RecordEntry> _records;
     private readonly Lazy<byte[]> _metadata;
 
     /// <summary>
@@ -25,12 +26,15 @@ internal sealed class ODataSchema
     /// <param name="exposed">What the EDM model exposes of the EF Core model: the sets, properties and navigations.</param>
     /// <param name="warnings">What was left out of the model, and why.</param>
     /// <param name="operations">The operations in the EDM model.</param>
+    /// <param name="records">The record of every complex type in the EDM model.</param>
     internal ODataSchema(
         IEdmModel model,
         ExposedModel<IPropertyDescriptor, INavigationDescriptor> exposed,
         IReadOnlyList<string> warnings,
-        IReadOnlyList<ODataOperation> operations)
+        IReadOnlyList<ODataOperation> operations,
+        IReadOnlyDictionary<IEdmComplexType, RecordEntry> records)
     {
+        _records = records;
         _exposed = exposed;
         Model = model;
         Warnings = warnings;
@@ -137,6 +141,30 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(import);
         return _imports.GetValueOrDefault(import);
+    }
+
+    /// <summary>
+    /// Finds the record a complex type describes, whose getters read a complex value.
+    /// </summary>
+    /// <param name="type">The complex type.</param>
+    /// <returns>The record, or <see langword="null"/> if the type is not a record of this model.</returns>
+    internal RecordEntry? FindRecord(IEdmComplexType type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return _records.GetValueOrDefault(type);
+    }
+
+    /// <summary>
+    /// Finds the EDM entity set of an entity set.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <returns>The EDM entity set.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in the EDM model.</exception>
+    internal IEdmEntitySet EdmSet(ODataEntitySet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return Model.EntityContainer.FindEntitySet(set.Name)
+            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in the EDM model.");
     }
 
     /// <summary>

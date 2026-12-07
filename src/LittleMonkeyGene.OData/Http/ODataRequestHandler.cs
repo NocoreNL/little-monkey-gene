@@ -400,6 +400,13 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             CheckSegments(path);
             if (path.LastSegment is not MetadataSegment)
             {
+                // Before the options are parsed, so that one a function's result does not take is refused in its own
+                // words; a method the operation does not answer is left to its 405.
+                if (HttpMethods.IsGet(request.Method) && OperationSegment(path) is { } operation)
+                {
+                    OperationHandler.CheckOptions(request, Operation(operation)!, path.LastSegment is CountSegment);
+                }
+
                 CheckFilterDepth(request, schema);
                 if (HttpMethods.IsGet(request.Method))
                 {

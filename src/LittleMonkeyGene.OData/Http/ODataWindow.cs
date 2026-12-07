@@ -73,8 +73,9 @@ internal readonly record struct ODataWindow(int Skip, int? Top, bool Count)
     }
 
     /// <summary>
-    /// Makes the link to the page after one of the given size: absolute, from the request's own base, keeping the
-    /// options that shape the result, skipping what has been served and carrying the client's remaining <c>$top</c>.
+    /// Makes the link to the page after one of the given size: absolute, from the request's own path (with an
+    /// operation's segment and parameters), keeping the options that shape the result and the parameter aliases,
+    /// skipping what has been served and carrying the client's remaining <c>$top</c>.
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="size">The size of the page just served.</param>
@@ -87,6 +88,15 @@ internal readonly record struct ODataWindow(int Skip, int? Top, bool Count)
         foreach (var name in new[] { "$filter", "$orderby", "$select", "$expand", "$count" })
         {
             if (request.Query.TryGetValue(name, out var values))
+            {
+                query.Add(new(name, values.ToString()));
+            }
+        }
+
+        // The parameter aliases of an operation's parameters and of the options: the path repeats the call as written.
+        foreach (var (name, values) in request.Query)
+        {
+            if (name.StartsWith('@'))
             {
                 query.Add(new(name, values.ToString()));
             }

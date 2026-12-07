@@ -46,4 +46,7 @@ public sealed class RecordEntry<TRecord> : RecordEntry
         RequireMembers(values, operationName);
         return create(values)!;
     }
+
+    /// <inheritdoc/>
+    internal override object? Read(object record, int member) => TypedMembers[member].Get((TRecord)record);
 }

@@ -148,7 +148,7 @@ internal sealed class EdmModelFactory
             edm.ToDictionary(e => e.Key.Set.ClrType, e => e.Value.Set),
             name => _typeNames.GetValueOrDefault(name));
         var added = operationEdm.Add(operations, entries);
-        return new ODataSchema(_edm, exposed, [.. exposed.Warnings, .. operationEdm.Warnings], added);
+        return new ODataSchema(_edm, exposed, [.. exposed.Warnings, .. operationEdm.Warnings], added, _types.Records());
     }
 
     /// <summary>

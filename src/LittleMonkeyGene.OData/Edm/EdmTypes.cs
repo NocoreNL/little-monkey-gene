@@ -72,6 +72,15 @@ internal sealed class EdmTypes
     }
 
     /// <summary>
+    /// Gives the record of every complex type in the model, so that a complex value can be read through its getters.
+    /// </summary>
+    /// <returns>The records by their complex types.</returns>
+    internal IReadOnlyDictionary<IEdmComplexType, RecordEntry> Records()
+        => _complex
+            .Where(c => c.Value is not null && _records.ContainsKey(c.Key))
+            .ToDictionary(c => (IEdmComplexType)c.Value!, c => _records[c.Key]);
+
+    /// <summary>
     /// Starts holding back the enum and complex types created from here on: they are neither added to the model nor
     /// given their names until <see cref="Commit"/>, and <see cref="Rollback"/> forgets them, so that what is mapped
     /// for an operation that is left out leaves nothing behind.

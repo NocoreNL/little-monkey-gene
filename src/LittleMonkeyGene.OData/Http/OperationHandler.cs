@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OData.Edm;
@@ -9,10 +10,50 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Serves a path that ends in a function or an action: checks the method (<c>GET</c> for a function, <c>POST</c> for an
 /// action), reads the arguments, invokes the operation through the request's caller, and answers its result or the
-/// problem that stopped it.
+/// problem that stopped it. A composable function is composed rather than invoked, and its result read like an entity
+/// set, with every query option; an entity or a list of entities is written as Core read it again, or read once more
+/// by its keys for <c>$select</c> and <c>$expand</c>; a value is written as it is.
 /// </summary>
 internal static class OperationHandler
 {
+    /// <summary>
+    /// Refuses the system query options a function's result does not take, before any of them is parsed: a composable
+    /// function takes those of an entity set (<see cref="ODataQueryOptions.Check"/>); an entity or a list of entities
+    /// takes <c>$select</c> and <c>$expand</c>; a value takes none.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="operation">The function or action the path ends in.</param>
+    /// <param name="countOnly">Whether the path ends in <c>$count</c> after the operation.</param>
+    /// <exception cref="ODataRequestException">An option is refused (<c>400</c>).</exception>
+    internal static void CheckOptions(HttpRequest request, IEdmOperation operation, bool countOnly)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(operation);
+        if (operation is not IEdmFunction function)
+        {
+            return;
+        }
+
+        if (function.IsComposable)
+        {
+            ODataQueryOptions.Check(request, single: false, countOnly);
+            return;
+        }
+
+        var returnType = function.ReturnType;
+        var entity = returnType.IsEntity() || (returnType.IsCollection() && returnType.AsCollection().ElementType().IsEntity());
+        foreach (var name in request.Query.Keys)
+        {
+            // Matched case-insensitively, as ODataLib matches system option names.
+            if (!name.StartsWith('$') || (entity && name.ToLowerInvariant() is "$select" or "$expand"))
+            {
+                continue;
+            }
+
+            throw ODataRequestException.BadRequest($"{name} cannot be applied to the result of {function.Name}.");
+        }
+    }
+
     /// <summary>
     /// Serves one operation request.
     /// </summary>
@@ -44,31 +85,171 @@ internal static class OperationHandler
             throw ODataRequestException.MethodNotAllowed(HttpMethods.Post, $"The action {operation.Entry.Name} answers POST only.");
         }
 
-        if (operation.Edm is not IEdmFunction || operation.Core.Binding != BindingKind.Unbound || operation.Core.Shape != ResultShape.Value
-            || operation.Edm.ReturnType is not { } returnType || !(returnType.IsPrimitive() || returnType.IsEnum()))
+        if (operation.Edm is not IEdmFunction)
         {
-            // Actions, bound operations, and results other than a primitive or enum value are not served yet.
+            // Actions are not served yet.
             throw new NotSupportedException($"The operation {operation.Entry.Name} cannot be served yet.");
         }
 
-        var segment = request.Path.LastOrDefault(s => s is OperationSegment or OperationImportSegment)
-            ?? throw new InvalidOperationException($"The path '{http.Request.Path}' has no operation segment.");
-        var args = OperationArguments.CreateArgs(operation, OperationArguments.FromUrl(operation, segment, request.Parser));
-        var result = await ((IApiCaller)request.Caller).InvokeAsync(new OperationCall(operation.Core, args), cancellationToken).ConfigureAwait(false);
+        var segments = request.Path.ToList();
+        var countOnly = segments is [.., CountSegment];
+        var index = segments.FindLastIndex(s => s is OperationSegment or OperationImportSegment);
+        var args = OperationArguments.CreateArgs(operation, OperationArguments.FromUrl(operation, segments[index], request.Parser));
+        var call = Bind(request, operation, segments[..index], new OperationCall(operation.Core, args) { ResultCap = request.Options.PageSize });
+        var core = operation.Core;
+        if (core.Shape == ResultShape.Query)
+        {
+            await ResultSet(request, core).AcceptAsync(new Composed<TContext>(request, call, countOnly)).ConfigureAwait(false);
+            return;
+        }
+
+        var result = await ((IApiCaller)request.Caller).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
             return;
         }
 
-        if (result.Value.Value is not { } value)
+        if (core.Shape is ResultShape.Entity or ResultShape.EntityList)
         {
-            // A single value that is null has no representation: OData answers it with 204.
-            ODataHeaders.SetVersion(http.Response);
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
+            await ResultSet(request, core).AcceptAsync(new EntityResult<TContext>(request, core.Shape == ResultShape.Entity, result.Value.Value)).ConfigureAwait(false);
             return;
         }
 
-        await ResourceWriter.WriteValueAsync(http, request.Schema, request.ParsedUri(), value).ConfigureAwait(false);
+        var returnType = operation.Edm.ReturnType
+            ?? throw new InvalidOperationException($"The function {operation.Entry.Name} has no return type.");
+        await ResourceWriter.WriteValueAsync(request, returnType, result.Value.Value, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Says what a call is bound to, from the path before the operation: nothing for an import, the whole set for an
+    /// operation bound to a set, and the entity's key for one bound to an entity by key.
+    /// </summary>
+    private static OperationCall Bind<TContext>(ODataRequest<TContext> request, ODataOperation operation, List<ODataPathSegment> before, OperationCall call)
+        where TContext : DbContext
+        => before switch
+        {
+            [] or [EntitySetSegment] => call,
+            [EntitySetSegment set, KeySegment key] => call with
+            {
+                Key = (request.Schema.FindSet(set.EntitySet)
+                    ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor.")).Accept(new KeyReader(request.Schema, key)),
+            },
+
+            // Bound operations at the end of a navigation path are not served yet.
+            _ => throw new NotSupportedException($"The operation {operation.Entry.Name} cannot be served on this path yet."),
+        };
+
+    private static ODataEntitySet ResultSet<TContext>(ODataRequest<TContext> request, OperationBinding operation)
+        where TContext : DbContext
+        => request.Schema.FindSet(operation.ResultEntityType!)
+            ?? throw new InvalidOperationException($"The result type {operation.ResultEntityType!.Name} of {operation.Name} has no entity set.");
+
+    /// <summary>
+    /// Builds <c>e =&gt; key(e) == key(item1) || key(e) == key(item2) ...</c> over the given entities' keys, with the
+    /// alternatives as a balanced tree, so that a list as long as the page stays shallow for the expression visitors.
+    /// </summary>
+    private static Expression<Func<T, bool>> AnyKey<T>(ODataEntitySet<T> set, IEdmEntityType type, IReadOnlyList<T> items)
+        where T : class
+    {
+        var key = type.Key()
+            .Select(k => set.FindProperty(k.Name) ?? throw new InvalidOperationException($"The key property '{k.Name}' of '{set.Name}' has no descriptor."))
+            .ToList();
+        var entity = Expression.Parameter(typeof(T), "e");
+        var alternatives = items
+            .Select(item => ParameterReplacer.Inline(KeyPredicate.Of<T>([.. key.Select(p => ((IPropertyDescriptor)p, p.Get(item)))]), entity))
+            .ToList();
+        while (alternatives.Count > 1)
+        {
+            var paired = new List<Expression>((alternatives.Count + 1) / 2);
+            for (var i = 0; i < alternatives.Count; i += 2)
+            {
+                paired.Add(i + 1 < alternatives.Count ? Expression.OrElse(alternatives[i], alternatives[i + 1]) : alternatives[i]);
+            }
+
+            alternatives = paired;
+        }
+
+        return Expression.Lambda<Func<T, bool>>(alternatives[0], entity);
+    }
+
+    /// <summary>
+    /// Gives a parsed key as the core takes it, with the entity type of its set closed.
+    /// </summary>
+    private sealed class KeyReader(ODataSchema schema, KeySegment key) : IODataSetVisitor<object>
+    {
+        public object Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+            where T : class
+            => schema.KeyOf(set, key);
+    }
+
+    /// <summary>
+    /// Reads the result of a composable function as an entity set is read: the query composed on the function gets
+    /// <c>$filter</c>, <c>$orderby</c>, <c>$select</c>, <c>$expand</c>, paging and <c>$count</c>, and the function's body
+    /// runs inside each read.
+    /// </summary>
+    private sealed class Composed<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        ODataRequest<TContext> request,
+        OperationCall call,
+        bool countOnly) : IODataSetVisitor
+        where TContext : DbContext
+    {
+        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+            where T : class
+        {
+            var query = ((IApiCaller)request.Caller).Compose<T>(call);
+            var target = new ODataReadTarget<T>(set, request.Schema.EdmSet(set), query, ODataReadEnd.Collection, null, null, 0);
+            return ReadHandler.ReadTargetAsync(request, target, countOnly);
+        }
+    }
+
+    /// <summary>
+    /// Writes an entity or a list of entities a function returned, as Core read them again through the filters. With
+    /// <c>$select</c> or <c>$expand</c>, they are read once more by their keys, so that the projection, its filters and
+    /// its limits apply as for any read; that read does not keep the function's order.
+    /// </summary>
+    private sealed class EntityResult<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        ODataRequest<TContext> request,
+        bool single,
+        object? value) : IODataSetVisitor
+        where TContext : DbContext
+    {
+        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+            where T : class
+        {
+            IReadOnlyList<T> items = value switch
+            {
+                null => [],
+                T item => [item],
+                IReadOnlyList<T> list => list,
+                _ => throw new InvalidOperationException($"The result {value.GetType().Name} is not a {typeof(T).Name} or a list of them."),
+            };
+            var edmSet = request.Schema.EdmSet(set);
+            var http = request.Http;
+            if (single && items.Count == 0)
+            {
+                // A single entity that is missing or hidden has no representation: OData answers it with 204.
+                http.Response.StatusCode = StatusCodes.Status204NoContent;
+                ODataHeaders.SetVersion(http.Response);
+                return Task.CompletedTask;
+            }
+
+            if (request.Parser.ParseSelectAndExpand() is null || items.Count == 0)
+            {
+                var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
+                return single
+                    ? ResourceWriter.WriteEntityAsync(http, request.Schema, request.ParsedUri(), edmSet, properties, Versioned(items[0]))
+                    : ResourceWriter.WriteFeedAsync(http, request.Schema, request.ParsedUri(), edmSet, properties, [.. items.Select(Versioned)]);
+            }
+
+            var query = request.Caller.Query<T>().Where(AnyKey(set, edmSet.EntityType, items));
+            var target = new ODataReadTarget<T>(set, edmSet, query, single ? ODataReadEnd.Reference : ODataReadEnd.Collection, null, null, 0);
+            return ReadHandler.ReadTargetAsync(request, target, countOnly: false);
+        }
+
+        // Core attached the concurrency token to each entity it read again, when the type has one.
+        private static Versioned<T> Versioned<T>(T item)
+            where T : class
+            => new(item, TokenTable.Find(item));
     }
 }
