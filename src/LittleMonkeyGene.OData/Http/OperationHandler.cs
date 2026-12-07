@@ -278,8 +278,8 @@ internal static class OperationHandler
     /// <summary>
     /// Binds an operation to the end of a navigation path and runs it. The path is checked as a read checks it: the
     /// anchor first, the deepest entity before the end, so that a hidden or missing entity on the way is <c>404</c>
-    /// naming it; then, for an operation bound to one entity, that entity itself, under its parent. The call then
-    /// gets that entity's key and its place, or the walked collection, through whose filters Core finds it again.
+    /// naming it. The call then gets the walked query: the collection, or the one entity Core locates through it, the
+    /// whole path filtered again in the same query, so that a hop hidden after the anchor check still stops the call.
     /// </summary>
     private sealed class BoundPath<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
@@ -304,32 +304,16 @@ internal static class OperationHandler
             {
                 bound = call with { Collection = target.Query };
             }
-            else if (target.End == ODataReadEnd.Key)
-            {
-                var key = request.Schema.KeyOf(target.Set, target.Key!);
-                if (!await ExistsAsync(target.Query.AnyAsync, KeyText.NotFound(target.Set.Name, key)).ConfigureAwait(false))
-                {
-                    return;
-                }
-
-                bound = call with { Key = key, Path = target.Query.Path };
-            }
             else
             {
-                // A reference has no key in the path: the entity it leads to is read for it. A hidden or null one names
-                // the path up to the operation, as a reference in the middle of a read path does.
-                var read = await target.Query.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                // The walked query, the end's key or reference included, is the target: Core locates the entity through
+                // it, every hop filtered, in one query. A missing or hidden one answers as the read of the path does:
+                // by its key, or, for a reference, which has no key in the path, by the path up to the operation.
                 var length = request.Path.ToList().FindLastIndex(s => s is OperationSegment);
-                var problem = read.Problem ?? (read.Value is null
-                    ? new Problem(ProblemKind.NotFound, $"The path '{ODataPaths.Text(request.Path, length)}' addresses no visible entity.")
-                    : null);
-                if (problem is not null)
-                {
-                    await ODataErrors.WriteProblemAsync(request.Http, expected.Answer(problem)).ConfigureAwait(false);
-                    return;
-                }
-
-                bound = call with { Key = request.Schema.KeyOf(target.Set, read.Value!), Path = target.Query.Path };
+                var missing = target.End == ODataReadEnd.Key
+                    ? KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!))
+                    : new Problem(ProblemKind.NotFound, $"The path '{ODataPaths.Text(request.Path, length)}' addresses no visible entity.");
+                bound = call with { Target = target.Query, TargetMissing = missing };
             }
 
             await RunAsync(request, operation, bound, expected, countOnly, navigations, cancellationToken).ConfigureAwait(false);

@@ -78,50 +78,58 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         var source = tracked ? QueryOperators.IgnoreAutoIncludes(db.Set<T>()) : (IQueryable<T>)binding.Query(db);
         var query = (IQueryable<T>)binding.ApplyFilters(source, filters);
         query = QueryOperators.Where(query, KeyPredicate.For<T>(type.FindPrimaryKey()!.Properties, values));
-        T? target;
-        TokenValues? read = null;
-        if (tracked)
+        return await FindAsync(query, KeyText.NotFound(binding.SetName, key), expected, tokens, model, db, ct, tracked).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Loads the target through a query that already addresses it, filtered at every place of its path, such as the
+    /// walk of a navigation path with its key, and compares its concurrency token with the expected one, as
+    /// <see cref="LocateAsync(EntityBinding{T}, object, ConcurrencyToken?, IReadOnlyList{NavigationHop}, Operation, OperationScope, ApiModel, CancellationToken, bool)"/>
+    /// does for a key.
+    /// </summary>
+    /// <param name="binding">The hooks of the entity type.</param>
+    /// <param name="query">
+    /// The untracked query that addresses the target, its filters applied and the navigations the model auto-includes
+    /// ignored; at most one entity.
+    /// </param>
+    /// <param name="notFound">The problem to answer when the query addresses no visible entity.</param>
+    /// <param name="expected">The concurrency token the caller read the entity with, or <see langword="null"/> to compare none.</param>
+    /// <param name="scope">The operation's services, database context and caller.</param>
+    /// <param name="model">The API model, to tell whether a derived entity has a set of its own.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="tracked">Whether to track the target, as a write needs.</param>
+    /// <returns>
+    /// The target; or <paramref name="notFound"/>, or the <see cref="ProblemKind.Invalid"/> and
+    /// <see cref="ProblemKind.PreconditionFailed"/> problems of the locate by key.
+    /// </returns>
+    /// <exception cref="ArgumentException">A token is expected of an entity type that has no concurrency tokens.</exception>
+    internal static Task<(Problem? Problem, T? Target)> LocateAsync(
+        EntityBinding<T> binding,
+        IQueryable<T> query,
+        Problem notFound,
+        ConcurrencyToken? expected,
+        OperationScope scope,
+        ApiModel model,
+        CancellationToken ct,
+        bool tracked = true)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(notFound);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(model);
+        var db = scope.DbContext;
+        var type = db.Model.FindEntityType(typeof(T))
+            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
+        var tokens = ConcurrencyTokens.Of(type);
+        if (expected is not null && tokens.Count == 0)
         {
-            target = await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            var row = await QueryOperators.FirstOrDefaultAsync(EntityRow<T>.Select(query, tokens), ct).ConfigureAwait(false);
-            (target, read) = (row?.Item, row?.Tokens);
+            throw new ArgumentException(
+                $"The entities of '{binding.SetName}' have no concurrency token, so a write to them cannot expect one.",
+                nameof(expected));
         }
 
-        if (target is null)
-        {
-            return (KeyText.NotFound(binding.SetName, key), null);
-        }
-
-        // Only the hooks of T would run: a type between the entity's own type and T with a set of its own has hooks
-        // the write would bypass. The nearest such type is the set to write through.
-        for (var actual = target.GetType(); actual is not null && actual != typeof(T); actual = actual.BaseType)
-        {
-            if (model.FindEntity(actual) is { } own)
-            {
-                return (
-                    new Problem(
-                        ProblemKind.Invalid,
-                        $"The entity with key {KeyText.Format(key)} is a {actual.Name}; change it through the set of {own.SetName}."),
-                    null);
-            }
-        }
-
-        // The tokens are those of T, as a read through the set gives them, whatever the entity's own type.
-        if (expected is not null)
-        {
-            var current = tracked
-                ? ConcurrencyToken.From([.. tokens.Select(t => db.Entry(target).Property(t).CurrentValue)])
-                : ConcurrencyToken.From(read?.ToList() ?? []);
-            if (!expected.Equals(current))
-            {
-                return (WriteRunner.ChangedSinceRead, null);
-            }
-        }
-
-        return (null, target);
+        return FindAsync(tracked ? QueryOperators.AsTracking(query) : query, notFound, expected, tokens, model, db, ct, tracked);
     }
 
     /// <summary>
@@ -155,6 +163,76 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         }
 
         return values!;
+    }
+
+    /// <summary>
+    /// Loads the one entity the query addresses, refuses one whose own type has a set of its own between it and
+    /// <typeparamref name="T"/>, and compares its concurrency token with the expected one.
+    /// </summary>
+    private static async Task<(Problem? Problem, T? Target)> FindAsync(
+        IQueryable<T> query,
+        Problem notFound,
+        ConcurrencyToken? expected,
+        IReadOnlyList<IProperty> tokens,
+        ApiModel model,
+        DbContext db,
+        CancellationToken ct,
+        bool tracked)
+    {
+        T? target;
+        TokenValues? read = null;
+        if (tracked)
+        {
+            target = await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var row = await QueryOperators.FirstOrDefaultAsync(EntityRow<T>.Select(query, tokens), ct).ConfigureAwait(false);
+            (target, read) = (row?.Item, row?.Tokens);
+        }
+
+        if (target is null)
+        {
+            return (notFound, null);
+        }
+
+        // Only the hooks of T would run: a type between the entity's own type and T with a set of its own has hooks
+        // the write would bypass. The nearest such type is the set to write through.
+        for (var actual = target.GetType(); actual is not null && actual != typeof(T); actual = actual.BaseType)
+        {
+            if (model.FindEntity(actual) is { } own)
+            {
+                return (
+                    new Problem(
+                        ProblemKind.Invalid,
+                        $"The entity with key {KeyText.Format(KeyOf(db, target))} is a {actual.Name}; change it through the set of {own.SetName}."),
+                    null);
+            }
+        }
+
+        // The tokens are those of T, as a read through the set gives them, whatever the entity's own type.
+        if (expected is not null)
+        {
+            var current = tracked
+                ? ConcurrencyToken.From([.. tokens.Select(t => db.Entry(target).Property(t).CurrentValue)])
+                : ConcurrencyToken.From(read?.ToList() ?? []);
+            if (!expected.Equals(current))
+            {
+                return (WriteRunner.ChangedSinceRead, null);
+            }
+        }
+
+        return (null, target);
+    }
+
+    /// <summary>
+    /// Gives the key of a loaded entity as a caller gives it: a single value, or an <see cref="object"/> array in key order.
+    /// </summary>
+    private static object KeyOf(DbContext db, T target)
+    {
+        var entry = db.Entry(target);
+        object?[] values = [.. db.Model.FindEntityType(typeof(T))!.FindPrimaryKey()!.Properties.Select(p => entry.Property(p).CurrentValue)];
+        return values.Length == 1 ? values[0]! : values;
     }
 
     private static ArgumentException WrongKey(string setName, IReadOnlyList<IProperty> properties)

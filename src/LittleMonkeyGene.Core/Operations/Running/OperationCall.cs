@@ -31,6 +31,20 @@ internal sealed record OperationCall(OperationBinding Operation, object Args)
     public object? Collection { get; init; }
 
     /// <summary>
+    /// Gets the entity an operation bound to one entity runs on, when the caller addresses it by a query rather than
+    /// by <see cref="Key"/>: an <see cref="ApiQuery{T}"/> of the bound entity type that addresses that one entity, such
+    /// as the walk of a navigation path with its key. The entity is located through it, every place of its path
+    /// filtered, in one query.
+    /// </summary>
+    public object? Target { get; init; }
+
+    /// <summary>
+    /// Gets the problem to answer when <see cref="Target"/> addresses no visible entity, as the caller names what it
+    /// addressed; <see langword="null"/> for a <see cref="ProblemKind.NotFound"/> naming the bound set.
+    /// </summary>
+    public Problem? TargetMissing { get; init; }
+
+    /// <summary>
     /// Gets the largest number of entities a list result may hold; a longer list is a programming mistake.
     /// </summary>
     public int ResultCap { get; init; } = 10_000;
@@ -40,10 +54,16 @@ internal sealed record OperationCall(OperationBinding Operation, object Args)
     /// </summary>
     /// <exception cref="ArgumentException">
     /// A collection-bound call gives a path but no collection: the collection at a path is given as
-    /// <see cref="Collection"/>, so a path alone would silently address the root set.
+    /// <see cref="Collection"/>, so a path alone would silently address the root set; or a call gives both a key and a
+    /// target, which could address two entities.
     /// </exception>
     internal void Validate()
     {
+        if (Key is not null && Target is not null)
+        {
+            throw new ArgumentException("An entity-bound call addresses its entity through Key or Target, not both.");
+        }
+
         if (Operation.Binding == BindingKind.Collection && Collection is null && Path.Count > 0)
         {
             throw new ArgumentException("A collection-bound call addresses its collection through Collection, not Path.");

@@ -32,6 +32,7 @@ public sealed class LedgerHost : IAsyncDisposable
     /// <param name="seed">Adds rows after <see cref="LedgerSeed"/> and before the key sequences are reset past them.</param>
     /// <param name="account">Changes to the <see cref="Account"/> configuration, after its hooks.</param>
     /// <param name="posting">Changes to the <see cref="Posting"/> configuration, after its hooks.</param>
+    /// <param name="branch">Changes to the <see cref="Branch"/> configuration.</param>
     /// <param name="services">Registrations after the host's own.</param>
     /// <param name="configure">The OData options, given to <c>MapOData</c>.</param>
     /// <returns>The started host.</returns>
@@ -41,6 +42,7 @@ public sealed class LedgerHost : IAsyncDisposable
         Action<EntityBuilder<Account>>? account = null,
         Action<EntityBuilder<Posting>>? posting = null,
         Action<IServiceCollection>? services = null,
+        Action<EntityBuilder<Branch>>? branch = null,
         Action<ODataOptions>? configure = null)
     {
         var db = await TestDatabase.CreateAsync();
@@ -61,7 +63,7 @@ public sealed class LedgerHost : IAsyncDisposable
             })
             .Entity<LineItem>("LineItems", _ => { })
             .Entity<Memo>("Memos", _ => { })
-            .Entity<Branch>("Branches", _ => { })
+            .Entity<Branch>("Branches", b => branch?.Invoke(b))
             .Collection<Account, Posting>("Postings", a => a.Postings)
             .Collection<Branch, Account>("Accounts", b => b.Accounts)
             .Reference<Posting, Account>("Account", p => p.Account);

@@ -303,7 +303,8 @@ internal static class FunctionRunner
 
     /// <summary>
     /// Finds what a bound operation runs on, with the bound entity type closed. For a function: the entity, located
-    /// untracked through the root filters with <see cref="Operation.Read"/>; or the collection, from the call's query or
+    /// untracked by its key through the filters of its place with <see cref="Operation.Read"/>, or through the call's
+    /// target, every place of its path filtered; or the collection, from the call's query or
     /// the whole set, filtered on the invocation's scope. For an action the same with <see cref="Operation.Update"/>,
     /// for the entity's place or the collection's last place, and the entity and the collection are tracked.
     /// </summary>
@@ -323,6 +324,31 @@ internal static class FunctionRunner
             var action = call.Operation.Kind == OperationKind.Action;
             var kind = action ? "action" : "function";
             var place = action ? Operation.Update : Operation.Read;
+            if (call.Operation.Binding == BindingKind.Entity && call.Target is not null)
+            {
+                if (call.Target is not ApiQuery<T> addressed)
+                {
+                    throw new ArgumentException(
+                        $"The target of {kind} {name} must be an ApiQuery<{typeof(T).Name}>, not a {call.Target.GetType().Name}.",
+                        nameof(call));
+                }
+
+                // The query is rebuilt in this operation, its own place filtered for the locate's operation and every
+                // place before it read, so that the path and the entity are checked together, in one query.
+                var built = await addressed.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
+                if (!built.IsSuccess)
+                {
+                    return (built.Problem, null);
+                }
+
+                var notFound = call.TargetMissing
+                    ?? new Problem(ProblemKind.NotFound, $"The {kind} {name} addresses no visible entity of '{binding.SetName}'.");
+                var (missing, located) = await TargetLocator<T>
+                    .LocateAsync(binding, built.Value, notFound, call.Expected, scope, model, ct, tracked: action)
+                    .ConfigureAwait(false);
+                return (missing, located);
+            }
+
             if (call.Operation.Binding == BindingKind.Entity)
             {
                 var key = call.Key

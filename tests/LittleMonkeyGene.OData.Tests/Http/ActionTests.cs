@@ -558,28 +558,35 @@ public sealed class ActionTests
     /// </summary>
     /// <param name="seed">Adds rows after the ledger's own.</param>
     /// <returns>The started host.</returns>
-    internal static Task<LedgerHost> AccountHostAsync(Action<LedgerContext>? seed = null)
+    internal static Task<LedgerHost> AccountHostAsync(
+        Action<LedgerContext>? seed = null,
+        Action<IServiceCollection>? services = null,
+        Action<EntityBuilder<Branch>>? branch = null)
         => LedgerHost.StartAsync(
             seed: seed,
+            branch: branch,
             model: m => m
                 .BoundAction<RenameAccount, Account, RenameArgs, Account>("RenameAccount")
                 .BoundAction<TouchAccount, Account, NoArgs, NoResult>("TouchAccount"),
-            services: s => s
-                .AddScoped<RenameAccount>()
-                .AddScoped<TouchAccount>()
-                .AddSingleton(new OperationTable<LedgerContext>(
-                    () =>
-                    [
-                        new OperationEntry<RenameArgs>(
-                            "RenameAccount",
-                            typeof(RenameAccount),
-                            typeof(Account),
-                            [new ParameterEntry("Name", typeof(string), false, false, null)],
-                            [],
-                            true,
-                            v => new RenameArgs((string)v["Name"]!)),
-                        new OperationEntry<NoArgs>("TouchAccount", typeof(TouchAccount), typeof(Account), [], [], false, _ => NoArgs.Value),
-                    ])));
+            services: s =>
+            {
+                s.AddScoped<RenameAccount>()
+                    .AddScoped<TouchAccount>()
+                    .AddSingleton(new OperationTable<LedgerContext>(
+                        () =>
+                        [
+                            new OperationEntry<RenameArgs>(
+                                "RenameAccount",
+                                typeof(RenameAccount),
+                                typeof(Account),
+                                [new ParameterEntry("Name", typeof(string), false, false, null)],
+                                [],
+                                true,
+                                v => new RenameArgs((string)v["Name"]!)),
+                            new OperationEntry<NoArgs>("TouchAccount", typeof(TouchAccount), typeof(Account), [], [], false, _ => NoArgs.Value),
+                        ]));
+                services?.Invoke(s);
+            });
 
     private static async Task<HttpResponseMessage> PatchAsync(HttpClient client, string path, string body, string ifMatch)
     {

@@ -370,6 +370,75 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public async Task Target_locates_through_every_hop_with_update_filters()
+    {
+        static void Operations(ApiModelBuilder b) => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue");
+        static Func<OperationCall, OperationCall> AtTheHammer(ApiCaller<ShopContext> caller)
+            => c => c with { Target = caller.Query<Category>().SelectMany(c => c.Products).Where(p => p.Id == Hammer) };
+
+        // The product's place is filtered for Update; the category above it is read, here hidden inside any operation,
+        // as if it became hidden after the caller walked the path.
+        var updateOnly = Caller(Operations, product: p => p.Filter<UpdateOnlyFilter>());
+        var hiddenParent = Caller(Operations, category: c => c.Filter<HiddenInOperationsFilter>());
+
+        var atPlace = await Invoke(updateOnly, "Discontinue", typeof(Product), NoArgs.Value, AtTheHammer(updateOnly));
+        var underParent = await Invoke(hiddenParent, "Discontinue", typeof(Product), NoArgs.Value, AtTheHammer(hiddenParent));
+
+        atPlace.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        underParent.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        _recorder.Events.Should().Contain("filter Update Discontinue");
+        (await StoredDiscontinued(Hammer)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Target_locates_the_entity_it_addresses()
+    {
+        var caller = Caller(b => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue"));
+
+        var result = await Invoke(
+            caller,
+            "Discontinue",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Target = caller.Query<Category>().SelectMany(c => c.Products).Where(p => p.Id == Hammer) });
+
+        result.IsSuccess.Should().BeTrue();
+        (await StoredDiscontinued(Hammer)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Missing_target_answers_the_call_s_problem()
+    {
+        var caller = Caller(b => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue"));
+        var missing = new Problem(ProblemKind.NotFound, "There is no Products with key 99.");
+
+        var result = await Invoke(
+            caller,
+            "Discontinue",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Target = caller.Query<Category>().SelectMany(c => c.Products).Where(p => p.Id == 99), TargetMissing = missing });
+
+        result.Problem.Should().Be(missing);
+    }
+
+    [Fact]
+    public async Task Call_with_key_and_target_is_refused()
+    {
+        var caller = Caller(b => b.BoundAction<Discontinue, Product, NoArgs, NoResult>("Discontinue"));
+
+        var call = () => Invoke(
+            caller,
+            "Discontinue",
+            typeof(Product),
+            NoArgs.Value,
+            c => c with { Key = Hammer, Target = caller.Query<Product>().Where(p => p.Id == Hammer) });
+
+        await call.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("An entity-bound call addresses its entity through Key or Target, not both.");
+    }
+
+    [Fact]
     public async Task Stale_expected_token_is_precondition_failed()
     {
         using var ledger = LedgerDb.CreateSeeded();
@@ -549,13 +618,25 @@ public sealed class ActionTests : IDisposable
         return (await context.Products.SingleAsync(p => p.Id == id)).Price;
     }
 
-    private ApiCaller<ShopContext> Caller(Action<ApiModelBuilder> operations, Action<EntityBuilder<Product>>? product = null)
-        => Build(operations, product).GetRequiredService<IApi<ShopContext>>().For(User).With(new ShopTenant(1));
+    private async Task<bool> StoredDiscontinued(int id)
+    {
+        await using var context = _shop.NewContext();
+        return (await context.Products.SingleAsync(p => p.Id == id)).Discontinued;
+    }
 
-    private ServiceProvider Build(Action<ApiModelBuilder> operations, Action<EntityBuilder<Product>>? product = null)
+    private ApiCaller<ShopContext> Caller(
+        Action<ApiModelBuilder> operations,
+        Action<EntityBuilder<Product>>? product = null,
+        Action<EntityBuilder<Category>>? category = null)
+        => Build(operations, product, category).GetRequiredService<IApi<ShopContext>>().For(User).With(new ShopTenant(1));
+
+    private ServiceProvider Build(
+        Action<ApiModelBuilder> operations,
+        Action<EntityBuilder<Product>>? product = null,
+        Action<EntityBuilder<Category>>? category = null)
     {
         var builder = new ApiModelBuilder()
-            .Entity<Category>("Categories", _ => { })
+            .Entity<Category>("Categories", c => category?.Invoke(c))
             .Entity<Product>("Products", p =>
             {
                 p.BaseFilter<ITenantOwned, TenantFilter>();
@@ -574,6 +655,7 @@ public sealed class ActionTests : IDisposable
         services.AddScoped<TenantFilter>();
         services.AddScoped<UpdateOnlyFilter>();
         services.AddScoped<InvocationRecordingFilter>();
+        services.AddScoped<HiddenInOperationsFilter>();
         services.AddScoped<RecordingProductAuthorizer>();
         services.AddScoped<RecordingDiscontinueAuthorizer>();
         services.AddScoped<RejectSawBefore>();
@@ -751,6 +833,12 @@ public sealed class ActionTests : IDisposable
             recorder.Events.Add($"filter {context.Operation} {context.Invocation?.Name}");
             return context.Operation is Operation.Update ? p => p.TenantId == 99 : p => true;
         }
+    }
+
+    private sealed class HiddenInOperationsFilter : IFilter<Category>
+    {
+        public Expression<Func<Category, bool>> Filter(ReadContext context)
+            => context.Invocation is null ? c => true : c => false;
     }
 
     private sealed class InvocationRecordingFilter(Recorder recorder) : IFilter<Product>
