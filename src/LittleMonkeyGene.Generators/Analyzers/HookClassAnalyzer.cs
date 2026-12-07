@@ -43,9 +43,9 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Reports constructor parameters that hide dependencies or bypass the current operation; shared with the
-    /// caller context analyzer, which words the advice for a caller context class.
+    /// caller context analyzer. The advice is worded for the kind of class.
     /// </summary>
-    internal static void AnalyzeConstructors(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, bool callerContext = false)
+    internal static void AnalyzeConstructors(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, ConstructorOwner owner)
     {
         foreach (var constructor in type.InstanceConstructors)
         {
@@ -58,7 +58,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookTakesDbContext,
                         parameterLocation,
-                        DiagnosticDescriptors.DbContextAdvice(callerContext, type.Name, parameter.Type.Name)));
+                        DiagnosticDescriptors.DbContextAdvice(owner, type.Name, parameter.Type.Name)));
                 }
                 else if (parameter.Type.ToDisplayString() == KnownNames.ServiceProvider
                     || parameter.Type.AllInterfaces.Any(i => i.ToDisplayString() == KnownNames.ServiceProvider))
@@ -66,7 +66,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookTakesServiceProvider,
                         parameterLocation,
-                        DiagnosticDescriptors.ServiceProviderAdvice(callerContext, type.Name, parameter.Type.Name)));
+                        DiagnosticDescriptors.ServiceProviderAdvice(owner, type.Name, parameter.Type.Name)));
                 }
                 else if (parameter.Type.ToDisplayString() == KnownNames.HttpContextAccessor)
                 {
@@ -105,6 +105,14 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
         var implemented = type.HookInterfaces().ToList();
         var scopedFor = type.ScopedFor().ToList();
+
+        // An operation class has its constructor checked once, with the operation's advice, even when it is a hook too.
+        var isOperation = type.OperationInterfaces().Any();
+        if (isOperation)
+        {
+            AnalyzeConstructors(context, type, type.Locations[0], ConstructorOwner.Operation);
+        }
+
         if (implemented.Count == 0 && scopedFor.Count == 0)
         {
             return;
@@ -161,7 +169,10 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        AnalyzeConstructors(context, type, location);
+        if (!isOperation)
+        {
+            AnalyzeConstructors(context, type, location, ConstructorOwner.Hook);
+        }
 
         hooks.Add(type);
     }
@@ -200,6 +211,12 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         {
             foreach (var (kind, argument) in hook.HookInterfaces())
             {
+                // An operation is authorized through IAuthorize of its class.
+                if (kind == HookKind.Authorize && argument is INamedTypeSymbol operation && operation.OperationInterfaces().Any())
+                {
+                    continue;
+                }
+
                 // A type can be an entity and the base of another entity at the same time.
                 var isBase = baseTypes.Contains(argument);
                 if (!isBase && entities.Contains(argument))

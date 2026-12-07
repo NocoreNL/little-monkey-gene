@@ -67,7 +67,10 @@ internal static class OperationReader
             type.IsPublicEverywhere() && implemented.TypeArguments.All(static a => a.IsPublicEverywhere()));
     }
 
-    private static string NameOf(INamedTypeSymbol type)
+    /// <summary>
+    /// Returns the name an operation class is exposed under: <c>[OperationName]</c>'s argument, or the class name.
+    /// </summary>
+    internal static string NameOf(INamedTypeSymbol type)
     {
         foreach (var attribute in type.GetAttributes())
         {
@@ -83,8 +86,77 @@ internal static class OperationReader
         return type.Name;
     }
 
-    private static bool IsNoArgs(ITypeSymbol type)
+    /// <summary>
+    /// Tells whether a type is the core library's <c>NoArgs</c>.
+    /// </summary>
+    internal static bool IsNoArgs(ITypeSymbol type)
         => type is INamedTypeSymbol { Name: KnownNames.NoArgs, ContainingNamespace: { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true } };
+
+    /// <summary>
+    /// Selects the members of a record. For an argument record, the members are what a build sets: the parameters of
+    /// the widest public constructor whose parameters are all properties, then the settable properties it does not
+    /// take. For a result-only record, or one generated code cannot build, they are every public readable property.
+    /// </summary>
+    /// <param name="record">The record type.</param>
+    /// <param name="forInput">Whether an operation's arguments reach the record.</param>
+    /// <param name="members">The properties, each with whether the record's constructor takes it.</param>
+    /// <returns>Whether generated code can build the record.</returns>
+    internal static bool SelectMembers(INamedTypeSymbol record, bool forInput, out List<(IPropertySymbol Property, bool InConstructor)> members)
+    {
+        var properties = Properties(record).ToList();
+        var constructor = record.InstanceConstructors
+            .Where(static c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length > 0)
+            .Select(c => (Constructor: c, Properties: MatchParameters(c, properties)))
+            .Where(static c => c.Properties is not null)
+            .OrderByDescending(static c => c.Constructor.Parameters.Length)
+            .FirstOrDefault();
+        var parameterless = record.InstanceConstructors.Any(static c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0);
+        var canCreate = constructor.Properties is not null || parameterless;
+        members = [];
+        if (!forInput || !canCreate)
+        {
+            members.AddRange(properties.Select(static p => (p, false)));
+            return canCreate;
+        }
+
+        var taken = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        foreach (var property in constructor.Properties ?? [])
+        {
+            taken.Add(property);
+            members.Add((property, true));
+        }
+
+        foreach (var property in properties)
+        {
+            if (!taken.Contains(property) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public })
+            {
+                members.Add((property, false));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Tells whether a type is described as a record: a concrete, non-generic class generated code can name, outside
+    /// the framework's and the core library's namespaces. Entity types pass too; the emitter leaves them out.
+    /// </summary>
+    internal static bool IsRecordCandidate(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class || type.SpecialType != SpecialType.None || type.IsAbstract || type.IsStatic
+            || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        {
+            return false;
+        }
+
+        var root = type.ContainingNamespace;
+        while (root is { ContainingNamespace.IsGlobalNamespace: false })
+        {
+            root = root.ContainingNamespace;
+        }
+
+        return root is null || root.IsGlobalNamespace || root.Name is not ("System" or "Microsoft" or KnownNames.Namespace);
+    }
 
     // The records the members of a record refer to, through the properties the members were read from.
     private static IEnumerable<INamedTypeSymbol> MemberRecords(INamedTypeSymbol record, ImmutableArray<ParameterModel> members)
@@ -134,9 +206,7 @@ internal static class OperationReader
     }
 
     /// <summary>
-    /// Reads the members of a record. For an argument record, the members are what a build sets: the parameters of the
-    /// widest public constructor whose parameters are all properties, then the settable properties it does not take.
-    /// For a result-only record, or one generated code cannot build, they are every public readable property.
+    /// Reads the members of a record, as <see cref="SelectMembers"/> selects them.
     /// </summary>
     /// <param name="record">The record type.</param>
     /// <param name="forInput">Whether an operation's arguments reach the record.</param>
@@ -144,40 +214,9 @@ internal static class OperationReader
     /// <returns>Whether generated code can build the record.</returns>
     private static bool ReadMembers(INamedTypeSymbol record, bool forInput, out ImmutableArray<ParameterModel> members)
     {
-        var properties = Properties(record).ToList();
-        var constructor = record.InstanceConstructors
-            .Where(static c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length > 0)
-            .Select(c => (Constructor: c, Properties: MatchParameters(c, properties)))
-            .Where(static c => c.Properties is not null)
-            .OrderByDescending(static c => c.Constructor.Parameters.Length)
-            .FirstOrDefault();
-        var parameterless = record.InstanceConstructors.Any(static c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0);
-        var canCreate = constructor.Properties is not null || parameterless;
-        var builder = ImmutableArray.CreateBuilder<ParameterModel>();
-        if (!forInput || !canCreate)
-        {
-            builder.AddRange(properties.Select(static p => Member(p, inConstructor: false)));
-            members = builder.ToImmutable();
-            return canCreate;
-        }
-
-        var taken = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
-        foreach (var property in constructor.Properties ?? [])
-        {
-            taken.Add(property);
-            builder.Add(Member(property, inConstructor: true));
-        }
-
-        foreach (var property in properties)
-        {
-            if (!taken.Contains(property) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public })
-            {
-                builder.Add(Member(property, inConstructor: false));
-            }
-        }
-
-        members = builder.ToImmutable();
-        return true;
+        var canCreate = SelectMembers(record, forInput, out var selected);
+        members = selected.Select(static m => Member(m.Property, m.InConstructor)).ToImmutableArray();
+        return canCreate;
     }
 
     /// <summary>
@@ -299,26 +338,5 @@ internal static class OperationReader
             default:
                 return null;
         }
-    }
-
-    /// <summary>
-    /// Tells whether a type is described as a record: a concrete, non-generic class generated code can name, outside
-    /// the framework's and the core library's namespaces. Entity types pass too; the emitter leaves them out.
-    /// </summary>
-    private static bool IsRecordCandidate(INamedTypeSymbol type)
-    {
-        if (type.TypeKind != TypeKind.Class || type.SpecialType != SpecialType.None || type.IsAbstract || type.IsStatic
-            || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
-        {
-            return false;
-        }
-
-        var root = type.ContainingNamespace;
-        while (root is { ContainingNamespace.IsGlobalNamespace: false })
-        {
-            root = root.ContainingNamespace;
-        }
-
-        return root is null || root.IsGlobalNamespace || root.Name is not ("System" or "Microsoft" or KnownNames.Namespace);
     }
 }

@@ -12,6 +12,7 @@ internal static class KnownNames
     internal const string OptionalCallerContextAttribute = "OptionalCallerContextAttribute";
     internal const string OperationNameAttribute = "OperationNameAttribute";
     internal const string NoArgs = "NoArgs";
+    internal const string NoResult = "NoResult";
     internal const string CallerContext = "ICallerContext";
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";

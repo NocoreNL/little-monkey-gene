@@ -733,6 +733,317 @@ public class AnalyzerTests
         all.Should().ContainSingle().Subject.GetMessage().Should().Contain("Hooks must use the database context of the current operation");
     }
 
+    [Fact]
+    public async Task LMG020_two_operations_with_the_same_name_and_binding()
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            Function("Cheap", "NoArgs", "int"),
+            "public sealed record OtherArgs(int Count);",
+            "[OperationName(\"Cheap\")] " + Function("Other", "OtherArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG020:Cheap", "LMG020:Other"]);
+    }
+
+    [Fact]
+    public async Task LMG020_two_operations_with_the_same_name_bound_to_one_type_once_as_entity_once_as_collection()
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            BoundFunction("Rank", "Product", "NoArgs", "int"),
+            "[OperationName(\"Rank\")] public sealed class RankAll : ICollectionFunction<Product, NoArgs, double> { public double Invoke(System.Linq.IQueryable<Product> entities, NoArgs args, FunctionContext context) => 0; }"));
+
+        diagnostics.Should().Equal(["LMG020:Rank", "LMG020:RankAll"]);
+    }
+
+    [Fact]
+    public async Task LMG020_not_reported_for_the_same_name_on_different_bindings()
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            Action("Cancel", "NoArgs", "int"),
+            "[OperationName(\"Cancel\")] public sealed class CancelOne : IBoundAction<Product, NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(Product entity, NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }",
+            "[OperationName(\"Cancel\")] public sealed class CancelCategory : IBoundAction<Category, NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(Category entity, NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("[OperationName(\"Products\")] ")]
+    [InlineData("[OperationName(\"categories\")] ")]
+    [InlineData("[OperationName(\"$count\")] ")]
+    public async Task LMG021_unbound_operation_name_collides(string attribute)
+    {
+        var diagnostics = await Analyze(Model, Operations(attribute + Function("Op", "NoArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG021:Op"]);
+    }
+
+    [Theory]
+    [InlineData("Price")]
+    [InlineData("Category")]
+    [InlineData("TenantId")]
+    public async Task LMG021_bound_operation_name_collides_with_a_member_of_the_bound_type(string name)
+    {
+        var diagnostics = await Analyze(Model, Operations("[OperationName(\"" + name + "\")] " + BoundFunction("Op", "Product", "NoArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG021:Op"]);
+    }
+
+    [Fact]
+    public async Task LMG021_not_reported_for_a_member_name_of_another_type()
+    {
+        var diagnostics = await Analyze(Model, Operations("[OperationName(\"Price\")] " + BoundFunction("Op", "Category", "NoArgs", "int")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("public sealed class Op : IAction<NoArgs, System.Linq.IQueryable<Product>> { public ValueTask<ApiResult<System.Linq.IQueryable<Product>>> InvokeAsync(NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }")]
+    [InlineData("public sealed class Op : IFunction<NoArgs, NoResult> { public NoResult Invoke(NoArgs args, FunctionContext context) => NoResult.Value; }")]
+    [InlineData("public sealed class Op : IAsyncFunction<NoArgs, NoResult> { public ValueTask<NoResult> InvokeAsync(NoArgs args, FunctionContext context, System.Threading.CancellationToken cancellationToken) => default; }")]
+    public async Task LMG022_action_returns_a_query_or_function_returns_NoResult(string declaration)
+    {
+        var diagnostics = await Analyze(Model, Operations(declaration));
+
+        diagnostics.Should().Equal(["LMG022:Op"]);
+    }
+
+    [Theory]
+    [InlineData("Outer", "int")]
+    [InlineData("HolderList", "int")]
+    [InlineData("ListArray", "int")]
+    [InlineData("Product", "int")]
+    [InlineData("NoArgs", "Outer")]
+    [InlineData("NoArgs", "IReadOnlyList<Holder>")]
+    [InlineData("NoArgs", "List<Holder>")]
+    [InlineData("NoArgs", "List<Product>[]")]
+    [InlineData("NoArgs", "Holder[]")]
+    public async Task LMG023_entity_type_inside_a_parameter_or_result_record(string args, string result)
+    {
+        const string Records = "public sealed record Holder(int Count, Product Product); public sealed record Outer(string Name, Holder Holder); "
+            + "public sealed record HolderList(List<Holder> Holders); public sealed record ListArray(List<Product>[] Lists);";
+
+        var diagnostics = await Analyze(Model, Operations(Records, Function("Op", args, result)));
+
+        diagnostics.Should().Equal(["LMG023:Op"]);
+    }
+
+    [Theory]
+    [InlineData("public sealed record Args(DateTime When);", "Args", "int")]
+    [InlineData("public sealed record Args(List<int> Values);", "Args", "int")]
+    [InlineData("public sealed record Args(IReadOnlyList<int[]> Values);", "Args", "int")]
+    [InlineData("public sealed record Args(object Value);", "Args", "int")]
+    [InlineData("public sealed record Args(uint Value);", "Args", "int")]
+    [InlineData("[Flags] public enum Shade { None = 0, Red = 1 } public sealed record Args(Shade Shade);", "Args", "int")]
+    [InlineData("public sealed record Wrapper<T>(T Value); public sealed record Args(Wrapper<int> Value);", "Args", "int")]
+    [InlineData("public sealed record Wrapper<T>(T Value);", "NoArgs", "Wrapper<int>")]
+    [InlineData("public sealed record Inner { private Inner() { } public int X { get; init; } } public sealed record Args(Inner Inner);", "Args", "int")]
+    [InlineData("", "NoArgs", "DateTime")]
+    [InlineData("", "NoArgs", "System.Linq.IQueryable<string>")]
+    [InlineData("", "NoArgs", "Dictionary<string, int>")]
+    public async Task LMG024_parameter_or_result_type_the_adapters_cannot_carry(string declarations, string args, string result)
+    {
+        var diagnostics = await Analyze(Model, Operations(declarations, Function("Op", args, result)));
+
+        diagnostics.Should().Equal(["LMG024:Op"]);
+    }
+
+    [Fact]
+    public async Task LMG024_not_reported_for_supported_types()
+    {
+        const string Records = "public enum Shade { Red, Green } "
+            + "public sealed record Point(double X, double Y); "
+            + "public sealed record Args(string Name, bool Flag, byte B, short S, int I, long L, float F, double D, decimal M, Guid G, DateTimeOffset At, "
+            + "DateOnly Day, TimeOnly Time, TimeSpan Span, byte[] Bytes, int? Maybe, string? Note, Shade Shade, Shade? NoShade, IReadOnlyList<int> Numbers, "
+            + "Point[] Points, IReadOnlyList<Point>? MorePoints) { public int Extra { get; set; } public DateTime Computed => DateTime.UnixEpoch; }";
+
+        var diagnostics = await Analyze(Model, Operations(
+            Records,
+            Function("A", "Args", "Point"),
+            Function("B", "NoArgs", "Product"),
+            Function("C", "NoArgs", "Product?"),
+            Function("D", "NoArgs", "IReadOnlyList<Product>"),
+            Function("E", "NoArgs", "Product[]"),
+            Function("F", "NoArgs", "System.Linq.IQueryable<Product>"),
+            Function("G", "NoArgs", "IReadOnlyList<Shade>"),
+            Action("H", "Args", "NoResult")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG025_bound_type_is_not_an_entity()
+    {
+        var diagnostics = await Analyze(Model, Operations("public class Other { }", BoundFunction("Op", "Other", "NoArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG025:Op"]);
+    }
+
+    [Fact]
+    public async Task LMG025_entity_types_of_two_marked_contexts()
+    {
+        var diagnostics = await Analyze(Model, Zoo, Operations(BoundFunction("Op", "Product", "NoArgs", "Zoo.Animal")));
+
+        diagnostics.Should().Equal(["LMG025:Op"]);
+    }
+
+    [Theory]
+    [InlineData("public class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
+    [InlineData("public abstract class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
+    [InlineData("public sealed class Op<T> : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
+    [InlineData("public struct Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
+    [InlineData("public static class Outer { private sealed class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; } }", "Op")]
+    [InlineData("public sealed class Op : IFunction<NoArgs, int> { private Op() { } public int Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
+    [InlineData("public sealed class Op : IFunction<NoArgs, int>, IFunction<NoArgs, long> { int IFunction<NoArgs, int>.Invoke(NoArgs args, FunctionContext context) => 0; long IFunction<NoArgs, long>.Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
+    public async Task LMG026_operation_class_cannot_be_registered(string declaration, string span)
+    {
+        var diagnostics = await Analyze(Model, Operations(declaration));
+
+        diagnostics.Should().Equal(["LMG026:" + span]);
+    }
+
+    [Theory]
+    [InlineData("IApi<ShopContext> api")]
+    [InlineData("ApiCaller<ShopContext> caller")]
+    [InlineData("IDbContextFactory<ShopContext> factory")]
+    public async Task LMG027_operation_takes_the_api_or_a_context_factory(string parameter)
+    {
+        var diagnostics = await Analyze(Model, Operations("public sealed class Op(" + parameter + ") : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }"));
+
+        diagnostics.Should().Equal(["LMG027:" + parameter]);
+    }
+
+    [Fact]
+    public async Task LMG027_not_reported_for_hooks()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public sealed class H(IApi<ShopContext> api, IDbContextFactory<ShopContext> factory) : IFilter<Product> { " + Filter + " } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("int", "public int Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Product>().Count(p => p.Category.Name == \"x\");", "p.Category")]
+    [InlineData("int", "public int Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Category>().Where(c => c.Name != \"\").Select(c => c.Products.Count).First();", "c.Products")]
+    [InlineData("int", "public int Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Category>().Select(c => c.Products.Where(p => p.Price > 1).Count()).First();", "c.Products")]
+    public async Task LMG028_navigation_inside_a_lambda_over_ctx_Query(string result, string body, string span)
+    {
+        var diagnostics = await Analyze(Model, Operations("public sealed class Op : IFunction<NoArgs, " + result + "> { " + body + " }"));
+
+        diagnostics.Should().Equal(["LMG028:" + span]);
+    }
+
+    [Fact]
+    public async Task LMG028_reported_inside_a_lambda_nested_in_a_lambda_over_ctx_Query()
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) "
+            + "=> context.Query.Set<Category>().Select(c => c.Products.Where(p => p.Category.Id > 0).Count()).First(); }"));
+
+        diagnostics.Should().Equal(["LMG028:c.Products", "LMG028:p.Category"]);
+    }
+
+    [Fact]
+    public async Task LMG028_navigation_inside_a_lambda_over_ctx_Query_SetAsync()
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed class Op : IAsyncFunction<NoArgs, int> { public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, System.Threading.CancellationToken cancellationToken) "
+            + "=> (await context.Query.SetAsync<Product>(cancellationToken)).Count(p => p.Category.Name == \"x\"); }"));
+
+        diagnostics.Should().Equal(["LMG028:p.Category"]);
+    }
+
+    [Theory]
+    [InlineData("{ context.Api.Query<Product>().Where(p => p.Category.Name == \"x\"); return 0; }")]
+    [InlineData("=> context.Query.Set<Product>().Count(p => p.Price > 1 && p.CategoryId > 0);")]
+    public async Task LMG028_not_reported_over_ctx_Api(string body)
+    {
+        var diagnostics = await Analyze(Model, Operations("public sealed class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) " + body + " }"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Holder.Db.Products.Count()", "Holder.Db.Products")]
+    [InlineData("Holder.Db.Set<Product>().Count()", "Holder.Db.Set<Product>()")]
+    public async Task LMG029_function_uses_a_DbSet(string expression, string span)
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            "public static class Holder { public static ShopContext Db = null!; }",
+            "public sealed class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => " + expression + "; }"));
+
+        diagnostics.Should().Equal(["LMG029:" + span]);
+    }
+
+    [Fact]
+    public async Task LMG029_not_reported_for_actions_using_ctx_Db()
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed class Op : IAction<NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) "
+            + "=> new(context.Db.Set<Product>().Count()); }"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG001_not_reported_for_IAuthorize_of_an_operation()
+    {
+        var diagnostics = await Analyze(Model, Operations(
+            Function("Op", "NoArgs", "int"),
+            "public sealed class OpAuthorizer : IAuthorize<Op> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG007_reported_for_an_operation_with_the_operation_wording()
+    {
+        var all = await AnalyzeDiagnostics(Model, Operations("public sealed class Op(ShopContext db) : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }"));
+
+        all.Select(d => d.Id).Should().Equal(["LMG007"]);
+        all[0].GetMessage().Should().Be("'Op' takes a database context in its constructor; operations must use the database context of their unit through the operation context, such as 'context.Query' or an action's 'context.Db'; an injected 'ShopContext' may be a different instance, outside the operation's transaction");
+    }
+
+    [Fact]
+    public async Task LMG012_reported_for_an_operation_with_the_operation_wording()
+    {
+        var all = await AnalyzeDiagnostics(Model, Operations("public sealed class Op(IServiceProvider services) : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }"));
+
+        all.Select(d => d.Id).Should().Equal(["LMG012"]);
+        all[0].GetMessage().Should().Be("'Op' takes a service provider in its constructor; take the services the operation uses as constructor parameters instead");
+    }
+
+    [Fact]
+    public async Task Operation_that_is_also_a_hook_reports_constructor_problems_once_with_the_operation_wording()
+    {
+        var all = await AnalyzeDiagnostics(Model, Operations("public sealed class Op(IServiceProvider services) : IFunction<NoArgs, int>, IFilter<Product> { public int Invoke(NoArgs args, FunctionContext context) => 0; " + Filter + " }"));
+
+        all.Should().ContainSingle().Subject.GetMessage().Should().Contain("the services the operation uses");
+    }
+
+    /// <summary>
+    /// Every operation class the generator leaves out must be reported: the generated code does not register it, and
+    /// an analyzer names it.
+    /// </summary>
+    [Theory]
+    [InlineData("public struct Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "LMG026:Op")]
+    [InlineData("public abstract class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "LMG026:Op")]
+    [InlineData("public sealed class Op<T> : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "LMG026:Op")]
+    [InlineData("public static class Outer { private sealed class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; } }", "LMG026:Op")]
+    [InlineData("public sealed class Op : IFunction<NoArgs, int>, IFunction<NoArgs, long> { int IFunction<NoArgs, int>.Invoke(NoArgs args, FunctionContext context) => 0; long IFunction<NoArgs, long>.Invoke(NoArgs args, FunctionContext context) => 0; }", "LMG026:Op")]
+    [InlineData("public sealed class Op : IFunction<int, int> { public int Invoke(int args, FunctionContext context) => 0; }", "LMG024:Op")]
+    [InlineData("public sealed class Op : IFunction<int[], int> { public int Invoke(int[] args, FunctionContext context) => 0; }", "LMG024:Op")]
+    [InlineData("public sealed record Wrapper<T>(T Value); public sealed class Op : IFunction<Wrapper<int>, int> { public int Invoke(Wrapper<int> args, FunctionContext context) => 0; }", "LMG024:Op")]
+    [InlineData("public record struct Args(int X); public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Op")]
+    [InlineData("public sealed class Args { private Args() { } public int X { get; init; } } public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Op")]
+    [InlineData("public abstract record Args(int X); public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Op")]
+    [InlineData("public class Other { } public sealed class Op : IBoundFunction<Other, NoArgs, int> { public int Invoke(Other entity, NoArgs args, FunctionContext context) => 0; }", "LMG025:Op")]
+    [InlineData("public sealed class Op : IBoundFunction<Product, NoArgs, Zoo.Animal> { public Zoo.Animal Invoke(Product entity, NoArgs args, FunctionContext context) => null!; }", "LMG025:Op")]
+    public async Task Every_operation_the_generator_skips_is_reported(string declaration, string expected)
+    {
+        var source = Operations(declaration);
+
+        Run(Model, Zoo, source).Generated.Should().NotContain(g => g.Contains("TryAddScoped<global::Shop.Op", StringComparison.Ordinal) || g.Contains("TryAddScoped<global::Shop.Outer.Op", StringComparison.Ordinal));
+        (await Analyze(Model, Zoo, source)).Should().Contain(expected);
+    }
+
     private static string Caller(string declaration, string body = Apply)
         => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";
 
@@ -741,4 +1052,16 @@ public class AnalyzerTests
 
     private static string Scoped(string body)
         => "namespace Shop { public class S : IFilter<Product>, IScoped<Product> { public static void Scope(FilterScope<Product> scope) { " + body + " } " + Filter + " } }";
+
+    private static string Operations(params string[] declarations)
+        => "namespace Shop { using System.Linq; " + string.Join(" ", declarations) + " }";
+
+    private static string Function(string name, string args, string result)
+        => $"public sealed class {name} : IFunction<{args}, {result}> {{ public {result} Invoke({args} args, FunctionContext context) => default!; }}";
+
+    private static string BoundFunction(string name, string entity, string args, string result)
+        => $"public sealed class {name} : IBoundFunction<{entity}, {args}, {result}> {{ public {result} Invoke({entity} entity, {args} args, FunctionContext context) => default!; }}";
+
+    private static string Action(string name, string args, string result)
+        => $"public sealed class {name} : IAction<{args}, {result}> {{ public ValueTask<ApiResult<{result}>> InvokeAsync({args} args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }}";
 }

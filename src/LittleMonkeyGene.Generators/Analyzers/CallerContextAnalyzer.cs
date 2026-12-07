@@ -116,10 +116,10 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        // A class that is also a hook has its constructor checked by the hook analyzer.
-        if (!type.HookInterfaces().Any())
+        // A class that is also a hook or an operation has its constructor checked by the hook analyzer.
+        if (!type.HookInterfaces().Any() && !type.OperationInterfaces().Any())
         {
-            HookClassAnalyzer.AnalyzeConstructors(context, type, location, callerContext: true);
+            HookClassAnalyzer.AnalyzeConstructors(context, type, location, ConstructorOwner.CallerContext);
         }
     }
 
