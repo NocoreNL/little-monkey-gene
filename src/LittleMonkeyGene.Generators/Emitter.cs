@@ -10,7 +10,12 @@ internal static class Emitter
 {
     private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
 
-    internal static string Emit(ContextModel context, EntityTableModel table, EquatableArray<HookModel> hooks, EquatableArray<CallerContextModel> callerContexts)
+    internal static string Emit(
+        ContextModel context,
+        EntityTableModel table,
+        EquatableArray<HookModel> hooks,
+        EquatableArray<CallerContextModel> callerContexts,
+        EquatableArray<OperationModel> operations)
     {
         var registrations = new SortedSet<string>(StringComparer.Ordinal);
         var entities = new StringBuilder();
@@ -80,6 +85,17 @@ internal static class Emitter
             }
         }
 
+        // An operation class is registered as itself, and so is a hook that authorizes it; a class that is both an
+        // operation and a hook is registered once.
+        var operationRegistrations = new StringBuilder();
+        foreach (var operation in operations)
+        {
+            registrations.Add(operation.Type);
+            var authorizers = OperationEmitter.Authorizers(operation, hooks);
+            registrations.UnionWith(authorizers);
+            OperationEmitter.AppendRegistration(operationRegistrations, operation, authorizers);
+        }
+
         var source = new StringBuilder();
 
         // Annotations only: nullability warnings in generated code are not something the developer can act on.
@@ -118,6 +134,7 @@ internal static class Emitter
         }
 
         TableEmitter.AppendRegistration(source, table);
+        TableEmitter.AppendOperations(source, table.ContextFullName, operations, context.Entities);
 
         source.Append($$"""
                         {{SourceText.Core}}.ApiModelServiceCollectionExtensions.AddApiModel<{{context.Type}}>(services, static () => BuildModel());
@@ -147,8 +164,13 @@ internal static class Emitter
                         var builder = new {{SourceText.Core}}.ApiModelBuilder();
 
             """.Replace("\r\n", "\n"));
-        source.Append(entities).Append(relations);
+        source.Append(entities).Append(relations).Append(operationRegistrations);
         source.Append("            return builder.Build();\n        }\n");
+        foreach (var operation in operations)
+        {
+            OperationEmitter.AppendMethod(source, context, operation);
+        }
+
         foreach (var overload in overloads)
         {
             source.Append("\n        /// <summary>Passes a ").Append(SourceText.TypeReference(overload.Key)).Append(" to the caller context classes of this operation.</summary>\n")

@@ -35,6 +35,124 @@ internal static class TableEmitter
         source.Append(Indent).Append("    ]));\n");
     }
 
+    /// <summary>
+    /// Writes the statement that registers the operation table, inside the body of <c>Add{Context}Api</c>: per
+    /// operation its parameters, the records they and the result refer to, and a typed factory for its arguments.
+    /// Entity types are left out of the records, and so is every record reached only through one.
+    /// </summary>
+    /// <param name="source">The source to append to.</param>
+    /// <param name="contextType">The fully qualified name of the context.</param>
+    /// <param name="operations">The operations of the context.</param>
+    /// <param name="entities">The entities the context exposes.</param>
+    internal static void AppendOperations(StringBuilder source, string contextType, EquatableArray<OperationModel> operations, EquatableArray<EntityModel> entities)
+    {
+        var entityTypes = new HashSet<string>(entities.Select(static e => e.Type), StringComparer.Ordinal);
+        source.Append(Indent).Append(SourceText.TryAdd).Append(".TryAddSingleton(\n")
+            .Append(Indent).Append("    services,\n")
+            .Append(Indent).Append("    new ").Append(SourceText.Core).Append(".OperationTable<").Append(contextType).Append(">(static () =>\n")
+            .Append(Indent).Append("    [");
+        var any = false;
+        foreach (var operation in operations)
+        {
+            source.Append(any ? string.Empty : "\n");
+            any = true;
+            AppendOperation(source, operation, entityTypes);
+        }
+
+        source.Append(any ? Indent + "    ]));\n" : "]));\n");
+    }
+
+    private static void AppendOperation(StringBuilder source, OperationModel operation, HashSet<string> entityTypes)
+    {
+        var parameters = operation.Parameters.Select(p =>
+            $"new {SourceText.Core}.ParameterEntry({SymbolDisplay.FormatLiteral(p.Name, quote: true)}, typeof({p.ClrType}), {Bool(p.IsNullable)}, {Bool(p.IsCollection)}, {TypeOf(p.RecordType)})");
+        var records = Reachable(operation, entityTypes).Select(r =>
+        {
+            var members = string.Join(", ", r.Members.Select(m =>
+                $"new {SourceText.Core}.RecordMember<{r.Type}>({SymbolDisplay.FormatLiteral(m.Name, quote: true)}, typeof({m.ClrType}), {Bool(m.IsNullable)}, {Bool(m.IsCollection)}, {TypeOf(m.RecordType)}, static r => r.{SourceText.Identifier(m.Name)})"));
+            var create = r.IsInput && r.CanCreate ? Factory(r.Type, r.Members) : "null";
+            return $"new {SourceText.Core}.RecordEntry<{r.Type}>([{members}], {create})";
+        });
+        var createArgs = operation.ArgsType == SourceText.Core + ".NoArgs"
+            ? "static v => " + SourceText.Core + ".NoArgs.Value"
+            : Factory(operation.ArgsType, operation.Parameters);
+
+        source.Append(EntityIndent).Append("new ").Append(SourceText.Core).Append(".OperationEntry<").Append(operation.ArgsType).Append(">(\n")
+            .Append(EntityIndent).Append("    ").Append(SymbolDisplay.FormatLiteral(operation.Name, quote: true)).Append(",\n")
+            .Append(EntityIndent).Append("    typeof(").Append(operation.Type).Append("),\n")
+            .Append(EntityIndent).Append("    ").Append(TypeOf(operation.BoundType)).Append(",\n");
+        AppendList(source, parameters);
+        source.Append(",\n");
+        AppendList(source, records);
+        source.Append(",\n").Append(EntityIndent).Append("    ").Append(createArgs).Append("),\n");
+    }
+
+    /// <summary>
+    /// Lists the records the operation's parameters and result reach without passing through an entity type.
+    /// </summary>
+    private static IEnumerable<RecordModel> Reachable(OperationModel operation, HashSet<string> entityTypes)
+    {
+        var byType = operation.Records.ToDictionary(static r => r.Type, StringComparer.Ordinal);
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<RecordModel>(operation.Records.Where(static r => r.IsRoot));
+        while (pending.Count > 0)
+        {
+            var record = pending.Pop();
+            if (entityTypes.Contains(record.Type) || !reached.Add(record.Type))
+            {
+                continue;
+            }
+
+            foreach (var member in record.Members)
+            {
+                if (member.RecordType is { } nested && byType.TryGetValue(nested, out var next))
+                {
+                    pending.Push(next);
+                }
+            }
+        }
+
+        return operation.Records.Where(r => reached.Contains(r.Type));
+    }
+
+    /// <summary>
+    /// Writes the factory that builds a record from its values by member name: its constructor takes the members it
+    /// has parameters for, an object initializer sets the others. The core checks the non-nullable members first, so
+    /// a missing nullable member is read as <see langword="null"/>.
+    /// </summary>
+    private static string Factory(string type, EquatableArray<ParameterModel> members)
+    {
+        var values = members.Select(static (m, i) => (Member: m, Value: Value(m, "value" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)))).ToList();
+        var arguments = values.Where(static m => m.Member.InConstructor).Select(static m => m.Value).ToList();
+        var initializers = values.Where(static m => !m.Member.InConstructor).Select(static m => SourceText.Identifier(m.Member.Name) + " = " + m.Value).ToList();
+        var create = "new " + type + (arguments.Count > 0 || initializers.Count == 0 ? "(" + string.Join(", ", arguments) + ")" : string.Empty);
+        return "static v => " + create + (initializers.Count == 0 ? string.Empty : " { " + string.Join(", ", initializers) + " }");
+    }
+
+    /// <summary>
+    /// Writes the expression that reads one member's value: a cast for a scalar or a record, a copy into the declared
+    /// collection type for a collection, which arrives as any sequence of its elements.
+    /// </summary>
+    /// <param name="member">The member.</param>
+    /// <param name="variable">A name for the value, unique within the factory, for a nullable member.</param>
+    private static string Value(ParameterModel member, string variable)
+    {
+        var key = SymbolDisplay.FormatLiteral(member.Name, quote: true);
+        var copy = "[.. global::System.Linq.Enumerable.Cast<" + member.ElementType + ">(";
+        return (member.IsNullable, member.IsCollection) switch
+        {
+            (false, false) => "(" + member.DeclaredType + ")v[" + key + "]!",
+            (false, true) => copy + "(global::System.Collections.IEnumerable)v[" + key + "]!)]",
+            (true, false) => "(v.TryGetValue(" + key + ", out var " + variable + ") ? (" + member.DeclaredType + ")" + variable + " : null)",
+            (true, true) => "(v.TryGetValue(" + key + ", out var " + variable + ") && " + variable + " is global::System.Collections.IEnumerable "
+                + variable + "Items ? " + copy + variable + "Items)] : null)",
+        };
+    }
+
+    private static string Bool(bool value) => value ? "true" : "false";
+
+    private static string TypeOf(string? type) => type is null ? "null" : "typeof(" + type + ")";
+
     private static void AppendEntity(StringBuilder source, Tables.EntityModel entity)
     {
         // An entity type generated code cannot construct gets neither the template nor the factory; each adapter

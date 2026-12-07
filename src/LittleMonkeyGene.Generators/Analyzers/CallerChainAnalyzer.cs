@@ -94,7 +94,26 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
     private static bool IsTerminal(IMethodSymbol method)
         => (QueryTerminals.Contains(method.Name) && IsCore(method.ContainingType, "ApiQuery"))
             || (VersionedQueryTerminals.Contains(method.Name) && IsCore(method.ContainingType, "VersionedQuery"))
-            || (CallerTerminals.Contains(method.Name) && IsCore(method.ContainingType, "ApiCaller"));
+            || (CallerTerminals.Contains(method.Name) && IsCore(method.ContainingType, "ApiCaller"))
+            || (IsGeneratedOperation(method)
+                && method.ReturnType is INamedTypeSymbol { Name: "Task", TypeArguments.Length: 1 } task
+                && task.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks"
+                && IsCore(task.TypeArguments[0] as INamedTypeSymbol, "ApiResult"));
+
+    /// <summary>
+    /// Tells whether a method is a typed in-process method the generator wrote for an operation: an extension of
+    /// <c>ApiCaller</c> in a generated <c>{Context}Api</c> class.
+    /// </summary>
+    private static bool IsGeneratedOperation(IMethodSymbol method)
+        => method.IsExtensionMethod
+            && method.Parameters.Length > 0
+            && IsCore(method.Parameters[0].Type as INamedTypeSymbol, "ApiCaller")
+            && method.ContainingType is { IsStatic: true } container
+            && container.Name.EndsWith("Api", StringComparison.Ordinal)
+            && container.GetAttributes().Any(static a =>
+                a.AttributeClass?.ToDisplayString() == "System.CodeDom.Compiler.GeneratedCodeAttribute"
+                && a.ConstructorArguments.Length > 0
+                && a.ConstructorArguments[0].Value is "LittleMonkeyGene.Generators");
 
     private static void AnalyzeInvocation(OperationAnalysisContext context, Lazy<ImmutableArray<INamedTypeSymbol>> required)
     {
@@ -139,7 +158,8 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
                 passed.Add(method.TypeArguments[0]);
             }
             else if (!(method.Name == "Query" && IsCore(method.ContainingType, "ApiCaller"))
-                && !(QueryMembers.Contains(method.Name) && IsCore(method.ContainingType, "ApiQuery")))
+                && !(QueryMembers.Contains(method.Name) && IsCore(method.ContainingType, "ApiQuery"))
+                && !(IsGeneratedOperation(method) && IsCore(method.ReturnType as INamedTypeSymbol, "ApiQuery")))
             {
                 return;
             }

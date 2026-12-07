@@ -90,6 +90,44 @@ public sealed class OperationTableTests
             .Should().Be(new Filter(new Range(1m, 2m)));
     }
 
+    [Fact]
+    public void CreateRecord_checks_the_required_members()
+    {
+        var range = RangeEntry();
+
+        range.CreateRecord(new Dictionary<string, object?> { ["From"] = 1m, ["To"] = 2m }, "Find").Should().Be(new Range(1m, 2m));
+        var act = () => range.CreateRecord(new Dictionary<string, object?> { ["From"] = 1m, ["To"] = null }, "Find");
+
+        act.Should().Throw<ArgumentException>().WithMessage("The parameter To of Find is required.");
+    }
+
+    [Fact]
+    public void CreateRecord_passes_a_missing_nullable_member_on()
+    {
+        var entry = new RecordEntry<CancelArgs>(
+            [new RecordMember<CancelArgs>("Reason", typeof(string), true, false, null, r => r.Reason)],
+            values => new CancelArgs((string?)values.GetValueOrDefault("Reason")));
+
+        entry.CreateRecord(new Dictionary<string, object?>(), "Cancel").Should().Be(new CancelArgs(null));
+    }
+
+    [Fact]
+    public void CreateRecord_refuses_a_result_only_record()
+    {
+        var revenue = new RecordEntry<Revenue>([], null);
+
+        var act = () => revenue.CreateRecord(new Dictionary<string, object?>(), "Report");
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    private static RecordEntry<Range> RangeEntry() => new(
+        [
+            new RecordMember<Range>("From", typeof(decimal), false, false, null, r => r.From),
+            new RecordMember<Range>("To", typeof(decimal), false, false, null, r => r.To),
+        ],
+        values => new Range((decimal)values["From"]!, (decimal)values["To"]!));
+
     private static OperationEntry<CancelArgs> Cancel() => new(
         "Cancel",
         typeof(OperationTableTests),

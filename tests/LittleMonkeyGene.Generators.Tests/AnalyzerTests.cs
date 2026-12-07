@@ -14,6 +14,10 @@ public class AnalyzerTests
 
     private const string Terminal = "api.For(user).Query<Product>().ToListAsync()";
 
+    private const string CheapOperations = "namespace Shop { public sealed record CheapArgs(double Below); "
+        + "public sealed class Cheap : IFunction<CheapArgs, System.Linq.IQueryable<Product>> { public System.Linq.IQueryable<Product> Invoke(CheapArgs args, FunctionContext context) => context.Query.Set<Product>(); } "
+        + "public sealed class CountCheap : IFunction<CheapArgs, int> { public int Invoke(CheapArgs args, FunctionContext context) => 0; } }";
+
     private const string BaseContext = "public record Base(int Id); public sealed record Derived(int Id) : Base(Id); "
         + "public sealed class TenantContext : ICallerContext<Base> { public ValueTask Apply(Base value, System.Threading.CancellationToken cancellationToken) => default; }";
 
@@ -497,6 +501,26 @@ public class AnalyzerTests
     public async Task LMG017_silent_with_tenant()
     {
         var diagnostics = await Analyze(Model, Chain("api.For(user).For(new Tenant(1)).Query<Product>().Where(p => p.Id > 0).Skip(1).ToListAsync()"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("api.For(user).CountCheapAsync(new CheapArgs(1))")]
+    [InlineData("api.For(user).Cheap(new CheapArgs(1)).Where(p => p.Id > 0).ToListAsync()")]
+    public async Task LMG017_generated_operation_methods_are_terminals(string expression)
+    {
+        var diagnostics = await Analyze(Model, CheapOperations, Chain(expression));
+
+        diagnostics.Should().Equal([$"LMG017:{expression}"]);
+    }
+
+    [Theory]
+    [InlineData("api.For(user).For(new Tenant(1)).CountCheapAsync(new CheapArgs(1))")]
+    [InlineData("api.For(user).With(new Tenant(1)).Cheap(new CheapArgs(1)).ToListAsync()")]
+    public async Task LMG017_silent_for_generated_operation_methods_with_tenant(string expression)
+    {
+        var diagnostics = await Analyze(Model, CheapOperations, Chain(expression));
 
         diagnostics.Should().BeEmpty();
     }

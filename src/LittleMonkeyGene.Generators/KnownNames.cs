@@ -10,6 +10,8 @@ internal static class KnownNames
     internal const string ApiContextAttribute = "LittleMonkeyGene.ApiContextAttribute";
     internal const string HookOrderAttribute = "HookOrderAttribute";
     internal const string OptionalCallerContextAttribute = "OptionalCallerContextAttribute";
+    internal const string OperationNameAttribute = "OperationNameAttribute";
+    internal const string NoArgs = "NoArgs";
     internal const string CallerContext = "ICallerContext";
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
@@ -40,6 +42,26 @@ internal static class KnownNames
             case "IAfterDelete": kind = HookKind.AfterDelete; return true;
             case "IAfterDeleteCommitted": kind = HookKind.AfterDeleteCommitted; return true;
             default: kind = default; return false;
+        }
+    }
+
+    /// <summary>
+    /// Maps the name and arity of a core operation interface to the interface.
+    /// </summary>
+    internal static bool TryGetOperationInterface(string interfaceName, int arity, out OperationInterface operation)
+    {
+        switch (interfaceName)
+        {
+            case "IFunction" when arity == 2: operation = OperationInterface.Function; return true;
+            case "IAsyncFunction" when arity == 2: operation = OperationInterface.AsyncFunction; return true;
+            case "IBoundFunction" when arity == 3: operation = OperationInterface.BoundFunction; return true;
+            case "IAsyncBoundFunction" when arity == 3: operation = OperationInterface.AsyncBoundFunction; return true;
+            case "ICollectionFunction" when arity == 3: operation = OperationInterface.CollectionFunction; return true;
+            case "IAsyncCollectionFunction" when arity == 3: operation = OperationInterface.AsyncCollectionFunction; return true;
+            case "IAction" when arity == 2: operation = OperationInterface.Action; return true;
+            case "IBoundAction" when arity == 3: operation = OperationInterface.BoundAction; return true;
+            case "ICollectionAction" when arity == 3: operation = OperationInterface.CollectionAction; return true;
+            default: operation = default; return false;
         }
     }
 }

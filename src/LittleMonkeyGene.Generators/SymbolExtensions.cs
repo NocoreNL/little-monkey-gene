@@ -19,6 +19,29 @@ internal static class SymbolExtensions
             && type.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
 
     /// <summary>
+    /// Tells whether a type is one of the core library's generic interfaces with two or three type arguments, as the
+    /// operation interfaces are.
+    /// </summary>
+    internal static bool IsCoreOperationInterface(this INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Interface
+            && type.TypeArguments.Length is 2 or 3
+            && type.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
+
+    /// <summary>
+    /// Lists the operation interfaces a type implements, with the interface symbols.
+    /// </summary>
+    internal static IEnumerable<(OperationInterface Kind, INamedTypeSymbol Interface)> OperationInterfaces(this INamedTypeSymbol type)
+    {
+        foreach (var candidate in type.AllInterfaces)
+        {
+            if (candidate.IsCoreOperationInterface() && KnownNames.TryGetOperationInterface(candidate.Name, candidate.TypeArguments.Length, out var kind))
+            {
+                yield return (kind, candidate);
+            }
+        }
+    }
+
+    /// <summary>
     /// Lists the hook interfaces a type implements, with their type arguments.
     /// </summary>
     internal static IEnumerable<(HookKind Kind, ITypeSymbol Argument)> HookInterfaces(this INamedTypeSymbol type)

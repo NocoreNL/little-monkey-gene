@@ -38,4 +38,12 @@ public sealed class RecordEntry<TRecord> : RecordEntry
     /// result-only record.
     /// </summary>
     public Func<IReadOnlyDictionary<string, object?>, TRecord>? Create { get; }
+
+    /// <inheritdoc/>
+    public override object CreateRecord(IReadOnlyDictionary<string, object?> values, string operationName)
+    {
+        var create = Create ?? throw new InvalidOperationException($"The record {typeof(TRecord).Name} is a result only and cannot be built.");
+        RequireMembers(values, operationName);
+        return create(values)!;
+    }
 }

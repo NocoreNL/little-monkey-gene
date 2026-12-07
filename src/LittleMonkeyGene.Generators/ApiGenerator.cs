@@ -24,15 +24,15 @@ public sealed class ApiGenerator : IIncrementalGenerator
             .Where(static marked => marked is not null)
             .Select(static (marked, _) => marked!.Value);
 
-        // Hooks and caller context classes are found by the interfaces they implement, so every class or record with a
-        // base list is inspected once, for both.
+        // Hooks, caller context classes and operations are found by the interfaces they implement, so every class or
+        // record with a base list is inspected once, for all three.
         var classes = context.SyntaxProvider.CreateSyntaxProvider(
             static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
             static (syntax, cancellationToken) =>
                 syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
-                    ? new ClassModels(ReadHook(type), ModelReader.ReadCallerContext(type))
+                    ? new ClassModels(ReadHook(type), ModelReader.ReadCallerContext(type), OperationReader.Read(type))
                     : null)
-            .Where(static models => models is { Hook: not null } or { CallerContext: not null })
+            .Where(static models => models is { Hook: not null } or { CallerContext: not null } or { Operation: not null })
             .Select(static (models, _) => models!)
             .Collect();
 
@@ -40,12 +40,18 @@ public sealed class ApiGenerator : IIncrementalGenerator
             all.Select(static m => m.Hook).OfType<HookModel>().Distinct().OrderBy(static h => h.Type, StringComparer.Ordinal).ToImmutableArray()));
         var callerContexts = classes.Select(static (all, _) => new EquatableArray<CallerContextModel>(
             all.Select(static m => m.CallerContext).OfType<CallerContextModel>().Distinct().OrderBy(static c => c.Type, StringComparer.Ordinal).ToImmutableArray()));
+        var operations = classes.Select(static (all, _) => new EquatableArray<OperationModel>(
+            all.Select(static m => m.Operation).OfType<OperationModel>().Distinct().OrderBy(static o => o.Type, StringComparer.Ordinal).ToImmutableArray()));
 
         context.RegisterSourceOutput(
-            contexts.Combine(hooks).Combine(callerContexts),
-            static (output, input) => output.AddSource(
-                $"{(input.Left.Left.Context.Namespace is null ? string.Empty : input.Left.Left.Context.Namespace + ".")}{SourceText.ApiClassName(input.Left.Left.Context.Name)}.g.cs",
-                Emitter.Emit(input.Left.Left.Context, input.Left.Left.Table, input.Left.Right, input.Right)));
+            contexts.Combine(hooks).Combine(callerContexts).Combine(operations),
+            static (output, input) =>
+            {
+                var ((((marked, table), hookModels), callerContextModels), operationModels) = input;
+                output.AddSource(
+                    $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
+                    Emitter.Emit(marked, table, hookModels, callerContextModels, operationModels));
+            });
 
         // The adapters' registration methods depend on the table and the adapters present only, so that an edit to a
         // hook leaves them cached.

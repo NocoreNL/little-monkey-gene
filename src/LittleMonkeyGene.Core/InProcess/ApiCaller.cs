@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
@@ -266,6 +267,71 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call) => new(this, new QuerySource<T>.Invoked(call));
 
     /// <summary>
+    /// Invokes a function or an action by name as one operation. The typed methods the LittleMonkeyGene generator
+    /// writes per operation (<c>caller.CancelAsync(key, args)</c>) call this; call those instead.
+    /// </summary>
+    /// <typeparam name="TResult">The operation's result type.</typeparam>
+    /// <param name="name">The name of the operation.</param>
+    /// <param name="boundType">The entity type the operation is bound to, or <see langword="null"/> for an unbound one.</param>
+    /// <param name="key">The key of the bound entity, for an operation bound to one entity; otherwise <see langword="null"/>.</param>
+    /// <param name="entities">
+    /// The collection an operation bound to an entity set runs on, an <see cref="ApiQuery{T}"/> of the bound type, or
+    /// <see langword="null"/> for the whole set.
+    /// </param>
+    /// <param name="args">The arguments, of the operation's argument type.</param>
+    /// <param name="cancellationToken">Signals cancellation of the operation.</param>
+    /// <returns>
+    /// The result: an entity re-read through the filters (<see langword="null"/> when they hide it), a list of re-read
+    /// entities, a value, or <see cref="NoResult.Value"/>; or the problem that stopped the operation, such as an
+    /// operation that is not registered (<see cref="ProblemKind.NotFound"/>).
+    /// </returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public async Task<ApiResult<TResult>> InvokeOperationAsync<TResult>(
+        string name,
+        Type? boundType,
+        object? key,
+        object? entities,
+        object args,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(args);
+        if (_runner.Model.FindOperation(name, boundType) is not { } operation)
+        {
+            return ApiResult<TResult>.Failure(new Problem(ProblemKind.NotFound, NoOperation(name, boundType)));
+        }
+
+        var call = new OperationCall(operation, args) { Key = key, Collection = entities };
+        var result = await ((IApiCaller)this).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess
+            ? ApiResult<TResult>.Success((TResult)result.Value.Value!)
+            : ApiResult<TResult>.Failure(result.Problem!);
+    }
+
+    /// <summary>
+    /// Starts a query over the result of a composable function, by name. The typed methods the LittleMonkeyGene
+    /// generator writes per composable function (<c>caller.TopRatedProducts(args)</c>) call this; call those instead.
+    /// </summary>
+    /// <typeparam name="T">The entity type the function's query yields.</typeparam>
+    /// <param name="name">The name of the function.</param>
+    /// <param name="boundType">The entity type the function is bound to, or <see langword="null"/> for an unbound one.</param>
+    /// <param name="key">The key of the bound entity, for a function bound to one entity; otherwise <see langword="null"/>.</param>
+    /// <param name="args">The arguments, of the function's argument type.</param>
+    /// <returns>The query description; nothing runs until a terminal call.</returns>
+    /// <exception cref="InvalidOperationException">No function with that name and binding is registered.</exception>
+    /// <exception cref="ArgumentException">The function does not return <see cref="IQueryable{T}"/> of <typeparamref name="T"/>.</exception>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiQuery<T> ComposeOperation<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(string name, Type? boundType, object? key, object args)
+        where T : class
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(args);
+        var operation = _runner.Model.FindOperation(name, boundType)
+            ?? throw new InvalidOperationException(NoOperation(name, boundType));
+        return ((IApiCaller)this).Compose<T>(new OperationCall(operation, args) { Key = key });
+    }
+
+    /// <summary>
     /// Enters the request scope of a caller created for a request, without running an operation: the caller becomes
     /// the scope's caller and its caller context classes are applied to the scope. Used by protocol adapters once per
     /// request, so that the request's own code sees the caller's scoped state (a tenant) before any operation runs.
@@ -277,6 +343,11 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// class; or a required caller context class was not applied.
     /// </exception>
     internal Task EnterAsync(CancellationToken cancellationToken) => _runner.EnterAsync(_user, _values, cancellationToken);
+
+    private string NoOperation(string name, Type? boundType)
+        => boundType is null
+            ? $"There is no operation {name}."
+            : $"There is no operation {name} bound to {_runner.Model.FindEntity(boundType)?.SetName ?? boundType.Name}.";
 
     // A write as one operation: an entity type that is not exposed is not found; otherwise the binding runs the write.
     // A write that the runner stops (a denial) and one its pipeline stops both come back as the result's problem.
