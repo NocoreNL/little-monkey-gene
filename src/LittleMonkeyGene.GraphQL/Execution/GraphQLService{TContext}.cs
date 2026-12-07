@@ -150,7 +150,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
         if (!schema.HasQueryFields)
         {
             throw new InvalidOperationException(
-                $"The GraphQL schema of {typeof(TContext).Name} has no Query fields: every entity set is hidden or nested-only and there are no functions.");
+                $"The GraphQL schema of {typeof(TContext).Name} has no Query fields: no entity set is exposed at the top level and there are no functions.");
         }
 
         return schema;

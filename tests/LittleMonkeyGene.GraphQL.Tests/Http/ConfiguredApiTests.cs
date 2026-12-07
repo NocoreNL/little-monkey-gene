@@ -180,7 +180,7 @@ public sealed class ConfiguredApiTests
             .NestedOnly(db => db.Branches)));
 
         (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage(
-            "The GraphQL schema of LedgerContext has no Query fields: every entity set is hidden or nested-only and there are no functions.");
+            "The GraphQL schema of LedgerContext has no Query fields: no entity set is exposed at the top level and there are no functions.");
     }
 
     [Fact]

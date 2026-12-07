@@ -65,7 +65,9 @@ public static class GraphQLApiServiceCollectionExtensions
     /// </para>
     /// <para>
     /// Without the entity table the host fails to start with an <see cref="InvalidOperationException"/> that names
-    /// the missing <c>Add{Context}Api</c>.
+    /// the missing <c>Add{Context}Api</c>. GraphQL requires at least one field of <c>Query</c>, so a schema without
+    /// any fails to start too: no entity set is exposed at the top level (every one is hidden, nested-only or left out)
+    /// and there are no functions.
     /// </para>
     /// </remarks>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
