@@ -155,29 +155,8 @@ internal sealed class EdmTypes
             return Complex(record) is { } complex ? new EdmComplexTypeReference(complex, isNullable) : null;
         }
 
-        return ElementOf(clrType) is { } element && Reference(element, Nullable.GetUnderlyingType(element) is not null) is { } elementType
+        return KnownCollections.ElementOf(clrType) is { } element && Reference(element, Nullable.GetUnderlyingType(element) is not null) is { } elementType
             ? new EdmCollectionTypeReference(new EdmCollectionType(elementType))
-            : null;
-    }
-
-    /// <summary>
-    /// Gives the element type of a collection type an operation may take or return.
-    /// </summary>
-    private static Type? ElementOf(Type type)
-    {
-        if (type.IsArray)
-        {
-            return type.GetArrayRank() == 1 ? type.GetElementType() : null;
-        }
-
-        if (!type.IsGenericType)
-        {
-            return null;
-        }
-
-        var definition = type.GetGenericTypeDefinition();
-        return definition == typeof(IReadOnlyList<>) || definition == typeof(List<>) || definition == typeof(IEnumerable<>)
-            ? type.GetGenericArguments()[0]
             : null;
     }
 

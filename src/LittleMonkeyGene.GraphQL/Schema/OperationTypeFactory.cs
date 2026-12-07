@@ -9,7 +9,7 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Builds what the operations of a schema model add to the schema: a <c>Query</c> field per function and a
-/// <c>Mutation</c> field per action, named and typed as <see cref="GraphQLSchemaModel.Operation"/> says, an object type
+/// <c>Mutation</c> field per action, named and typed as <see cref="GraphQLSchemaModel.OperationModel"/> says, an object type
 /// per record an operation returns, an input type per record an operation takes, and an input type per action that
 /// takes an <c>input</c>.
 /// </summary>
@@ -122,7 +122,7 @@ internal static class OperationTypeFactory
         }
     }
 
-    private static ObjectFieldConfiguration Field(GraphQLSchemaModel.Operation operation, ILogger logger)
+    private static ObjectFieldConfiguration Field(GraphQLSchemaModel.OperationModel operation, ILogger logger)
     {
         var kind = operation.IsMutation ? "action" : "function";
         var binding = operation.Bound is not { } bound
@@ -140,13 +140,13 @@ internal static class OperationTypeFactory
     /// <summary>
     /// Answers every call with an <c>INTERNAL</c> error until the operation resolvers serve the field.
     /// </summary>
-    private static FieldResolverDelegate NotServed(GraphQLSchemaModel.Operation operation, ILogger logger)
+    private static FieldResolverDelegate NotServed(GraphQLSchemaModel.OperationModel operation, ILogger logger)
         => context => throw new GraphQLException(ProblemErrors.FromException(
             new NotSupportedException($"The field {operation.FieldName} of operation {operation.Core.Name} is not served yet."),
             context.Path,
             logger));
 
-    private static InputObjectTypeConfiguration ActionInput(GraphQLSchemaModel.Operation operation)
+    private static InputObjectTypeConfiguration ActionInput(GraphQLSchemaModel.OperationModel operation)
     {
         var type = new InputObjectTypeConfiguration(operation.InputTypeName!, $"The arguments of {operation.Core.Name}.");
         var bound = operation.Core.Binding == BindingKind.Entity ? operation.Bound : null;

@@ -11,14 +11,6 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class EntityCarriage
 {
-    // Generic collections whose type arguments are all that their elements are made of.
-    private static readonly HashSet<Type> KnownCollections =
-    [
-        typeof(IEnumerable<>), typeof(IReadOnlyCollection<>), typeof(IReadOnlyList<>), typeof(ICollection<>), typeof(IList<>),
-        typeof(List<>), typeof(HashSet<>), typeof(IReadOnlySet<>), typeof(ISet<>), typeof(IReadOnlyDictionary<,>),
-        typeof(IDictionary<,>), typeof(Dictionary<,>), typeof(KeyValuePair<,>),
-    ];
-
     /// <summary>
     /// Gives the message that refuses a result type.
     /// </summary>
@@ -152,7 +144,7 @@ internal static class EntityCarriage
         }
 
         // A known collection is made of its type arguments only; its own members (a comparer, key views) are not data.
-        if (type.IsGenericType && KnownCollections.Contains(type.GetGenericTypeDefinition()))
+        if (KnownCollections.IsKnown(type))
         {
             return All(type.GetGenericArguments(), a => Nested(a, entityTypes, visited, deep));
         }
@@ -219,7 +211,7 @@ internal static class EntityCarriage
             return Nested(type.GetElementType()!, entityTypes, visited, deep);
         }
 
-        if (type.IsGenericType && KnownCollections.Contains(type.GetGenericTypeDefinition()))
+        if (KnownCollections.IsKnown(type))
         {
             return All(type.GetGenericArguments(), a => Nested(a, entityTypes, visited, deep));
         }

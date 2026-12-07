@@ -20,7 +20,7 @@ internal sealed class GraphQLSchemaModel
         IReadOnlyList<EnumModel> enums,
         IReadOnlyList<string> warnings,
         bool limitsNestedCollectionsInDatabase,
-        OperationModels operations)
+        BuiltOperations operations)
     {
         Options = options;
         Operations = operations.Operations;
@@ -66,7 +66,7 @@ internal sealed class GraphQLSchemaModel
     /// Gets the operations in the schema, functions as <c>Query</c> fields and actions as <c>Mutation</c> fields, in
     /// the order of the API model; none when the context has no operation table.
     /// </summary>
-    internal IReadOnlyList<Operation> Operations { get; }
+    internal IReadOnlyList<OperationModel> Operations { get; }
 
     /// <summary>
     /// Gets the records the operations take or return, in the order they were first met.
@@ -460,15 +460,15 @@ internal sealed class GraphQLSchemaModel
     /// <param name="Operations">The operations.</param>
     /// <param name="Records">The records they take or return.</param>
     /// <param name="Scalars">The names of the scalars their arguments and results use.</param>
-    internal sealed record OperationModels(IReadOnlyList<Operation> Operations, IReadOnlyList<RecordModel> Records, IReadOnlyCollection<string> Scalars);
+    internal sealed record BuiltOperations(IReadOnlyList<OperationModel> Operations, IReadOnlyList<RecordModel> Records, IReadOnlyCollection<string> Scalars);
 
     /// <summary>
     /// An operation in the schema: a root field of <c>Query</c> for a function and of <c>Mutation</c> for an action.
     /// </summary>
-    internal sealed class Operation
+    internal sealed class OperationModel
     {
         /// <summary>
-        /// Initializes a new instance of the <see cref="Operation"/> class.
+        /// Initializes a new instance of the <see cref="OperationModel"/> class.
         /// </summary>
         /// <param name="core">Core's operation.</param>
         /// <param name="entry">The operation's entry in the operation table.</param>
@@ -479,7 +479,7 @@ internal sealed class GraphQLSchemaModel
         /// <param name="inputTypeName">The name of the action's input type, or <see langword="null"/>.</param>
         /// <param name="resultTypeName">The type of the root field.</param>
         /// <param name="resultValue">The value result, or <see langword="null"/> when the result is not a value.</param>
-        internal Operation(
+        internal OperationModel(
             OperationBinding core,
             OperationEntry entry,
             string fieldName,
@@ -548,9 +548,10 @@ internal sealed class GraphQLSchemaModel
         internal string? InputTypeName { get; }
 
         /// <summary>
-        /// Gets the type of the root field as Hot Chocolate parses it (<c>ProductsConnection</c>, <c>Int!</c>): nullable
-        /// for entities, for a value of a nullable C# type and for everything an operation bound to an entity returns,
-        /// whose target may be missing; <c>Boolean!</c> for an action without a result.
+        /// Gets the type of the root field as Hot Chocolate parses it (<c>ProductsConnection</c>, <c>Int</c>,
+        /// <c>[Int!]</c>): always nullable at the field, like every root field, so that a failed operation is null with
+        /// its error alone; <c>Boolean</c> for an action without a result. The C# nullability of a value result applies
+        /// to its list elements and record members.
         /// </summary>
         internal string ResultTypeName { get; }
 

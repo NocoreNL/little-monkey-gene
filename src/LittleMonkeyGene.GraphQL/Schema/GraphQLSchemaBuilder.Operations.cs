@@ -13,12 +13,12 @@ internal sealed partial class GraphQLSchemaBuilder
     private readonly HashSet<Type> _outputRecords = [];
     private readonly HashSet<Type> _inputRecords = [];
     private readonly HashSet<string> _operationScalars = new(StringComparer.Ordinal);
-    private IReadOnlyList<GraphQLSchemaModel.Operation> _operations = [];
+    private IReadOnlyList<GraphQLSchemaModel.OperationModel> _operations = [];
 
     /// <summary>
     /// Gets the operations built by <see cref="Build"/>, with the records and scalars they use.
     /// </summary>
-    internal OperationModels Operations => new(_operations, [.. _records.Values], _operationScalars);
+    internal BuiltOperations Operations => new(_operations, [.. _records.Values], _operationScalars);
 
     /// <summary>
     /// Gives the name of an operation in messages: its name, and the type it is bound to.
@@ -37,24 +37,6 @@ internal sealed partial class GraphQLSchemaBuilder
             BindingKind.Collection when !name.EndsWith(bound!.Set.Name, StringComparison.OrdinalIgnoreCase) => name + bound.Set.Name,
             _ => name,
         };
-    }
-
-    private static Type? ElementOf(Type type)
-    {
-        if (type.IsArray)
-        {
-            return type.GetArrayRank() == 1 ? type.GetElementType() : null;
-        }
-
-        if (!type.IsGenericType)
-        {
-            return null;
-        }
-
-        var definition = type.GetGenericTypeDefinition();
-        return definition == typeof(IReadOnlyList<>) || definition == typeof(List<>) || definition == typeof(IEnumerable<>)
-            ? type.GetGenericArguments()[0]
-            : null;
     }
 
     private static void CheckArguments(OperationBinding operation, Entity? bound, IReadOnlyList<OperationArgument> arguments)
@@ -94,7 +76,7 @@ internal sealed partial class GraphQLSchemaBuilder
         }
     }
 
-    private IReadOnlyList<GraphQLSchemaModel.Operation> BuildOperations(
+    private IReadOnlyList<GraphQLSchemaModel.OperationModel> BuildOperations(
         IReadOnlyList<Entity> entities,
         IReadOnlyList<OperationBinding> operations,
         IReadOnlyList<OperationEntry>? entries)
@@ -116,7 +98,7 @@ internal sealed partial class GraphQLSchemaBuilder
         }
 
         var byClrType = entities.ToDictionary(e => e.ClrType);
-        var built = new List<GraphQLSchemaModel.Operation>();
+        var built = new List<GraphQLSchemaModel.OperationModel>();
         foreach (var operation in operations)
         {
             if (!byKey.TryGetValue((operation.Name, operation.BoundType), out var entry))
@@ -146,7 +128,7 @@ internal sealed partial class GraphQLSchemaBuilder
         return built;
     }
 
-    private GraphQLSchemaModel.Operation BuildOperation(OperationBinding operation, OperationEntry entry, Entity? bound, Entity? resultEntity)
+    private GraphQLSchemaModel.OperationModel BuildOperation(OperationBinding operation, OperationEntry entry, Entity? bound, Entity? resultEntity)
     {
         var fieldName = FieldNameOf(operation, bound);
         if (!GraphQLNames.IsValid(fieldName))
@@ -163,31 +145,31 @@ internal sealed partial class GraphQLSchemaBuilder
             .ToList();
         CheckArguments(operation, bound, arguments);
 
-        // An entity can be hidden by its filters and the target of an operation bound to one can be missing, so what
-        // either returns is nullable; a value is otherwise as nullable as its C# type.
-        var nullable = operation.Binding == BindingKind.Entity;
+        // Every root field is nullable, so that a failed operation is null with its error instead of nulling the other
+        // root fields; the C# nullability of a value applies below the field (list elements, record members).
         ValueModel? value = null;
         var result = operation.Shape switch
         {
             ResultShape.Query => resultEntity!.ConnectionTypeName,
             ResultShape.Entity => resultEntity!.TypeName,
             ResultShape.EntityList => $"[{resultEntity!.TypeName}!]",
-            ResultShape.None => nullable ? "Boolean" : "Boolean!",
+            ResultShape.None => "Boolean",
             _ => null,
         };
         if (result is null)
         {
-            value = ResultValue(operation, nullable || entry.ResultIsNullable || Nullable.GetUnderlyingType(operation.ResultType) is not null);
+            value = ResultValue(operation);
             result = value.TypeReference;
         }
 
         var takesInput = operation.Kind == OperationKind.Action && (arguments.Count > 0 || operation.Binding == BindingKind.Entity);
         var inputTypeName = takesInput ? string.Concat(char.ToUpperInvariant(fieldName[0]).ToString(), fieldName.AsSpan(1), "Input") : null;
-        return new GraphQLSchemaModel.Operation(operation, entry, fieldName, bound, resultEntity, arguments, inputTypeName, result, value);
+        return new GraphQLSchemaModel.OperationModel(operation, entry, fieldName, bound, resultEntity, arguments, inputTypeName, result, value);
     }
 
-    private ValueModel ResultValue(OperationBinding operation, bool nullable)
+    private ValueModel ResultValue(OperationBinding operation)
     {
+        const bool nullable = true;
         var where = $"result of operation {Describe(operation)}";
         var type = Nullable.GetUnderlyingType(operation.ResultType) ?? operation.ResultType;
         if (_recordEntries.ContainsKey(type) || type.IsEnum || GraphQLScalars.Of(type) is not null)
@@ -195,7 +177,7 @@ internal sealed partial class GraphQLSchemaBuilder
             return Value(type, nullable, isCollection: false, _recordEntries.ContainsKey(type) ? type : null, input: false, where);
         }
 
-        if (ElementOf(type) is { } element)
+        if (KnownCollections.ElementOf(type) is { } element)
         {
             var single = Nullable.GetUnderlyingType(element) ?? element;
             var record = _recordEntries.ContainsKey(single) ? single : null;
@@ -246,6 +228,13 @@ internal sealed partial class GraphQLSchemaBuilder
                     $"The {where} has the record type {TypeNames.Of(clrType)}, which the operation table does not describe.");
             }
 
+            // The input type's name is made from the CLR name, which must be a GraphQL name itself.
+            if (clrType.IsGenericType || !GraphQLNames.IsValid(clrType.Name))
+            {
+                throw new InvalidOperationException(
+                    $"The {where} has the record type {TypeNames.Of(clrType)}, whose CLR name {clrType.Name} is not a GraphQL name; use a non-generic record with a GraphQL name.");
+            }
+
             record = new RecordModel(entry);
             _records.Add(clrType, record);
         }
@@ -253,7 +242,7 @@ internal sealed partial class GraphQLSchemaBuilder
         // Each role is built once; a record that contains itself meets its own model while it is being built.
         if (input && _inputRecords.Add(clrType))
         {
-            ReserveTypeName(record.InputTypeName, $"the input type of record {clrType.Name}");
+            ReserveTypeName(record.InputTypeName, $"the input type of record {clrType.Name}", "the record");
             var fields = record.Entry.Members
                 .Select(m => new OperationArgument(
                     GraphQLNames.ToCamelCase(m.Name),
@@ -265,7 +254,7 @@ internal sealed partial class GraphQLSchemaBuilder
         }
         else if (!input && _outputRecords.Add(clrType))
         {
-            ReserveTypeName(clrType);
+            ReserveTypeName(clrType, new TypeOwner($"the object type of record {clrType.Name}", "the record"));
             var fields = record.Entry.Members
                 .Select((m, i) => new RecordField(
                     GraphQLNames.ToCamelCase(m.Name),
@@ -288,11 +277,11 @@ internal sealed partial class GraphQLSchemaBuilder
         }
     }
 
-    private void ReserveInputTypeNames(IReadOnlyList<GraphQLSchemaModel.Operation> operations)
+    private void ReserveInputTypeNames(IReadOnlyList<GraphQLSchemaModel.OperationModel> operations)
     {
         foreach (var operation in operations.Where(o => o.InputTypeName is not null))
         {
-            ReserveTypeName(operation.InputTypeName!, $"the input type of operation {Describe(operation.Core)}");
+            ReserveTypeName(operation.InputTypeName!, $"the input type of operation {Describe(operation.Core)}", "the operation");
         }
     }
 
@@ -315,6 +304,6 @@ internal sealed partial class GraphQLSchemaBuilder
         /// </summary>
         /// <param name="operation">The operation.</param>
         /// <returns>The owner.</returns>
-        internal static Owner Of(GraphQLSchemaModel.Operation operation) => new($"operation {Describe(operation.Core)} ({operation.Core.OperationType.Name})", true);
+        internal static Owner Of(GraphQLSchemaModel.OperationModel operation) => new($"operation {Describe(operation.Core)} ({operation.Core.OperationType.Name})", true);
     }
 }

@@ -23,6 +23,11 @@ public sealed class Mark : IBoundAction<Product, NoArgs, NoResult>
         => ValueTask.FromResult<ApiResult<NoResult>>(NoResult.Value);
 }
 
+public sealed class Counts : IFunction<NoArgs, IList<int>>
+{
+    public IList<int> Invoke(NoArgs args, FunctionContext context) => [];
+}
+
 public sealed class EdmModelFactoryTests
 {
     [Fact]
@@ -385,6 +390,16 @@ public sealed class EdmModelFactoryTests
 
         schema.Model.SchemaElements.Should().NotContain(e => e.Name == "Window" || e.Name == "Odd");
         schema.Warnings.Should().Equal("Operation Odd has the parameter Link of type Uri, which has no EDM type; it is left out.");
+    }
+
+    [Fact]
+    public void List_value_of_any_known_collection_is_a_collection()
+    {
+        var schema = BuildWith(m => m.Function<Counts, NoArgs, IList<int>>("Counts"), Entry("Counts", typeof(Counts), null, [], []));
+
+        schema.Model.FindDeclaredOperations("LittleMonkeyGene.OData.Tests.Models.Counts").Single().ReturnType.FullName()
+            .Should().Be("Collection(Edm.Int32)");
+        schema.Warnings.Should().BeEmpty();
     }
 
     [Fact]

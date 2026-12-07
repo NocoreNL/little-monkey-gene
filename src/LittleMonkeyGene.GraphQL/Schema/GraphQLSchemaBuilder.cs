@@ -15,7 +15,7 @@ internal sealed partial class GraphQLSchemaBuilder
     private readonly IReadOnlyList<GraphQLEntitySet> _sets;
     private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
     private readonly List<string> _warnings = [];
-    private readonly HashSet<string> _typeNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TypeOwner> _typeNames = new(StringComparer.Ordinal);
     private readonly GraphQLExposureRules _rules;
 
     /// <summary>
@@ -136,7 +136,7 @@ internal sealed partial class GraphQLSchemaBuilder
         }
     }
 
-    private static void CheckRootFields(IReadOnlyList<Entity> entities, IReadOnlyList<GraphQLSchemaModel.Operation> operations)
+    private static void CheckRootFields(IReadOnlyList<Entity> entities, IReadOnlyList<GraphQLSchemaModel.OperationModel> operations)
     {
         // The query fields and the mutation fields are fields of two types, so each type's are checked on their own.
         CheckFields(
@@ -207,6 +207,9 @@ internal sealed partial class GraphQLSchemaBuilder
                 $"Entity type {entity.TypeName} has concurrency, and its member '{member}' has the field name '{GraphQLNames.ConcurrencyToken}' the token field takes; rename the member.");
         }
     }
+
+    private static string Rename(TypeOwner first, TypeOwner second)
+        => first.Rename == second.Rename ? $"one of them ({first.Rename})" : $"{first.Rename} or {second.Rename}";
 
     private static List<Navigation> BuildNavigations(
         Entity entity,
@@ -293,6 +296,11 @@ internal sealed partial class GraphQLSchemaBuilder
     }
 
     private void ReserveTypeName(Type clrType)
+        => ReserveTypeName(
+            clrType,
+            clrType.IsEnum ? new TypeOwner($"enum {clrType.Name}", "the enum") : new TypeOwner($"entity type {clrType.Name}", "the entity type"));
+
+    private void ReserveTypeName(Type clrType, TypeOwner owner)
     {
         if (clrType.IsGenericType || !GraphQLNames.IsValid(clrType.Name))
         {
@@ -306,20 +314,37 @@ internal sealed partial class GraphQLSchemaBuilder
                 $"The type {clrType.Name} in the GraphQL schema has the name of a built-in GraphQL type; type names must be unique.");
         }
 
-        if (!_typeNames.Add(clrType.Name))
+        if (!_typeNames.TryAdd(clrType.Name, owner))
         {
-            throw new InvalidOperationException($"Two types in the GraphQL schema are named {clrType.Name}; type names must be unique.");
+            var first = _typeNames[clrType.Name];
+            throw new InvalidOperationException(
+                $"Two types in the GraphQL schema are named {clrType.Name}, {first.What} and {owner.What}; type names must be unique, so rename {Rename(first, owner)}.");
         }
     }
 
-    private void ReserveTypeName(string name, string what)
+    private void ReserveTypeName(string name, string what, string rename = "the entity set or the type")
     {
-        if (GraphQLNames.Reserved.Contains(name) || !_typeNames.Add(name))
+        if (GraphQLNames.Reserved.Contains(name))
         {
             throw new InvalidOperationException(
-                $"The GraphQL schema names {what} {name}, which another type of the schema already has; rename the entity set or the type.");
+                $"The GraphQL schema names {what} {name}, which is the name of a built-in GraphQL type; rename {rename}.");
+        }
+
+        var owner = new TypeOwner(what, rename);
+        if (!_typeNames.TryAdd(name, owner))
+        {
+            var first = _typeNames[name];
+            throw new InvalidOperationException(
+                $"The GraphQL schema names {what} {name}, which {first.What} already has; rename {Rename(first, owner)}.");
         }
     }
 
     private void Warn(string warning) => _warnings.Add(warning);
+
+    /// <summary>
+    /// What a reserved type name belongs to, named in the message when another type takes the name too.
+    /// </summary>
+    /// <param name="What">The owner as the message names it, such as <c>entity type Product</c>.</param>
+    /// <param name="Rename">What to rename to free the name, such as <c>the record</c>.</param>
+    private sealed record TypeOwner(string What, string Rename);
 }
