@@ -31,6 +31,26 @@ public sealed class ExpandPagingTests
     }
 
     [Fact]
+    public async Task Parameter_alias_in_a_nested_filter_is_400_so_no_link_needs_it()
+    {
+        await using var host = await SalesHost.StartAsync(o => o.ExpandPageSize = 1);
+
+        var response = await host.Client.GetAsync("/odata/Customers(1)?$expand=Orders($filter=Id gt @p)&@p=5", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Parameter_alias_in_a_filter_is_400()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Orders?$filter=Id gt @p&@p=5", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Nested_link_carries_the_nested_options()
     {
         await using var host = await SalesHost.StartAsync();
