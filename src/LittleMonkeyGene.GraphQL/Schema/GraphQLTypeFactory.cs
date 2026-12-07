@@ -14,8 +14,8 @@ namespace LittleMonkeyGene;
 /// connection (with <c>totalCount</c>) and an edge type (with <c>cursor</c>) per entity set, the shared
 /// <c>PageInfo</c>, an enum type per CLR enum, the filter input types of <see cref="FilterInputFactory"/>, the sort
 /// input types of <see cref="SortInputFactory"/>, and a <c>Query</c> type with a root list field (with <c>where</c>,
-/// <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per entity set, and the function fields of
-/// <see cref="OperationTypeFactory"/>.
+/// <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per entity set that is not nested-only, and the
+/// function fields of <see cref="OperationTypeFactory"/>.
 /// </summary>
 /// <remarks>
 /// Root fields are nullable, so that a root field that fails is null on its own instead of nulling every other root
@@ -51,8 +51,13 @@ internal static class GraphQLTypeFactory
             types.Add(ObjectType.CreateUnsafe(Entity(entity, schema.Options, logger)));
             types.Add(ObjectType.CreateUnsafe(Connection(entity)));
             types.Add(ObjectType.CreateUnsafe(Edge(entity, logger)));
-            query.Fields.Add(List(schema, entity, logger));
-            query.Fields.Add(Lookup(schema, entity, logger));
+
+            // A nested-only entity type is reached through navigations alone.
+            if (!entity.NestedOnly)
+            {
+                query.Fields.Add(List(schema, entity, logger));
+                query.Fields.Add(Lookup(schema, entity, logger));
+            }
         }
 
         foreach (var field in OperationTypeFactory.QueryFields(schema, logger))

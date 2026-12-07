@@ -8,9 +8,9 @@ using Microsoft.Extensions.Logging;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Builds the mutations of a schema model, per entity type in the order of their sets: for every entity type that
-/// <see cref="GraphQLSchemaModel.Entity.CanInsert"/>, an input type <c>Create{Entity}Input</c> with a field per insert
-/// input property, a payload type <c>Create{Entity}Payload</c> with the new entity's key fields and the entity itself,
+/// Builds the mutations of a schema model, per entity type that is not nested-only, in the order of their sets: for
+/// every entity type that <see cref="GraphQLSchemaModel.Entity.CanInsert"/>, an input type <c>Create{Entity}Input</c>
+/// with a field per insert input property, a payload type <c>Create{Entity}Payload</c> with the new entity's key fields and the entity itself,
 /// and a field <c>create{Entity}(input: Create{Entity}Input!): Create{Entity}Payload</c> of the <c>Mutation</c> type;
 /// for every entity type that <see cref="GraphQLSchemaModel.Entity.CanUpdate"/>, an input type <c>Update{Entity}Input</c>
 /// with the key fields, a field per update input property and, when the entity type has concurrency,
@@ -51,7 +51,9 @@ internal static class MutationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         var types = new List<ITypeSystemMember>();
         var mutation = new ObjectTypeConfiguration(Mutation);
-        foreach (var entity in schema.Entities)
+
+        // A nested-only entity type is written nowhere.
+        foreach (var entity in schema.Entities.Where(e => !e.NestedOnly))
         {
             if (entity.CanInsert)
             {

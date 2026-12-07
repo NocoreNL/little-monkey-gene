@@ -143,6 +143,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
             context.Database.ProviderName,
             Model.CanNavigate,
             Model.Operations,
-            _operations?.Entries);
+            _operations?.Entries,
+            Model);
     }
 }

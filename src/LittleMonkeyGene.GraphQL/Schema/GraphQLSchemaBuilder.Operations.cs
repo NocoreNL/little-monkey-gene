@@ -114,6 +114,13 @@ internal sealed partial class GraphQLSchemaBuilder
                 continue;
             }
 
+            // Its field would be a root field, which a type reached only through navigations has none of.
+            if (bound is { NestedOnly: true })
+            {
+                Warn($"Operation {operation.Name} is bound to {bound.TypeName}, which is reachable only through navigations; it is left out.");
+                continue;
+            }
+
             Entity? resultEntity = null;
             if (operation.ResultEntityType is { } resultType && !byClrType.TryGetValue(resultType, out resultEntity))
             {
