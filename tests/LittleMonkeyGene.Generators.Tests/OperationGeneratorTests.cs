@@ -206,6 +206,26 @@ public sealed class OperationGeneratorTests
     }
 
     [Fact]
+    public void Result_is_marked_checked_only_when_the_types_pass_the_compile_time_check()
+    {
+        const string Source = """
+            #pragma warning disable LMG023
+            namespace Shop
+            {
+                public sealed record Holder(int Count, Product Product);
+                public sealed record Outer(string Name, Holder Holder);
+                public sealed class Leaky : IFunction<NoArgs, Outer> { public Outer Invoke(NoArgs args, FunctionContext context) => null!; }
+                public sealed class Clean : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }
+            }
+            """;
+
+        var text = Run(Model, Source).Single;
+
+        text.Should().Contain("builder.Function<global::Shop.Leaky, global::LittleMonkeyGene.NoArgs, global::Shop.Outer>(\"Leaky\");");
+        text.Should().Contain("builder.Function<global::Shop.Clean, global::LittleMonkeyGene.NoArgs, int>(\"Clean\", static op => op.ResultCheckedAtCompileTime());");
+    }
+
+    [Fact]
     public void OperationName_attribute_overrides_the_name()
     {
         var text = Run(Model, Operations).Single;

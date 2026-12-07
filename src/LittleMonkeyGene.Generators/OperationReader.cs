@@ -17,7 +17,10 @@ internal static class OperationReader
     /// a concrete class generated code can name, not implementing exactly one operation interface, or with arguments it
     /// cannot build. The analyzers report those.
     /// </summary>
-    internal static OperationModel? Read(INamedTypeSymbol type)
+    /// <param name="type">The class.</param>
+    /// <param name="compilation">The compilation, whose entity types the argument and result types are checked against.</param>
+    /// <returns>The operation, or <see langword="null"/>.</returns>
+    internal static OperationModel? Read(INamedTypeSymbol type, Compilation compilation)
     {
         if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
         {
@@ -64,8 +67,15 @@ internal static class OperationReader
             described.ClrType,
             new EquatableArray<ParameterModel>(parameters),
             new EquatableArray<RecordModel>(Close(roots)),
-            type.IsPublicEverywhere() && implemented.TypeArguments.All(static a => a.IsPublicEverywhere()));
+            type.IsPublicEverywhere() && implemented.TypeArguments.All(static a => a.IsPublicEverywhere()),
+            OperationTypeChecker.Check(type, implemented, IsFunction(kind), EntityTypes.For(compilation)).Count == 0);
     }
+
+    /// <summary>
+    /// Tells whether an operation interface is a function interface.
+    /// </summary>
+    internal static bool IsFunction(OperationInterface kind)
+        => kind is not (OperationInterface.Action or OperationInterface.BoundAction or OperationInterface.CollectionAction);
 
     /// <summary>
     /// Returns the name an operation class is exposed under: <c>[OperationName]</c>'s argument, or the class name.
@@ -156,6 +166,42 @@ internal static class OperationReader
         }
 
         return root is null || root.IsGlobalNamespace || root.Name is not ("System" or "Microsoft" or KnownNames.Namespace);
+    }
+
+    /// <summary>
+    /// Lists the public instance properties with a public getter, inherited ones first, each name once.
+    /// </summary>
+    internal static IEnumerable<IPropertySymbol> Properties(INamedTypeSymbol record)
+    {
+        var chain = new List<INamedTypeSymbol>();
+        for (var current = record; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            chain.Insert(0, current);
+        }
+
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        var found = new List<IPropertySymbol>();
+        foreach (var type in chain)
+        {
+            foreach (var member in type.GetMembers())
+            {
+                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public, GetMethod.DeclaredAccessibility: Accessibility.Public } property
+                    && property.ExplicitInterfaceImplementations.IsEmpty)
+                {
+                    if (seen.TryGetValue(property.Name, out var index))
+                    {
+                        found[index] = property;
+                    }
+                    else
+                    {
+                        seen[property.Name] = found.Count;
+                        found.Add(property);
+                    }
+                }
+            }
+        }
+
+        return found;
     }
 
     // The records the members of a record refer to, through the properties the members were read from.
@@ -256,42 +302,6 @@ internal static class OperationReader
             property.Type.ToDisplayString(DeclaredFormat),
             described.Element?.ToDisplayString(DeclaredFormat),
             inConstructor);
-    }
-
-    /// <summary>
-    /// Lists the public instance properties with a public getter, inherited ones first, each name once.
-    /// </summary>
-    private static IEnumerable<IPropertySymbol> Properties(INamedTypeSymbol record)
-    {
-        var chain = new List<INamedTypeSymbol>();
-        for (var current = record; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-        {
-            chain.Insert(0, current);
-        }
-
-        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
-        var found = new List<IPropertySymbol>();
-        foreach (var type in chain)
-        {
-            foreach (var member in type.GetMembers())
-            {
-                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public, GetMethod.DeclaredAccessibility: Accessibility.Public } property
-                    && property.ExplicitInterfaceImplementations.IsEmpty)
-                {
-                    if (seen.TryGetValue(property.Name, out var index))
-                    {
-                        found[index] = property;
-                    }
-                    else
-                    {
-                        seen[property.Name] = found.Count;
-                        found.Add(property);
-                    }
-                }
-            }
-        }
-
-        return found;
     }
 
     /// <summary>

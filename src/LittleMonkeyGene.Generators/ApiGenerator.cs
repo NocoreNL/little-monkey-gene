@@ -30,7 +30,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
             static (syntax, cancellationToken) =>
                 syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
-                    ? new ClassModels(ReadHook(type), ModelReader.ReadCallerContext(type), OperationReader.Read(type))
+                    ? new ClassModels(ReadHook(type), ModelReader.ReadCallerContext(type), OperationReader.Read(type, syntax.SemanticModel.Compilation))
                     : null)
             .Where(static models => models is { Hook: not null } or { CallerContext: not null } or { Operation: not null })
             .Select(static (models, _) => models!)

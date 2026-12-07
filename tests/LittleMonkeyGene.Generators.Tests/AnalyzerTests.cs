@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
 
 namespace LittleMonkeyGene.Generators.Tests;
@@ -788,6 +789,14 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG021_not_reported_for_a_bound_operation_named_like_a_set()
+    {
+        var diagnostics = await Analyze(Model, Operations("[OperationName(\"Categories\")] " + BoundFunction("Op", "Product", "NoArgs", "int")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task LMG021_not_reported_for_a_member_name_of_another_type()
     {
         var diagnostics = await Analyze(Model, Operations("[OperationName(\"Price\")] " + BoundFunction("Op", "Category", "NoArgs", "int")));
@@ -823,7 +832,75 @@ public class AnalyzerTests
 
         var diagnostics = await Analyze(Model, Operations(Records, Function("Op", args, result)));
 
-        diagnostics.Should().Equal(["LMG023:Op"]);
+        diagnostics.Should().Equal(["LMG023:" + (args == "NoArgs" ? result : args)]);
+    }
+
+    [Theory]
+    [InlineData("Direct", "int")]
+    [InlineData("Deep", "int")]
+    [InlineData("Shared", "int")]
+    [InlineData("NoArgs", "Direct")]
+    [InlineData("NoArgs", "Deep")]
+    [InlineData("NoArgs", "Shared")]
+    [InlineData("NoArgs", "IReadOnlyList<Deep>")]
+    [InlineData("NoArgs", "Creature")]
+    [InlineData("NoArgs", "IReadOnlyList<ITagged>")]
+    public async Task LMG023_base_class_or_interface_of_an_entity(string args, string result)
+    {
+        const string Farm = "namespace Shop { public interface ITagged { string Tag { get; } } public class Creature { public int Id { get; set; } public string Name { get; set; } = \"\"; } "
+            + "public class Cow : Creature, ITagged { public string Tag { get; set; } = \"\"; } "
+            + "[ApiContext] public class FarmContext : DbContext { public FarmContext(DbContextOptions<FarmContext> options) : base(options) { } public DbSet<Cow> Cows => Set<Cow>(); } "
+            + "public sealed record Direct(Creature Creature); public sealed record Inner(int Count, Creature Creature); public sealed record Deep(string Name, Inner Inner); "
+            + "public sealed record Shared(ITagged Tagged); }";
+
+        var diagnostics = await Analyze(Farm, Operations(Function("Op", args, result)));
+
+        diagnostics.Should().Equal(["LMG023:" + (args == "NoArgs" ? result : args)]);
+    }
+
+    [Theory]
+    [InlineData("public record struct Pair(int Count, Product Product);", "Pair")]
+    [InlineData("public sealed class Wrapper<T> { public T Value { get; set; } = default!; public Product Extra { get; set; } = null!; }", "Wrapper<int>")]
+    [InlineData("public abstract class Base { public Product Extra { get; set; } = null!; }", "Base")]
+    public async Task LMG023_entity_inside_a_struct_generic_or_abstract_type(string declaration, string result)
+    {
+        var diagnostics = await Analyze(Model, Operations(declaration, Function("Op", "NoArgs", result)));
+
+        diagnostics.Should().Equal(["LMG023:" + result]);
+    }
+
+    [Fact]
+    public async Task LMG023_and_LMG024_are_not_configurable()
+    {
+        var all = await AnalyzeDiagnostics(Model, Operations("public sealed record Holder(int Count, Product Product);", Function("Op", "NoArgs", "Holder")));
+
+        all.Should().ContainSingle().Subject.Descriptor.CustomTags.Should().Contain(WellKnownDiagnosticTags.NotConfigurable);
+        new Analyzers.OperationAnalyzer().SupportedDiagnostics.Single(d => d.Id == "LMG024").CustomTags.Should().Contain(WellKnownDiagnosticTags.NotConfigurable);
+    }
+
+    [Fact]
+    public async Task LMG023_is_reported_despite_pragma()
+    {
+        var diagnostics = await Analyze(Model, "#pragma warning disable LMG023\n" + Operations("public sealed record Holder(int Count, Product Product);", Function("Op", "NoArgs", "Holder")));
+
+        // A NotConfigurable diagnostic ignores #pragma; the generator does not trust the diagnostic either way.
+        diagnostics.Should().Equal(["LMG023:Holder"]);
+    }
+
+    [Fact]
+    public async Task LMG030_operation_in_a_project_without_a_marked_context()
+    {
+        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), Operations(Function("Op", "NoArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG030:Op"]);
+    }
+
+    [Fact]
+    public async Task LMG030_not_reported_for_a_class_that_cannot_be_registered()
+    {
+        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), Operations("public abstract class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }"));
+
+        diagnostics.Should().Equal(["LMG026:Op"]);
     }
 
     [Theory]
@@ -843,7 +920,7 @@ public class AnalyzerTests
     {
         var diagnostics = await Analyze(Model, Operations(declarations, Function("Op", args, result)));
 
-        diagnostics.Should().Equal(["LMG024:Op"]);
+        diagnostics.Should().Equal(["LMG024:" + (args == "NoArgs" ? result : args)]);
     }
 
     [Fact]
@@ -1028,12 +1105,12 @@ public class AnalyzerTests
     [InlineData("public sealed class Op<T> : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "LMG026:Op")]
     [InlineData("public static class Outer { private sealed class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; } }", "LMG026:Op")]
     [InlineData("public sealed class Op : IFunction<NoArgs, int>, IFunction<NoArgs, long> { int IFunction<NoArgs, int>.Invoke(NoArgs args, FunctionContext context) => 0; long IFunction<NoArgs, long>.Invoke(NoArgs args, FunctionContext context) => 0; }", "LMG026:Op")]
-    [InlineData("public sealed class Op : IFunction<int, int> { public int Invoke(int args, FunctionContext context) => 0; }", "LMG024:Op")]
-    [InlineData("public sealed class Op : IFunction<int[], int> { public int Invoke(int[] args, FunctionContext context) => 0; }", "LMG024:Op")]
-    [InlineData("public sealed record Wrapper<T>(T Value); public sealed class Op : IFunction<Wrapper<int>, int> { public int Invoke(Wrapper<int> args, FunctionContext context) => 0; }", "LMG024:Op")]
-    [InlineData("public record struct Args(int X); public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Op")]
-    [InlineData("public sealed class Args { private Args() { } public int X { get; init; } } public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Op")]
-    [InlineData("public abstract record Args(int X); public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Op")]
+    [InlineData("public sealed class Op : IFunction<int, int> { public int Invoke(int args, FunctionContext context) => 0; }", "LMG024:int")]
+    [InlineData("public sealed class Op : IFunction<int[], int> { public int Invoke(int[] args, FunctionContext context) => 0; }", "LMG024:int[]")]
+    [InlineData("public sealed record Wrapper<T>(T Value); public sealed class Op : IFunction<Wrapper<int>, int> { public int Invoke(Wrapper<int> args, FunctionContext context) => 0; }", "LMG024:Wrapper<int>")]
+    [InlineData("public record struct Args(int X); public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Args")]
+    [InlineData("public sealed class Args { private Args() { } public int X { get; init; } } public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Args")]
+    [InlineData("public abstract record Args(int X); public sealed class Op : IFunction<Args, int> { public int Invoke(Args args, FunctionContext context) => 0; }", "LMG024:Args")]
     [InlineData("public class Other { } public sealed class Op : IBoundFunction<Other, NoArgs, int> { public int Invoke(Other entity, NoArgs args, FunctionContext context) => 0; }", "LMG025:Op")]
     [InlineData("public sealed class Op : IBoundFunction<Product, NoArgs, Zoo.Animal> { public Zoo.Animal Invoke(Product entity, NoArgs args, FunctionContext context) => null!; }", "LMG025:Op")]
     public async Task Every_operation_the_generator_skips_is_reported(string declaration, string expected)

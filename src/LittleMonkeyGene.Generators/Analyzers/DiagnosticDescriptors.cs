@@ -193,7 +193,8 @@ internal static class DiagnosticDescriptors
         "'{0}' carries the entity type '{1}' in {2}; arguments and records cannot contain entities, so that no entity leaves without its filters: only a result can be an entity, an IQueryable<T>, an IReadOnlyList<T> or an array of one",
         Category,
         DiagnosticSeverity.Error,
-        isEnabledByDefault: true);
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     internal static readonly DiagnosticDescriptor OperationTypeNotSupported = new(
         "LMG024",
@@ -201,7 +202,8 @@ internal static class DiagnosticDescriptors
         "'{0}' uses '{1}' in {2}: {3}",
         Category,
         DiagnosticSeverity.Error,
-        isEnabledByDefault: true);
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     internal static readonly DiagnosticDescriptor OperationBindingNotEntity = new(
         "LMG025",
@@ -239,6 +241,14 @@ internal static class DiagnosticDescriptors
         "LMG029",
         "Function uses a DbSet directly",
         "'{0}' is a function and uses a DbSet directly, which skips the filters and authorizers; read through ctx.Query or ctx.Api instead",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor OperationWithoutContext = new(
+        "LMG030",
+        "Operation class in a project without a marked context",
+        "'{0}' is not registered: this project has no context marked [ApiContext]; move it to the project with the marked context",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);

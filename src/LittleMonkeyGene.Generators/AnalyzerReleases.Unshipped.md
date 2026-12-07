@@ -31,3 +31,4 @@ LMG026 | LittleMonkeyGene | Error | Operation class not sealed, without a public
 LMG027 | LittleMonkeyGene | Error | Operation takes IApi, IApiCaller or IDbContextFactory
 LMG028 | LittleMonkeyGene | Warning | Navigation inside a lambda over ctx.Query
 LMG029 | LittleMonkeyGene | Warning | Function uses a DbSet directly
+LMG030 | LittleMonkeyGene | Warning | Operation class in a project without a marked context

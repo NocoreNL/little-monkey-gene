@@ -23,8 +23,9 @@ internal static class OperationEmitter
             .ToList();
 
     /// <summary>
-    /// Writes the statement that registers an operation in <c>BuildModel</c>. The generator's analyzers check the result
-    /// type transitively, so the registration tells the core to skip its own nested scan.
+    /// Writes the statement that registers an operation in <c>BuildModel</c>. When the argument and result types pass
+    /// the compile-time check, the registration tells the core to skip its own nested scan of the result; otherwise
+    /// (the analyzers report an error, perhaps suppressed) the core keeps scanning.
     /// </summary>
     internal static void AppendRegistration(StringBuilder source, OperationModel operation, List<string> authorizers)
     {
@@ -35,10 +36,16 @@ internal static class OperationEmitter
         }
 
         source.Append(operation.ArgsType).Append(", ").Append(operation.ResultType).Append(">(")
-            .Append(SymbolDisplay.FormatLiteral(operation.Name, quote: true)).Append(", static op => op.ResultCheckedAtCompileTime()");
-        foreach (var authorizer in authorizers)
+            .Append(SymbolDisplay.FormatLiteral(operation.Name, quote: true));
+        var calls = authorizers.Select(static a => "Authorize<" + a + ">()").ToList();
+        if (operation.TypesChecked)
         {
-            source.Append(".Authorize<").Append(authorizer).Append(">()");
+            calls.Insert(0, "ResultCheckedAtCompileTime()");
+        }
+
+        if (calls.Count > 0)
+        {
+            source.Append(", static op => op.").Append(string.Join(".", calls));
         }
 
         source.Append(");\n");

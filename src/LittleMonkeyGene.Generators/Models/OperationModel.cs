@@ -17,6 +17,10 @@ namespace LittleMonkeyGene.Generators;
 /// <param name="Parameters">The members of the arguments record, in construction order; empty for <c>NoArgs</c>.</param>
 /// <param name="Records">The record types the parameters and the result refer to, with the types they refer to in turn.</param>
 /// <param name="IsPublic">Whether the operation class, its bound, argument and result types are all public.</param>
+/// <param name="TypesChecked">
+/// Whether the argument and result types pass the compile-time check of LMG023 and LMG024, so that the core may skip
+/// its own scan of the result; a suppressed diagnostic leaves the scan on.
+/// </param>
 internal sealed record OperationModel(
     string Type,
     string Name,
@@ -27,7 +31,8 @@ internal sealed record OperationModel(
     string ResultElementType,
     EquatableArray<ParameterModel> Parameters,
     EquatableArray<RecordModel> Records,
-    bool IsPublic)
+    bool IsPublic,
+    bool TypesChecked)
 {
     /// <summary>
     /// Gets the simple name of the operation class.
@@ -37,7 +42,7 @@ internal sealed record OperationModel(
     /// <summary>
     /// Gets a value indicating whether the operation is a function.
     /// </summary>
-    internal bool IsFunction => Interface is not (OperationInterface.Action or OperationInterface.BoundAction or OperationInterface.CollectionAction);
+    internal bool IsFunction => OperationReader.IsFunction(Interface);
 
     /// <summary>
     /// Gets a value indicating whether the operation is bound to one entity.
