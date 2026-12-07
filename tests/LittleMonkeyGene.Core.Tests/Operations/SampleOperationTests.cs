@@ -206,6 +206,22 @@ public sealed class SampleOperationTests : IDisposable
             .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
     }
 
+    [Fact]
+    public async Task Operation_without_authorizer_is_logged_once_with_both_adapters()
+    {
+        var logger = _logs.CreateLogger("Startup");
+        await using var scope = _services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        var model = ShopContextApi.BuildModel();
+
+        ApiModelValidator.Validate(model, context.Model, null);
+        ApiModelValidator.Validate(model, context.Model, logger);
+        ApiModelValidator.Validate(model, context.Model, logger);
+
+        _logs.Entries.Where(e => e.EventId.Id == 3).Select(e => e.Message.Split(' ')[1])
+            .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
+    }
+
     private ApiCaller<ShopContext> Caller(AsyncServiceScope scope)
         => scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1));
 

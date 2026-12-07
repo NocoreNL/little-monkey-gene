@@ -97,7 +97,7 @@ public static class ApiModelValidator
             throw new ApiModelValidationException(errors);
         }
 
-        if (logger is not null)
+        if (logger is not null && model.TryClaimOperationsWarning())
         {
             LogOperationsWithoutAuthorizer(model, logger);
         }

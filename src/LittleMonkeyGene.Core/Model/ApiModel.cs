@@ -13,6 +13,7 @@ public sealed class ApiModel
     private readonly Dictionary<(Type Parent, string Name), NavigationBinding> _navigations;
     private readonly Dictionary<Type, CallerContextRegistration[]> _callerContexts;
     private readonly Dictionary<(string Name, Type? BoundType), OperationBinding> _operations;
+    private int _operationsWarned;
 
     internal ApiModel(
         IEnumerable<EntityBinding> entities,
@@ -58,6 +59,13 @@ public sealed class ApiModel
     /// Gets every operation, in registration order.
     /// </summary>
     internal IReadOnlyList<OperationBinding> Operations { get; }
+
+    /// <summary>
+    /// Claims the right to log the operations without an authorizer: <see langword="true"/> for the first caller only,
+    /// so that a host serving several adapters from this shared model logs each warning once.
+    /// </summary>
+    /// <returns><see langword="true"/> when this call is the first.</returns>
+    internal bool TryClaimOperationsWarning() => Interlocked.Exchange(ref _operationsWarned, 1) == 0;
 
     internal EntityBinding? FindEntity(string setName) => _bySet.GetValueOrDefault(setName);
 
