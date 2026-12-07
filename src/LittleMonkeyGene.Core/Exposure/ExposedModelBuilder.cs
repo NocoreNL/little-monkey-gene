@@ -220,6 +220,13 @@ internal static class ExposedModelBuilder
         IEnumerable<INavigationBase> navigations = entity.EntityType.GetNavigations().Where(n => !IsOwnership(n));
         foreach (var navigation in navigations.Concat(entity.EntityType.GetSkipNavigations()))
         {
+            if (omissions.OmitsNavigation(entity.EntityType.ClrType, navigation.Name, navigation.TargetEntityType.ClrType))
+            {
+                // Hidden by the configuration, or leading to or from a hidden type: left out as configured, before its
+                // descriptor is looked up, since one to a type without a set has none.
+                continue;
+            }
+
             if (entity.Set.Navigation(navigation.Name) is not { } descriptor)
             {
                 warnings.Add($"Navigation '{navigation.Name}' of entity type {name} has no descriptor; it is left out.");
@@ -232,12 +239,6 @@ internal static class ExposedModelBuilder
             {
                 throw new InvalidOperationException(
                     $"The descriptor of navigation '{navigation.Name}' of entity type {name} disagrees with the EF Core model about whether it is a collection.");
-            }
-
-            if (omissions.OmitsNavigation(entity.EntityType.ClrType, navigation.Name, targetType))
-            {
-                // Hidden by the configuration, or leading to or from a hidden type: left out as configured.
-                continue;
             }
 
             if (canNavigate is not null && !canNavigate(entity.EntityType.ClrType, navigation.Name, targetType, isCollection))

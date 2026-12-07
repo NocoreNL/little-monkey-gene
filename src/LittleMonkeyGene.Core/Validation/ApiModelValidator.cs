@@ -95,6 +95,14 @@ public static class ApiModelValidator
             }
         }
 
+        foreach (var (parentType, name) in model.ConfiguredOmissions.NamedNavigations)
+        {
+            if (Find(entityTypes.GetValueOrDefault(parentType), name) is null)
+            {
+                errors.Add($"ConfigureApi hides {parentType.Name}.{name}, which is not a navigation in the model.");
+            }
+        }
+
         CheckCascades(model, efModel, errors);
 
         if (errors.Count > 0)

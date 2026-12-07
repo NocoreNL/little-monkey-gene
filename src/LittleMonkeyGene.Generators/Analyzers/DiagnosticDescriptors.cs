@@ -276,7 +276,8 @@ internal static class DiagnosticDescriptors
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: NavigationToTypeWithoutSetDescription);
+        description: NavigationToTypeWithoutSetDescription,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     private const string Category = "LittleMonkeyGene";
 
@@ -284,8 +285,10 @@ internal static class DiagnosticDescriptors
         "An entity type without a DbSet has no binding, so a navigation to it cannot be served. The check reads the "
         + "DbSet properties of the marked context, the public properties of its entity types and the Hide calls in "
         + "ConfigureApi whose lambdas it can read; startup checks the real model and is authoritative. It cannot see "
-        + "OnModelCreating: an owned type configured there with OwnsOne is a known false alarm, which a project can "
-        + "suppress, and a shadow navigation is missed.";
+        + "OnModelCreating, so a class declared in the project that is configured there as anything but an entity is a "
+        + "known false alarm, which a project can suppress: an owned type configured with OwnsOne, a value object "
+        + "mapped through a value converter, or a spatial type. A shadow navigation is missed. Classes declared in "
+        + "other assemblies are not reported.";
 
     /// <summary>
     /// Words the advice of LMG007 for a hook, a caller context class or an operation.

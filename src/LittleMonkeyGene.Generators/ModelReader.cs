@@ -38,34 +38,44 @@ internal static class ModelReader
     /// </summary>
     internal static IEnumerable<NavigationModel> Navigations(INamedTypeSymbol entity, HashSet<ITypeSymbol> entityTypes)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
         var found = new List<NavigationModel>();
+        foreach (var property in CandidateProperties(entity))
+        {
+            if (entityTypes.Contains(property.Type.WithNullableAnnotation(NullableAnnotation.None)))
+            {
+                found.Add(new NavigationModel(property.Name, property.Type.WithNullableAnnotation(NullableAnnotation.None).FullName(), IsCollection: false));
+            }
+            else if (ElementType(property.Type) is { } element && entityTypes.Contains(element))
+            {
+                found.Add(new NavigationModel(property.Name, element.FullName(), IsCollection: true));
+            }
+        }
+
+        return found.OrderBy(n => n.Name, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Lists the properties of an entity, its own and inherited, that can be navigations: instance, non-indexer, public
+    /// and not <c>[NotMapped]</c>. A property hidden by another of the same name in a derived type is not listed.
+    /// </summary>
+    internal static IEnumerable<IPropertySymbol> CandidateProperties(INamedTypeSymbol entity)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         for (INamedTypeSymbol? current = entity; current is not null; current = current.BaseType)
         {
             foreach (var member in current.GetMembers())
             {
                 // Every name counts as seen, whatever its accessibility: a non-public property that hides a public one
                 // would bind instead of it in generated code.
-                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false } property
-                    || !seen.Add(property.Name)
-                    || property.DeclaredAccessibility != Accessibility.Public
-                    || property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.NotMappedAttribute))
+                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false } property
+                    && seen.Add(property.Name)
+                    && property.DeclaredAccessibility == Accessibility.Public
+                    && !property.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.NotMappedAttribute))
                 {
-                    continue;
-                }
-
-                if (entityTypes.Contains(property.Type.WithNullableAnnotation(NullableAnnotation.None)))
-                {
-                    found.Add(new NavigationModel(property.Name, property.Type.WithNullableAnnotation(NullableAnnotation.None).FullName(), IsCollection: false));
-                }
-                else if (ElementType(property.Type) is { } element && entityTypes.Contains(element))
-                {
-                    found.Add(new NavigationModel(property.Name, element.FullName(), IsCollection: true));
+                    yield return property;
                 }
             }
         }
-
-        return found.OrderBy(n => n.Name, StringComparer.Ordinal);
     }
 
     /// <summary>

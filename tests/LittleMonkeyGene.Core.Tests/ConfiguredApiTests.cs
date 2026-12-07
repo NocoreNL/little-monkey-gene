@@ -296,13 +296,28 @@ public sealed class ConfiguredApiTests : IDisposable
     }
 
     [Fact]
-    public void Hiding_a_property_that_is_not_a_registered_navigation_stops_build()
+    public void Hiding_a_navigation_that_is_not_registered_builds_and_validates()
     {
-        var build = () => SalesModel.Build(extra: b => b.Configure(static r => ApiConfiguration.Run<NonNavigationContext>(r)));
+        // Customer.Note leads to CustomerNote, which has no set, so the API model does not register it.
+        var model = SalesModel.Build(extra: b => b.Configure(static r => ApiConfiguration.Run<HideNoteContext>(r)));
+        using var context = Db.NewContext();
 
-        build.Should().Throw<InvalidOperationException>()
-            .WithMessage("*ConfigureApi hides Order.Status, which is not a registered navigation*")
-            .WithMessage("*ConfigureApi hides Customer.Note, which is not a registered navigation*");
+        model.FindNavigation(typeof(Customer), "Note").Should().BeNull();
+        model.ConfiguredOmissions.OmitsNavigation(typeof(Customer), "Note", typeof(CustomerNote)).Should().BeTrue();
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+        validate.Should().NotThrow();
+    }
+
+    [Fact]
+    public void Hiding_a_property_that_is_not_a_navigation_stops_validation()
+    {
+        var model = SalesModel.Build(extra: b => b.Configure(static r => ApiConfiguration.Run<NonNavigationContext>(r)));
+        using var context = Db.NewContext();
+
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+
+        validate.Should().Throw<ApiModelValidationException>().Which.Errors.Should().Equal(
+            "ConfigureApi hides Order.Status, which is not a navigation in the model.");
     }
 
     [Fact]
@@ -478,6 +493,12 @@ public sealed class ConfiguredApiTests : IDisposable
         public static void ConfigureApi(ApiConfiguration<NonNavigationContext> api) => api
             .Hide<Order>(o => o.Status)
             .Hide<Customer>(c => c.Note);
+    }
+
+    private sealed class HideNoteContext(DbContextOptions<SalesContext> options)
+        : SalesContext(options), IConfigureApi<HideNoteContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<HideNoteContext> api) => api.Hide<Customer>(c => c.Note);
     }
 
     private sealed class ConflictingContext(DbContextOptions<SalesContext> options)

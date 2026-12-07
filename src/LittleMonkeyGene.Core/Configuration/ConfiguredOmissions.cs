@@ -15,19 +15,31 @@ internal sealed class ConfiguredOmissions
     /// </summary>
     /// <param name="hiddenTypes">The entity types that are hidden.</param>
     /// <param name="hiddenNavigations">
-    /// The registered navigations that were dropped, each by the type that registered it: those hidden by name and
-    /// those that connect a hidden type.
+    /// The navigations left out: the registered ones that were dropped, each by the type that registered it (those
+    /// hidden by name and those that connect a hidden type), and those hidden by name that are not registered at all,
+    /// such as a navigation to a type without a set.
     /// </param>
-    internal ConfiguredOmissions(IEnumerable<Type> hiddenTypes, IEnumerable<(Type ParentType, string Name)> hiddenNavigations)
+    /// <param name="namedNavigations">The navigations the configuration hides by name, as it names them.</param>
+    internal ConfiguredOmissions(
+        IEnumerable<Type> hiddenTypes,
+        IEnumerable<(Type ParentType, string Name)> hiddenNavigations,
+        IEnumerable<(Type ParentType, string Name)> namedNavigations)
     {
         _hiddenTypes = [.. hiddenTypes];
         _hiddenNavigations = [.. hiddenNavigations];
+        NamedNavigations = [.. namedNavigations];
     }
 
     /// <summary>
     /// Gets the omissions of a model without API configuration: none.
     /// </summary>
-    internal static ConfiguredOmissions None { get; } = new([], []);
+    internal static ConfiguredOmissions None { get; } = new([], [], []);
+
+    /// <summary>
+    /// Gets the navigations the configuration hides by name, each by the type it names; the validator checks that the
+    /// EF Core model knows each of them as a navigation.
+    /// </summary>
+    internal IReadOnlyList<(Type ParentType, string Name)> NamedNavigations { get; }
 
     /// <summary>
     /// Tells whether the configuration hides an entity type.

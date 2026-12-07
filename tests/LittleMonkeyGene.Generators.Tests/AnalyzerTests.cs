@@ -1280,6 +1280,7 @@ public class AnalyzerTests
     [InlineData(".Hide(db => (DbSet<Product>)db.Products)", "db => (DbSet<Product>)db.Products")]
     [InlineData(".Hide<Product>(p => (object)(long)p.TenantId)", "p => (object)(long)p.TenantId")]
     [InlineData(".Hide<Box>(b => b.Value)", "b => b.Value")]
+    [InlineData(".Hide<Product>(p => ((Product)p).Name)", "p => ((Product)p).Name")]
     public async Task LMG032_lambda_that_is_not_a_plain_property(string call, string lambda)
     {
         var diagnostics = await Analyze(Configured(call), ConfigureHelpers);
@@ -1317,15 +1318,15 @@ public class AnalyzerTests
             "LMG033:Navigation 'Product.Maker' leads to 'Supplier', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
             "LMG033:Navigation 'Product.Tags' leads to 'Tag', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
         ]);
-        (await Analyze(WithSetlessNavigations(), SetlessTypes)).Should().Equal(["LMG033:Maker", "LMG033:Tags"]);
+        (await Analyze(WithSetlessNavigations(), SetlessTypes)).Should().Equal(["LMG033:ShopContext", "LMG033:ShopContext"]);
     }
 
     [Fact]
     public async Task LMG033_not_reported_for_a_navigation_hidden_in_ConfigureApi()
     {
-        var diagnostics = await Analyze(Configured(".Hide<Product>(p => p.Maker)", WithSetlessNavigations()), SetlessTypes);
+        var diagnostics = await Navigations033(Configured(".Hide<Product>(p => p.Maker)", WithSetlessNavigations()), SetlessTypes);
 
-        diagnostics.Should().Equal(["LMG033:Tags"]);
+        diagnostics.Should().Equal(["Product.Tags"]);
     }
 
     [Fact]
@@ -1341,6 +1342,63 @@ public class AnalyzerTests
         var diagnostics = await Analyze(model, SetlessTypes);
 
         diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_reads_ConfigureApi_in_a_base_class()
+    {
+        var model = WithSetlessNavigations().Replace("public class ShopContext : DbContext", "public class ShopContext : ConfiguredBase", StringComparison.Ordinal);
+        const string Base = "namespace Shop { public class ConfiguredBase : DbContext, IConfigureApi<ShopContext> { public ConfiguredBase(DbContextOptions options) : base(options) { } "
+            + "public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.Hide<Product>(p => p.Maker).Hide<Product>(p => p.Tags); } }";
+
+        var diagnostics = await Analyze(model, SetlessTypes, Base);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_reads_local_functions_and_lambdas_in_ConfigureApi()
+    {
+        const string Configure = "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) "
+            + "{ HideMaker(); Action hideTags = () => api.Hide<Product>(p => p.Tags); hideTags(); void HideMaker() => api.Hide<Product>(p => p.Maker); }";
+        var model = WithSetlessNavigations()
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
+            .Replace("public DbSet<Product> Products => Set<Product>();", Configure, StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, SetlessTypes);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_navigation_on_a_base_entity_hidden_through_the_base_type()
+    {
+        // Animal.Vet is hidden through Hide<Animal>, written with a cast to object, which hides Dog.Vet as well.
+        // Kennel.Resident leads to Puppy, which has no set of its own but derives from Dog, which has one.
+        const string Farm = """
+            namespace Farm
+            {
+                public class Vet { public int Id { get; set; } }
+                public class Animal { public int Id { get; set; } public Vet? Vet { get; set; } }
+                public class Dog : Animal { }
+                public class Puppy : Dog { }
+                public class Kennel { public int Id { get; set; } public Puppy? Resident { get; set; } }
+
+                [ApiContext]
+                public class FarmContext : DbContext, IConfigureApi<FarmContext>
+                {
+                    public FarmContext(DbContextOptions<FarmContext> options) : base(options) { }
+                    public DbSet<Animal> Animals => Set<Animal>();
+                    public DbSet<Dog> Dogs => Set<Dog>();
+                    public DbSet<Kennel> Kennels => Set<Kennel>();
+                    public static void ConfigureApi(ApiConfiguration<FarmContext> api) => api.Hide<Animal>(a => (object?)a.Vet);
+                }
+            }
+            """;
+
+        (await Navigations033(Farm)).Should().BeEmpty();
+        (await Navigations033(Farm.Replace("=> api.Hide<Animal>(a => (object?)a.Vet);", "{ }", StringComparison.Ordinal))).Should().Equal(["Animal.Vet", "Dog.Vet"]);
+        (await Navigations033(Farm.Replace("Hide<Animal>", "Hide<Dog>", StringComparison.Ordinal))).Should().Equal(["Animal.Vet"]);
     }
 
     [Fact]
@@ -1360,9 +1418,9 @@ public class AnalyzerTests
             "public DbSet<Product> Products => Set<Product>();\n        public static void Elsewhere(ApiConfiguration<ShopContext> api) => api.Hide<Product>(p => p.Maker).Hide<Product>(p => p.Tags);",
             StringComparison.Ordinal);
 
-        var diagnostics = await Analyze(model, SetlessTypes);
+        var diagnostics = await Navigations033(model, SetlessTypes);
 
-        diagnostics.Should().Equal(["LMG033:Maker", "LMG033:Tags"]);
+        diagnostics.Should().Equal(["Product.Maker", "Product.Tags"]);
     }
 
     [Fact]
@@ -1399,6 +1457,18 @@ public class AnalyzerTests
                 "public DbSet<Product> Products => Set<Product>();",
                 "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api" + chain + ";",
                 StringComparison.Ordinal);
+
+    /// <summary>
+    /// Returns the navigations LMG033 reports, as "Entity.Navigation", in the order reported.
+    /// </summary>
+    private static async Task<string[]> Navigations033(params string[] sources)
+        =>
+        [
+            .. (await AnalyzeDiagnostics(sources))
+                .Where(static d => d.Id == "LMG033")
+                .Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+                .Select(static m => m.Substring("Navigation '".Length, m.IndexOf('\'', "Navigation '".Length) - "Navigation '".Length)),
+        ];
 
     private static string WithSetlessNavigations()
         => Model.Replace(

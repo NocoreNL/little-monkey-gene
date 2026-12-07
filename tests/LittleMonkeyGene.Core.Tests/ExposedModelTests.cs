@@ -123,6 +123,29 @@ public class ExposedModelTests
     }
 
     [Fact]
+    public void A_hidden_navigation_to_a_type_without_a_set_is_left_out_without_a_warning()
+    {
+        // As generated, Product has no descriptor for Category when Category has no set of its own.
+        var productsAlone = new TestSet(
+            "Products",
+            typeof(Product),
+            [new("Id", typeof(int)), new("CategoryId", typeof(int)), new("Name", typeof(string)), new("Price", typeof(decimal))],
+            []);
+        var configured = new ApiModelBuilder()
+            .Entity<Product>("Products", _ => { })
+            .Entity<Tag>("Tags", _ => { })
+            .Configure(static r => new ApiConfiguration<ExposureContext>(r).Hide<Product>(p => p.Category))
+            .Build();
+
+        var plain = Build([productsAlone, Tags]);
+        var exposed = Build([productsAlone, Tags], canNavigate: configured.CanNavigate, configured: configured);
+
+        plain.Warnings.Should().Contain("Navigation 'Category' of entity type Product has no descriptor; it is left out.");
+        exposed.Find(typeof(Product))!.Navigations.Should().BeEmpty();
+        exposed.Warnings.Should().NotContain(w => w.StartsWith("Navigation 'Category'", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_derived_type_of_a_hidden_hierarchy_is_left_out_without_a_warning()
     {
         var configured = new ApiModelBuilder()
