@@ -353,6 +353,28 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
+    /// Gives the key of a read entity as the core takes it, in the order of the EF Core primary key.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="entity">An entity read through the set.</param>
+    /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
+    internal object KeyOf<T>(ODataEntitySet<T> set, T entity)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        var exposed = Entity(set)
+            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
+        var parts = exposed.EntityType.FindPrimaryKey()!.Properties
+            .Select(p => (set.FindProperty(p.Name)
+                    ?? throw new InvalidOperationException($"The key property '{p.Name}' of '{set.Name}' has no descriptor.")).Get(entity)
+                ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{p.Name}'."))
+            .ToArray();
+        return parts.Length == 1 ? parts[0] : parts;
+    }
+
+    /// <summary>
     /// Finds an exposed property of a set by name.
     /// </summary>
     /// <param name="set">An entity set.</param>

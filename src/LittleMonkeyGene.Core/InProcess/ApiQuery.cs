@@ -46,6 +46,11 @@ public sealed class ApiQuery<T>
         _collectionLimit = collectionLimit;
     }
 
+    /// <summary>
+    /// Gets the place of the query's entities, the navigations from the root that lead to them; empty at the root.
+    /// </summary>
+    internal IReadOnlyList<NavigationHop> Path => _source.Path;
+
     private bool IsPaged => _skip > 0 || _take is not null;
 
     /// <summary>

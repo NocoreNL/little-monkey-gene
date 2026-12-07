@@ -16,7 +16,8 @@ namespace LittleMonkeyGene;
 /// composed rather than invoked, and its result read like an entity set, with every query option; an entity or a list
 /// of entities is written as Core read it again, or read once more by its keys for <c>$select</c> and <c>$expand</c>; a
 /// value is written as it is; an action without a result answers <c>204</c>. An action takes no query option, and one
-/// bound to an entity by key honours <c>If-Match</c>.
+/// bound to an entity honours <c>If-Match</c>. A bound operation at the end of a navigation path runs on what the path
+/// addresses, walked as for a read, so that a hidden or missing entity on the way is <c>404</c>.
 /// </summary>
 internal static class OperationHandler
 {
@@ -68,9 +69,10 @@ internal static class OperationHandler
     /// <param name="operation">The operation the segment resolved to.</param>
     /// <param name="cancellationToken">Signals cancellation of the request.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The method does not suit the operation (<c>405</c>); an argument is
-    /// missing or not valid, an action is given a query option or a precondition it does not take (<c>400</c>); or an
-    /// action's body is not OData JSON (<c>415</c>) or is too large (<c>413</c>).</exception>
+    /// <exception cref="ODataRequestException">The method does not suit the operation (<c>405</c>); the path has too
+    /// many navigations, an argument is missing or not valid, an action is given a query option or a precondition it
+    /// does not take (<c>400</c>); or an action's body is not OData JSON (<c>415</c>) or is too large
+    /// (<c>413</c>).</exception>
     internal static async Task HandleAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
         ODataOperation operation,
@@ -92,6 +94,13 @@ internal static class OperationHandler
             throw ODataRequestException.MethodNotAllowed(HttpMethods.Post, $"The action {operation.Entry.Name} answers POST only.");
         }
 
+        var navigations = ODataPaths.Navigations(request.Path);
+        if (navigations > request.Options.MaxPathNavigations)
+        {
+            throw ODataRequestException.BadRequest(
+                $"The path has {navigations} navigations; at most {request.Options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).");
+        }
+
         var segments = request.Path.ToList();
         var countOnly = segments is [.., CountSegment];
         var index = segments.FindLastIndex(s => s is OperationSegment or OperationImportSegment);
@@ -110,11 +119,36 @@ internal static class OperationHandler
         }
 
         var args = OperationArguments.CreateArgs(operation, values);
-        var call = Bind(request, operation, before, new OperationCall(operation.Core, args) { ResultCap = request.Options.PageSize, Expected = expected.Token });
+        var call = new OperationCall(operation.Core, args) { ResultCap = request.Options.PageSize, Expected = expected.Token };
+        if (navigations > 0)
+        {
+            var end = new BoundPath<TContext>(request, operation, call, expected, countOnly, navigations, cancellationToken);
+            await new PathWalker<TContext>(request, before, countOnly: false, end).WalkAsync().ConfigureAwait(false);
+            return;
+        }
+
+        await RunAsync(request, operation, Bind(request, operation, before, call), expected, countOnly, 0, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs a call bound to what it is about: composes a composable function and reads its result, or invokes the
+    /// operation and writes its result or the problem that stopped it.
+    /// </summary>
+    private static async Task RunAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        ODataRequest<TContext> request,
+        ODataOperation operation,
+        OperationCall call,
+        IfMatch expected,
+        bool countOnly,
+        int navigations,
+        CancellationToken cancellationToken)
+        where TContext : DbContext
+    {
+        var http = request.Http;
         var core = operation.Core;
         if (core.Shape == ResultShape.Query)
         {
-            await ResultSet(request, core).AcceptAsync(new Composed<TContext>(request, call, countOnly)).ConfigureAwait(false);
+            await ResultSet(request, core).AcceptAsync(new Composed<TContext>(request, call, countOnly, navigations)).ConfigureAwait(false);
             return;
         }
 
@@ -150,9 +184,9 @@ internal static class OperationHandler
     }
 
     /// <summary>
-    /// Reads the precondition of an action: an action bound to one entity by key takes <c>If-Match</c> as an update of
-    /// that entity does; any other action refuses <c>If-Match</c> and <c>If-None-Match</c>, which would have nothing to
-    /// compare.
+    /// Reads the precondition of an action: an action bound to one entity, by key or at the end of a path, takes
+    /// <c>If-Match</c> as an update of that entity does; any other action refuses <c>If-Match</c> and
+    /// <c>If-None-Match</c>, which would have nothing to compare.
     /// </summary>
     private static IfMatch Precondition<TContext>(ODataRequest<TContext> request, ODataOperation operation, List<ODataPathSegment> before)
         where TContext : DbContext
@@ -160,13 +194,11 @@ internal static class OperationHandler
         var headers = request.Http.Request.Headers;
         if (operation.Core.Binding == BindingKind.Entity)
         {
-            // An entity at the end of a longer path is left to the binding, which does not serve it yet.
-            return before is [EntitySetSegment set, KeySegment]
-                ? ETags.Expected(
-                    request.Http.Request,
-                    request.Schema,
-                    request.Schema.FindSet(set.EntitySet) ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor."))
-                : default;
+            // By key, the set of the key; at the end of a path, the set of the bound type, as the path walker reaches it.
+            var set = before is [EntitySetSegment root, KeySegment]
+                ? request.Schema.FindSet(root.EntitySet) ?? throw new InvalidOperationException($"The entity set '{root.Identifier}' has no descriptor.")
+                : request.Schema.FindSet(operation.Core.BoundType!) ?? throw new InvalidOperationException($"{operation.Core.BoundType!.Name} has no entity set.");
+            return ETags.Expected(request.Http.Request, request.Schema, set);
         }
 
         return headers.ContainsKey(HeaderNames.IfMatch) || headers.ContainsKey(HeaderNames.IfNoneMatch)
@@ -176,8 +208,9 @@ internal static class OperationHandler
     }
 
     /// <summary>
-    /// Says what a call is bound to, from the path before the operation: nothing for an import, the whole set for an
-    /// operation bound to a set, and the entity's key for one bound to an entity by key.
+    /// Says what a call is bound to, from a path before the operation without navigations: nothing for an import, the
+    /// whole set for an operation bound to a set, and the entity's key for one bound to an entity by key. A path with
+    /// navigations is bound by <see cref="BoundPath{TContext}"/>.
     /// </summary>
     private static OperationCall Bind<TContext>(ODataRequest<TContext> request, ODataOperation operation, List<ODataPathSegment> before, OperationCall call)
         where TContext : DbContext
@@ -190,8 +223,7 @@ internal static class OperationHandler
                     ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor.")).Accept(new KeyReader(request.Schema, key)),
             },
 
-            // Bound operations at the end of a navigation path are not served yet.
-            _ => throw new NotSupportedException($"The operation {operation.Entry.Name} cannot be served on this path yet."),
+            _ => throw new InvalidOperationException($"The path before the operation {operation.Entry.Name} navigates; the path walker binds it."),
         };
 
     private static ODataEntitySet ResultSet<TContext>(ODataRequest<TContext> request, OperationBinding operation)
@@ -244,6 +276,84 @@ internal static class OperationHandler
     }
 
     /// <summary>
+    /// Binds an operation to the end of a navigation path and runs it. The path is checked as a read checks it: the
+    /// anchor first, the deepest entity before the end, so that a hidden or missing entity on the way is <c>404</c>
+    /// naming it; then, for an operation bound to one entity, that entity itself, under its parent. The call then
+    /// gets that entity's key and its place, or the walked collection, through whose filters Core finds it again.
+    /// </summary>
+    private sealed class BoundPath<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
+        ODataRequest<TContext> request,
+        ODataOperation operation,
+        OperationCall call,
+        IfMatch expected,
+        bool countOnly,
+        int navigations,
+        CancellationToken cancellationToken) : IODataPathEnd
+        where TContext : DbContext
+    {
+        public async Task EndAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataReadTarget<T> target)
+            where T : class
+        {
+            if (target.Anchor is { } anchor && !await ExistsAsync(anchor.ExistsAsync, anchor.NotFound).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            OperationCall bound;
+            if (operation.Core.Binding == BindingKind.Collection)
+            {
+                bound = call with { Collection = target.Query };
+            }
+            else if (target.End == ODataReadEnd.Key)
+            {
+                var key = request.Schema.KeyOf(target.Set, target.Key!);
+                if (!await ExistsAsync(target.Query.AnyAsync, KeyText.NotFound(target.Set.Name, key)).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                bound = call with { Key = key, Path = target.Query.Path };
+            }
+            else
+            {
+                // A reference has no key in the path: the entity it leads to is read for it. A hidden or null one names
+                // the path up to the operation, as a reference in the middle of a read path does.
+                var read = await target.Query.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                var length = request.Path.ToList().FindLastIndex(s => s is OperationSegment);
+                var problem = read.Problem ?? (read.Value is null
+                    ? new Problem(ProblemKind.NotFound, $"The path '{ODataPaths.Text(request.Path, length)}' addresses no visible entity.")
+                    : null);
+                if (problem is not null)
+                {
+                    await ODataErrors.WriteProblemAsync(request.Http, expected.Answer(problem)).ConfigureAwait(false);
+                    return;
+                }
+
+                bound = call with { Key = request.Schema.KeyOf(target.Set, read.Value!), Path = target.Query.Path };
+            }
+
+            await RunAsync(request, operation, bound, expected, countOnly, navigations, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Checks, as an operation of its own, that the path addresses a visible entity, and writes the problem that
+        /// stopped the check, or the given <c>404</c>, when it does not; <c>If-Match: *</c> makes either <c>412</c>.
+        /// </summary>
+        private async Task<bool> ExistsAsync(Func<CancellationToken, Task<ApiResult<bool>>> existsAsync, Problem notFound)
+        {
+            var result = await existsAsync(cancellationToken).ConfigureAwait(false);
+            var problem = result.Problem ?? (result.Value ? null : notFound);
+            if (problem is null)
+            {
+                return true;
+            }
+
+            await ODataErrors.WriteProblemAsync(request.Http, expected.Answer(problem)).ConfigureAwait(false);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Reads the result of a composable function as an entity set is read: the query composed on the function gets
     /// <c>$filter</c>, <c>$orderby</c>, <c>$select</c>, <c>$expand</c>, paging and <c>$count</c>, and the function's body
     /// runs inside each read.
@@ -251,14 +361,15 @@ internal static class OperationHandler
     private sealed class Composed<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
         OperationCall call,
-        bool countOnly) : IODataSetVisitor
+        bool countOnly,
+        int navigations) : IODataSetVisitor
         where TContext : DbContext
     {
         public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
             where T : class
         {
             var query = ((IApiCaller)request.Caller).Compose<T>(call);
-            var target = new ODataReadTarget<T>(set, request.Schema.EdmSet(set), query, ODataReadEnd.Collection, null, null, 0);
+            var target = new ODataReadTarget<T>(set, request.Schema.EdmSet(set), query, ODataReadEnd.Collection, null, null, navigations);
             return ReadHandler.ReadTargetAsync(request, target, countOnly);
         }
     }

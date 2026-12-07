@@ -442,22 +442,29 @@ public sealed class ActionTests
         (await PostAsync(host.Client, "/odata/Accounts(1)/RenameAccount", """{"name":"Once"}""")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var response = await PostAsync(host.Client, "/odata/Accounts(1)/RenameAccount", """{"name":"Twice"}""", stale);
+        var patch = await PatchAsync(host.Client, "/odata/Accounts(1)", """{"Name":"Twice"}""", stale);
 
         response.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        patch.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await Message(response)).Should().Be("The entity was changed by someone else since it was read.").And.Be(await Message(patch));
         (await host.InScopeAsync(db => db.Accounts.SingleAsync(a => a.Id == 1, Ct))).Name.Should().Be("Once");
     }
 
     [Theory]
-    [InlineData("/odata/Accounts(2)/RenameAccount")]
-    [InlineData("/odata/Accounts(99)/RenameAccount")]
-    public async Task If_match_star_on_a_hidden_target_is_412(string path)
+    [InlineData(2)]
+    [InlineData(99)]
+    public async Task If_match_star_on_a_hidden_target_is_412(int id)
     {
         await using var host = await AccountHostAsync();
+        var path = $"/odata/Accounts({id})/RenameAccount";
 
         var star = await PostAsync(host.Client, path, """{"name":"Seen"}""", "*");
         var none = await PostAsync(host.Client, path, """{"name":"Seen"}""");
+        var patch = await PatchAsync(host.Client, $"/odata/Accounts({id})", """{"Name":"Seen"}""", "*");
 
         star.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        patch.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await Message(star)).Should().Be($"There is no Accounts with key {id}.").And.Be(await Message(patch));
         none.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await host.InScopeAsync(db => db.Accounts.CountAsync(a => a.Name == "Seen", Ct))).Should().Be(0);
     }
@@ -546,6 +553,44 @@ public sealed class ActionTests
         (await ProductAsync(shop, 1))!.Discontinued.Should().BeFalse();
     }
 
+    /// <summary>
+    /// Starts the ledger with the bound actions RenameAccount and TouchAccount.
+    /// </summary>
+    /// <param name="seed">Adds rows after the ledger's own.</param>
+    /// <returns>The started host.</returns>
+    internal static Task<LedgerHost> AccountHostAsync(Action<LedgerContext>? seed = null)
+        => LedgerHost.StartAsync(
+            seed: seed,
+            model: m => m
+                .BoundAction<RenameAccount, Account, RenameArgs, Account>("RenameAccount")
+                .BoundAction<TouchAccount, Account, NoArgs, NoResult>("TouchAccount"),
+            services: s => s
+                .AddScoped<RenameAccount>()
+                .AddScoped<TouchAccount>()
+                .AddSingleton(new OperationTable<LedgerContext>(
+                    () =>
+                    [
+                        new OperationEntry<RenameArgs>(
+                            "RenameAccount",
+                            typeof(RenameAccount),
+                            typeof(Account),
+                            [new ParameterEntry("Name", typeof(string), false, false, null)],
+                            [],
+                            true,
+                            v => new RenameArgs((string)v["Name"]!)),
+                        new OperationEntry<NoArgs>("TouchAccount", typeof(TouchAccount), typeof(Account), [], [], false, _ => NoArgs.Value),
+                    ])));
+
+    private static async Task<HttpResponseMessage> PatchAsync(HttpClient client, string path, string body, string ifMatch)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Patch, path)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", ifMatch).Should().BeTrue();
+        return await client.SendAsync(request, Ct);
+    }
+
     private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string path, string? body, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);
@@ -598,28 +643,6 @@ public sealed class ActionTests
             configure: configure,
             services: s => s.AddScoped<TallyAction>());
     }
-
-    private static Task<LedgerHost> AccountHostAsync()
-        => LedgerHost.StartAsync(
-            model: m => m
-                .BoundAction<RenameAccount, Account, RenameArgs, Account>("RenameAccount")
-                .BoundAction<TouchAccount, Account, NoArgs, NoResult>("TouchAccount"),
-            services: s => s
-                .AddScoped<RenameAccount>()
-                .AddScoped<TouchAccount>()
-                .AddSingleton(new OperationTable<LedgerContext>(
-                    () =>
-                    [
-                        new OperationEntry<RenameArgs>(
-                            "RenameAccount",
-                            typeof(RenameAccount),
-                            typeof(Account),
-                            [new ParameterEntry("Name", typeof(string), false, false, null)],
-                            [],
-                            true,
-                            v => new RenameArgs((string)v["Name"]!)),
-                        new OperationEntry<NoArgs>("TouchAccount", typeof(TouchAccount), typeof(Account), [], [], false, _ => NoArgs.Value),
-                    ])));
 
     private static async Task<string> ETagOfAsync(LedgerHost host, string path)
     {
