@@ -10,7 +10,8 @@ public static class SalesModel
         Action<EntityBuilder<Customer>>? customer = null,
         Action<ApiModelBuilder>? extra = null,
         Action<EntityBuilder<OrderLine>>? orderLine = null,
-        Action<EntityBuilder<Order>>? order = null)
+        Action<EntityBuilder<Order>>? order = null,
+        Action<EntityBuilder<Address>>? address = null)
     {
         var builder = new ApiModelBuilder()
             .Entity<Customer>("Customers", c =>
@@ -26,6 +27,8 @@ public static class SalesModel
                     a.ScopedFilter<RootOnlyAddressFilter>();
                     a.ScopedFilter<CustomerAddressFilter>();
                 }
+
+                address?.Invoke(a);
             })
             .Entity<Order>("Orders", o => order?.Invoke(o))
             .Entity<OrderLine>("OrderLines", l =>

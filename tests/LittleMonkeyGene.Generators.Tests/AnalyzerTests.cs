@@ -46,19 +46,19 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG001_is_silent_for_a_filter_on_a_type_derived_from_an_entity()
+    public async Task No_diagnostic_for_a_filter_on_a_type_derived_from_an_entity()
     {
         var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogFilter : IFilter<Dog> { public Expression<Func<Dog, bool>> Filter(ReadContext context) => d => true; } }");
 
-        diagnostics.Should().NotContain(d => d.StartsWith("LMG001", StringComparison.Ordinal));
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG001_is_silent_for_an_async_filter_on_a_type_derived_from_an_entity()
+    public async Task No_diagnostic_for_an_async_filter_on_a_type_derived_from_an_entity()
     {
         var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogFilter : IAsyncFilter<Dog> { public ValueTask<Expression<Func<Dog, bool>>> FilterAsync(ReadContext context) => new(d => true); } }");
 
-        diagnostics.Should().NotContain(d => d.StartsWith("LMG001", StringComparison.Ordinal));
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]

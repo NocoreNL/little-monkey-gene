@@ -357,6 +357,43 @@ public sealed class ConfiguredApiTests : IDisposable
             "The scope of OrderCustomerFilter names Order.Customer, which ConfigureApi hides.");
     }
 
+    [Fact]
+    public void Base_scope_through_hidden_navigation_stops_validation()
+    {
+        // As for the direct scoped filter above: Order.Customer is the only way to a customer the hop names, and it is hidden.
+        var model = SalesModel.Build(
+            customer: c => c.ScopedBaseFilter<ITenantOwned, TenantViaOrderCustomer>(),
+            extra: b => b.Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
+        using var context = Db.NewContext();
+
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+
+        validate.Should().Throw<ApiModelValidationException>().Which.Errors.Should().Equal(
+            "The scope of TenantViaOrderCustomer names Order.Customer, which ConfigureApi hides on the way to Customer.");
+    }
+
+    [Fact]
+    public void Base_hooks_on_a_hidden_type_are_dropped_with_it()
+    {
+        // Registered on Addresses, the base delete step and the base scope (whose hop never leads to an address) would
+        // count; with Addresses hidden, their registrations go with the set, as direct ones do.
+        using var context = Db.NewContext();
+        var unconfigured = SalesModel.Build(address: BaseHooksOnAddresses);
+        unconfigured.FindEntity(typeof(Address))!.HasDeleteHooks.Should().BeTrue();
+        var validateUnconfigured = () => ApiModelValidator.Validate(unconfigured, context.Model);
+        validateUnconfigured.Should().Throw<ApiModelValidationException>().Which.Errors.Should().ContainSingle()
+            .Which.Should().Contain("does not lead to Address");
+
+        var model = SalesModel.Build(
+            address: BaseHooksOnAddresses,
+            extra: b => b.Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
+
+        model.FindEntity(typeof(Address)).Should().BeNull();
+        model.Entities.Should().NotContain(e => e.EntityType == typeof(Address));
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+        validate.Should().NotThrow();
+    }
+
     public void Dispose()
     {
         _provider?.Dispose();
@@ -375,6 +412,9 @@ public sealed class ConfiguredApiTests : IDisposable
             .CollectionFunction<CountOrderLines, OrderLine, NoArgs, int>("CountOrderLines")
             .CollectionFunction<LargeLines, OrderLine, NoArgs, IQueryable<OrderLine>>("LargeLines")
             .Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
+
+    private static void BaseHooksOnAddresses(EntityBuilder<Address> address)
+        => address.ScopedBaseFilter<ITenantOwned, TenantViaOrderCustomer>().BaseBeforeDelete<ITenantOwned, TenantDeleteStep>();
 
     private static ApiModelBuilder Hierarchy(Type context)
     {
@@ -514,6 +554,18 @@ public sealed class ConfiguredApiTests : IDisposable
         public static void Scope(FilterScope<Customer> scope) => scope.Via<Order>(o => o.Customer);
 
         public Expression<Func<Customer, bool>> Filter(ReadContext context) => c => c.Age > 0;
+    }
+
+    private sealed class TenantViaOrderCustomer : IFilter<ITenantOwned>, IScoped<ITenantOwned>
+    {
+        public static void Scope(FilterScope<ITenantOwned> scope) => scope.Via<Order>(o => o.Customer);
+
+        public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId > 0;
+    }
+
+    private sealed class TenantDeleteStep : IBeforeDelete<ITenantOwned>
+    {
+        public ValueTask<HookResult> BeforeDelete(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
     }
 
     private sealed class CountLines : IAction<NoArgs, int>
