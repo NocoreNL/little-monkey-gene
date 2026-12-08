@@ -63,17 +63,25 @@ public sealed class ApiGenerator : IIncrementalGenerator
             input.Right ? ReadReferenced(input.Left, cancellationToken) : default);
         var allHooks = hooks.Combine(referenced).Select(static (input, _) => new EquatableArray<HookModel>(
             Merge(input.Left, input.Right.Select(static r => r.Hook).OfType<HookModel>(), static h => h.Type)));
+
+        // The referenced hooks that survive the merge, for the startup log of those that match no entity.
+        var referencedHooks = hooks.Combine(referenced).Select(static (input, _) =>
+        {
+            var local = new HashSet<string>(input.Left.Select(static h => h.Type), StringComparer.Ordinal);
+            return new EquatableArray<ReferencedClass>(
+                Merge([], input.Right.Where(r => r.Hook is not null && !local.Contains(r.Type)), static r => r.Type));
+        });
         var allCallerContexts = callerContexts.Combine(referenced).Select(static (input, _) => new EquatableArray<CallerContextModel>(
             Merge(input.Left, input.Right.Select(static r => r.CallerContext).OfType<CallerContextModel>(), static c => c.Type)));
 
         context.RegisterSourceOutput(
-            contexts.Combine(allHooks).Combine(allCallerContexts).Combine(operations).Combine(allEntities),
+            contexts.Combine(allHooks).Combine(allCallerContexts).Combine(operations).Combine(allEntities).Combine(referencedHooks),
             static (output, input) =>
             {
-                var (((((marked, table), hookModels), callerContextModels), operationModels), entityTypes) = input;
+                var ((((((marked, table), hookModels), callerContextModels), operationModels), entityTypes), referencedHookModels) = input;
                 output.AddSource(
                     $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
-                    Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes)));
+                    Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes), referencedHookModels));
             });
 
         // Referenced classes are read only where a context is wired, so only there is a stale listing reported.

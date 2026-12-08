@@ -1,5 +1,6 @@
 using System.Text;
 using LittleMonkeyGene.Generators.Tables;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace LittleMonkeyGene.Generators;
 
@@ -15,7 +16,8 @@ internal static class Emitter
         EntityTableModel table,
         EquatableArray<HookModel> hooks,
         EquatableArray<CallerContextModel> callerContexts,
-        EquatableArray<OperationModel> operations)
+        EquatableArray<OperationModel> operations,
+        EquatableArray<ReferencedClass> referencedHooks)
     {
         var registrations = new SortedSet<string>(StringComparer.Ordinal);
         var entities = new StringBuilder();
@@ -96,6 +98,17 @@ internal static class Emitter
             OperationEmitter.AppendRegistration(operationRegistrations, operation, authorizers);
         }
 
+        // A referenced hook that this context registers nothing for is not used; the startup check logs it, because a
+        // hook library may serve several contexts and LMG001 cannot tell which of them the hook is meant for.
+        var unused = new StringBuilder();
+        foreach (var referenced in referencedHooks.Where(r => !registrations.Contains(r.Type)))
+        {
+            unused.Append("            builder.UnusedReferencedHook(")
+                .Append(SymbolDisplay.FormatLiteral(TrimGlobal(referenced.Type), quote: true)).Append(", ")
+                .Append(SymbolDisplay.FormatLiteral(referenced.Assembly, quote: true)).Append(", nameof(")
+                .Append(context.Type).Append("));\n");
+        }
+
         var source = new StringBuilder();
 
         // Annotations only: nullability warnings in generated code are not something the developer can act on.
@@ -146,14 +159,16 @@ internal static class Emitter
                     /// <summary>
                     /// Checks the generated hook table against the real model of the context and fails with every fault at once.
                     /// The OData and GraphQL adapters run this check when the host starts. A host that uses only the in-process
-                    /// API calls it at startup itself.
+                    /// API calls it at startup itself. When the application registers logging, the check logs once what is worth
+                    /// knowing, such as a hook a referenced assembly lists that matches no entity of the context.
                     /// </summary>
                     /// <param name="services">The application's service provider.</param>
                     public static void Validate{{context.Name}}Api(this global::System.IServiceProvider services)
                     {
                         using var scope = {{Provider}}.CreateScope(services);
                         var context = {{Provider}}.GetRequiredService<{{context.Type}}>(scope.ServiceProvider);
-                        {{SourceText.Core}}.ApiModelValidator.Validate({{Provider}}.GetRequiredService<{{SourceText.Core}}.ApiModel>(services), context.Model);
+                        var loggers = {{Provider}}.GetService<global::Microsoft.Extensions.Logging.ILoggerFactory>(services);
+                        {{SourceText.Core}}.ApiModelValidator.Validate({{Provider}}.GetRequiredService<{{SourceText.Core}}.ApiModel>(services), context.Model, loggers?.CreateLogger("LittleMonkeyGene"));
                     }
 
                     /// <summary>
@@ -165,7 +180,7 @@ internal static class Emitter
                         var builder = new {{SourceText.Core}}.ApiModelBuilder();
 
             """.Replace("\r\n", "\n"));
-        source.Append(entities).Append(relations).Append(operationRegistrations);
+        source.Append(entities).Append(relations).Append(operationRegistrations).Append(unused);
         if (context.ConfiguresApi)
         {
             // Through the constraint of a generic method, so that an explicit implementation is called too.
@@ -208,6 +223,9 @@ internal static class Emitter
 
         return source.ToString();
     }
+
+    private static string TrimGlobal(string type)
+        => type.StartsWith("global::", StringComparison.Ordinal) ? type.Substring("global::".Length) : type;
 
     private static string? Registration(EntityModel entity, HookModel hook, HookImplementation implementation)
     {

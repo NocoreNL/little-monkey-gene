@@ -63,6 +63,17 @@ public class ReferencedHooksTests
                 public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
             }
 
+            // Not an entity of ShopContext: the hook matches nothing there, which the startup check logs.
+            public sealed class Supplier
+            {
+                public int Id { get; set; }
+            }
+
+            public sealed class SupplierFilter : IFilter<Supplier>
+            {
+                public Expression<Func<Supplier, bool>> Filter(ReadContext context) => s => s.Id > 0;
+            }
+
             public sealed record Tenant(int Id);
 
             public sealed class TenantContext : ICallerContext<Tenant>
@@ -141,6 +152,22 @@ public class ReferencedHooksTests
         run.Single.Should().Contain("TryAddScoped<global::Shop.TenantContext>(services);")
             .And.Contain("builder.CallerContext<global::Shop.Tenant, global::Shop.TenantContext>();")
             .And.Contain("public static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(this global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> caller, global::Shop.Tenant value)");
+    }
+
+    [Fact]
+    public void Unmatched_referenced_hook_is_noted_for_the_startup_log()
+    {
+        var run = RunWithReferences([HooksLibrary().Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        var text = run.Single;
+        Regex.Count(text, Regex.Escape("builder.UnusedReferencedHook(\"Shop.SupplierFilter\", \"Hooks\", nameof(global::Shop.ShopContext));"))
+            .Should().Be(1);
+        text.Should().NotContain("TryAddScoped<global::Shop.SupplierFilter>");
+
+        // A matched hook, and a caller context class, are used and so not noted.
+        Regex.Count(text, Regex.Escape("builder.UnusedReferencedHook(")).Should().Be(1);
     }
 
     [Fact]
@@ -251,15 +278,21 @@ public class ReferencedHooksTests
                 using System.Linq;
                 using System.Threading;
                 using Microsoft.Extensions.DependencyInjection;
+                using Microsoft.Extensions.Logging;
 
                 public static class Runtime
                 {
-                    public static async Task<string> RunAsync(Action<DbContextOptionsBuilder> database, CancellationToken cancellationToken)
+                    public static async Task<string> RunAsync(Action<DbContextOptionsBuilder> database, List<string> logs, CancellationToken cancellationToken)
                     {
                         var services = new ServiceCollection();
                         services.AddDbContext<ShopContext>(database);
+                        services.AddSingleton<ILoggerFactory>(new Loggers(logs));
                         services.AddShopContextApi();
                         using var provider = services.BuildServiceProvider();
+
+                        // An in-process-only host validates at startup itself; a second check logs nothing again.
+                        provider.ValidateShopContextApi();
+                        provider.ValidateShopContextApi();
                         using (var scope = provider.CreateScope())
                         {
                             var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
@@ -277,6 +310,28 @@ public class ReferencedHooksTests
                         var result = await caller.Query<Product>().OrderBy(p => p.Id).ToListAsync(cancellationToken);
                         return result.IsSuccess + ":" + string.Join(",", result.Value.Select(p => p.Name));
                     }
+
+                    private sealed class Loggers(List<string> logs) : ILoggerFactory, ILogger
+                    {
+                        public ILogger CreateLogger(string categoryName) => this;
+
+                        public void AddProvider(ILoggerProvider provider)
+                        {
+                        }
+
+                        public void Dispose()
+                        {
+                        }
+
+                        public IDisposable? BeginScope<TState>(TState state)
+                            where TState : notnull
+                            => null;
+
+                        public bool IsEnabled(LogLevel logLevel) => true;
+
+                        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                            => logs.Add($"{logLevel} {eventId.Id}: {formatter(state, exception)}");
+                    }
                 }
             }
             """);
@@ -286,10 +341,13 @@ public class ReferencedHooksTests
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         var database = new Action<DbContextOptionsBuilder>(options => options.UseSqlite(connection));
 
-        var result = await (Task<string>)runAsync.Invoke(null, [database, TestContext.Current.CancellationToken])!;
+        var logs = new List<string>();
+        var result = await (Task<string>)runAsync.Invoke(null, [database, logs, TestContext.Current.CancellationToken])!;
 
         // ActiveOnlyFilter hides the saw and TenantOneFilter, registered on ITenantOwned, hides the drill.
         result.Should().Be("True:Hammer");
+        logs.Where(l => l.Contains("Hook ", StringComparison.Ordinal)).Should().Equal(
+            "Information 6: Hook Shop.SupplierFilter from Hooks matches no entity of ShopContext; it is not used.");
     }
 
     private static Library HooksLibrary() => BuildLibrary("Hooks", generate: true, [], Entities, Hooks);

@@ -15,6 +15,7 @@ public sealed class ApiModelBuilder
     private readonly List<NavigationBinding> _navigations = [];
     private readonly List<CallerContextRegistration> _callerContexts = [];
     private readonly List<OperationBinding> _operations = [];
+    private readonly List<UnusedHook> _unusedHooks = [];
 
     /// <summary>
     /// Gets the API configuration recorded by <see cref="Configure"/>; empty when the context does not configure its API.
@@ -332,6 +333,24 @@ public sealed class ApiModelBuilder
     }
 
     /// <summary>
+    /// Records a hook class that a referenced assembly lists but that matches no entity of the context, so that the
+    /// startup check logs it. Generated code calls this; the hook itself is not registered.
+    /// </summary>
+    /// <param name="hook">The full name of the hook class.</param>
+    /// <param name="assembly">The name of the assembly that lists it.</param>
+    /// <param name="context">The name of the database context.</param>
+    /// <returns>This builder.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiModelBuilder UnusedReferencedHook(string hook, string assembly, string context)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        ArgumentNullException.ThrowIfNull(assembly);
+        ArgumentNullException.ThrowIfNull(context);
+        _unusedHooks.Add(new UnusedHook(hook, assembly, context));
+        return this;
+    }
+
+    /// <summary>
     /// Produces the model, with the API configuration applied: hidden entity types are left out with every navigation
     /// to or from them, hidden navigations are left out, and nested-only entities are marked.
     /// </summary>
@@ -379,7 +398,8 @@ public sealed class ApiModelBuilder
             new ConfiguredOmissions(
                 hiddenTypes,
                 droppedNavigations.Select(n => (n.ParentType, n.Name)).Concat(namedNavigations),
-                Configuration.HiddenNavigations.Distinct().Select(n => (n.ParentType, n.Name))));
+                Configuration.HiddenNavigations.Distinct().Select(n => (n.ParentType, n.Name))),
+            _unusedHooks);
     }
 
     private static string Describe(OperationBinding operation)

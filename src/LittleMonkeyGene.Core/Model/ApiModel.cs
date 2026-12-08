@@ -13,16 +13,18 @@ public sealed class ApiModel
     private readonly Dictionary<(Type Parent, string Name), NavigationBinding> _navigations;
     private readonly Dictionary<Type, CallerContextRegistration[]> _callerContexts;
     private readonly Dictionary<(string Name, Type? BoundType), OperationBinding> _operations;
-    private int _operationsWarned;
+    private int _startupLogged;
 
     internal ApiModel(
         IEnumerable<EntityBinding> entities,
         IEnumerable<NavigationBinding> navigations,
         IEnumerable<CallerContextRegistration> callerContexts,
         IEnumerable<OperationBinding>? operations = null,
-        ConfiguredOmissions? configuredOmissions = null)
+        ConfiguredOmissions? configuredOmissions = null,
+        IEnumerable<UnusedHook>? unusedHooks = null)
     {
         ConfiguredOmissions = configuredOmissions ?? ConfiguredOmissions.None;
+        UnusedHooks = [.. unusedHooks ?? []];
         _bySet = entities.ToDictionary(e => e.SetName, StringComparer.Ordinal);
         _byType = _bySet.Values.ToDictionary(e => e.EntityType);
         foreach (var entity in _bySet.Values)
@@ -68,11 +70,18 @@ public sealed class ApiModel
     internal IReadOnlyList<OperationBinding> Operations { get; }
 
     /// <summary>
-    /// Claims the right to log the operations without an authorizer: <see langword="true"/> for the first caller only,
-    /// so that a host serving several adapters from this shared model logs each warning once.
+    /// Gets the hook classes that referenced assemblies list but that match no entity of the context, in registration
+    /// order; the startup check logs them.
+    /// </summary>
+    internal IReadOnlyList<UnusedHook> UnusedHooks { get; }
+
+    /// <summary>
+    /// Claims the right to write the startup log of the model, the operations without an authorizer and the unused
+    /// referenced hooks: <see langword="true"/> for the first caller only, so that a host serving several adapters from
+    /// this shared model logs each entry once.
     /// </summary>
     /// <returns><see langword="true"/> when this call is the first.</returns>
-    internal bool TryClaimOperationsWarning() => Interlocked.Exchange(ref _operationsWarned, 1) == 0;
+    internal bool TryClaimStartupLog() => Interlocked.Exchange(ref _startupLogged, 1) == 0;
 
     internal EntityBinding? FindEntity(string setName) => _bySet.GetValueOrDefault(setName);
 

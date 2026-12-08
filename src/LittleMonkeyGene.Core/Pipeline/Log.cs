@@ -41,4 +41,10 @@ internal static partial class Log
         Level = LogLevel.Debug,
         Message = "An exception after a failed read in function {Operation} was replaced by the read's problem.")]
     internal static partial void FailedReadReplacedException(ILogger logger, Exception exception, string operation);
+
+    [LoggerMessage(
+        EventId = 6,
+        Level = LogLevel.Information,
+        Message = "Hook {Hook} from {Assembly} matches no entity of {Context}; it is not used.")]
+    internal static partial void ReferencedHookUnused(ILogger logger, string hook, string assembly, string context);
 }

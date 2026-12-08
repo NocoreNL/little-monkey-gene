@@ -3,11 +3,15 @@ using System.Linq.Expressions;
 using LittleMonkeyGene.Core.Tests.Shop;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.Core.Tests;
 
 public sealed class ApiModelValidatorTests : IDisposable
 {
+    // The event id of Log.ReferencedHookUnused in the core, which is internal to it.
+    private const int ReferencedHookUnusedEventId = 6;
+
     private readonly ShopDb _db = ShopDb.CreateSeeded();
 
     public void Dispose() => _db.Dispose();
@@ -15,6 +19,39 @@ public sealed class ApiModelValidatorTests : IDisposable
     [Fact]
     public void Valid_model_passes()
         => Validate(Shop(p => p.ScopedFilter<ActiveOnlyFilter>().BaseFilter<ITenantOwned, TenantFilter>()));
+
+    [Fact]
+    public void Unused_referenced_hook_is_logged_once()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .UnusedReferencedHook("Hooks.SupplierFilter", "Hooks", "ShopContext")
+            .Build();
+        using var logs = new RecordingLoggerProvider();
+        var logger = logs.CreateLogger("Startup");
+        using var context = _db.NewContext();
+
+        // Without a logger nothing is claimed, so the adapters that pass one still log; a second adapter logs nothing again.
+        ApiModelValidator.Validate(model, context.Model, logger: null);
+        ApiModelValidator.Validate(model, context.Model, logger);
+        ApiModelValidator.Validate(model, context.Model, logger);
+
+        var entry = logs.Entries.Should().ContainSingle(e => e.EventId.Id == ReferencedHookUnusedEventId).Subject;
+        entry.Level.Should().Be(LogLevel.Information);
+        entry.Message.Should().Be("Hook Hooks.SupplierFilter from Hooks matches no entity of ShopContext; it is not used.");
+    }
+
+    [Fact]
+    public void Hand_built_model_logs_no_unused_hook()
+    {
+        var model = Shop(p => p.ScopedFilter<ActiveOnlyFilter>());
+        using var logs = new RecordingLoggerProvider();
+        using var context = _db.NewContext();
+
+        ApiModelValidator.Validate(model, context.Model, logs.CreateLogger("Startup"));
+
+        logs.Entries.Should().NotContain(e => e.EventId.Id == ReferencedHookUnusedEventId);
+    }
 
     [Fact]
     public void Entity_missing_from_ef_model_is_reported()

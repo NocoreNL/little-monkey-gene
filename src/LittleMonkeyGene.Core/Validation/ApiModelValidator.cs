@@ -21,7 +21,8 @@ public static class ApiModelValidator
     /// <summary>
     /// Validates the hook table and reports every fault at once. When it passes, every operation without an
     /// <see cref="IAuthorize{T}"/> of its own is logged once, as a warning: it is allowed to every caller the bound
-    /// type allows.
+    /// type allows. So is every hook class a referenced assembly lists that matches no entity of the context, as
+    /// information.
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="efModel">The model of the database context the API is served from.</param>
@@ -116,9 +117,13 @@ public static class ApiModelValidator
             throw new ApiModelValidationException(errors);
         }
 
-        if (logger is not null && model.TryClaimOperationsWarning())
+        if (logger is not null && model.TryClaimStartupLog())
         {
             LogOperationsWithoutAuthorizer(model, logger);
+            foreach (var unused in model.UnusedHooks)
+            {
+                Log.ReferencedHookUnused(logger, unused.Hook, unused.Assembly, unused.Context);
+            }
         }
     }
 
