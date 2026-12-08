@@ -113,7 +113,7 @@ public partial class ApiGeneratorTests
     [Fact]
     public void Hook_with_direct_and_base_registrations_is_added_once()
     {
-        var run = Run(Model, """
+        const string source = """
             namespace Shop
             {
                 public class Both : IBeforeInsert<ITenantOwned>, IBeforeInsert<Product>
@@ -122,13 +122,19 @@ public partial class ApiGeneratorTests
                     public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context) => HookResult.Continue;
                 }
             }
-            """);
+            """;
+        var run = Run(Model, source);
         run.Problems.Should().BeEmpty();
         var text = run.Single;
         Regex.Count(text, "TryAddScoped<global::Shop.Both>").Should().Be(1);
         var block = EntityBlock(text, "Products");
         block.Should().Contain(".BeforeInsert<global::Shop.Both>()");
         block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()");
+
+        // The registrations follow the order the interfaces are declared on the class: ITenantOwned first here.
+        block.IndexOf(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()", StringComparison.Ordinal)
+            .Should().BeLessThan(block.IndexOf(".BeforeInsert<global::Shop.Both>()", StringComparison.Ordinal));
+        EntityBlock(Run(Model, source).Single, "Products").Should().Be(block);
     }
 
     [Fact]
