@@ -29,6 +29,28 @@ public sealed class WriteContext<T> : HookContext
     public IReadOnlySet<string> ChangedProperties { get => _changedProperties; init => _changedProperties = value; }
 
     /// <summary>
+    /// Gets a view of this context for a hook written against a base type or interface of the entity: every member is
+    /// the same, <see cref="HookContext.Items"/>, <see cref="OriginalValues"/> and <see cref="ChangedProperties"/>
+    /// the same objects, and <see cref="HookContext.EntityType"/> still the entity's type.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <returns>The view; taken per hook call, so it sees the changes of the current attempt.</returns>
+    internal WriteContext<TBase> As<TBase>()
+        where TBase : class
+        => new()
+        {
+            User = User,
+            DbContext = DbContext,
+            EntityType = EntityType,
+            CancellationToken = CancellationToken,
+            Invocation = Invocation,
+            Items = Items,
+            Operation = Operation,
+            OriginalValues = _originalValues,
+            ChangedProperties = _changedProperties,
+        };
+
+    /// <summary>
     /// Replaces what the write changes with what one attempt found: the execution strategy may run a write more than
     /// once, each time on a freshly loaded entity, and the hooks must see the values of the current attempt.
     /// </summary>

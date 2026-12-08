@@ -167,6 +167,28 @@ public sealed class ConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public async Task Base_soft_delete_checks_the_token()
+    {
+        var result = await Run(p => p.BaseAroundDelete<object, SoftDeleteAnything>(), (b, s) => b.DeleteAsync(1, Stale, s, null, Ct));
+
+        result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
+        _recorder.Events.Should().BeEmpty();
+        (await StoredAccount(1)).Version.Should().Be(LedgerDb.FirstVersion);
+    }
+
+    [Fact]
+    public async Task Base_soft_delete_with_a_matching_token_saves_and_keeps_the_row()
+    {
+        var result = await Run(
+            p => p.BaseAroundDelete<object, SoftDeleteAnything>().BeforeDelete<RenewAccount>(),
+            (b, s) => b.DeleteAsync(1, First, s, null, Ct));
+
+        result.Problem.Should().BeNull();
+        _recorder.Events.Should().Equal(["before", "soft-delete:Account"]);
+        (await StoredAccount(1)).Version.Should().NotBe(LedgerDb.FirstVersion);
+    }
+
+    [Fact]
     public async Task Token_on_a_type_without_tokens_throws()
     {
         using var shop = ShopDb.CreateSeeded();
@@ -291,6 +313,7 @@ public sealed class ConcurrencyTests : IDisposable
             .AddScoped<RenewPosting>()
             .AddScoped<ConcurrentWriter>()
             .AddScoped<SoftDeleteAccount>()
+            .AddScoped<SoftDeleteAnything>()
             .AddScoped<StampJournal>();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -369,6 +392,18 @@ public sealed class ConcurrencyTests : IDisposable
         {
             recorder.Events.Add("soft-delete");
             item.Name = "Closed";
+            return HookResult.Continue;
+        }
+    }
+
+    /// <summary>
+    /// A soft delete written against <see cref="object"/>, the most general base type: it never calls the next step.
+    /// </summary>
+    private sealed class SoftDeleteAnything(Recorder recorder) : IAroundDelete<object>
+    {
+        public ValueTask<HookResult> AroundDelete(object item, WriteContext<object> context, WriteStep next)
+        {
+            recorder.Events.Add($"soft-delete:{context.EntityType.Name}");
             return HookResult.Continue;
         }
     }

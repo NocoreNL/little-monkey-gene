@@ -27,6 +27,23 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
     }
 
     /// <summary>
+    /// Registers an authorizer written against a base type or interface of the entity. It joins the entity's own
+    /// authorizers in registration order; the first rejection wins.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the authorizer is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAuthorize<TBase, THook>()
+        where TBase : class
+        where THook : class, IAuthorize<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.Authorizers.Add(static services => new BaseAuthorize<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
     /// Registers a filter that applies everywhere the entity appears.
     /// </summary>
     /// <typeparam name="THook">The hook class.</typeparam>
@@ -317,12 +334,259 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
         return this;
     }
 
+    /// <summary>
+    /// Registers a step that runs before a new entity is validated and saved, written against a base type or
+    /// interface of the entity. It takes its place among the entity's own hooks of the stage by order, then by the
+    /// full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseBeforeInsert<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IBeforeInsert<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.BeforeInsert.Add(order, typeof(THook), static services => new BaseBeforeInsert<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a validator that runs after the before-steps, written against a base type or interface of the
+    /// entity. It takes its place among the entity's own hooks of the stage by order, then by the full name of
+    /// <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseValidate<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IValidate<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.Validators.Add(order, typeof(THook), static services => new BaseValidate<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a wrapper around the staging of a new entity; the lowest order is the outermost, written against a
+    /// base type or interface of the entity. It takes its place among the entity's own hooks of the stage by order,
+    /// then by the full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAroundInsert<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAroundInsert<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AroundInsert.Add(order, typeof(THook), static services => new BaseAroundInsert<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs after a new entity is saved, inside the transaction, written against a base type
+    /// or interface of the entity. It takes its place among the entity's own hooks of the stage by order, then by
+    /// the full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAfterInsert<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAfterInsert<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AfterInsert.Add(order, typeof(THook), static services => new BaseAfterInsert<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a side effect that runs once the insert has committed, written against a base type or interface of
+    /// the entity. It takes its place among the entity's own hooks of the stage by order, then by the full name of
+    /// <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAfterInsertCommitted<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAfterInsertCommitted<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AfterInsertCommitted.Add(order, typeof(THook), static services => new BaseAfterInsertCommitted<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs before an existing entity is saved, inside the transaction, written against a
+    /// base type or interface of the entity. It takes its place among the entity's own hooks of the stage by order,
+    /// then by the full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseBeforeUpdate<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IBeforeUpdate<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.BeforeUpdate.Add(order, typeof(THook), static services => new BaseBeforeUpdate<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a wrapper around the staging of an update, written against a base type or interface of the entity.
+    /// It takes its place among the entity's own hooks of the stage by order, then by the full name of
+    /// <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAroundUpdate<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAroundUpdate<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AroundUpdate.Add(order, typeof(THook), static services => new BaseAroundUpdate<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs after an update is saved, inside the transaction, written against a base type or
+    /// interface of the entity. It takes its place among the entity's own hooks of the stage by order, then by the
+    /// full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAfterUpdate<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAfterUpdate<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AfterUpdate.Add(order, typeof(THook), static services => new BaseAfterUpdate<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a side effect that runs once the update has committed, written against a base type or interface of
+    /// the entity. It takes its place among the entity's own hooks of the stage by order, then by the full name of
+    /// <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAfterUpdateCommitted<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAfterUpdateCommitted<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AfterUpdateCommitted.Add(order, typeof(THook), static services => new BaseAfterUpdateCommitted<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs before an existing entity is deleted, inside the transaction, written against a
+    /// base type or interface of the entity. It takes its place among the entity's own hooks of the stage by order,
+    /// then by the full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseBeforeDelete<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IBeforeDelete<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.BeforeDelete.Add(order, typeof(THook), static services => new BaseBeforeDelete<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a wrapper around the staging of a delete; one that does not call the next step keeps the entity,
+    /// as a soft delete does, written against a base type or interface of the entity. It takes its place among the
+    /// entity's own hooks of the stage by order, then by the full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAroundDelete<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAroundDelete<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AroundDelete.Add(order, typeof(THook), static services => new BaseAroundDelete<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a step that runs after a delete is saved, inside the transaction, written against a base type or
+    /// interface of the entity. It takes its place among the entity's own hooks of the stage by order, then by the
+    /// full name of <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAfterDelete<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAfterDelete<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AfterDelete.Add(order, typeof(THook), static services => new BaseAfterDelete<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a side effect that runs once the delete has committed, written against a base type or interface of
+    /// the entity. It takes its place among the entity's own hooks of the stage by order, then by the full name of
+    /// <typeparamref name="THook"/>.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the hook is written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <param name="order">The position among hooks of the same stage; lower runs earlier. Generated code passes the value of <see cref="HookOrderAttribute"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity type is not assignable to <typeparamref name="TBase"/>.</exception>
+    public EntityBuilder<T> BaseAfterDeleteCommitted<TBase, THook>(int order = 0)
+        where TBase : class
+        where THook : class, IAfterDeleteCommitted<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        _binding.AfterDeleteCommitted.Add(order, typeof(THook), static services => new BaseAfterDeleteCommitted<T, TBase>(services.GetRequiredService<THook>()));
+        return this;
+    }
+
     private static void EnsureAssignableTo<TBase>(Type hookType)
     {
         if (!typeof(TBase).IsAssignableFrom(typeof(T)))
         {
             throw new InvalidOperationException(
-                $"{hookType.Name} filters {typeof(TBase).Name}, which {typeof(T).Name} does not derive from or implement.");
+                $"{hookType.Name} is written for {typeof(TBase).Name}, which {typeof(T).Name} does not derive from or implement.");
         }
     }
 
