@@ -139,6 +139,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                 stockLevels?.Invoke(entity);
             })
             .Entity<Supplier>("Suppliers", entity => entity
+                .Source<SupplierSource>()
                 .BaseValidate<ITenantOwned, TenantCheck>()
                 .BaseFilter<ITenantOwned, TenantFilter>()
                 .BaseBeforeInsert<ITenantOwned, TenantStamp>())
@@ -225,7 +226,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
-                await context.Database.EnsureCreatedAsync();
+                await ShopDatabase.EnsureCreatedAsync(context);
                 ShopSeed.Add(context, bulkProducts: 0);
                 await context.SaveChangesAsync();
                 await db.ResetKeySequencesAsync(context);

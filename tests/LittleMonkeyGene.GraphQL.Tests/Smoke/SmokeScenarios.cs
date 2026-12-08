@@ -203,6 +203,25 @@ public abstract class SmokeScenarios
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Suppliers_read_from_the_view()
+    {
+        // SupplierSource starts every read of suppliers from the SupplierList view that --seed creates; the tenant and
+        // archive filters apply on top of it. The other scenarios' smoke- suppliers come and go, so only they may be
+        // listed besides the seeded two.
+        var response = await QueryAsync("""{ suppliers(order: [{ code: ASC }]) { totalCount nodes { code } } supplier(code: "O'Brien") { name } }""");
+        var otherTenant = await QueryAsync("{ suppliers { totalCount } }", tenant: "2");
+
+        response.ErrorList.Should().BeEmpty();
+        var suppliers = response.Data.GetProperty("suppliers");
+        var codes = suppliers.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("code").GetString()!).ToList();
+        codes.Where(c => !c.StartsWith("smoke-", StringComparison.Ordinal)).Should().Equal("A/B", "O'Brien");
+        suppliers.GetProperty("totalCount").GetInt32().Should().Be(codes.Count);
+        response.Data.GetProperty("supplier").GetProperty("name").GetString().Should().Be("O'Brien and Sons");
+        otherTenant.ErrorList.Should().BeEmpty();
+        otherTenant.Data.GetProperty("suppliers").GetProperty("totalCount").GetInt32().Should().Be(0);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
     public async Task Total_count()
     {
         var response = await QueryAsync("{ products(first: 1) { totalCount nodes { id } } }");

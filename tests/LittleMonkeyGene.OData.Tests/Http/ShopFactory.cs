@@ -35,7 +35,7 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
         {
             await using var scope = factory.Services.CreateAsyncScope();
             var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
-            await context.Database.EnsureCreatedAsync();
+            await ShopDatabase.EnsureCreatedAsync(context);
             ShopSeed.Add(context, bulkProducts);
             await context.SaveChangesAsync();
             await factory._db.ResetKeySequencesAsync(context);

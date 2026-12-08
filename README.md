@@ -79,6 +79,25 @@ Hooks and caller context classes can live in a library of their own, and the con
 - **Stale listings:** a listed type that no longer resolves, or is no longer a hook or caller context class the context's project can register, gets **LMG035** (warning): rebuild the library. It names the type and the assembly but has no source location, since the listing is in a compiled assembly.
 - **Only compile-time references are read.** The generator reads only the listings of the context project's compile-time references. A library that reaches the context's project only at run time, such as one loaded by a plugin mechanism or one that is a transitive reference with `DisableTransitiveProjectReferences` set, is not wired, and nothing warns about it. The Shop sample references the tenancy project directly for this reason.
 
+## Starting queries
+
+An entity may have one query source, an `IQuerySource<T>`, which gives the starting query of its top-level reads in place of the set: a view, raw SQL or another query over the context. The entity's filters apply on top of it, as they do on the set, and the read is authorized as usual. The generator registers a source like any other hook. The sample's `SupplierSource` reads suppliers from a `SupplierList` view, which `ShopDatabase` creates next to the tables:
+
+```csharp
+public sealed class SupplierSource : IQuerySource<Supplier>
+{
+    public IQueryable<Supplier> Source(ReadContext context)
+        => context.DbContext.Set<Supplier>().FromSql($"""SELECT * FROM "SupplierList" """);
+}
+```
+
+- **Where it applies:** top-level reads only. These are OData and GraphQL lists, lookups by key, `$count` and `totalCount`, in-process `Query<T>()` and what is composed on it, `ctx.Query.Set<T>()` and `SetAsync<T>()` inside an operation (so also the body of a composable function), and the collection a collection-bound function gets when the call gives none. In a nested path such as `/odata/Categories(1)/Products(2)`, the parent's read is a top-level read of the parent and starts from the parent's source. The children come from the navigation.
+- **Where it does not apply:** writes, and the targets of writes and actions, are located through the set. Entities reached through a navigation come from EF Core's navigation: in paths, `$expand`, nested GraphQL fields and in-process hops. What an operation returns is read again from the set by key, and an action's collection is taken from the set.
+- **A source must never restrict rows.** Writes and their targets go through the set, so a source that leaves rows out misleads: a `PATCH` still finds a row the list does not show, and so do an expanded collection and a bound function addressed by key. Restrictions belong in filters, which apply everywhere. The view in the sample selects every column of `Suppliers`, `TenantId` included, and every row, so `TenantFilter` and `ArchivedSupplierFilter` restrict it as they restrict the table.
+- **Bound functions:** a function bound to an entity and addressed by key (`/odata/Categories(1)/CategorySummary()`, `categorySummaryCategory(id: 1)`, the typed in-process method) finds the entity through the set. One addressed at the end of an OData path with navigations (`/odata/Products(1)/Category/CategorySummary()`) finds it through that path, whose first entity is read from its source, as any top-level read is. With a source that restricts nothing, both find the same entity.
+- **Refused at run time:** a source query that uses `Include`, `ThenInclude` or `IgnoreQueryFilters`, since related entities are read through `$expand` or a projection, and the host's query filters apply to every read. A query that does not run on the operation's context (`ReadContext.DbContext`) is refused too, such as one over a context the source creates itself. The check compares query providers, so it also refuses a query whose provider wraps EF Core's (LinqKit's `AsExpandable`) and an in-memory `AsQueryable()`. It guards against mistakes, not against the host's own code. A refusal throws `InvalidOperationException` naming the source: OData answers `500` and GraphQL `INTERNAL`, and both log the exception.
+- **One per entity, on the entity itself:** a second source for an entity is **LMG036** (error), counted across the project and the hook libraries it references. A source on anything but an exposed entity type, such as a base class, an interface, `object` or a derived type, is never applied and is **LMG038** (error). A referenced source that matches no entity of the context gets no diagnostic, since it may be meant for another context. It is not registered, and the startup check logs it as an unused referenced hook (event 6). A set hidden by `ConfigureApi` takes its source with it.
+
 ## Operations
 
 Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. The in-process API, OData and GraphQL all serve them.

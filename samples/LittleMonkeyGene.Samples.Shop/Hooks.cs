@@ -190,6 +190,30 @@ public sealed class ArchivedSupplierFilter : IFilter<Supplier>
 }
 
 /// <summary>
+/// Starts every top-level read of suppliers (the list, its count, a lookup by code, and the suppliers an operation
+/// reads through <see cref="FunctionContext.Query"/>) from the <c>SupplierList</c> view, which
+/// <see cref="ShopDatabase"/> creates beside the tables. The view selects every column of <c>Suppliers</c>,
+/// <c>TenantId</c> included, so <see cref="TenantFilter"/> and <see cref="ArchivedSupplierFilter"/> apply on top of it as
+/// they do on the table.
+/// </summary>
+/// <remarks>
+/// A source never restricts rows: writes and their targets go through the table, so a source that left rows out would
+/// hide from reads what a <c>PATCH</c> still finds. Restrictions stay in filters. The query starts from the
+/// operation's own context, <see cref="HookContext.DbContext"/>, as a source must.
+/// </remarks>
+public sealed class SupplierSource : IQuerySource<Supplier>
+{
+    /// <inheritdoc/>
+    public IQueryable<Supplier> Source(ReadContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        // Double quotes name the view on SQLite and PostgreSQL, and on SQL Server with QUOTED_IDENTIFIER on, its default.
+        return context.DbContext.Set<Supplier>().FromSql($"""SELECT * FROM "SupplierList" """);
+    }
+}
+
+/// <summary>
 /// Records every update of a product in the audit trail, <see cref="ShopContext.AuditEntries"/>, which the API hides:
 /// clients cannot read or change it, while a hook stages entries in it through the database context as usual. It is
 /// an after-step, so the entry is saved in the update's own transaction: an update that is rolled back, by a later

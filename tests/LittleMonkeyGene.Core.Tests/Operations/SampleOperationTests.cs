@@ -40,7 +40,7 @@ public sealed class SampleOperationTests : IDisposable
         _services = services.BuildServiceProvider(validateScopes: true);
         using var scope = _services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
-        context.Database.EnsureCreated();
+        ShopDatabase.EnsureCreated(context);
         ShopSeed.Add(context, bulkProducts: 0);
         context.SaveChanges();
     }

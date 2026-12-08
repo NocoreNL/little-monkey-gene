@@ -5,8 +5,9 @@ using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 
-// --seed <path> creates a SQLite database at <path> with the sample's data, then exits. It needs the runtime model and
-// EnsureCreated, so it runs only in a JIT build (dotnet run); a published binary is started on a seeded file.
+// --seed <path> creates a SQLite database at <path> with the sample's data and its SupplierList view, then exits. It
+// needs the runtime model and EnsureCreated, so it runs only in a JIT build (dotnet run); a published binary is started
+// on a seeded file.
 var seed = Array.IndexOf(args, "--seed");
 if (seed >= 0)
 {
@@ -94,7 +95,7 @@ static async Task<int> SeedAsync(string? path)
 
     var options = new DbContextOptionsBuilder<ShopContext>().UseSqlite($"Data Source={path}").Options;
     await using var context = new ShopContext(options);
-    await context.Database.EnsureCreatedAsync();
+    await ShopDatabase.EnsureCreatedAsync(context);
     ShopSeed.Add(context, ShopSeed.SmokeBulkProducts);
     await context.SaveChangesAsync();
     Console.WriteLine($"Seeded {path}.");

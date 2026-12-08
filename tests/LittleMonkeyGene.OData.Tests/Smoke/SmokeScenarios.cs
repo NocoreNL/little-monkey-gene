@@ -121,6 +121,25 @@ public abstract class SmokeScenarios
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Suppliers_read_from_the_view()
+    {
+        // SupplierSource starts every read of suppliers from the SupplierList view that --seed creates; the tenant and
+        // archive filters apply on top of it. The other scenarios' smoke- suppliers come and go, so they are left out.
+        using var list = await GetAsync("/odata/Suppliers?$filter=not startswith(Code,'smoke-')&$orderby=Code&$count=true");
+        using var otherTenant = await GetAsync("/odata/Suppliers/$count", tenant: "2");
+
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(list))
+        {
+            Names(json).Should().Equal("Slash Supplies", "O'Brien and Sons");
+            json.RootElement.GetProperty("@odata.count").GetInt32().Should().Be(2);
+        }
+
+        otherTenant.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await otherTenant.Content.ReadAsStringAsync(Ct)).Should().Be("0");
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
     public async Task Composite_key()
     {
         // Stock levels are nested-only in the sample: addressed through their product, never at the top level.
