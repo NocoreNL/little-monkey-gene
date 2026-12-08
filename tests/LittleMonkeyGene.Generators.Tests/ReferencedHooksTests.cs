@@ -171,6 +171,59 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public void Referenced_hook_matched_through_a_base_type_is_not_noted_as_unused()
+    {
+        // Neither hook names an entity type: one is written for a base class of the entities, the other for an
+        // interface the product implements only through another interface.
+        const string Indirect = """
+            namespace Shop
+            {
+                public interface IKeyed { int Id { get; } }
+
+                public interface ITenantOwned : IKeyed { int TenantId { get; } }
+
+                public abstract class Entity { public int Id { get; set; } }
+
+                public class Category : Entity
+                {
+                    public string Name { get; set; } = "";
+                    public List<Product> Products { get; set; } = new();
+                }
+
+                public class Product : Entity, ITenantOwned
+                {
+                    public int TenantId { get; set; }
+                    public int CategoryId { get; set; }
+                    public Category Category { get; set; } = null!;
+                }
+
+                public sealed class EntityFilter : IFilter<Entity>
+                {
+                    public Expression<Func<Entity, bool>> Filter(ReadContext context) => e => e.Id > 0;
+                }
+
+                public sealed class KeyedStamp : IBeforeInsert<IKeyed>
+                {
+                    public ValueTask<HookResult> BeforeInsert(IKeyed item, WriteContext<IKeyed> context) => HookResult.Continue;
+                }
+            }
+
+            """;
+        var library = BuildLibrary("Indirect", generate: true, [], Indirect);
+
+        var run = RunWithReferences([library.Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        var text = run.Single;
+        EntityBlock(text, "Products").Should().Contain(".BaseFilter<global::Shop.Entity, global::Shop.EntityFilter>()")
+            .And.Contain(".BaseBeforeInsert<global::Shop.IKeyed, global::Shop.KeyedStamp>()");
+        EntityBlock(text, "Categories").Should().Contain(".BaseFilter<global::Shop.Entity, global::Shop.EntityFilter>()")
+            .And.NotContain("KeyedStamp");
+        text.Should().NotContain("builder.UnusedReferencedHook(");
+    }
+
+    [Fact]
     public void Duplicate_listing_registers_once()
     {
         // The library's filter is also compiled into the context's project, as through a linked file; C# then names
