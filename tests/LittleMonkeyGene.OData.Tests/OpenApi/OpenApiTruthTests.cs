@@ -67,7 +67,7 @@ public sealed class OpenApiTruthTests
                 .Select(p => p["name"]!.GetValue<string>())
                 .ToList();
 
-            (await ExpectServedAsync(client, HttpMethod.Get, url, null, $"GET {path}")).Dispose();
+            await ExpectSuccessAsync(client, url, $"GET {path}");
             requested++;
             foreach (var option in options)
             {
@@ -75,7 +75,7 @@ public sealed class OpenApiTruthTests
                 values.Should().NotBeEmpty($"{path} lists {option}, so a value of it must be requestable");
                 foreach (var value in values)
                 {
-                    (await ExpectServedAsync(client, HttpMethod.Get, $"{url}?{option}={Uri.EscapeDataString(value)}", null, $"GET {path}?{option}={value}")).Dispose();
+                    await ExpectSuccessAsync(client, $"{url}?{option}={Uri.EscapeDataString(value)}", $"GET {path}?{option}={value}");
                     requested++;
                 }
             }
@@ -347,6 +347,14 @@ public sealed class OpenApiTruthTests
 
         status.Should().BeLessThan(500, $"{what} ({url}) should not fail: {await response.Content.ReadAsStringAsync(Ct)}");
         return response;
+    }
+
+    // Each read the document lists must be answered, not only not refused as unsupported: an authorizer or filter that
+    // refused every request would otherwise let the test pass. GETs read the seed, so every one can succeed.
+    private static async Task ExpectSuccessAsync(HttpClient client, string url, string what)
+    {
+        using var response = await ExpectServedAsync(client, HttpMethod.Get, url, null, what);
+        response.IsSuccessStatusCode.Should().BeTrue($"{what} is in the document, and {url} was answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
     }
 
     private static async Task<string> MessageAsync(HttpResponseMessage response)
