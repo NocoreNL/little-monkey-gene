@@ -366,6 +366,77 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Patch_of_another_tenants_supplier_is_404()
+    {
+        // The tenant filter is written for ITenantOwned, so it hides tenant 1's supplier from tenant 2 on a write too.
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('A%2FB')") { Content = Body("""{"Name":"Taken"}""") };
+
+        var response = await shop.Client(tenant: "2").SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("There is no Suppliers with key A/B.");
+        (await SupplierAsync(shop, "A/B")).Name.Should().Be("Slash Supplies");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Patch_cannot_change_the_tenant_of_a_product(int tenantId)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Products(1)") { Content = Body($$"""{"TenantId":{{tenantId}}}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The tenant of a product cannot be changed.");
+        await using var scope = shop.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.AsNoTracking().SingleAsync(p => p.Id == 1, Ct)).TenantId.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Patch_cannot_change_the_tenant_of_a_supplier()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('A%2FB')") { Content = Body("""{"TenantId":0}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The tenant of a supplier cannot be changed.");
+        (await SupplierAsync(shop, "A/B")).TenantId.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Put_without_the_tenant_is_refused()
+    {
+        // PUT resets what the body leaves out, TenantId to 0 here, which would orphan the supplier.
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/odata/Suppliers('A%2FB')") { Content = Body("""{"Code":"A/B","Name":"Replaced"}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The tenant of a supplier cannot be changed.");
+        (await SupplierAsync(shop, "A/B")).Name.Should().Be("Slash Supplies");
+    }
+
+    [Fact]
+    public async Task Patch_that_keeps_the_tenant_is_accepted()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('A%2FB')") { Content = Body("""{"Name":"Kept","TenantId":1}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var supplier = await SupplierAsync(shop, "A/B");
+        supplier.Name.Should().Be("Kept");
+        supplier.TenantId.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Patch_cannot_archive_a_supplier()
     {
         await using var shop = await ShopFactory.StartAsync();
@@ -446,6 +517,12 @@ public sealed class PatchTests
         await using var scope = shop.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
         return await context.Products.AsNoTracking().Where(p => p.Id == id).Select(p => p.Price).SingleAsync(Ct);
+    }
+
+    private static async Task<Supplier> SupplierAsync(ShopFactory shop, string code)
+    {
+        await using var scope = shop.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.AsNoTracking().SingleAsync(s => s.Code == code, Ct);
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)

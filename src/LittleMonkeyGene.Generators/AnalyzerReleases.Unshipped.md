@@ -10,7 +10,7 @@ LMG005 | LittleMonkeyGene | Error | Hook type cannot be registered
 LMG006 | LittleMonkeyGene | Error | Synchronous and asynchronous filter for the same entity
 LMG007 | LittleMonkeyGene | Warning | Hook takes a database context in its constructor
 LMG008 | LittleMonkeyGene | Info | RESTier-style convention method
-LMG009 | LittleMonkeyGene | Warning | Step, wrapper or authorizer on a derived type
+LMG009 | LittleMonkeyGene | Warning | Step, wrapper, validator or authorizer on a derived type
 LMG010 | LittleMonkeyGene | Error | Hook class cannot be wired
 LMG011 | LittleMonkeyGene | Error | Marked context must not be generic
 LMG012 | LittleMonkeyGene | Warning | Hook takes a service provider in its constructor

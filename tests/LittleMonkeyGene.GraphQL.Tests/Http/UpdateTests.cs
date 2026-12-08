@@ -295,6 +295,23 @@ public sealed class UpdateTests
     }
 
     [Fact]
+    public async Task Update_cannot_change_the_tenant()
+    {
+        await using var host = await GraphQLTestHost.StartAsync();
+
+        var product = await host.Client(tenant: "1").QueryAsync("mutation { updateProduct(input: { id: 1, tenantId: 0 }) { id } }", cancellationToken: Ct);
+        var supplier = await host.Client(tenant: "1").QueryAsync("""mutation { updateSupplier(input: { code: "A/B", tenantId: 2 }) { code } }""", cancellationToken: Ct);
+
+        product.ErrorCodes.Should().Equal("INVALID");
+        product.ErrorList[0].GetProperty("message").GetString().Should().Be("The tenant of a product cannot be changed.");
+        supplier.ErrorCodes.Should().Equal("INVALID");
+        supplier.ErrorList[0].GetProperty("message").GetString().Should().Be("The tenant of a supplier cannot be changed.");
+        (await FindProductAsync(host, 1)).TenantId.Should().Be(1);
+        await using var scope = host.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.AsNoTracking().SingleAsync(s => s.Code == "A/B", Ct)).TenantId.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Update_of_another_tenants_product_is_not_found()
     {
         await using var host = await GraphQLTestHost.StartAsync();

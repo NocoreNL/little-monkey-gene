@@ -75,7 +75,7 @@ internal static class DiagnosticDescriptors
 
     internal static readonly DiagnosticDescriptor HookOnDerivedType = new(
         "LMG009",
-        "Step, wrapper or authorizer on a derived type",
+        "Step, wrapper, validator or authorizer on a derived type",
         "'{0}' implements {1} for '{2}', a type derived from an entity; only filters are applied to derived types",
         Category,
         DiagnosticSeverity.Warning,

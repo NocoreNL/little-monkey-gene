@@ -140,9 +140,10 @@ public sealed class DiscontinuedOnlyThroughAction : IBeforeUpdate<Product>
 }
 
 /// <summary>
-/// Refuses a tenant-owned entity, a product or a supplier, that names another tenant than the caller's, so that a
-/// client cannot insert into another tenant. Like <see cref="TenantStamp"/> it is written for
-/// <see cref="ITenantOwned"/>; <see cref="HookContext.EntityType"/> names the entity it runs for.
+/// Keeps a tenant-owned entity, a product or a supplier, in the caller's tenant: an insert that names another tenant is
+/// refused, so that a client cannot insert into another tenant, and so is an update or replace that changes the tenant,
+/// which would move the entity out of the caller's reach (or orphan it with tenant 0). Like <see cref="TenantStamp"/>
+/// it is written for <see cref="ITenantOwned"/>; <see cref="HookContext.EntityType"/> names the entity it runs for.
 /// </summary>
 /// <param name="tenant">The scope's tenant.</param>
 public sealed class TenantCheck(CurrentTenant tenant) : IValidate<ITenantOwned>
@@ -152,9 +153,15 @@ public sealed class TenantCheck(CurrentTenant tenant) : IValidate<ITenantOwned>
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(context);
-        return item.TenantId != 0 && item.TenantId != tenant.Id
-            ? HookResult.Reject(ProblemKind.Invalid, $"A {context.EntityType.Name.ToLowerInvariant()} can only be added to your own tenant.")
-            : HookResult.Continue;
+        var entity = context.EntityType.Name.ToLowerInvariant();
+        return context.Operation switch
+        {
+            Operation.Insert when item.TenantId != 0 && item.TenantId != tenant.Id
+                => HookResult.Reject(ProblemKind.Invalid, $"A {entity} can only be added to your own tenant."),
+            Operation.Update when context.ChangedProperties.Contains(nameof(ITenantOwned.TenantId))
+                => HookResult.Reject(ProblemKind.Invalid, $"The tenant of a {entity} cannot be changed."),
+            _ => HookResult.Continue,
+        };
     }
 }
 
