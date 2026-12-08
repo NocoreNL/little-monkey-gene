@@ -216,46 +216,14 @@ public sealed class ApiGenerator : IIncrementalGenerator
     /// context class the context's project can register, is kept without a model, for LMG035.
     /// </summary>
     private static EquatableArray<ReferencedClass> ReadReferenced(Compilation compilation, CancellationToken cancellationToken)
-    {
-        var found = new List<ReferencedClass>();
-        foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Only an assembly built against the core library can carry the attribute; the framework's are skipped.
-            if (!assembly.Modules.Any(static m => m.ReferencedAssemblies.Any(static r => r.Name == KnownNames.CoreAssembly)))
-            {
-                continue;
-            }
-
-            foreach (var attribute in assembly.GetAttributes())
-            {
-                if (attribute.AttributeClass is not { Name: KnownNames.HooksAttribute } attributeClass
-                    || attributeClass.ContainingNamespace.ToDisplayString() != KnownNames.Namespace
-                    || attribute.ConstructorArguments.Length != 1
-                    || attribute.ConstructorArguments[0].Kind != TypedConstantKind.Array)
-                {
-                    continue;
-                }
-
-                foreach (var listed in attribute.ConstructorArguments[0].Values)
-                {
-                    if (listed.Value is INamedTypeSymbol type)
-                    {
-                        found.Add(type.TypeKind != TypeKind.Error && type.IsListableFromOtherProject()
-                            ? new ReferencedClass(type.FullName(), assembly.Identity.Name, ReadHook(type), ModelReader.ReadCallerContext(type))
-                            : new ReferencedClass(type.ToDisplayString(), assembly.Identity.Name, null, null));
-                    }
-                }
-            }
-        }
-
-        return new EquatableArray<ReferencedClass>(found
+        => new(ReferencedListings.Read(compilation, cancellationToken)
+            .Select(static listed => ReferencedListings.IsRegistrable(listed.Type)
+                ? new ReferencedClass(listed.Type.FullName(), listed.Assembly.Identity.Name, ReadHook(listed.Type), ModelReader.ReadCallerContext(listed.Type))
+                : new ReferencedClass(listed.Type.ToDisplayString(), listed.Assembly.Identity.Name, null, null))
             .Distinct()
             .OrderBy(static r => r.Type, StringComparer.Ordinal)
             .ThenBy(static r => r.Assembly, StringComparer.Ordinal)
             .ToImmutableArray());
-    }
 
     /// <summary>
     /// Appends to the local models the referenced ones whose class is not already there, so that a class reachable twice

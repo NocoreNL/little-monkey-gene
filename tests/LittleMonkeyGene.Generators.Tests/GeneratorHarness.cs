@@ -225,29 +225,21 @@ internal static class GeneratorHarness
         ];
 
     /// <summary>
+    /// Runs the analyzers over a compilation that references other assemblies, such as the libraries
+    /// <see cref="BuildLibrary"/> builds, and returns their diagnostics as "ID:reported text".
+    /// </summary>
+    internal static async Task<string[]> AnalyzeWithReferences(IEnumerable<MetadataReference> references, params string[] sources)
+        =>
+        [
+            .. (await AnalyzeDiagnostics(Compile(sources).AddReferences(references)))
+                .Select(d => $"{d.Id}:{d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)}"),
+        ];
+
+    /// <summary>
     /// Runs the analyzers and returns their diagnostics ordered by ID and position.
     /// </summary>
-    internal static async Task<Diagnostic[]> AnalyzeDiagnostics(params string[] sources)
-    {
-        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()])
-            .RunGeneratorsAndUpdateCompilation(Compile(sources), out var generated, out var generatorDiagnostics, TestContext.Current.CancellationToken);
-
-        // Every analyzer test must run against code that compiles, or a silent result proves nothing.
-        var errors = generatorDiagnostics.Concat(generated.GetDiagnostics(TestContext.Current.CancellationToken))
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(d => d.ToString())
-            .ToArray();
-        errors.Should().BeEmpty("the analyzed source must compile");
-        var compilation = generated.WithAnalyzers(
-            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer()]);
-        var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
-        return
-        [
-            .. diagnostics
-                .OrderBy(d => d.Id, StringComparer.Ordinal)
-                .ThenBy(d => d.Location.SourceSpan.Start),
-        ];
-    }
+    internal static Task<Diagnostic[]> AnalyzeDiagnostics(params string[] sources)
+        => AnalyzeDiagnostics(Compile(sources));
 
     /// <summary>
     /// Runs the driver of an earlier run again after replacing the source of one of its trees, and returns the
@@ -351,5 +343,27 @@ internal static class GeneratorHarness
             .Select(d => d.ToString())
             .ToArray();
         return new GeneratorRun(generated, problems, driver, output);
+    }
+
+    private static async Task<Diagnostic[]> AnalyzeDiagnostics(CSharpCompilation input)
+    {
+        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()])
+            .RunGeneratorsAndUpdateCompilation(input, out var generated, out var generatorDiagnostics, TestContext.Current.CancellationToken);
+
+        // Every analyzer test must run against code that compiles, or a silent result proves nothing.
+        var errors = generatorDiagnostics.Concat(generated.GetDiagnostics(TestContext.Current.CancellationToken))
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.ToString())
+            .ToArray();
+        errors.Should().BeEmpty("the analyzed source must compile");
+        var compilation = generated.WithAnalyzers(
+            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer()]);
+        var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        return
+        [
+            .. diagnostics
+                .OrderBy(d => d.Id, StringComparer.Ordinal)
+                .ThenBy(d => d.Location.SourceSpan.Start),
+        ];
     }
 }

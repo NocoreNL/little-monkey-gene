@@ -365,6 +365,55 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public async Task Referenced_required_caller_context_reports_LMG017()
+    {
+        const string Chains = """
+            namespace Shop
+            {
+                public class Use
+                {
+                    public async Task M(IApi<ShopContext> api, System.Security.Claims.ClaimsPrincipal user)
+                    {
+                        await api.For(user).Query<Product>().ToListAsync();
+                        await api.For(user).For(new Tenant(1)).Query<Product>().ToListAsync();
+                    }
+                }
+            }
+
+            """;
+
+        var diagnostics = await AnalyzeWithReferences([HooksLibrary().Reference], Context, Chains);
+
+        diagnostics.Should().Equal(["LMG017:api.For(user).Query<Product>().ToListAsync()"]);
+    }
+
+    [Fact]
+    public async Task Referenced_optional_caller_context_reports_nothing()
+    {
+        const string Optional = """
+            namespace Shop
+            {
+                public sealed record Tenant(int Id);
+
+                [OptionalCallerContext]
+                public sealed class TenantContext : ICallerContext<Tenant>
+                {
+                    public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;
+                }
+            }
+
+            """;
+        var library = BuildLibrary("Optional", generate: true, [], Entities, Optional);
+
+        var diagnostics = await AnalyzeWithReferences(
+            [library.Reference],
+            Context,
+            "namespace Shop { public class Use { public async Task M(IApi<ShopContext> api, System.Security.Claims.ClaimsPrincipal user) => await api.For(user).Query<Product>().ToListAsync(); } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Hook_body_edit_keeps_outputs_cached()
     {
         var first = RunWithReferences([HooksLibrary().Reference], Context, LocalFilter);
