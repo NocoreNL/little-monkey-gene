@@ -182,7 +182,7 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build -c Release
 
-      # --minimum-expected-tests is checked against the total across all test modules, which is 2728 on every
+      # --minimum-expected-tests is checked against the total across all test modules, which is 2735 on every
       # provider: Microsoft.Testing.Platform counts skipped tests, and only the skip lists differ per provider.
       # The value is that total minus 10. Raise it when tests are added, so that a module that silently
       # discovers nothing still fails the job.
@@ -192,7 +192,7 @@ jobs:
           --max-parallel-test-modules 1
           --results-directory TestResults
           --report-trx
-          --minimum-expected-tests 2718
+          --minimum-expected-tests 2725
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

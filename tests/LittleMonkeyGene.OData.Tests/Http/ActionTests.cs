@@ -221,6 +221,21 @@ public sealed class ActionTests
     }
 
     [Fact]
+    public async Task Argument_exception_of_the_generated_args_record_is_400_with_its_message()
+    {
+        // RestockArgs refuses a quantity that is not positive in its constructor; the sample's table is generated, so
+        // the refusal is a bad argument and the client reads the record's own message.
+        await using var shop = await ShopFactory.StartAsync();
+        var before = await StockAsync(shop);
+
+        var response = await PostAsync(shop.Client(), "/odata/RestockAll", """{"quantity":0}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Message(response)).Should().Be("Quantity must be positive. (Parameter 'Quantity')");
+        (await StockAsync(shop)).Should().Equal(before);
+    }
+
+    [Fact]
     public async Task GET_to_an_action_is_405_with_Allow_POST()
     {
         await using var shop = await ShopFactory.StartAsync();

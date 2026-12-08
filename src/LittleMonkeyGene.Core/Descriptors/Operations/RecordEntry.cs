@@ -31,7 +31,7 @@ public abstract class RecordEntry
     /// <param name="values">The values by member name.</param>
     /// <param name="operationName">The name of the operation the record is an argument of, for the message.</param>
     /// <returns>The record.</returns>
-    /// <exception cref="OperationArgumentException">A non-nullable member has no value.</exception>
+    /// <exception cref="OperationArgumentException">A non-nullable member has no value, or the record of a generated table refuses one with an <see cref="ArgumentException"/>.</exception>
     /// <exception cref="InvalidOperationException">The record is used only as a result and cannot be built.</exception>
     public abstract object CreateRecord(IReadOnlyDictionary<string, object?> values, string operationName);
 
