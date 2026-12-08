@@ -138,6 +138,37 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Authorizer_and_filter_on_object_are_registered_on_every_entity()
+    {
+        const string source = """
+            namespace Shop
+            {
+                public class Everyone : IAuthorize<object> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }
+                public class Visible : IFilter<object> { public Expression<Func<object, bool>> Filter(ReadContext context) => e => true; }
+                public class Stamp : IBeforeInsert<object> { public ValueTask<HookResult> BeforeInsert(object item, WriteContext<object> context) => HookResult.Continue; }
+            }
+            """;
+        var run = Run(Model, source);
+        run.Problems.Should().BeEmpty();
+        foreach (var set in new[] { "Categories", "Products" })
+        {
+            var block = EntityBlock(run.Single, set);
+            block.Should().Contain(".BaseAuthorize<object, global::Shop.Everyone>()");
+            block.Should().Contain(".BaseFilter<object, global::Shop.Visible>()");
+            block.Should().Contain(".BaseBeforeInsert<object, global::Shop.Stamp>()");
+        }
+    }
+
+    [Fact]
+    public void Hook_on_object_is_registered_on_derived_and_base_entities()
+    {
+        var run = Run(Zoo, "namespace Zoo { public class Everyone : IAuthorize<object> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Animals").Should().Contain(".BaseAuthorize<object, global::Zoo.Everyone>()");
+        EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<object, global::Zoo.Everyone>()");
+    }
+
+    [Fact]
     public void Hook_with_direct_and_base_registrations_is_added_once()
     {
         const string source = """

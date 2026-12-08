@@ -118,9 +118,10 @@ public sealed class ApiGenerator : IIncrementalGenerator
         }
     }
 
+    // System.Object is included, so a hook written against object is registered on every exposed entity.
     private static IEnumerable<string> BaseTypes(INamedTypeSymbol entity)
     {
-        for (var current = entity.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        for (var current = entity.BaseType; current is not null; current = current.BaseType)
         {
             yield return current.FullName();
         }

@@ -259,6 +259,21 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task Hooks_on_object_are_not_reported()
+    {
+        var diagnostics = await Analyze(Zoo, """
+            namespace Zoo
+            {
+                public class Everyone : IAuthorize<object> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }
+                public class Visible : IFilter<object> { public Expression<Func<object, bool>> Filter(ReadContext context) => e => true; }
+                public class Stamp : IBeforeInsert<object> { public ValueTask<HookResult> BeforeInsert(object item, WriteContext<object> context) => HookResult.Continue; }
+            }
+            """);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Record_hook_is_analyzed_like_a_class()
     {
         var diagnostics = await Analyze(Model, "namespace Shop { public sealed record R(ICurrentTenant Tenant) : IFilter<Product> { " + Filter + " } }");
