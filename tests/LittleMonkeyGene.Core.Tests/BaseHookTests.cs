@@ -148,6 +148,26 @@ public sealed class BaseHookTests : IDisposable
     }
 
     [Fact]
+    public async Task Class_registered_directly_and_through_a_base_type_runs_twice_in_registration_order()
+    {
+        // Same class, same order: the registrations keep the order they were made in. The generator registers the base
+        // one first here, because global::...ITenantOwned sorts before global::...Product.
+        var baseFirst = Model(_ => { }, p => p
+            .BaseBeforeInsert<ITenantOwned, DirectAndBaseStamp>()
+            .BeforeInsert<DirectAndBaseStamp>());
+        var directFirst = Model(_ => { }, p => p
+            .BeforeInsert<DirectAndBaseStamp>()
+            .BaseBeforeInsert<ITenantOwned, DirectAndBaseStamp>());
+
+        var first = await Run(baseFirst, typeof(Product), (b, s) => b.InsertAsync(NewProduct("Nail"), s, null, Ct));
+        var second = await Run(directFirst, typeof(Product), (b, s) => b.InsertAsync(NewProduct("Screw"), s, null, Ct));
+
+        first.Problem.Should().BeNull();
+        second.Problem.Should().BeNull();
+        _recorder.Events.Should().Equal(["base:Nail", "direct:Nail", "direct:Screw", "base:Screw"]);
+    }
+
+    [Fact]
     public void Base_registration_on_an_entity_outside_the_base_type_throws()
     {
         var register = () => new ApiModelBuilder().Entity<Category>("Categories", c => c.BaseBeforeInsert<ISoftDeletable, NoOpSoftDeletable>());

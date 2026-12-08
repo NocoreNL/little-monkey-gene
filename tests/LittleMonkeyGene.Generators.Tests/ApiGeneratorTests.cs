@@ -188,10 +188,10 @@ public partial class ApiGeneratorTests
         const string source = """
             namespace Shop
             {
-                public class Both : IBeforeInsert<ITenantOwned>, IBeforeInsert<Product>
+                public class Both : IBeforeInsert<Product>, IBeforeInsert<ITenantOwned>
                 {
-                    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
                     public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context) => HookResult.Continue;
+                    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
                 }
             }
             """;
@@ -203,7 +203,8 @@ public partial class ApiGeneratorTests
         block.Should().Contain(".BeforeInsert<global::Shop.Both>()");
         block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()");
 
-        // The registrations follow the order the interfaces are declared on the class: ITenantOwned first here.
+        // The registrations are sorted by kind, then by the type argument's full name, not by declaration order:
+        // Product is declared first, but global::Shop.ITenantOwned sorts before global::Shop.Product.
         block.IndexOf(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()", StringComparison.Ordinal)
             .Should().BeLessThan(block.IndexOf(".BeforeInsert<global::Shop.Both>()", StringComparison.Ordinal));
         EntityBlock(Run(Model, source).Single, "Products").Should().Be(block);

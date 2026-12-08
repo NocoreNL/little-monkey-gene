@@ -86,3 +86,18 @@ public sealed class ContextViewRecorder(Recorder recorder) : IBeforeUpdate<IAudi
         return HookResult.Continue;
     }
 }
+
+public sealed class DirectAndBaseStamp(Recorder recorder) : IBeforeInsert<Product>, IBeforeInsert<ITenantOwned>
+{
+    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
+    {
+        recorder.Events.Add("direct:" + item.Name);
+        return HookResult.Continue;
+    }
+
+    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context)
+    {
+        recorder.Events.Add("base:" + ((Product)item).Name);
+        return HookResult.Continue;
+    }
+}
