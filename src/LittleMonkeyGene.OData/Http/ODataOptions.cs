@@ -1,3 +1,5 @@
+using Microsoft.OpenApi;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -179,6 +181,23 @@ public sealed class ODataOptions
     /// the body is read, so a body without a <c>Content-Length</c> is held to it as well.
     /// </remarks>
     public long MaxBodySize { get; set; } = 1024 * 1024;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the endpoint serves its OpenAPI document at <c>$openapi</c>. The default is
+    /// <see langword="true"/>.
+    /// </summary>
+    public bool OpenApiEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the host's hook on the OpenAPI document, such as to add a title, security schemes or headers. It
+    /// runs once per OpenAPI version, on the document as it will be served, the first time that version is asked for.
+    /// The default, <see langword="null"/>, changes nothing.
+    /// </summary>
+    /// <remarks>
+    /// The document is built and the hook run on a request, and the result is kept. When the hook throws, nothing is
+    /// kept, and the next request runs it again.
+    /// </remarks>
+    public Action<OpenApiDocument>? ConfigureOpenApi { get; set; }
 
     /// <summary>
     /// Checks that every limit is positive, the page size at most <see cref="MaxPageSize"/>, and no entry of

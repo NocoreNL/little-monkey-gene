@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
+using Microsoft.OpenApi;
 
 namespace LittleMonkeyGene;
 
@@ -19,6 +21,7 @@ internal sealed class ODataSchema
     private readonly HashSet<string> _nestedOnly;
     private readonly IReadOnlyDictionary<IEdmComplexType, RecordEntry> _records;
     private readonly Lazy<byte[]> _metadata;
+    private readonly ConcurrentDictionary<OpenApiSpecVersion, Lazy<byte[]>> _openApi = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataSchema"/> class.
@@ -104,6 +107,44 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(property);
         return IsComputed(property) || property.Property.ValueGenerated != ValueGenerated.Never;
+    }
+
+    /// <summary>
+    /// Gives the OpenAPI document of a version as UTF-8 JSON, built on first use and then served as built.
+    /// </summary>
+    /// <param name="version">The OpenAPI version.</param>
+    /// <param name="serviceRoot">
+    /// The service root, ending in a slash, which becomes the document's server URL; only the call that builds a
+    /// version's document uses it, as the document is built once per version.
+    /// </param>
+    /// <param name="configure">The host's hook, run on the document before it is written, or <see langword="null"/>.</param>
+    /// <returns>The document.</returns>
+    /// <remarks>
+    /// Concurrent first calls for a version build its document once and share it. When the build throws, the hook
+    /// included, the exception reaches every call that waited for that build, and nothing is kept: the next call
+    /// builds it again.
+    /// </remarks>
+    internal byte[] OpenApi(OpenApiSpecVersion version, Uri serviceRoot, Action<OpenApiDocument>? configure)
+    {
+        ArgumentNullException.ThrowIfNull(serviceRoot);
+        if (!_openApi.TryGetValue(version, out var entry))
+        {
+            entry = _openApi.GetOrAdd(
+                version,
+                v => new Lazy<byte[]>(() => OpenApiDocuments.Build(this, serviceRoot, v, configure), LazyThreadSafetyMode.ExecutionAndPublication));
+        }
+
+        try
+        {
+            return entry.Value;
+        }
+        catch
+        {
+            // Lazy keeps the exception; the entry is dropped, unless another call already replaced it, so the next
+            // call retries.
+            _openApi.TryRemove(new KeyValuePair<OpenApiSpecVersion, Lazy<byte[]>>(version, entry));
+            throw;
+        }
     }
 
     /// <summary>
