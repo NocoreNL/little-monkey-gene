@@ -228,7 +228,8 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
                 // A source is registered on the entity type itself only (Emitter.Registration): one on a base type, an
                 // interface, a derived type or any other type is never applied, so LMG038 reports it in place of
-                // LMG009 or LMG001. The generator applies the same rules to the sources referenced assemblies list.
+                // LMG009 or LMG001. Only the project's own sources are reported: a referenced one may be meant for
+                // another context, so the generator leaves it to the startup check's log of unused referenced hooks.
                 if (kind == HookKind.QuerySource)
                 {
                     if (!isEntity)
@@ -281,10 +282,11 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
         foreach (var pair in sources.Where(static p => p.Value.Count > 1))
         {
-            var names = string.Join(", ", pair.Value.Select(static h => "'" + h.Name + "'").OrderBy(static n => n, StringComparer.Ordinal));
+            // Namespace-qualified, as the generator names them, so that two classes of the same name are told apart.
+            var names = string.Join(", ", pair.Value.Select(static h => "'" + h.ToDisplayString() + "'").OrderBy(static n => n, StringComparer.Ordinal));
             foreach (var hook in pair.Value)
             {
-                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.MoreThanOneQuerySource, hook.Locations[0], pair.Key.Name, names));
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.MoreThanOneQuerySource, hook.Locations[0], pair.Key.ToDisplayString(), names));
             }
         }
     }

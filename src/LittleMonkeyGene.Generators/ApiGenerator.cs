@@ -96,42 +96,23 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 }
             });
 
-        // The base classes and interfaces of every marked context's entities, for LMG038 on referenced sources.
-        var allEntityBaseTypes = contexts
-            .Select(static (marked, _) => marked.Context.Entities)
-            .Collect()
-            .Select(static (all, _) => new EquatableArray<string>(
-                all.SelectMany(static entities => entities.SelectMany(static e => e.BaseTypes)).Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
-
-        // HookClassAnalyzer reports LMG009 and LMG038 for the project's own hooks; an analyzer does not see what the
-        // generator reads from the listings, so the generator reports them for referenced hooks, by the same rules and
-        // against the entities of every marked context, as the analyzer does. The listing is in a compiled assembly, so
-        // it has no location. A referenced source for a type unrelated to every entity is not reported, as no other
-        // referenced hook is: a hook library may serve several contexts, so the startup check logs it as unused.
+        // HookClassAnalyzer reports LMG009 for the project's own hooks; an analyzer does not see what the generator reads
+        // from the listings, so the generator reports it for referenced hooks, by the same rule and against the entities
+        // of every marked context, as the analyzer does. The listing is in a compiled assembly, so it has no location.
+        // A referenced source gets no LMG009 or LMG038: one whose type is not an exposed entity here may be meant for
+        // another context, where it is one, so it is not registered and the startup check logs it as unused, as it does
+        // any referenced hook that matches no entity.
         context.RegisterSourceOutput(
-            referencedHooks.Combine(allEntities).Combine(allEntityBaseTypes),
+            referencedHooks.Combine(allEntities),
             static (output, input) =>
             {
-                var ((referencedHookModels, entityTypes), baseTypes) = input;
-                var entities = new HashSet<string>(entityTypes, StringComparer.Ordinal);
-                var bases = new HashSet<string>(baseTypes, StringComparer.Ordinal);
-                foreach (var referenced in referencedHookModels)
+                var entities = new HashSet<string>(input.Right, StringComparer.Ordinal);
+                foreach (var referenced in input.Left)
                 {
                     foreach (var implementation in referenced.Hook!.Implementations)
                     {
-                        if (implementation.Kind == HookKind.QuerySource)
-                        {
-                            if (!entities.Contains(implementation.Argument)
-                                && (bases.Contains(implementation.Argument) || implementation.ArgumentBaseClasses.Any(entities.Contains)))
-                            {
-                                output.ReportDiagnostic(Diagnostic.Create(
-                                    Analyzers.DiagnosticDescriptors.QuerySourceNotOnEntity,
-                                    Location.None,
-                                    SourceText.WithoutGlobal(referenced.Type),
-                                    SourceText.WithoutGlobal(implementation.Argument)));
-                            }
-                        }
-                        else if (!DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
+                        if (implementation.Kind != HookKind.QuerySource
+                            && !DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
                             && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entities))
                         {
                             output.ReportDiagnostic(Diagnostic.Create(

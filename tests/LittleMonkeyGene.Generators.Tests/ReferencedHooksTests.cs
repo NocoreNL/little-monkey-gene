@@ -416,8 +416,11 @@ public class ReferencedHooksTests
     }
 
     [Fact]
-    public void Referenced_source_on_an_interface_reports_LMG038_and_one_for_an_unrelated_type_is_only_logged()
+    public void Referenced_source_not_on_an_exposed_entity_is_only_logged()
     {
+        // A hook library may serve several contexts: a source for an interface of an entity here, or for a type of no
+        // entity here, may be meant for a context where it is an exposed entity. Neither is registered nor reported;
+        // the startup check logs both as unused.
         var hooks = HooksLibrary();
         const string Sources = """
             namespace Shop
@@ -439,27 +442,26 @@ public class ReferencedHooksTests
         var run = RunWithReferences([hooks.Reference, library.Reference], Context);
 
         run.Problems.Should().BeEmpty();
-        run.Single.Should().NotContain(".Source<");
-        var diagnostic = Diagnostics(run).Should().ContainSingle().Subject;
-        diagnostic.Id.Should().Be("LMG038");
-        diagnostic.Location.Should().Be(Location.None);
-        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
-            "'Shop.Wide' implements IQuerySource<Shop.ITenantOwned>, which is not an exposed entity; a query source applies only to the entity type itself");
-
-        // A hook library may serve several contexts, so a source for none of this context's types is only logged.
-        run.Single.Should().Contain("builder.UnusedReferencedHook(\"Shop.SupplierSource\", \"Sources\", nameof(global::Shop.ShopContext));");
+        Diagnostics(run).Should().BeEmpty();
+        run.Single.Should().NotContain(".Source<")
+            .And.Contain("builder.UnusedReferencedHook(\"Shop.Wide\", \"Sources\", nameof(global::Shop.ShopContext));")
+            .And.Contain("builder.UnusedReferencedHook(\"Shop.SupplierSource\", \"Sources\", nameof(global::Shop.ShopContext));");
     }
 
-    [Fact]
-    public void Referenced_source_on_a_derived_type_reports_LMG038_and_not_LMG009()
+    [Theory]
+    [InlineData("Dog", "Animals")]
+    [InlineData("Animal", "Dogs")]
+    public void Referenced_source_on_a_derived_or_base_type_reports_nothing_and_is_only_logged(string argument, string set)
     {
-        var library = ZooLibrary("public sealed class DogSource : IQuerySource<Dog> { public System.Linq.IQueryable<Dog> Source(ReadContext context) => context.DbContext.Set<Dog>(); }");
+        // Neither LMG038 nor LMG009: in a context that exposes the type, the same library's source applies.
+        var library = ZooLibrary($"public sealed class ZooSource : IQuerySource<{argument}> {{ public System.Linq.IQueryable<{argument}> Source(ReadContext context) => context.DbContext.Set<{argument}>(); }}");
 
-        var run = RunWithReferences([library.Reference], ZooContext("Animals"));
+        var run = RunWithReferences([library.Reference], ZooContext(set));
 
-        run.Single.Should().NotContain(".Source<");
-        Diagnostics(run).Select(d => d.Id + ":" + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
-            "LMG038:'Zoo.DogSource' implements IQuerySource<Zoo.Dog>, which is not an exposed entity; a query source applies only to the entity type itself");
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        run.Single.Should().NotContain(".Source<")
+            .And.Contain("builder.UnusedReferencedHook(\"Zoo.ZooSource\", \"ZooHooks\", nameof(global::Zoo.ZooContext));");
     }
 
     [Fact]

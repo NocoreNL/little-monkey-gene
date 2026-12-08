@@ -317,7 +317,7 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         description: ConfigureApiForAnotherContextDescription);
 
-    // Reported by HookClassAnalyzer for the project's own sources, and by the generator for listed ones.
+    // Reported by HookClassAnalyzer for the project's own sources only; a listed one may be meant for another context.
     internal static readonly DiagnosticDescriptor QuerySourceNotOnEntity = new(
         "LMG038",
         "Query source for a type that is not an exposed entity",

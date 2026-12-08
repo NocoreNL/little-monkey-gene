@@ -250,8 +250,8 @@ internal static class Emitter
                 return $".Authorize<{hook.Type}>()";
 
             // A source applies to the entity type itself only; there is no base or derived form, so a source on any
-            // other type falls through to the default. LMG038 reports it, except a referenced source for a type related
-            // to no entity, which the startup check logs as unused, as it does any referenced hook.
+            // other type falls through to the default. LMG038 reports a local one; a referenced one may be meant for
+            // another context, so the startup check logs it as unused, as it does any referenced hook that matches nothing.
             case HookKind.QuerySource when direct:
                 return $".Source<{hook.Type}>()";
             case HookKind.BeforeInsert or HookKind.Validate or HookKind.AroundInsert or HookKind.AfterInsert or HookKind.AfterInsertCommitted

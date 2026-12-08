@@ -302,7 +302,16 @@ public class AnalyzerTests
             "LMG036:ProductView", "LMG036:ProductSql");
         diagnostics.Should().OnlyContain(static d => d.Severity == DiagnosticSeverity.Error);
         diagnostics.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Distinct().Should().Equal(
-            "'Product' has more than one IQuerySource: 'ProductSql', 'ProductView'; an entity has at most one source");
+            "'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql', 'Shop.ProductView'; an entity has at most one source");
+    }
+
+    [Fact]
+    public async Task LMG036_names_two_sources_of_the_same_name_by_namespace()
+    {
+        var all = await AnalyzeDiagnostics(Model, QuerySource("ProductView", "Product"), QuerySource("ProductView", "Shop.Product", "Legacy"));
+
+        all.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Distinct().Should().Equal(
+            "'Shop.Product' has more than one IQuerySource: 'Legacy.ProductView', 'Shop.ProductView'; an entity has at most one source");
     }
 
     [Fact]
