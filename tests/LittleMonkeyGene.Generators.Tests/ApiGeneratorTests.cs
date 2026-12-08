@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
 
 namespace LittleMonkeyGene.Generators.Tests;
@@ -13,6 +15,17 @@ public partial class ApiGeneratorTests
     private const string Apply = "public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;";
     private const string ConfigureCall = "builder.Configure(static record => global::LittleMonkeyGene.ApiConfiguration.Run<global::Shop.ShopContext>(record));";
     private const string Scope = "public static void Scope(FilterScope<Product> scope) => scope.AtRoot();";
+
+    private const string Audit = """
+        namespace Shop
+        {
+            public class AuditTrail : IBeforeInsert<ITenantOwned>, IAfterDeleteCommitted<ITenantOwned>
+            {
+                public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
+                public ValueTask AfterDeleteCommitted(ITenantOwned item, WriteContext<ITenantOwned> context) => default;
+            }
+        }
+        """;
 
     [Fact]
     public void Output_compiles()
@@ -68,6 +81,101 @@ public partial class ApiGeneratorTests
         var text = Run(Model).Single;
         EntityBlock(text, "Products").Should().Contain(".BaseFilter<global::Shop.ITenantOwned, global::Shop.TenantFilter>()");
         EntityBlock(text, "Categories").Should().NotContain("TenantFilter");
+    }
+
+    [Fact]
+    public void Base_step_is_registered_on_each_entity()
+    {
+        var run = Run(Model, Audit);
+        run.Problems.Should().BeEmpty();
+        var block = EntityBlock(run.Single, "Products");
+        block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
+        block.Should().Contain(".BaseAfterDeleteCommitted<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("AuditTrail");
+    }
+
+    [Fact]
+    public void Base_step_order_is_passed_to_the_registration()
+    {
+        var run = Run(Model, Audit.Replace("public class AuditTrail", "[HookOrder(-5)] public class AuditTrail"));
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Products").Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.AuditTrail>(order: -5)");
+    }
+
+    [Fact]
+    public void Base_authorizer_is_registered()
+    {
+        var run = Run(Model, "namespace Shop { public class Gate : IAuthorize<ITenantOwned> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Products").Should().Contain(".BaseAuthorize<global::Shop.ITenantOwned, global::Shop.Gate>()");
+    }
+
+    [Fact]
+    public void Hook_with_direct_and_base_registrations_is_added_once()
+    {
+        var run = Run(Model, """
+            namespace Shop
+            {
+                public class Both : IBeforeInsert<ITenantOwned>, IBeforeInsert<Product>
+                {
+                    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
+                    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context) => HookResult.Continue;
+                }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        Regex.Count(text, "TryAddScoped<global::Shop.Both>").Should().Be(1);
+        var block = EntityBlock(text, "Products");
+        block.Should().Contain(".BeforeInsert<global::Shop.Both>()");
+        block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()");
+    }
+
+    [Fact]
+    public async Task Output_compiles_and_runs()
+    {
+        var run = RunDiagnosingDocumentation(Model, """
+            namespace Shop
+            {
+                using System.Threading;
+                using Microsoft.Extensions.DependencyInjection;
+
+                public sealed class Stamp : IBeforeInsert<ITenantOwned>
+                {
+                    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context)
+                    {
+                        ((Product)item).Name += "!";
+                        return HookResult.Continue;
+                    }
+                }
+
+                public static class Runtime
+                {
+                    public static async Task<string> RunAsync(Action<DbContextOptionsBuilder> database, CancellationToken cancellationToken)
+                    {
+                        var services = new ServiceCollection();
+                        services.AddDbContext<ShopContext>(database);
+                        services.AddShopContextApi();
+                        using var provider = services.BuildServiceProvider();
+                        using var scope = provider.CreateScope();
+                        scope.ServiceProvider.GetRequiredService<ShopContext>().Database.EnsureCreated();
+                        var caller = provider.GetRequiredService<IApi<ShopContext>>().For(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")));
+                        var category = await caller.InsertAsync(new Category { Id = 1, Name = "Tools" }, cancellationToken);
+                        var result = await caller.InsertAsync(new Product { Id = 1, Name = "Hammer", CategoryId = 1 }, cancellationToken);
+                        return category.IsSuccess + ":" + result.IsSuccess + ":" + result.Value.Name;
+                    }
+                }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        var runAsync = Load(run).GetType("Shop.Runtime", throwOnError: true)!.GetMethod("RunAsync")!;
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var database = new Action<DbContextOptionsBuilder>(options => options.UseSqlite(connection));
+
+        var result = await (Task<string>)runAsync.Invoke(null, [database, TestContext.Current.CancellationToken])!;
+
+        result.Should().Be("True:True:Hammer!");
     }
 
     [Fact]
