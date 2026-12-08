@@ -60,9 +60,41 @@ public class HooksAttributeTests
         diagnostics.Select(d => d.Id).Should().Equal("LMG034", "LMG034", "LMG034");
         diagnostics.Should().OnlyContain(d => d.Severity == DiagnosticSeverity.Warning);
         diagnostics.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
-            "'Hidden' is in a project without a marked context but is not public; the context's project cannot register it",
-            "'Nested' is in a project without a marked context but is not public; the context's project cannot register it",
-            "'HiddenContext' is in a project without a marked context but is not public; the context's project cannot register it");
+            "'Hidden' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
+            "'Nested' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
+            "'HiddenContext' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it");
+    }
+
+    [Theory]
+    [InlineData("internal static class Outer { public sealed class Inside : IFilter<Product> { " + Filter + " } }", "Inside")]
+    [InlineData("internal interface IHidden { } public sealed class OnHidden : IFilter<IHidden> { System.Linq.Expressions.Expression<Func<IHidden, bool>> IFilter<IHidden>.Filter(ReadContext context) => h => true; }", "OnHidden")]
+    [InlineData("internal sealed class Secret { public int Id { get; set; } } public sealed class OnWrapped : IFilter<List<Secret>> { System.Linq.Expressions.Expression<Func<List<Secret>, bool>> IFilter<List<Secret>>.Filter(ReadContext context) => s => true; }", "OnWrapped")]
+    [InlineData("public sealed class Guarded : IFilter<Product> { private Guarded() { } " + Filter + " }", "Guarded")]
+    [InlineData("public sealed class Injected : IFilter<Product> { internal Injected(int seed) { } " + Filter + " }", "Injected")]
+    public async Task Hook_another_project_cannot_register_is_not_listed_and_gets_LMG034(string declaration, string name)
+    {
+        var source = "namespace Shop { " + declaration + " }";
+
+        var run = Run(Unmarked, source);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(name).And.Contain("typeof(global::Shop.TenantFilter)");
+        (await Analyze(Unmarked, source)).Should().Equal($"LMG034:{name}");
+    }
+
+    [Fact]
+    public async Task Hook_with_a_scope_for_a_type_that_is_not_public_is_not_listed_and_gets_LMG034()
+    {
+        const string Source = "namespace Shop { internal sealed class Secret { } public sealed class Scoping : IFilter<Product>, IScoped<Secret> { "
+            + "static void IScoped<Secret>.Scope(FilterScope<Secret> scope) { } " + Filter + " } }";
+
+        var run = Run(Unmarked, Source);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("Scoping");
+
+        // LMG003 also reports that the scope has no filter to apply to.
+        (await Analyze(Unmarked, Source)).Where(d => !d.StartsWith("LMG003:", StringComparison.Ordinal)).Should().Equal("LMG034:Scoping");
     }
 
     [Fact]

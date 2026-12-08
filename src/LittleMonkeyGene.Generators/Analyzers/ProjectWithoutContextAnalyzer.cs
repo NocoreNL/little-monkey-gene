@@ -32,7 +32,10 @@ public sealed class ProjectWithoutContextAnalyzer : DiagnosticAnalyzer
                 symbol =>
                 {
                     var type = (INamedTypeSymbol)symbol.Symbol;
-                    if (!type.IsOpenGeneric()
+
+                    // Class declarations only, as the generator's pipelines read marked contexts.
+                    if (type is { TypeKind: TypeKind.Class, IsRecord: false }
+                        && !type.IsOpenGeneric()
                         && type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute))
                     {
                         Volatile.Write(ref hasMarkedContext, true);
@@ -46,7 +49,7 @@ public sealed class ProjectWithoutContextAnalyzer : DiagnosticAnalyzer
                 SymbolKind.NamedType);
 
             // The project with the marked context registers its own classes; the rules apply to other projects only.
-            // These mirror the classes ApiGenerator.ReadClass lists, so change the two together.
+            // The classes reported here are those IsListableFromOtherProject refuses, which the generator does not list.
             start.RegisterCompilationEndAction(end =>
             {
                 if (Volatile.Read(ref hasMarkedContext))
@@ -56,7 +59,7 @@ public sealed class ProjectWithoutContextAnalyzer : DiagnosticAnalyzer
 
                 foreach (var type in registrable)
                 {
-                    if (!type.IsPublicEverywhere())
+                    if (!type.IsVisibleToOtherProjects())
                     {
                         end.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.HookNotVisibleToContext, type.Locations[0], type.Name));
                         continue;

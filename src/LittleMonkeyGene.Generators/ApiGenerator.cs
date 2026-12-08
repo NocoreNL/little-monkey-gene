@@ -64,7 +64,8 @@ public sealed class ApiGenerator : IIncrementalGenerator
 
         // A project without a marked context lists its hook and caller context classes in an assembly attribute, which
         // the generator of the context's project reads. Only the listed names feed the output, so that an edit to a hook
-        // body leaves it cached. A marked context counts even when it gets no wiring, as in the analyzers.
+        // body leaves it cached. A marked context counts even when it gets no wiring; like the contexts above, and like
+        // ProjectWithoutContextAnalyzer, only a class declaration counts, not a record.
         var hasMarkedContext = context.SyntaxProvider.ForAttributeWithMetadataName(
             KnownNames.ApiContextAttribute,
             static (node, _) => node is ClassDeclarationSyntax,
@@ -157,19 +158,11 @@ public sealed class ApiGenerator : IIncrementalGenerator
     }
 
     private static ClassModels ReadClass(INamedTypeSymbol type, Compilation compilation)
-    {
-        var hook = ReadHook(type);
-        var callerContext = ModelReader.ReadCallerContext(type);
-
-        // Another project can register the class only if it can name the class and, for a caller context, its value
-        // types; ProjectWithoutContextAnalyzer reports the rest (LMG034, LMG018), so change the two together.
-        var listed = (hook is not null || callerContext is not null)
-            && callerContext is not { NonPublicValueTypes.Count: > 0 }
-            && type.IsPublicEverywhere()
-                ? type.FullName()
-                : null;
-        return new ClassModels(hook, callerContext, OperationReader.Read(type, compilation), listed);
-    }
+        => new(
+            ReadHook(type),
+            ModelReader.ReadCallerContext(type),
+            OperationReader.Read(type, compilation),
+            type.IsListableFromOtherProject() ? type.FullName() : null);
 
     private static HookModel? ReadHook(INamedTypeSymbol type)
     {

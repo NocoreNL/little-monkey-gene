@@ -282,7 +282,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor HookNotVisibleToContext = new(
         "LMG034",
         "Hook or caller context class not visible to the context's project",
-        "'{0}' is in a project without a marked context but is not public; the context's project cannot register it",
+        "'{0}' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
