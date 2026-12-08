@@ -24,7 +24,7 @@ public partial class SupplierEntityType
             "LittleMonkeyGene.Samples.Shop.Supplier",
             typeof(Supplier),
             baseEntityType,
-            propertyCount: 4,
+            propertyCount: 5,
             keyCount: 1);
 
         var code = runtimeEntityType.AddProperty(
@@ -131,6 +131,42 @@ public partial class SupplierEntityType
             storeGenerationIndex: -1);
         name.TypeMapping = SqliteStringTypeMapping.Default;
 
+        var tenantId = runtimeEntityType.AddProperty(
+            "TenantId",
+            typeof(int),
+            propertyInfo: typeof(Supplier).GetProperty("TenantId", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            fieldInfo: typeof(Supplier).GetField("<TenantId>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+            sentinel: 0);
+        tenantId.SetGetter(
+            int (Supplier instance) => SupplierUnsafeAccessors.TenantId(instance),
+            bool (Supplier instance) => SupplierUnsafeAccessors.TenantId(instance) == 0);
+        tenantId.SetSetter(
+            Supplier (Supplier instance, int value) =>
+            {
+                SupplierUnsafeAccessors.TenantId(instance) = value;
+                return instance;
+            });
+        tenantId.SetMaterializationSetter(
+            Supplier (Supplier instance, int value) =>
+            {
+                SupplierUnsafeAccessors.TenantId(instance) = value;
+                return instance;
+            });
+        tenantId.SetAccessors(
+            int (IInternalEntry entry) => SupplierUnsafeAccessors.TenantId(((Supplier)(entry.Entity))),
+            int (IInternalEntry entry) => SupplierUnsafeAccessors.TenantId(((Supplier)(entry.Entity))),
+            int (IInternalEntry entry) => entry.ReadOriginalValue<int>(tenantId, 3),
+            int (IInternalEntry entry) => entry.GetCurrentValue<int>(tenantId));
+        tenantId.SetPropertyIndexes(
+            index: 3,
+            originalValueIndex: 3,
+            shadowIndex: -1,
+            relationshipIndex: -1,
+            storeGenerationIndex: -1);
+        tenantId.TypeMapping = IntTypeMapping.Default.Clone(
+            mappingInfo: new RelationalTypeMappingInfo(
+                storeTypeName: "INTEGER"));
+
         var version = runtimeEntityType.AddProperty(
             "Version",
             typeof(Guid),
@@ -139,11 +175,11 @@ public partial class SupplierEntityType
         version.SetAccessors(
             Guid (IInternalEntry entry) => entry.ReadShadowValue<Guid>(0),
             Guid (IInternalEntry entry) => entry.ReadShadowValue<Guid>(0),
-            Guid (IInternalEntry entry) => entry.ReadOriginalValue<Guid>(version, 3),
+            Guid (IInternalEntry entry) => entry.ReadOriginalValue<Guid>(version, 4),
             Guid (IInternalEntry entry) => entry.GetCurrentValue<Guid>(version));
         version.SetPropertyIndexes(
-            index: 3,
-            originalValueIndex: 3,
+            index: 4,
+            originalValueIndex: 4,
             shadowIndex: 0,
             relationshipIndex: -1,
             storeGenerationIndex: -1);
@@ -161,6 +197,7 @@ public partial class SupplierEntityType
         var code = runtimeEntityType.FindProperty("Code");
         var archived = runtimeEntityType.FindProperty("Archived");
         var name = runtimeEntityType.FindProperty("Name");
+        var tenantId = runtimeEntityType.FindProperty("TenantId");
         var version = runtimeEntityType.FindProperty("Version");
         var key = runtimeEntityType.FindKey(new[] { code });
         key.SetPrincipalKeyValueFactory(KeyValueFactoryFactory.CreateSimpleNullableFactory<string, int>(key));
@@ -169,7 +206,7 @@ public partial class SupplierEntityType
             ISnapshot (IInternalEntry source) =>
             {
                 var structuralType = ((Supplier)(source.Entity));
-                return ((ISnapshot)(new Snapshot<string, bool, string, Guid>((source.GetCurrentValue<string>(code) == null ? null : ((ValueComparer<string>)(((IProperty)code).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(code))), ((ValueComparer<bool>)(((IProperty)archived).GetValueComparer())).Snapshot(source.GetCurrentValue<bool>(archived)), (source.GetCurrentValue<string>(name) == null ? null : ((ValueComparer<string>)(((IProperty)name).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(name))), ((ValueComparer<Guid>)(((IProperty)version).GetValueComparer())).Snapshot(source.GetCurrentValue<Guid>(version)))));
+                return ((ISnapshot)(new Snapshot<string, bool, string, int, Guid>((source.GetCurrentValue<string>(code) == null ? null : ((ValueComparer<string>)(((IProperty)code).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(code))), ((ValueComparer<bool>)(((IProperty)archived).GetValueComparer())).Snapshot(source.GetCurrentValue<bool>(archived)), (source.GetCurrentValue<string>(name) == null ? null : ((ValueComparer<string>)(((IProperty)name).GetValueComparer())).Snapshot(source.GetCurrentValue<string>(name))), ((ValueComparer<int>)(((IProperty)tenantId).GetValueComparer())).Snapshot(source.GetCurrentValue<int>(tenantId)), ((ValueComparer<Guid>)(((IProperty)version).GetValueComparer())).Snapshot(source.GetCurrentValue<Guid>(version)))));
             });
         runtimeEntityType.SetStoreGeneratedValuesFactory(
             ISnapshot () => Snapshot.Empty);
@@ -186,11 +223,11 @@ public partial class SupplierEntityType
                 return ((ISnapshot)(new Snapshot<string>((source.GetCurrentValue<string>(code) == null ? null : ((ValueComparer<string>)(((IProperty)code).GetKeyValueComparer())).Snapshot(source.GetCurrentValue<string>(code))))));
             });
         runtimeEntityType.SetCounts(new PropertyCounts(
-            propertyCount: 4,
+            propertyCount: 5,
             navigationCount: 0,
             complexPropertyCount: 0,
             complexCollectionCount: 0,
-            originalValueCount: 4,
+            originalValueCount: 5,
             shadowCount: 1,
             relationshipCount: 1,
             storeGeneratedCount: 0));

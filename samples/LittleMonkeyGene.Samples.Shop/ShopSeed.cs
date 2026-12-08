@@ -1,9 +1,9 @@
 namespace LittleMonkeyGene.Samples.Shop;
 
 /// <summary>
-/// The sample's data: two tenants' products, used by the tests, the smoke tests and <c>--seed</c>. Tenant 2's lantern
-/// is in the hidden archive category, so its category navigation answers 204. Tenant 1's rake is retired, so nobody
-/// sees it, but a stock level points at it.
+/// The sample's data: two tenants' products and tenant 1's suppliers, used by the tests, the smoke tests and
+/// <c>--seed</c>. Tenant 2's lantern is in the hidden archive category, so its category navigation answers 204.
+/// Tenant 1's rake is retired, so nobody sees it, but a stock level points at it.
 /// </summary>
 public static class ShopSeed
 {
@@ -41,8 +41,8 @@ public static class ShopSeed
         context.Products.AddRange(hammer, saw, drill, lantern, rake);
         Supplier[] suppliers =
         [
-            new Supplier { Code = "A/B", Name = "Slash Supplies" },
-            new Supplier { Code = "O'Brien", Name = "O'Brien and Sons" },
+            new Supplier { Code = "A/B", Name = "Slash Supplies", TenantId = 1 },
+            new Supplier { Code = "O'Brien", Name = "O'Brien and Sons", TenantId = 1 },
         ];
         context.Suppliers.AddRange(suppliers);
 

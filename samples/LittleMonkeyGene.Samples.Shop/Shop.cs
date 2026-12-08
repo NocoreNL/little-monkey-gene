@@ -4,14 +4,16 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleMonkeyGene.Samples.Shop;
 
 /// <summary>
-/// An entity that belongs to one tenant.
+/// An entity that belongs to one tenant: <see cref="Product"/> and <see cref="Supplier"/>. The hooks written for it,
+/// <see cref="TenantFilter"/>, <see cref="TenantStamp"/> and <see cref="TenantCheck"/>, apply to every exposed entity
+/// that implements it.
 /// </summary>
 public interface ITenantOwned
 {
     /// <summary>
-    /// Gets the tenant the entity belongs to.
+    /// Gets or sets the tenant the entity belongs to.
     /// </summary>
-    int TenantId { get; }
+    int TenantId { get; set; }
 }
 
 /// <summary>
@@ -112,9 +114,9 @@ public class Product : ITenantOwned
 }
 
 /// <summary>
-/// A supplier, keyed by a code that may contain any character.
+/// A supplier of one tenant, keyed by a code that may contain any character.
 /// </summary>
-public class Supplier
+public class Supplier : ITenantOwned
 {
     /// <summary>
     /// Gets or sets the code, the key.
@@ -125,6 +127,9 @@ public class Supplier
     /// Gets or sets the name.
     /// </summary>
     public string Name { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    public int TenantId { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the supplier is archived: deleted, kept in the database, and hidden from every

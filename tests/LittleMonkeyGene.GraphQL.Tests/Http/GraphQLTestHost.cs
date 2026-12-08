@@ -125,9 +125,9 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                     .Validate<PriceValidator>()
                     .Authorize<ProductAuthorizer>()
                     .Filter<RetiredHiddenFilter>()
-                    .Validate<TenantCheck>()
+                    .BaseValidate<ITenantOwned, TenantCheck>()
                     .BaseFilter<ITenantOwned, TenantFilter>()
-                    .BeforeInsert<TenantStamp>()
+                    .BaseBeforeInsert<ITenantOwned, TenantStamp>()
                     .BeforeUpdate<DiscontinuedOnlyThroughAction>()
                     .AfterUpdate<ProductAudit>();
                 products?.Invoke(entity);
@@ -137,7 +137,10 @@ public sealed class GraphQLTestHost : IAsyncDisposable
                 entity.Validate<StockLevelProductCheck>();
                 stockLevels?.Invoke(entity);
             })
-            .Entity<Supplier>("Suppliers", _ => { })
+            .Entity<Supplier>("Suppliers", entity => entity
+                .BaseValidate<ITenantOwned, TenantCheck>()
+                .BaseFilter<ITenantOwned, TenantFilter>()
+                .BaseBeforeInsert<ITenantOwned, TenantStamp>())
             .Entity<AuditEntry>("AuditEntries", _ => { })
             .Collection<Category, Product>("Products", parent => parent.Products)
             .Reference<Product, Category>("Category", parent => parent.Category)

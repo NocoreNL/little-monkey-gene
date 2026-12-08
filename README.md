@@ -37,6 +37,35 @@ var deleted = await caller.DeleteAsync<Product>(key);
 - The sample's `Supplier` shows a shadow version stamped by an `IAroundInsert`/`IBeforeUpdate` hook, and a soft delete: an `IAroundDelete` that archives instead of calling `next`, with a filter that hides archived rows. `Archived` has a private setter, so no insert or update can set it past the delete hooks and authorizers: OData marks it read-only and ignores a value for it, and GraphQL has no input field for it.
 - GraphQL: every entity type with a concurrency token has a `concurrencyToken: String!` field, readable at any depth, holding the same string as the OData ETag without `W/"…"` and the in-process token. It is the token read when the entity was projected: an entity object a host field caches and serves again carries the token from that read, and one materialized outside a projection has none, which makes the field an `INTERNAL` error. `update{T}(input: Update{T}Input!)` takes the key, the fields to change and an optional `concurrencyToken: String`: a field left out keeps its value, `null` clears it (a non-nullable one is `INVALID_ARGUMENT`), and the payload holds the key and the entity as it reads back, token included, ready for the next write. `delete{T}(input: Delete{T}Input!)` takes the key and the same optional `concurrencyToken: String` and answers the key. A stale token is `PRECONDITION_FAILED`, a hidden row `NOT_FOUND` with the missing-key message whatever token is sent, and a malformed token `INVALID_ARGUMENT`. Token properties are never input fields, of `Create{T}Input` or `Update{T}Input` (the database or a host hook supplies them). As in OData, `Create{T}Input` has a field for a property with a database default (applied when the field is left out) or one generated only on update, and `Update{T}Input` has none for a generated property; there is no GraphQL replace, and an entity type with concurrency that already has a `concurrencyToken` field fails at startup.
 
+## Hooks on base types
+
+A hook written for a base class or an interface of entities applies to every exposed entity that derives from it or implements it. The generator registers it on each of those sets, so an entity added later is covered without another registration:
+
+```csharp
+public interface ITenantOwned { int TenantId { get; set; } }
+
+public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<ITenantOwned>
+{
+    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context)
+    {
+        if (item.TenantId == 0)
+        {
+            item.TenantId = tenant.Id;
+        }
+
+        return HookResult.Continue;
+    }
+}
+```
+
+- What applies through a base type or interface: filters (`IFilter`, `IAsyncFilter`) and scoped filters (`IScoped`), authorizers (`IAuthorize`), validators (`IValidate`), and the before-, around-, after- and after-commit steps of insert, update and delete. The sample's `TenantFilter`, `TenantStamp` and `TenantCheck` are written for `ITenantOwned` and cover both `Product` and `Supplier`; `ProductAuthorizer` stays on `Product`.
+- A step, wrapper or validator gets a `WriteContext<TBase>`: the same `User`, `DbContext`, `Items`, `Invocation`, `Operation`, `OriginalValues` and `ChangedProperties` as the entity's own hooks see, and `EntityType` names the entity it runs for (`Product`, not `ITenantOwned`). The item is the entity itself, so a change to it is saved.
+- Base-type hooks and the entity's own hooks run as one list per kind, ordered by `[HookOrder]` and then by the hook class's full name; authorizers run in registration order, and the first refusal wins.
+- A class that implements a hook both for an entity and for a base type of it (`IBeforeInsert<Product>, IBeforeInsert<ITenantOwned>`) is registered with dependency injection once and runs twice on that entity, once per registration. With the same name and order, the two run in the order the interfaces are declared on the class; give them different orders with `[HookOrder]` on separate classes if that matters.
+- A scope on a base-type filter is honoured on every entity it is registered on. A hop (`scope.Via<Order>(o => o.Customer)`) matches the navigation of that name by which the entity is reached; startup stops, naming the hook, the entity and the hop, when a hop leads to none of the entities the filter is registered on, or only through a navigation that `ConfigureApi` hides.
+- A set hidden by `ConfigureApi` takes its base-type registrations with it, as it does its own.
+- What does not apply: steps, wrappers, validators and authorizers on a type *derived* from an entity that has no set of its own (`IBeforeInsert<Dog>` where only `Animals` is a set). Such rows are written through the base set, whose hooks run; LMG009 warns about such a hook. A filter on a derived type does apply: it follows its rows through the base set and base-typed navigations.
+
 ## Operations
 
 Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. The in-process API, OData and GraphQL all serve them.

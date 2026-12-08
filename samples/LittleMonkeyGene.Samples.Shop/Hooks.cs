@@ -97,14 +97,16 @@ public sealed class PriceValidator : IValidate<Product>
 }
 
 /// <summary>
-/// Gives a new product the caller's tenant when the client left the tenant out. Read filters do not apply to writes,
-/// so tenant ownership on insert is a hook's job.
+/// Gives a new tenant-owned entity, a product or a supplier, the caller's tenant when the client left the tenant out.
+/// Read filters do not apply to writes, so tenant ownership on insert is a hook's job. It is written for
+/// <see cref="ITenantOwned"/>, so the generator registers it on every exposed set whose type implements it, and a
+/// tenant-owned set added later is covered without another registration.
 /// </summary>
 /// <param name="tenant">The scope's tenant.</param>
-public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<Product>
+public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<ITenantOwned>
 {
     /// <inheritdoc/>
-    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
+    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context)
     {
         ArgumentNullException.ThrowIfNull(item);
         if (item.TenantId == 0)
@@ -138,17 +140,20 @@ public sealed class DiscontinuedOnlyThroughAction : IBeforeUpdate<Product>
 }
 
 /// <summary>
-/// Refuses a product that names another tenant than the caller's, so that a client cannot insert into another tenant.
+/// Refuses a tenant-owned entity, a product or a supplier, that names another tenant than the caller's, so that a
+/// client cannot insert into another tenant. Like <see cref="TenantStamp"/> it is written for
+/// <see cref="ITenantOwned"/>; <see cref="HookContext.EntityType"/> names the entity it runs for.
 /// </summary>
 /// <param name="tenant">The scope's tenant.</param>
-public sealed class TenantCheck(CurrentTenant tenant) : IValidate<Product>
+public sealed class TenantCheck(CurrentTenant tenant) : IValidate<ITenantOwned>
 {
     /// <inheritdoc/>
-    public ValueTask<HookResult> Validate(Product item, WriteContext<Product> context)
+    public ValueTask<HookResult> Validate(ITenantOwned item, WriteContext<ITenantOwned> context)
     {
         ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
         return item.TenantId != 0 && item.TenantId != tenant.Id
-            ? HookResult.Reject(ProblemKind.Invalid, "A product can only be added to your own tenant.")
+            ? HookResult.Reject(ProblemKind.Invalid, $"A {context.EntityType.Name.ToLowerInvariant()} can only be added to your own tenant.")
             : HookResult.Continue;
     }
 }
