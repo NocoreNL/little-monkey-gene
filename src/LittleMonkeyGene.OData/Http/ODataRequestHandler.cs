@@ -43,7 +43,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     private readonly Action<HttpContext, CallerValues<TContext>>? _values;
     private readonly ODataOptions _options;
 
-    // This endpoint's OpenAPI documents, with its own server URL and hook; null when it serves none.
+    // This endpoint's OpenAPI documents, with its own hook; null when it serves none.
     private readonly OpenApiDocumentCache? _openApi;
     private int _limitingLogged;
 
@@ -64,7 +64,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         _prefix = prefix;
         _values = values;
         _options = options;
-        _openApi = options.OpenApiEnabled ? new OpenApiDocumentCache(options.ConfigureOpenApi) : null;
+        _openApi = options.OpenApiEnabled
+            ? new OpenApiDocumentCache(options.ConfigureOpenApi, e => ODataLog.OpenApiFailed(_service.Logger, e, _prefix))
+            : null;
     }
 
     /// <summary>
@@ -497,24 +499,16 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     }
 
     /// <summary>
-    /// Writes the endpoint's OpenAPI document of the version the request asks for. A document that cannot be built,
-    /// such as when the host's hook throws, is logged and answered with <c>500</c>; nothing is kept, so the next
-    /// request builds it again.
+    /// Writes the endpoint's OpenAPI document of the version the request asks for. A document that cannot be built is
+    /// answered with <c>500</c>; the cache logs the failure (event 106) once per failed build, and keeps a failed
+    /// conversion, so that only a failure of the host's hook is built, and logged, again on the next request.
     /// </summary>
     private async Task WriteOpenApiAsync(HttpContext http, ODataSchema schema, OpenApiDocumentCache documents)
     {
-        var version = OpenApiVersion(http.Request);
-
-        // Relative and from the configured prefix: the request's host, scheme and path casing are not in the document.
-        var server = http.Request.PathBase.Add(new PathString("/" + _prefix + "/")).ToUriComponent();
-        byte[] document;
-        try
+        // Nothing of the request but the version: the server URL is relative to the document's own URL.
+        var document = documents.Get(schema, OpenApiVersion(http.Request));
+        if (document is null)
         {
-            document = documents.Get(schema, version, server);
-        }
-        catch (Exception e)
-        {
-            ODataLog.OpenApiFailed(_service.Logger, e, _prefix);
             await WriteErrorAsync(
                 http,
                 StatusCodes.Status500InternalServerError,

@@ -243,9 +243,9 @@ Every OData endpoint serves an OpenAPI document of itself at `GET {prefix}/$open
 | `OpenApiEnabled` | `true` | `false` stops serving it; `$openapi` is then `404`, as any unknown segment |
 | `ConfigureOpenApi` | `null` | an `Action<OpenApiDocument>` (Microsoft.OpenApi 3.x) run on the document before it is served, to add a title, security schemes, headers or servers |
 
-The server URL in the document is relative: the path base and the prefix, such as `/odata/`, so that nothing from a request's `Host` or scheme is kept in it, and clients resolve it against where they fetched the document. Set an absolute server in the hook if clients need one (`document.Servers = [new() { Url = "https://api.example.com/odata/" }]`).
+The server URL in the document is `./`, which OpenAPI resolves against the document's own URL: `/odata/$openapi` names `/odata/`, behind any path base, proxy or forwarded prefix. Nothing of a request (its `Host`, scheme, path base or an `X-Forwarded-Prefix`) is kept in the document, so the first request cannot fix a server for everyone. A tool that does not resolve a relative server against the document's URL needs an absolute one: set it in the hook (`document.Servers = [new() { Url = "https://api.example.com/odata/" }]`).
 
-The hook runs once per endpoint and version, the first time that version is asked for, and the result is kept for the life of the endpoint; each endpoint and version gets a document of its own, so a change in one is not seen in another. When the hook throws, that request is `500`, the failure is logged (event 106), nothing is kept, and the next request runs it again. The sample's hook (`DescribeShop` in `Program.cs`) sets the title, adds an `apiKey` scheme for `X-User` as the document's security requirement, and adds the `X-Tenant` header to every operation:
+The document is built on the first `$openapi` request per endpoint and version, synchronously, so that request may take a moment; concurrent first requests wait for the same build. The hook runs then, once, and the result is kept for the life of the endpoint; each endpoint and version gets a document of its own, so a change in one is not seen in another. When the hook throws, that request is `500`, the failure is logged (event 106), nothing is kept, and the next request runs it again. When the conversion itself fails, which depends on the model alone, the failure is logged once and kept: every request of that version is `500` without building again. The sample's hook (`DescribeShop` in `Program.cs`) sets the title, adds an `apiKey` scheme for `X-User` as the document's security requirement, and adds the `X-Tenant` header to every operation:
 
 ```csharp
 app.MapOData<ShopContext>("odata", configure: static options => options.ConfigureOpenApi = DescribeShop);
@@ -258,7 +258,7 @@ What the document describes:
 - functions, actions and their imports, with their parameters and results, and complex types and enums as schemas;
 - `readOnly` on properties the model computes (`Core.Computed`) or that have no public setter (`Core.Permissions` Read), and on every navigation property, as deep insert and deep update are refused;
 - `If-Match` on `DELETE`, as the converter writes it (not on `PATCH`, and responses do not list `@odata.etag`);
-- paging: collection responses carry `@odata.nextLink`, with `x-ms-pageable`.
+- paging: collection responses carry `@odata.nextLink`, and their operations `x-ms-pageable` naming it.
 
 What it does not describe:
 

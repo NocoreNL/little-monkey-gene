@@ -153,7 +153,8 @@ public sealed class ODataTestHost : IAsyncDisposable
         Action<IServiceCollection>? services = null,
         string prefix = "odata",
         Action<WebApplication>? endpoints = null,
-        string? pathBase = null)
+        string? pathBase = null,
+        Action<WebApplication>? pipeline = null)
     {
         var db = await TestDatabase.CreateAsync();
 
@@ -193,6 +194,7 @@ public sealed class ODataTestHost : IAsyncDisposable
 
         var app = builder.Build();
         var host = new ODataTestHost(app, db, logs);
+        pipeline?.Invoke(app);
         if (pathBase is not null)
         {
             // Routing has to follow the path base, or it matches the path before the base is taken off.

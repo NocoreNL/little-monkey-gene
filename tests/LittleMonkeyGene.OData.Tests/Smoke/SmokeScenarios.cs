@@ -90,6 +90,7 @@ public abstract class SmokeScenarios
         using var json = await Json(response);
         json.RootElement.GetProperty("openapi").GetString().Should().StartWith("3.1.");
         json.RootElement.GetProperty("info").GetProperty("title").GetString().Should().Be("Shop sample");
+        json.RootElement.GetProperty("servers")[0].GetProperty("url").GetString().Should().Be("./");
         json.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name)
             .Should().Contain("/PriceCount(minPrice={minPrice})");
     }

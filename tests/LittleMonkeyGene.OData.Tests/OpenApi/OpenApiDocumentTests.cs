@@ -26,8 +26,6 @@ public sealed class OpenApiDocumentTests
 {
     private const string Shop = "LittleMonkeyGene.Samples.Shop.";
 
-    private const string Server = "/odata/";
-
     public static TheoryData<string> Versions => ["3.0", "3.1"];
 
     [Fact]
@@ -36,7 +34,7 @@ public sealed class OpenApiDocumentTests
         var document = await DocumentAsync(OpenApiSpecVersion.OpenApi3_1);
 
         document["openapi"]!.GetValue<string>().Should().StartWith("3.1");
-        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
+        document["servers"]!.AsArray().Should().ContainSingle().Which!["url"]!.GetValue<string>().Should().Be("./");
         Paths(document).Should().Contain(
         [
             "/Products",
@@ -83,7 +81,7 @@ public sealed class OpenApiDocumentTests
         var raw = schema.Model.ConvertToOpenApi(new OpenApiConvertSettings { EnableUnqualifiedCall = true, OpenApiSpecVersion = Version(version) });
         raw.Paths[path].Operations![HttpMethod.Get].Parameters.Should().Contain(p => p.Name == "$search");
 
-        var document = JsonNode.Parse(OpenApiDocuments.Build(schema, Server, Version(version), null))!;
+        var document = JsonNode.Parse(OpenApiDocuments.Build(schema, Version(version), null))!;
 
         Paths(document).Should().Contain(path);
         Search(document).Should().BeEmpty();
@@ -160,14 +158,13 @@ public sealed class OpenApiDocumentTests
         var schema = await SchemaAsync(shop);
 
         // The converter writes the one shared @odata.nextLink schema into every collection response.
-        var first = OpenApiDocuments.Convert(schema, Server, OpenApiSpecVersion.OpenApi3_1, d =>
+        var first = OpenApiDocuments.Convert(schema, OpenApiSpecVersion.OpenApi3_1);
+        foreach (var link in NextLinks(first))
         {
-            foreach (var link in NextLinks(d))
-            {
-                ((OpenApiSchema)link).Description = "Changed by a hook.";
-            }
-        });
-        var second = OpenApiDocuments.Convert(schema, Server, OpenApiSpecVersion.OpenApi3_1, null);
+            ((OpenApiSchema)link).Description = "Changed by a hook.";
+        }
+
+        var second = OpenApiDocuments.Convert(schema, OpenApiSpecVersion.OpenApi3_1);
 
         NextLinks(first).Should().NotBeEmpty().And.AllSatisfy(l => l.Description.Should().Be("Changed by a hook."));
         NextLinks(second).Should().NotBeEmpty().And.AllSatisfy(l =>
@@ -222,7 +219,7 @@ public sealed class OpenApiDocumentTests
         await using var shop = await ShopFactory.StartAsync();
         var schema = await SchemaAsync(shop);
         var builds = 0;
-        var documents = new OpenApiDocumentCache(Hook);
+        var documents = new OpenApiDocumentCache(Hook, e => throw new InvalidOperationException("No build may fail.", e));
         void Hook(OpenApiDocument document)
         {
             Interlocked.Increment(ref builds);
@@ -237,7 +234,7 @@ public sealed class OpenApiDocumentTests
             .Select(v => (Version: v, Task: Task.Run(() =>
             {
                 start.Wait(TestContext.Current.CancellationToken);
-                return documents.Get(schema, v, Server);
+                return documents.Get(schema, v);
             })))
             .ToList();
         start.Set();
@@ -247,12 +244,12 @@ public sealed class OpenApiDocumentTests
         var results = calls.Select(c => c.Version).Zip(built).ToList();
         foreach (var group in results.GroupBy(r => r.First, r => r.Second))
         {
-            var first = group.First();
+            var first = group.First()!;
             group.Should().AllSatisfy(d => d.Should().BeSameAs(first));
             Encoding.UTF8.GetString(first).Should().Contain(group.Key == OpenApiSpecVersion.OpenApi3_0 ? "\"openapi\": \"3.0" : "\"openapi\": \"3.1");
         }
 
-        documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, Server).Should().BeSameAs(built[1]);
+        documents.Get(schema, OpenApiSpecVersion.OpenApi3_1).Should().BeSameAs(built[1]);
         builds.Should().Be(2);
     }
 
@@ -262,25 +259,86 @@ public sealed class OpenApiDocumentTests
         await using var shop = await ShopFactory.StartAsync();
         var schema = await SchemaAsync(shop);
         var calls = 0;
-        var documents = new OpenApiDocumentCache(d =>
-        {
-            if (++calls <= 2)
+        var failures = new List<Exception>();
+        var documents = new OpenApiDocumentCache(
+            d =>
             {
-                throw new InvalidOperationException("The host's hook failed.");
-            }
+                if (++calls <= 2)
+                {
+                    throw new InvalidOperationException("The host's hook failed.");
+                }
 
-            d.Info.Title = "Shop";
-        });
+                d.Info.Title = "Shop";
+            },
+            failures.Add);
 
-        var get = () => documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, Server);
+        byte[]? Get() => documents.Get(schema, OpenApiSpecVersion.OpenApi3_1);
 
-        get.Should().Throw<InvalidOperationException>().WithMessage("The host's hook failed.");
-        get.Should().Throw<InvalidOperationException>();
+        Get().Should().BeNull();
+        Get().Should().BeNull();
         calls.Should().Be(2);
-        var document = get();
-        Encoding.UTF8.GetString(document).Should().Contain("\"title\": \"Shop\"");
-        get().Should().BeSameAs(document);
+        failures.Should().HaveCount(2).And.AllSatisfy(e => e.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be("The host's hook failed."));
+        var document = Get();
+        Encoding.UTF8.GetString(document!).Should().Contain("\"title\": \"Shop\"");
+        Get().Should().BeSameAs(document);
         calls.Should().Be(3);
+        failures.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Conversion_failure_is_kept_and_reported_once()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var schema = await SchemaAsync(shop);
+        var conversions = 0;
+        var hooks = 0;
+        var failures = new List<Exception>();
+        var documents = new OpenApiDocumentCache(
+            _ => Interlocked.Increment(ref hooks),
+            e =>
+            {
+                lock (failures)
+                {
+                    failures.Add(e);
+                }
+            },
+            (s, v) =>
+            {
+                Interlocked.Increment(ref conversions);
+                if (v == OpenApiSpecVersion.OpenApi3_1)
+                {
+                    // Widens the window in which a second conversion could start.
+                    Thread.Sleep(50);
+                    throw new InvalidOperationException("The converter failed.");
+                }
+
+                return OpenApiDocuments.Convert(s, v);
+            });
+
+        using var start = new ManualResetEventSlim();
+        var calls = Enumerable.Range(0, 16)
+            .Select(_ => Task.Run(() =>
+            {
+                start.Wait(TestContext.Current.CancellationToken);
+                return documents.Get(schema, OpenApiSpecVersion.OpenApi3_1);
+            }))
+            .ToList();
+        start.Set();
+        var results = await Task.WhenAll(calls);
+
+        // Concurrent first calls share the one failure, later calls neither convert again nor report again.
+        results.Should().AllSatisfy(r => r.Should().BeNull());
+        documents.Get(schema, OpenApiSpecVersion.OpenApi3_1).Should().BeNull();
+        documents.Get(schema, OpenApiSpecVersion.OpenApi3_1).Should().BeNull();
+        conversions.Should().Be(1);
+        hooks.Should().Be(0);
+        failures.Should().ContainSingle().Which.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be("The converter failed.");
+
+        // The other version is its own.
+        documents.Get(schema, OpenApiSpecVersion.OpenApi3_0).Should().NotBeNull();
+        conversions.Should().Be(2);
+        hooks.Should().Be(1);
+        failures.Should().ContainSingle();
     }
 
     private static List<IOpenApiSchema> NextLinks(OpenApiDocument document)
@@ -316,7 +374,7 @@ public sealed class OpenApiDocumentTests
     private static async Task<string> JsonAsync(OpenApiSpecVersion version)
     {
         await using var shop = await ShopFactory.StartAsync();
-        return Encoding.UTF8.GetString(OpenApiDocuments.Build(await SchemaAsync(shop), Server, version, null));
+        return Encoding.UTF8.GetString(OpenApiDocuments.Build(await SchemaAsync(shop), version, null));
     }
 
     private static async Task<JsonNode> DocumentAsync(OpenApiSpecVersion version)

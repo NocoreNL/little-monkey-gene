@@ -187,10 +187,12 @@ public sealed class ODataOptions
     /// <see langword="true"/>.
     /// </summary>
     /// <remarks>
-    /// The document is OpenAPI 3.1 JSON, or 3.0 with <c>?version=3.0</c>. Its server URL is relative, the path base and
-    /// the prefix, such as <c>/odata/</c>, so that no request's host or scheme is kept in it; set an absolute server in
-    /// <see cref="ConfigureOpenApi"/> if clients need one. Serving it needs no caller values, as no operation runs.
-    /// When disabled, <c>$openapi</c> is <c>404</c>, as any unknown segment.
+    /// The document is OpenAPI 3.1 JSON, or 3.0 with <c>?version=3.0</c>. Its server URL is <c>./</c>, which OpenAPI
+    /// resolves against the document's own URL, so <c>/odata/$openapi</c> names <c>/odata/</c> behind any path base or
+    /// forwarded prefix, and nothing of a request (its host, scheme, path base or headers) is kept in it. A tool that
+    /// does not resolve a relative server against the document's URL needs an absolute server, set in
+    /// <see cref="ConfigureOpenApi"/>. Serving it needs no caller values, as no operation runs. When disabled,
+    /// <c>$openapi</c> is <c>404</c>, as any unknown segment.
     /// </remarks>
     public bool OpenApiEnabled { get; set; } = true;
 
@@ -200,8 +202,11 @@ public sealed class ODataOptions
     /// is asked for. The default, <see langword="null"/>, changes nothing.
     /// </summary>
     /// <remarks>
-    /// The document is built and the hook run on a request, and the result is kept. When the hook throws, the request is
-    /// answered with <c>500</c> and logged, nothing is kept, and the next request runs it again.
+    /// The document is built and the hook run on a request, and the result is kept; the first request of a version waits
+    /// for the build, and concurrent first requests wait for the same build. When the hook throws, the request is
+    /// answered with <c>500</c> and logged, nothing is kept, and the next request runs it again. When the conversion
+    /// itself fails, which depends on the model alone, that is logged once and kept: every request of that version is
+    /// answered with <c>500</c>, and the hook does not run.
     /// </remarks>
     public Action<OpenApiDocument>? ConfigureOpenApi { get; set; }
 

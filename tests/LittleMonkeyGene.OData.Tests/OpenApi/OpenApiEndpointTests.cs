@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.OData.Tests.Models;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
 
@@ -27,7 +29,7 @@ public sealed class OpenApiEndpointTests
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
         var document = await DocumentAsync(response);
         document["openapi"]!.GetValue<string>().Should().StartWith("3.1");
-        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
+        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("./");
         document["paths"]!.AsObject().Should().ContainKey("/Products");
     }
 
@@ -148,21 +150,22 @@ public sealed class OpenApiEndpointTests
     }
 
     [Fact]
-    public async Task Prefix_with_segments_is_in_the_server_url()
+    public async Task Prefix_with_segments_is_not_in_the_document()
     {
         await using var host = await ODataTestHost.StartAsync(prefix: "api/v1/odata");
 
         using var response = await host.Client.GetAsync("/api/v1/odata/$openapi", Ct);
 
+        // The server is relative to the document's URL, so /api/v1/odata/$openapi names /api/v1/odata/.
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var document = await DocumentAsync(response);
-        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/api/v1/odata/");
+        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("./");
         document["paths"]!.AsObject().Select(p => p.Key).Should().Contain(["/Products", "/Products({Id})", "/Categories"])
             .And.AllSatisfy(p => p.Should().NotContain("odata"));
     }
 
     [Fact]
-    public async Task Endpoints_have_their_own_server_url_and_hook()
+    public async Task Endpoints_have_their_own_hook()
     {
         await using var host = await ODataTestHost.StartAsync(
             configure: o => o.ConfigureOpenApi = d => d.Info.Title = "First",
@@ -172,9 +175,9 @@ public sealed class OpenApiEndpointTests
         var second = await DocumentAsync(await host.Client.GetAsync("/second/$openapi", Ct));
         var firstAgain = await DocumentAsync(await host.Client.GetAsync("/odata/$openapi", Ct));
 
-        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
+        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("./");
         first["info"]!["title"]!.GetValue<string>().Should().Be("First");
-        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/second/");
+        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("./");
         second["info"]!["title"]!.GetValue<string>().Should().Be("Second");
         firstAgain["info"]!["title"]!.GetValue<string>().Should().Be("First");
     }
@@ -192,19 +195,55 @@ public sealed class OpenApiEndpointTests
         var first = await DocumentAsync(firstResponse);
         var second = await DocumentAsync(await host.Client.GetAsync("/odata/$openapi", Ct));
 
-        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
-        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
-        firstText.Should().NotContain("evil.example").And.NotContain("localhost").And.NotContain("http://");
+        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("./");
+        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("./");
+        firstText.Should().NotContain("evil.example").And.NotContain("localhost").And.NotContain("http://").And.NotContain("ODATA");
     }
 
     [Fact]
-    public async Task The_server_url_has_the_path_base()
+    public async Task The_server_url_is_relative_to_the_document_behind_a_path_base()
     {
         await using var host = await ODataTestHost.StartAsync(prefix: "api/v1/odata", pathBase: "/shop");
 
         using var response = await host.Client.GetAsync("/shop/api/v1/odata/$openapi", Ct);
 
-        (await DocumentAsync(response))["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/shop/api/v1/odata/");
+        // /shop/api/v1/odata/$openapi resolves ./ to /shop/api/v1/odata/.
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        (await DocumentAsync(response))["servers"]![0]!["url"]!.GetValue<string>().Should().Be("./");
+        text.Should().NotContain("/shop");
+    }
+
+    [Fact]
+    public async Task A_forwarded_prefix_cannot_change_the_server_url()
+    {
+        // A proxy-trusting host: X-Forwarded-Prefix becomes the path base, from a header any client can send.
+        var pathBases = new List<string>();
+        await using var host = await ODataTestHost.StartAsync(pipeline: app =>
+        {
+            var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedPrefix };
+            forwarded.KnownIPNetworks.Clear();
+            forwarded.KnownProxies.Clear();
+            app.UseForwardedHeaders(forwarded);
+            app.Use((http, next) =>
+            {
+                pathBases.Add(http.Request.PathBase.Value ?? string.Empty);
+                return next(http);
+            });
+            app.UseRouting();
+        });
+        using var poisoned = new HttpRequestMessage(HttpMethod.Get, "/odata/$openapi");
+        poisoned.Headers.Add("X-Forwarded-Prefix", "//evil.example");
+
+        // The first request, which builds the document, names a protocol-relative prefix; the next one names none.
+        using var firstResponse = await host.Client.SendAsync(poisoned, Ct);
+        var firstText = await firstResponse.Content.ReadAsStringAsync(Ct);
+        var first = await DocumentAsync(firstResponse);
+        var second = await DocumentAsync(await host.Client.GetAsync("/odata/$openapi", Ct));
+
+        first["servers"]!.AsArray().Should().ContainSingle().Which!["url"]!.GetValue<string>().Should().Be("./");
+        second["servers"]!.AsArray().Should().ContainSingle().Which!["url"]!.GetValue<string>().Should().Be("./");
+        pathBases.Should().Equal("//evil.example", string.Empty);
+        firstText.Should().NotContain("evil.example");
     }
 
     [Fact]
@@ -248,6 +287,30 @@ public sealed class OpenApiEndpointTests
         var document = await DocumentAsync(response);
         var schema = document["paths"]!["/Products"]!["get"]!["responses"]!["200"]!;
         Resolve(document, schema).Should().Contain(s => s.AsObject().ContainsKey("properties") && s["properties"]!.AsObject().ContainsKey("@odata.nextLink"));
+
+        // And the operation is marked pageable, naming that link.
+        document["paths"]!["/Products"]!["get"]!["x-ms-pageable"]!["nextLinkName"]!.GetValue<string>().Should().Be("@odata.nextLink");
+    }
+
+    [Theory]
+    [InlineData("3.0")]
+    [InlineData("3.1")]
+    public async Task If_Match_is_described_on_delete_and_not_on_patch(string version)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var client = shop.Client();
+
+        var document = await DocumentAsync(await client.GetAsync("/odata/$openapi?version=" + version, Ct));
+
+        // As the converter writes it; the service takes If-Match on both, and responses do not list @odata.etag.
+        var paths = document["paths"]!.AsObject();
+        static bool IfMatch(JsonNode operation) => (operation["parameters"]?.AsArray() ?? [])
+            .Any(p => p!["name"]?.GetValue<string>() == "If-Match" && p["in"]?.GetValue<string>() == "header");
+        var deletes = paths.Where(p => p.Value!["delete"] is not null).Select(p => p.Value!["delete"]!).ToList();
+        var patches = paths.Where(p => p.Value!["patch"] is not null).Select(p => p.Value!["patch"]!).ToList();
+        deletes.Should().NotBeEmpty().And.AllSatisfy(o => IfMatch(o).Should().BeTrue());
+        patches.Should().NotBeEmpty().And.AllSatisfy(o => IfMatch(o).Should().BeFalse());
+        document.ToJsonString().Should().NotContain("@odata.etag");
     }
 
     [Theory]
