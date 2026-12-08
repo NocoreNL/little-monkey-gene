@@ -589,6 +589,17 @@ internal static class Capabilities
         => Booleans(Annotation(model, set, term));
 
     /// <summary>
+    /// Gives the properties of a record-valued annotation, each of which must be a boolean; none when the set does not
+    /// state the term.
+    /// </summary>
+    internal static IReadOnlyList<(string Name, bool Value)> Optional(IEdmModel model, IEdmEntitySet set, string term)
+    {
+        var annotations = model.FindVocabularyAnnotations<IEdmVocabularyAnnotation>(set, Namespace + term).ToList();
+        annotations.Should().HaveCountLessThanOrEqualTo(1);
+        return annotations.Count == 0 ? [] : Booleans(annotations[0].Value);
+    }
+
+    /// <summary>
     /// Gives the value of a tag annotation.
     /// </summary>
     internal static bool Tag(IEdmModel model, IEdmEntitySet set, string term)

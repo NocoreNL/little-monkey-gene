@@ -137,7 +137,8 @@ public sealed class OperationMetadataTests
         sets.Select(s => s.Name).Should().BeEquivalentTo("Categories", "Products", "Suppliers", "StockLevels");
         foreach (var set in sets)
         {
-            // StockLevels is nested-only: reached through Product.StockLevels alone, where writes are refused.
+            // StockLevels is nested-only: a path cannot start at it, and it is reached through Product.StockLevels alone,
+            // where writes are refused.
             var writable = set.Name != "StockLevels";
             Capabilities.Record(model, set, "SearchRestrictions").Should().Equal(("Searchable", false));
             Capabilities.Record(model, set, "FilterRestrictions").Should().Equal(("Filterable", true));
@@ -150,6 +151,7 @@ public sealed class OperationMetadataTests
             Capabilities.Record(model, set, "InsertRestrictions").Should().Equal(("Insertable", writable));
             Capabilities.Record(model, set, "UpdateRestrictions").Should().Equal(("Updatable", writable));
             Capabilities.Record(model, set, "DeleteRestrictions").Should().Equal(("Deletable", writable));
+            Capabilities.Optional(model, set, "ReadRestrictions").Should().Equal(writable ? [] : [("Readable", false)]);
 
             var navigations = set.EntityType.NavigationProperties().Select(n => n.Name).ToList();
             var restricted = Capabilities.NavigationRestrictions(model, set);

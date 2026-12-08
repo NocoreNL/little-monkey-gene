@@ -17,7 +17,8 @@ namespace LittleMonkeyGene;
 /// </para>
 /// <para>
 /// A nested-only set is reached through navigations alone, and writes through a navigation are refused, so it states
-/// that it takes no insert, update or delete; its reads through navigations take the same options as any set's.
+/// that it cannot be read at the top (<c>ReadRestrictions/Readable</c> false) and takes no insert, update or delete; its
+/// reads through navigations take the same options as any set's.
 /// </para>
 /// <para>
 /// <c>ExpandRestrictions/MaxLevels</c> is left out: the model is built once per context and shared by every endpoint
@@ -40,6 +41,7 @@ internal static class CapabilityAnnotations
     private static readonly IEdmTerm Update = Term("UpdateRestrictions");
     private static readonly IEdmTerm Delete = Term("DeleteRestrictions");
     private static readonly IEdmTerm Navigation = Term("NavigationRestrictions");
+    private static readonly IEdmTerm Read = Term("ReadRestrictions");
 
     /// <summary>
     /// Annotates an entity set inline with what it supports. Call it once the set's navigations are bound.
@@ -73,6 +75,12 @@ internal static class CapabilityAnnotations
         Add(edm, set, Insert, Record(("Insertable", Bool(writable && Descriptor(entity).CanCreate))));
         Add(edm, set, Update, Record(("Updatable", Bool(writable))));
         Add(edm, set, Delete, Record(("Deletable", Bool(writable))));
+        if (entity.NestedOnly)
+        {
+            // A path cannot start at it: /{Set}, /{Set}(key) and /{Set}/$count answer 404.
+            Add(edm, set, Read, Record(("Readable", Bool(false))));
+        }
+
         if (entity.Navigations.Count > 0)
         {
             var restricted = entity.Navigations.Select(n => (IEdmExpression)Record(
@@ -97,7 +105,7 @@ internal static class CapabilityAnnotations
 
         var refused = entity.Navigations
             .Where(n => !CanExpand(n.Target)
-                || (configured is not null && ProjectionBuilder.NavigationProblem(configured, entity.Set.ClrType, n.Navigation.Name) is not null))
+                || (configured is not null && ProjectionBuilder.NavigationProblem(configured, entity.Set.ClrType, n.Descriptor.Name) is not null))
             .Select(n => (IEdmExpression)new EdmNavigationPropertyPathExpression(n.Navigation.Name))
             .ToList();
         return refused.Count == 0
