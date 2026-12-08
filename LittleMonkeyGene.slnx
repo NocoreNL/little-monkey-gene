@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/LittleMonkeyGene.Samples.Shop/LittleMonkeyGene.Samples.Shop.csproj" />
+    <Project Path="samples/LittleMonkeyGene.Samples.Tenancy/LittleMonkeyGene.Samples.Tenancy.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LittleMonkeyGene.Testing/LittleMonkeyGene.Testing.csproj" />

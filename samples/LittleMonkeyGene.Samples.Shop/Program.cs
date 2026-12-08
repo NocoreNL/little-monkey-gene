@@ -1,6 +1,7 @@
 using System.Globalization;
 using LittleMonkeyGene;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 

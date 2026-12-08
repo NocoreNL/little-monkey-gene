@@ -2,6 +2,7 @@ using System.Globalization;
 using Autofac.Extensions.DependencyInjection;
 using HotChocolate.Execution.Configuration;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;

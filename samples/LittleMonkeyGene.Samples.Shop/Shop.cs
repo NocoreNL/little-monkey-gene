@@ -1,20 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Samples.Shop;
-
-/// <summary>
-/// An entity that belongs to one tenant: <see cref="Product"/> and <see cref="Supplier"/>. The hooks written for it,
-/// <see cref="TenantFilter"/>, <see cref="TenantStamp"/> and <see cref="TenantCheck"/>, apply to every exposed entity
-/// that implements it.
-/// </summary>
-public interface ITenantOwned
-{
-    /// <summary>
-    /// Gets or sets the tenant the entity belongs to.
-    /// </summary>
-    int TenantId { get; set; }
-}
 
 /// <summary>
 /// Where a product is in its life.
