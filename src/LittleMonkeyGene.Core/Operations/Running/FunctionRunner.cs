@@ -310,7 +310,7 @@ internal static class FunctionRunner
     /// Finds what a bound operation runs on, with the bound entity type closed. For a function: the entity, located
     /// untracked by its key through the filters of its place with <see cref="Operation.Read"/>, or through the call's
     /// target, every place of its path filtered; or the collection, from the call's query or
-    /// the whole set, filtered on the invocation's scope. For an action the same with <see cref="Operation.Update"/>,
+    /// the whole set, started from the entity's query source for a function, filtered on the invocation's scope. For an action the same with <see cref="Operation.Update"/>,
     /// for the entity's place or the collection's last place, and the entity and the collection are tracked.
     /// </summary>
     /// <param name="call">The call.</param>
@@ -367,8 +367,10 @@ internal static class FunctionRunner
             switch (call.Collection)
             {
                 case null:
+                    // A function reads its collection from the entity's query source; an action's is located through the set.
                     var filters = await binding.CollectFiltersAsync([], place, scope, ct).ConfigureAwait(false);
-                    return (null, Track((IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters)));
+                    var start = binding.StartQuery(scope, topLevelRead: !action, ct);
+                    return (null, Track((IQueryable<T>)binding.ApplyFilters(start, filters)));
                 case ApiQuery<T> collection:
                     var built = await collection.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
                     return built.IsSuccess ? (null, Track(built.Value)) : (built.Problem, null);

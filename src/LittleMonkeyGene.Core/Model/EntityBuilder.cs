@@ -44,6 +44,20 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
     }
 
     /// <summary>
+    /// Registers the query source of the entity, which starts its top-level reads in place of the set. The filters of
+    /// the entity apply on top of it.
+    /// </summary>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The entity already has a query source.</exception>
+    public EntityBuilder<T> Source<THook>()
+        where THook : class, IQuerySource<T>
+    {
+        _binding.SetSource(typeof(THook), static services => services.GetRequiredService<THook>());
+        return this;
+    }
+
+    /// <summary>
     /// Registers a filter that applies everywhere the entity appears.
     /// </summary>
     /// <typeparam name="THook">The hook class.</typeparam>

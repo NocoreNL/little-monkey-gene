@@ -70,7 +70,8 @@ internal abstract class QuerySource<T>
     }
 
     /// <summary>
-    /// The entity set of <typeparamref name="T"/>, filtered at the root.
+    /// The entity set of <typeparamref name="T"/>, filtered at the root. A read starts from the entity's
+    /// <see cref="IQuerySource{T}"/> when it has one; a place filtered for another operation starts from the set.
     /// </summary>
     /// <param name="nestedOnlyAllowed">
     /// Whether a nested-only set may be addressed: by the code of an operation, but not by an in-process caller.
@@ -99,10 +100,13 @@ internal abstract class QuerySource<T>
             GuardSession session,
             CancellationToken cancellationToken)
         {
-            var binding = model.FindEntity(typeof(T))
+            var binding = model.FindEntity(typeof(T)) as EntityBinding<T>
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
             var filters = await binding.CollectFiltersAsync([], PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
-            return (IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters);
+
+            // A read starts from the entity's query source; an action's collection is located through the set.
+            var start = binding.StartQuery(scope, topLevelRead: PlaceOperation == Operation.Read, cancellationToken);
+            return (IQueryable<T>)binding.ApplyFilters(start, filters);
         }
     }
 
@@ -260,52 +264,6 @@ internal abstract class QuerySource<T>
             }
 
             return [];
-        }
-
-        /// <summary>
-        /// Finds a call a composable function's query must not make, anywhere in it: <c>Include</c> or
-        /// <c>ThenInclude</c>, which would read related entities past their filters, or <c>IgnoreQueryFilters</c>,
-        /// which would drop the host's query filters.
-        /// </summary>
-        private sealed class RefusedCallFinder : ExpressionVisitor
-        {
-            private string? _found;
-
-            /// <summary>
-            /// Finds the first refused call in a query.
-            /// </summary>
-            /// <param name="expression">The query's expression.</param>
-            /// <returns>
-            /// <c>Include</c> for <c>Include</c> or <c>ThenInclude</c>, <c>IgnoreQueryFilters</c>, or
-            /// <see langword="null"/> when the query makes no refused call.
-            /// </returns>
-            internal static string? Find(Expression expression)
-            {
-                var finder = new RefusedCallFinder();
-                finder.Visit(expression);
-                return finder._found;
-            }
-
-            /// <inheritdoc/>
-            protected override Expression VisitMethodCall(MethodCallExpression node)
-            {
-                var refused = node.Method.DeclaringType != typeof(EntityFrameworkQueryableExtensions)
-                    ? null
-                    : node.Method.Name switch
-                    {
-                        nameof(EntityFrameworkQueryableExtensions.Include)
-                            or nameof(EntityFrameworkQueryableExtensions.ThenInclude) => nameof(EntityFrameworkQueryableExtensions.Include),
-                        nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters) => nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters),
-                        _ => null,
-                    };
-                if (refused is not null)
-                {
-                    _found ??= refused;
-                    return node;
-                }
-
-                return base.VisitMethodCall(node);
-            }
         }
     }
 
