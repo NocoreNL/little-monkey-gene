@@ -1,6 +1,6 @@
 # Release process
 
-> **Status on 2026-12-03 (end of day).** Pull request 3 is merged. SonarCloud, Aikido and Azure signing are in place: the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages. Since 2026-12-04 the API docs are live at https://nocore.mintlify.site. Open: nuget.org trusted publishing (step 4, deferred until the first release) and the `main` and tag rulesets (step 5).
+> **Status on 2026-12-08.** SonarCloud, Aikido and Azure signing are in place since 2026-12-03 (the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages), and the API docs are live at https://nocore.mintlify.site since 2026-12-04. The repository is prepared for `v0.1.0`: the analyzer rules are shipped under `## Release 0.1.0`, `CHANGELOG.md` has a `0.1.0` section, and a local dry run (pack as 0.1.0, package layout check, consumer project) passed. Open before the tag: nuget.org trusted publishing and the `NUGET_USER` variable (step 4), the decision on the GraphQL package (`GRAPHQL_NUGET_RELEASE` is unset, so it goes to GitHub Packages only), and the `main` and tag rulesets (step 5).
 
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
@@ -48,6 +48,7 @@ In place since 2026-12-03, in the Noclan tenant (`762a0d46-b8f8-40fe-a246-1c4cbb
 ### 4. nuget.org
 
 - [ ] Add a trusted publishing policy (account menu → Trusted Publishing): repository owner `NocoreNL`, repository `little-monkey-gene`, workflow file `ci.yml`, environment `nuget-org`. **The environment is required, not optional:** the `build` job also holds an OIDC token (for SonarCloud) on pull requests from branches of this repository, and only the environment keeps it from being exchanged for a nuget.org key.
+  The `publish-release` job presents the immutable-ID subject `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:nuget-org` (as for signing in step 3, where Entra refused the name-only form `repo:NocoreNL/little-monkey-gene:...`). Check that the policy accepts it; if it does not, `NuGet/login` fails and nothing is published.
 - [ ] Repository variable `NUGET_USER`: the nuget.org profile name (not the e-mail address) of the account that owns the package.
 - [ ] **Do not register a signing certificate on nuget.org.** Artifact Signing renews its certificate daily; once any certificate is registered, nuget.org accepts only packages signed with a registered one, and every release after the next renewal would fail validation. Without a registered certificate nuget.org accepts the author signature from any valid certificate.
 - [ ] Optional: reserve the `LittleMonkeyGene.` ID prefix.
@@ -121,14 +122,15 @@ After SonarCloud has analysed the repository once, its quality gate check (`Sona
 
 ## Cutting a release
 
-1. On a branch, move the entries of `src/LittleMonkeyGene.Generators/AnalyzerReleases.Unshipped.md` to `AnalyzerReleases.Shipped.md` under a `## Release X.Y.Z` heading, and merge it to `main`.
-2. Tag the merge commit on `main` and push the tag:
+1. On a branch, move the entries of `src/LittleMonkeyGene.Generators/AnalyzerReleases.Unshipped.md` to `AnalyzerReleases.Shipped.md` under a `## Release X.Y.Z` heading (leave the Unshipped file with its headers only). In `CHANGELOG.md`, turn "Unreleased" into `## X.Y.Z` and add an empty "Unreleased" above it. For 0.1.0 both are done.
+2. On the same branch, date the version heading in `CHANGELOG.md` (`## X.Y.Z — YYYY-MM-DD`, the day of the tag), so the commit that is tagged carries the date, and merge the branch to `main`.
+3. Tag the merge commit on `main` and push the tag:
    ```bash
    git switch main && git pull
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-3. `ci.yml` builds version `X.Y.Z` (MinVer reads the tag), signs it, runs the Aikido release scan, checks that the tag is on `main`, and publishes to nuget.org and GitHub Packages. If `nuget-org` requires a reviewer, approve the deployment in the run.
+4. `ci.yml` builds version `X.Y.Z` (MinVer reads the tag), signs it, runs the Aikido release scan, checks that the tag is on `main`, and publishes to nuget.org and GitHub Packages. If `nuget-org` requires a reviewer, approve the deployment in the run.
 
 ### The GraphQL package and nuget.org
 
@@ -137,6 +139,7 @@ After SonarCloud has analysed the repository once, its quality gate check (`Sona
 - The step *Choose the packages for nuget.org* in `publish-release` copies the signed packages (and their symbol packages) to the folder the nuget.org push reads, **skipping `LittleMonkeyGene.GraphQL*.nupkg` and `.snupkg` unless the repository variable `GRAPHQL_NUGET_RELEASE` is `'true'`**. Each skipped package is logged as a notice (*GraphQL package not released to nuget.org*) in the run's summary, and the step lists what does go to nuget.org.
 - GitHub Packages is unaffected: the release job pushes every package there, and so do the previews from `main`.
 - To release the GraphQL package to nuget.org once the licence is settled: Settings → Secrets and variables → Actions → Variables → New repository variable `GRAPHQL_NUGET_RELEASE` = `true` (or `gh variable set GRAPHQL_NUGET_RELEASE --body true`).
+- When `GRAPHQL_NUGET_RELEASE` is set to `true`, update the "Install" section of `README.md` (it says the GraphQL package is on GitHub Packages only, as do `docs/api/index.mdx` and the 0.1.0 entry of `CHANGELOG.md`) and state there that it brings in `ChilliCream.Nitro.App` under the ChilliCream License 1.0.
 
 A failed release can be re-run from the Actions tab; pushes skip versions that a feed already has. A version that reached nuget.org cannot be replaced; fix forward with a new patch version.
 
@@ -175,5 +178,5 @@ As of 2026-12-03:
 
 1. ~~Connecting Mintlify~~ Done 2026-12-04: https://nocore.mintlify.site deploys the `docs-site` branch.
 2. **Rulesets for `main` and `v*` tags** (step 5): commands ready, not applied; a lighter "Protect main branch" ruleset is active since 2026-12-04 (see step 5).
-3. **nuget.org trusted publishing** (step 4): before the first release. Check how nuget.org matches the immutable-ID OIDC subject of this repository.
-4. **First release** `v0.1.0`: when the API is ready; move the analyzer release notes first (see "Cutting a release").
+3. **nuget.org trusted publishing** (step 4): before the first release. Check that nuget.org accepts the immutable-ID subject `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:nuget-org`.
+4. **First release** `v0.1.0`: the analyzer release notes and `CHANGELOG.md` are prepared (2026-12-08); date the `0.1.0` heading in the tagged commit (see "Cutting a release").

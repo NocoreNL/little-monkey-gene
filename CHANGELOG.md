@@ -1,8 +1,12 @@
 # Changelog
 
-The library has no release yet; see `docs/release-process.md` for how one is cut.
+See `docs/release-process.md` for how a release is cut.
 
 ## Unreleased
+
+## 0.1.0
+
+The first release. `LittleMonkeyGene.Core` and `LittleMonkeyGene.OData` are published to nuget.org. `LittleMonkeyGene.GraphQL` is published to GitHub Packages only for now, because it depends on `ChilliCream.Nitro.App`, which is not MIT (see "Known issues" in the README).
 
 - Core and generators: steps, wrappers, validators and authorizers written for a base class or an interface of entities (`IBeforeInsert<ITenantOwned>`) apply to every exposed entity that derives from it or implements it, as filters already did. The generator registers them with the new `EntityBuilder<T>.BaseAuthorize<TBase, THook>()`, `BaseValidate` and `Base{Before,Around,After}{Insert,Update,Delete}` and `Base{AfterInsert,AfterUpdate,AfterDelete}Committed<TBase, THook>(order)`. The hook gets a `WriteContext<TBase>` with the same `User`, `DbContext`, `Items`, `Invocation`, `Operation`, `OriginalValues` and `ChangedProperties` as the entity's own hooks, and `EntityType` naming the entity. Base and direct hooks run as one list, ordered by `[HookOrder]` and the hook class's full name. A class with both a direct and a base registration for one entity is registered with dependency injection once and runs twice there, once per registration; the generator registers a class's implementations by kind, then by the full name of the type argument (not the order its interfaces are declared), and registrations with the same order and class keep that registration order. A hook written for `object` is a hook on a base type of every entity and is registered on every exposed set, filters included. Registrations on a set hidden by `ConfigureApi` are dropped with it.
 - Core and generators: a scope on a filter written for a base type or interface (`IFilter<ITenantOwned>, IScoped<ITenantOwned>`) is honoured on every entity it is registered on (`ScopedBaseFilter`, `ScopedBaseAsyncFilter`), where it used to be ignored. A hop matches the navigation of its name by which the entity is reached; startup validation fails, naming the hook, the entity and the hop, for every entity the filter is registered on that the hop does not lead to, or leads to only through a navigation `ConfigureApi` hides. So every hop must reach every such entity: `Via<Order>(o => o.Product).Via<Order>(o => o.Supplier)` on an `ITenantOwned` filter fails on both sets; a scope that differs per entity needs a filter per entity.

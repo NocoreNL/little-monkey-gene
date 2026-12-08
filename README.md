@@ -9,15 +9,17 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **API reference:** https://nocore.mintlify.site
 
-**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. Operations (functions and actions) exist in Core and the in-process API. The API will change.
+**Status:** 0.1.0 is the first release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. Operations (functions and actions) exist in Core and the in-process API. The API will change before 1.0.
 
 ## Install
 
 ```bash
-dotnet add package LittleMonkeyGene.Core --prerelease
+dotnet add package LittleMonkeyGene.OData
 ```
 
-The package contains the source generator; there is nothing else to install.
+The OData package brings `LittleMonkeyGene.Core` and its source generator; there is nothing else to install. For the in-process API alone, add `LittleMonkeyGene.Core`.
+
+`LittleMonkeyGene.GraphQL` is published to GitHub Packages only for now (`https://nuget.pkg.github.com/NocoreNL/index.json`, which needs a GitHub token with `read:packages`), because it depends on `ChilliCream.Nitro.App`, which is not MIT; see [the GraphQL adapter pulls in a non-MIT package](#the-graphql-adapter-pulls-in-a-non-mit-package). Whether it goes to nuget.org is still to be decided.
 
 ## Writes
 
@@ -342,7 +344,7 @@ The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitie
 
 ## Releases
 
-Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`; what changed is in [`CHANGELOG.md`](CHANGELOG.md).
+Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org and GitHub Packages (the GraphQL package to GitHub Packages only, see "Install"). See `docs/release-process.md`; what changed is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
