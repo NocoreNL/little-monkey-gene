@@ -33,6 +33,7 @@ public sealed class OpenApiTruthTests
         "navigates from a collection",
         "Resource not found for the segment",
         "Nothing can follow the operation",
+        "$orderby: only a property, or a property of a single-valued navigation, is supported.",
     ];
 
     private static readonly string[] RefusedOptions = ["$search", "$apply", "$compute", "$levels"];
@@ -108,6 +109,9 @@ public sealed class OpenApiTruthTests
             .ToList();
         operations.Should().NotBeEmpty();
 
+        // Each write must be handled, not only not refused as unsupported: an authorizer or validator that refused every
+        // request would otherwise let the test pass.
+        var handled = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (path, item, method, operation) in operations)
         {
             var parameters = Parameters(document, item, operation);
@@ -116,10 +120,21 @@ public sealed class OpenApiTruthTests
                 ? await BodyAsync(client, document, walker, requestBody, method, url)
                 : null;
             using var response = await ExpectServedAsync(client, new HttpMethod(method.ToUpperInvariant()), url, body, $"{method.ToUpperInvariant()} {path}");
-            if (method == "post" && !IsOperation(operation) && response.StatusCode == HttpStatusCode.Created)
+            if (response.IsSuccessStatusCode)
             {
+                handled[method] = handled.GetValueOrDefault(method) + 1;
+            }
+
+            if (method == "post" && !IsOperation(operation))
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.Created, $"POST {path} inserts into a set: {await response.Content.ReadAsStringAsync(Ct)}");
                 walker.Inserted(path, JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!.AsObject());
             }
+        }
+
+        foreach (var method in operations.Select(o => o.Method).Distinct())
+        {
+            handled.GetValueOrDefault(method).Should().BeGreaterThan(0, $"the document lists {method.ToUpperInvariant()} operations, so at least one must succeed");
         }
     }
 
@@ -162,16 +177,19 @@ public sealed class OpenApiTruthTests
         }
 
         // Nested entities in a body are refused ("deep insert and @odata.bind are not supported"), so every navigation
-        // property of a body's schema is read-only.
-        foreach (var (name, schema) in document["components"]!["schemas"]!.AsObject())
+        // property of a body's schema is read-only. The navigations come from the model, not from the converter's
+        // x-ms-navigationProperty tag, so that one the converter writes as a bare reference is covered too.
+        var model = await ModelAsync(client);
+        var navigations = model.SchemaElements.OfType<IEdmEntityType>()
+            .SelectMany(t => t.DeclaredNavigationProperties().Select(n => (Type: t.FullName(), n.Name)))
+            .ToList();
+        navigations.Should().NotBeEmpty();
+        var schemas = document["components"]!["schemas"]!;
+        foreach (var (type, name) in navigations)
         {
-            foreach (var (property, value) in schema!["properties"]?.AsObject() ?? [])
-            {
-                if (value!["x-ms-navigationProperty"]?.GetValue<bool>() == true)
-                {
-                    (value["readOnly"]?.GetValue<bool>() ?? false).Should().BeTrue($"{name}.{property} is a navigation, which no body may give");
-                }
-            }
+            var property = schemas[type]?["properties"]?[name];
+            property.Should().NotBeNull($"{type}.{name} is a navigation of the model, so its schema lists it");
+            (property!["readOnly"]?.GetValue<bool>() ?? false).Should().BeTrue($"{type}.{name} is a navigation, which no body may give");
         }
     }
 
@@ -217,6 +235,10 @@ public sealed class OpenApiTruthTests
     {
         type.Should().NotBeNull($"{path} lists {option}, so it must end at an entity set, a navigation or an entity collection");
         var key = type!.Key().First().Name;
+
+        // $expand tries every navigation: this converter version writes $expand as a free string array and cannot list
+        // per path the navigations that are not expandable (NonExpandableProperties), so a host with such navigations
+        // would need the $expand values adjusted to leave them out.
         return option switch
         {
             "$top" => ["1"],
