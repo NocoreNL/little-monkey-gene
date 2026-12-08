@@ -120,6 +120,33 @@ public sealed class QuerySourceTests : IDisposable
     }
 
     [Fact]
+    public async Task Parent_of_a_nested_path_starts_from_its_source()
+    {
+        // As in Categories(1)/Products(1): the parent's read is a top-level read of the categories, which starts from
+        // their source, and the products are reached through the navigation, which the products' source does not start.
+        // Both sources restrict rows, which a source must not do, only to show where each read starts.
+        int garden;
+        using (var context = _shop.NewContext(logged: false))
+        {
+            var category = new Category { Name = "Garden" };
+            category.Products.Add(new Product { Name = "Rake", TenantId = 1, Price = 8 });
+            context.Categories.Add(category);
+            await context.SaveChangesAsync(Ct);
+            garden = category.Id;
+        }
+
+        var caller = Caller(p => p.Source<ExpensiveOnly>(), category: c => c.Source<NotGarden>());
+
+        var hammer = await caller.Query<Category>().Where(c => c.Name == "Tools").SelectMany(c => c.Products)
+            .Where(p => p.Id == Hammer).ToListAsync(Ct);
+        var rakes = await caller.Query<Category>().Where(c => c.Id == garden).SelectMany(c => c.Products).ToListAsync(Ct);
+
+        hammer.Value.Select(p => p.Name).Should().Equal("Hammer");
+        rakes.Value.Should().BeEmpty();
+        _recorder.Events.Should().Contain("category source Read none").And.NotContain(e => e.StartsWith("source ", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Source_with_include_is_refused()
     {
         await Refused<Including>("Include");
@@ -219,10 +246,11 @@ public sealed class QuerySourceTests : IDisposable
     private ApiCaller<ShopContext> Caller(
         Action<EntityBuilder<Product>> product,
         Action<ApiModelBuilder>? operations = null,
-        ShopContext? shared = null)
+        ShopContext? shared = null,
+        Action<EntityBuilder<Category>>? category = null)
     {
         var builder = new ApiModelBuilder()
-            .Entity<Category>("Categories", _ => { })
+            .Entity<Category>("Categories", c => category?.Invoke(c))
             .Entity<Product>("Products", p =>
             {
                 p.BaseFilter<ITenantOwned, TenantFilter>();
@@ -250,6 +278,7 @@ public sealed class QuerySourceTests : IDisposable
         services.AddScoped<ActiveOutsideAllProducts>();
         services.AddScoped<CapitalsView>();
         services.AddScoped<ExpensiveOnly>();
+        services.AddScoped<NotGarden>();
         services.AddScoped<Including>();
         services.AddScoped<ThenIncluding>();
         services.AddScoped<Unfiltered>();
@@ -317,6 +346,15 @@ public sealed class QuerySourceTests : IDisposable
         {
             recorder.Events.Add($"source {context.Operation} [] {context.Invocation?.Name ?? "none"}");
             return context.DbContext.Set<Product>().Where(p => p.Price > 15);
+        }
+    }
+
+    private sealed class NotGarden(Recorder recorder) : IQuerySource<Category>
+    {
+        public IQueryable<Category> Source(ReadContext context)
+        {
+            recorder.Events.Add($"category source {context.Operation} {context.Invocation?.Name ?? "none"}");
+            return context.DbContext.Set<Category>().Where(c => c.Name != "Garden");
         }
     }
 

@@ -248,6 +248,13 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     /// The source returned no query, a query over another database context than the operation's, or a query that uses
     /// <c>Include</c>, <c>ThenInclude</c> or <c>IgnoreQueryFilters</c>.
     /// </exception>
+    /// <remarks>
+    /// The check that the query runs on the operation's context guards against mistakes, such as a source that creates
+    /// a context of its own; it does not enforce a boundary. It compares query providers, so any query EF Core builds
+    /// on that context passes, raw SQL included: a source is the host's own code and is trusted as such. It also
+    /// refuses a query whose provider wraps EF Core's, such as one from LinqKit's <c>AsExpandable</c>, and an
+    /// in-memory one.
+    /// </remarks>
     internal IQueryable<T> StartQuery(OperationScope scope, bool topLevelRead, CancellationToken cancellationToken = default)
     {
         if (Source is not { } resolve || !topLevelRead)
@@ -260,7 +267,8 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             ?? throw new InvalidOperationException($"The query source {hook} of {typeof(T).Name} returned no query.");
 
         // A query over another context would run outside the operation's connection, transaction and caller context,
-        // or fail in EF Core once a filter brings in the operation's own context; it is refused here, by name.
+        // or fail in EF Core once a filter brings in the operation's own context; it is refused here, by name. This
+        // guards against mistakes; it is no boundary, since a source is the host's own code.
         if (!ReferenceEquals(source.Provider, ((IQueryable)scope.DbContext.Set<T>()).Provider))
         {
             throw new InvalidOperationException(

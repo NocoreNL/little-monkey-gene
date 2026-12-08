@@ -309,9 +309,10 @@ internal static class FunctionRunner
     /// <summary>
     /// Finds what a bound operation runs on, with the bound entity type closed. For a function: the entity, located
     /// untracked by its key through the filters of its place with <see cref="Operation.Read"/>, or through the call's
-    /// target, every place of its path filtered; or the collection, from the call's query or
-    /// the whole set, started from the entity's query source for a function, filtered on the invocation's scope. For an action the same with <see cref="Operation.Update"/>,
-    /// for the entity's place or the collection's last place, and the entity and the collection are tracked.
+    /// target, every place of its path filtered; or the collection, from the call's query or the whole set, started
+    /// from the entity's query source for a function, filtered on the invocation's scope. For an action the same with
+    /// <see cref="Operation.Update"/>, for the entity's place or the collection's last place, and the entity and the
+    /// collection are tracked.
     /// </summary>
     /// <param name="call">The call.</param>
     /// <param name="model">The hook table.</param>

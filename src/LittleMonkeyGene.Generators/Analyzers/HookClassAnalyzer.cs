@@ -230,8 +230,15 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 // interface, a derived type or any other type is never applied, so LMG038 reports it in place of
                 // LMG009 or LMG001. Only the project's own sources are reported: a referenced one may be meant for
                 // another context, so the generator leaves it to the startup check's log of unused referenced hooks.
+                // A class that cannot be registered at all (abstract, generic, static) already has LMG005 and is
+                // neither reported again nor counted as a source.
                 if (kind == HookKind.QuerySource)
                 {
+                    if (!hook.IsRegistrableHook())
+                    {
+                        continue;
+                    }
+
                     if (!isEntity)
                     {
                         context.ReportDiagnostic(Diagnostic.Create(
@@ -240,7 +247,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                             hook.Name,
                             argument.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
                     }
-                    else if (hook.IsRegistrableHook())
+                    else
                     {
                         if (!sources.TryGetValue(argument, out var list))
                         {

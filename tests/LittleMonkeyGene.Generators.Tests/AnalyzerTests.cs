@@ -349,6 +349,17 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG038:Wide"]);
     }
 
+    [Theory]
+    [InlineData("public abstract class Bad : IQuerySource<ITenantOwned> { public System.Linq.IQueryable<ITenantOwned> Source(ReadContext context) => null!; }")]
+    [InlineData("public class Bad<T> : IQuerySource<T> where T : class { public System.Linq.IQueryable<T> Source(ReadContext context) => context.DbContext.Set<T>(); }")]
+    public async Task LMG038_not_reported_for_a_source_that_cannot_be_registered(string declaration)
+    {
+        // LMG005 already says that the class is never registered, whatever it is a source of.
+        var diagnostics = await Analyze(Model, "namespace Shop { " + declaration + " }");
+
+        diagnostics.Should().Equal(["LMG005:Bad"]);
+    }
+
     [Fact]
     public async Task LMG038_source_on_a_base_class_of_an_entity()
     {

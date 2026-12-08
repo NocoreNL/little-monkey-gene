@@ -4,8 +4,8 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// The <see cref="IApiQuery"/> of an operation: each set, started from the entity's <see cref="IQuerySource{T}"/> when
-/// it has one, with the root filters of its entity type applied, collected on the operation's scope. Every entity type handed out is remembered, so that the runner authorizes its read
-/// before the result leaves the operation.
+/// it has one, with the root filters of its entity type applied, collected on the operation's scope. Every entity type
+/// handed out is remembered, so that the runner authorizes its read before the result leaves the operation.
 /// </summary>
 /// <param name="model">The hook table of the operation.</param>
 /// <param name="scope">The scope of the operation, whose invocation the filters see.</param>
