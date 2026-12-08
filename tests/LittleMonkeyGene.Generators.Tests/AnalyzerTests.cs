@@ -25,6 +25,9 @@ public class AnalyzerTests
     private const string AnimalsOnly = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Dog : Animal { } "
         + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Animal> Animals => Set<Animal>(); } }";
 
+    private const string MammalBetween = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Mammal : Animal { } public class Dog : Mammal { } "
+        + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Animal> Animals => Set<Animal>(); public DbSet<Dog> Dogs => Set<Dog>(); } }";
+
     private const string ConfigureHelpers = "namespace Shop { public static class Detached { public static DbSet<Product> Products => null!; } public class Box { public Category Value = null!; } }";
 
     private const string SetlessTypes = "namespace Shop { public class Supplier { public int Id { get; set; } } public class Tag { public int Id { get; set; } } }";
@@ -254,6 +257,35 @@ public class AnalyzerTests
     public async Task LMG009_not_reported_for_a_derived_type_with_its_own_set()
     {
         var diagnostics = await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Dog> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG009_message_names_the_set_the_hook_is_not_applied_through()
+    {
+        var all = await AnalyzeDiagnostics(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
+
+        all.Should().ContainSingle().Subject.GetMessage().Should().Be(
+            "'DogStep' implements IBeforeInsert for 'Dog', a type derived from an entity; it is not applied to a 'Dog' reached through the set of the entity it derives from, only filters are");
+    }
+
+    [Fact]
+    public async Task LMG009_authorizer_on_a_type_derived_from_an_entity_that_is_also_a_base()
+    {
+        var diagnostics = await Analyze(
+            MammalBetween,
+            "namespace Zoo { public class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG009:MammalGate"]);
+    }
+
+    [Fact]
+    public async Task LMG009_not_reported_for_a_filter_on_a_type_derived_from_an_entity_that_is_also_a_base()
+    {
+        var diagnostics = await Analyze(
+            MammalBetween,
+            "namespace Zoo { public class MammalFilter : IFilter<Mammal> { public Expression<Func<Mammal, bool>> Filter(ReadContext context) => m => true; } }");
 
         diagnostics.Should().BeEmpty();
     }

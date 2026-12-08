@@ -218,28 +218,30 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 }
 
                 // A type can be an entity and the base of another entity at the same time; both are applied.
-                if (entities.Contains(argument) || baseTypes.Contains(argument))
-                {
-                    continue;
-                }
+                var isEntity = entities.Contains(argument);
 
                 // Only filters are wired for a type derived from an entity; this mirrors
                 // Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), so change the two rule sets together.
-                if (!DerivesFromEntity(argument, entities))
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        DiagnosticDescriptors.HookForUnknownEntity,
-                        hook.Locations[0],
-                        hook.Name,
-                        argument.Name));
-                }
-                else if (kind is not (HookKind.Filter or HookKind.AsyncFilter))
+                // A type that derives from an entity and is also the base of another entity (Mammal between the sets
+                // of Animal and Dog) gets base registrations on the derived entity's set, but a Mammal written through
+                // the base entity's set skips any other kind, so that is reported too. System.Object is a base type
+                // of every entity and derives from none, so a hook on object is silent here and applies everywhere.
+                var derivesFromEntity = !isEntity && DerivesFromEntity(argument, entities);
+                if (derivesFromEntity && kind is not (HookKind.Filter or HookKind.AsyncFilter))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookOnDerivedType,
                         hook.Locations[0],
                         hook.Name,
                         "I" + kind,
+                        argument.Name));
+                }
+                else if (!isEntity && !derivesFromEntity && !baseTypes.Contains(argument))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookForUnknownEntity,
+                        hook.Locations[0],
+                        hook.Name,
                         argument.Name));
                 }
             }

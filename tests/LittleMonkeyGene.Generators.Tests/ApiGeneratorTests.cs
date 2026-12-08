@@ -169,6 +169,20 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Authorizer_on_a_type_between_two_entities_is_registered_on_the_derived_entity()
+    {
+        var run = Run(Zoo.Replace("public class Dog : Animal", "public class Mammal : Animal { } public class Dog : Mammal"), """
+            namespace Zoo
+            {
+                public class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<global::Zoo.Mammal, global::Zoo.MammalGate>()");
+        EntityBlock(run.Single, "Animals").Should().NotContain("MammalGate");
+    }
+
+    [Fact]
     public void Hook_with_direct_and_base_registrations_is_added_once()
     {
         const string source = """
