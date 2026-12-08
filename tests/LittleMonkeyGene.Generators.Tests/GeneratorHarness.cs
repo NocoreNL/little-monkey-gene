@@ -141,6 +141,34 @@ internal static class GeneratorHarness
         => Run(null, sources);
 
     /// <summary>
+    /// Runs the generator over a compilation that references other assemblies, such as the libraries
+    /// <see cref="BuildLibrary"/> builds.
+    /// </summary>
+    internal static GeneratorRun RunWithReferences(IEnumerable<MetadataReference> references, params string[] sources)
+        => Run([new ApiGenerator()], null, Compile(sources).AddReferences(references));
+
+    /// <summary>
+    /// Builds a library assembly of another project: its sources compiled, with the generator's output when asked,
+    /// under the given assembly name. The library must compile without warnings.
+    /// </summary>
+    internal static Library BuildLibrary(string name, bool generate, IEnumerable<MetadataReference> references, params string[] sources)
+    {
+        Compilation compilation = Compile(sources).WithAssemblyName(name).AddReferences(references);
+        if (generate)
+        {
+            CSharpGeneratorDriver.Create(new ApiGenerator().AsSourceGenerator())
+                .RunGeneratorsAndUpdateCompilation(compilation, out compilation, out _, TestContext.Current.CancellationToken);
+        }
+
+        using var stream = new MemoryStream();
+        var emitted = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+        emitted.Success.Should().BeTrue(string.Join("\n", emitted.Diagnostics));
+        emitted.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).Should().BeEmpty();
+        var image = stream.ToArray();
+        return new Library(MetadataReference.CreateFromImage(image), image);
+    }
+
+    /// <summary>
     /// Runs the Core generator, with or without the OData package referenced; with it, the Core generator also emits
     /// the OData registration.
     /// </summary>
@@ -269,15 +297,25 @@ internal static class GeneratorHarness
 
     /// <summary>
     /// Compiles the output of a run and loads it into a collectible load context of its own, so that a test can run
-    /// the generated code. The library's own assemblies resolve to those the test already loaded.
+    /// the generated code. The library's own assemblies resolve to those the test already loaded; libraries built by
+    /// <see cref="BuildLibrary"/> are loaded into the same context.
     /// </summary>
-    internal static System.Reflection.Assembly Load(GeneratorRun run)
+    internal static System.Reflection.Assembly Load(GeneratorRun run, params Library[] libraries)
     {
         using var stream = new MemoryStream();
         var emitted = run.Output.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
         emitted.Success.Should().BeTrue(string.Join("\n", emitted.Diagnostics));
         stream.Position = 0;
-        return new System.Runtime.Loader.AssemblyLoadContext("Generated", isCollectible: true).LoadFromStream(stream);
+        var context = new System.Runtime.Loader.AssemblyLoadContext("Generated", isCollectible: true);
+
+        // The libraries go into the same load context first, so that the output's references to them resolve there.
+        foreach (var library in libraries)
+        {
+            using var image = new MemoryStream(library.Image);
+            context.LoadFromStream(image);
+        }
+
+        return context.LoadFromStream(stream);
     }
 
     private static GeneratorRun RunOData(bool withPackage, CSharpParseOptions? parseOptions, string[] sources)

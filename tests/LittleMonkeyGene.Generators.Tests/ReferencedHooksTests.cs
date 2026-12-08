@@ -1,0 +1,279 @@
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
+
+namespace LittleMonkeyGene.Generators.Tests;
+
+/// <summary>
+/// The context's project registers the hook and caller context classes that referenced assemblies list in their
+/// <c>LittleMonkeyGeneHooks</c> attribute, exactly as it registers its own.
+/// </summary>
+public class ReferencedHooksTests
+{
+    // The entities and the hooks live in a library without a marked context; the context's project only declares the
+    // context.
+    private const string Entities = """
+        namespace Shop
+        {
+            public interface ITenantOwned { int TenantId { get; } }
+
+            public class Category
+            {
+                public int Id { get; set; }
+                public string Name { get; set; } = "";
+                public List<Product> Products { get; set; } = new();
+            }
+
+            public class Product : ITenantOwned
+            {
+                public int Id { get; set; }
+                public string Name { get; set; } = "";
+                public bool Discontinued { get; set; }
+                public int TenantId { get; set; }
+                public int CategoryId { get; set; }
+                public Category Category { get; set; } = null!;
+            }
+        }
+
+        """;
+
+    private const string Hooks = """
+        namespace Shop
+        {
+            public sealed class ActiveOnlyFilter : IFilter<Product>
+            {
+                public Expression<Func<Product, bool>> Filter(ReadContext context) => p => !p.Discontinued;
+            }
+
+            public sealed class TenantOneFilter : IFilter<ITenantOwned>
+            {
+                public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == 1;
+            }
+
+            [HookOrder(-10)]
+            public sealed class Stamp : IBeforeInsert<Product>
+            {
+                public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context) => HookResult.Continue;
+            }
+
+            public sealed class TenantStamp : IBeforeInsert<ITenantOwned>
+            {
+                public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
+            }
+
+            public sealed record Tenant(int Id);
+
+            public sealed class TenantContext : ICallerContext<Tenant>
+            {
+                public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;
+            }
+        }
+
+        """;
+
+    private const string Context = """
+        namespace Shop
+        {
+            [ApiContext]
+            public class ShopContext : DbContext
+            {
+                public ShopContext(DbContextOptions<ShopContext> options) : base(options) { }
+                public DbSet<Category> Categories => Set<Category>();
+                public DbSet<Product> Products => Set<Product>();
+            }
+        }
+
+        """;
+
+    private const string LocalFilter = """
+        namespace Shop
+        {
+            public sealed class ZLocalFilter : IFilter<Product>
+            {
+                public Expression<Func<Product, bool>> Filter(ReadContext context) => p => p.Id > 0;
+            }
+        }
+
+        """;
+
+    [Fact]
+    public void Referenced_filter_is_registered()
+    {
+        var run = RunWithReferences([HooksLibrary().Reference], Context, LocalFilter);
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        var text = run.Single;
+        Regex.Count(text, Regex.Escape("TryAddScoped<global::Shop.ActiveOnlyFilter>(services);")).Should().Be(1);
+        Regex.Count(text, Regex.Escape("TryAddScoped<global::Shop.Stamp>(services);")).Should().Be(1);
+        var block = EntityBlock(text, "Products");
+        block.Should().Contain(".Filter<global::Shop.ActiveOnlyFilter>()");
+        block.Should().Contain(".BeforeInsert<global::Shop.Stamp>(order: -10)");
+
+        // Referenced hooks come after local ones, although ActiveOnlyFilter sorts before ZLocalFilter.
+        block.IndexOf(".Filter<global::Shop.ZLocalFilter>()", StringComparison.Ordinal)
+            .Should().BeGreaterThan(0).And.BeLessThan(block.IndexOf(".Filter<global::Shop.ActiveOnlyFilter>()", StringComparison.Ordinal));
+        EntityBlock(text, "Categories").Should().NotContain("ActiveOnlyFilter");
+    }
+
+    [Fact]
+    public void Referenced_base_type_step_is_registered()
+    {
+        var run = RunWithReferences([HooksLibrary().Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        var block = EntityBlock(run.Single, "Products");
+        block.Should().Contain(".BaseFilter<global::Shop.ITenantOwned, global::Shop.TenantOneFilter>()");
+        block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.TenantStamp>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("Tenant");
+        run.Single.Should().Contain("TryAddScoped<global::Shop.TenantOneFilter>(services);")
+            .And.Contain("TryAddScoped<global::Shop.TenantStamp>(services);");
+    }
+
+    [Fact]
+    public void Referenced_caller_context_is_registered()
+    {
+        var run = RunWithReferences([HooksLibrary().Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("TryAddScoped<global::Shop.TenantContext>(services);")
+            .And.Contain("builder.CallerContext<global::Shop.Tenant, global::Shop.TenantContext>();")
+            .And.Contain("public static global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> For(this global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> caller, global::Shop.Tenant value)");
+    }
+
+    [Fact]
+    public void Duplicate_listing_registers_once()
+    {
+        // The library's filter is also compiled into the context's project, as through a linked file; C# then names
+        // the local class (CS0436), and the generator registers it once.
+        const string Linked = """
+            namespace Shop
+            {
+                public sealed class ActiveOnlyFilter : IFilter<Product>
+                {
+                    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => !p.Discontinued;
+                }
+            }
+
+            """;
+
+        var run = RunWithReferences([HooksLibrary().Reference], Context, Linked);
+
+        run.Problems.Should().NotBeEmpty().And.OnlyContain(p => p.Contains("CS0436", StringComparison.Ordinal));
+        Diagnostics(run).Should().BeEmpty();
+        var text = run.Single;
+        Regex.Count(text, Regex.Escape("TryAddScoped<global::Shop.ActiveOnlyFilter>(services);")).Should().Be(1);
+        Regex.Count(EntityBlock(text, "Products"), Regex.Escape(".Filter<global::Shop.ActiveOnlyFilter>()")).Should().Be(1);
+    }
+
+    [Fact]
+    public void Stale_listing_reports_LMG035()
+    {
+        // A library built by an older generator: its attribute lists a type that is gone from the references of the
+        // context's project, a class that is no longer a hook, and one that is no longer public.
+        var gone = BuildLibrary("Gone", generate: false, [], "namespace Shop { public sealed class Gone { } }");
+        var hooks = BuildLibrary(
+            "Hooks",
+            generate: false,
+            [gone.Reference],
+            Entities,
+            Hooks,
+            """
+            [assembly: LittleMonkeyGene.LittleMonkeyGeneHooks(typeof(Shop.ActiveOnlyFilter), typeof(Shop.Gone), typeof(Shop.Hidden), typeof(Shop.Plain))]
+
+            namespace Shop
+            {
+                public sealed class Plain { }
+
+                internal sealed class Hidden : IFilter<Product>
+                {
+                    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => true;
+                }
+            }
+
+            """);
+
+        var run = RunWithReferences([hooks.Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Products").Should().Contain(".Filter<global::Shop.ActiveOnlyFilter>()");
+        var diagnostics = Diagnostics(run);
+        diagnostics.Should().OnlyContain(d => d.Id == "LMG035" && d.Severity == DiagnosticSeverity.Warning);
+        diagnostics.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "'Shop.Gone' is listed by assembly 'Hooks' but is not a hook or caller context class that can be registered; rebuild 'Hooks'",
+            "'Shop.Hidden' is listed by assembly 'Hooks' but is not a hook or caller context class that can be registered; rebuild 'Hooks'",
+            "'Shop.Plain' is listed by assembly 'Hooks' but is not a hook or caller context class that can be registered; rebuild 'Hooks'");
+    }
+
+    [Fact]
+    public void Hook_body_edit_keeps_outputs_cached()
+    {
+        var first = RunWithReferences([HooksLibrary().Reference], Context, LocalFilter);
+
+        var (generated, reasons) = Rerun(first, 1, text => text.Replace("p => p.Id > 0", "p => p.Id >= 1", StringComparison.Ordinal));
+
+        generated.Should().Equal(first.Generated);
+        reasons.Should().NotBeEmpty();
+        reasons.Should().OnlyContain(
+            reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
+            "an edit to a hook body must not re-run emission, referenced hooks included");
+    }
+
+    [Fact]
+    public async Task Output_compiles_and_runs()
+    {
+        var library = HooksLibrary();
+        var run = RunWithReferences([library.Reference], Context, """
+            namespace Shop
+            {
+                using System.Linq;
+                using System.Threading;
+                using Microsoft.Extensions.DependencyInjection;
+
+                public static class Runtime
+                {
+                    public static async Task<string> RunAsync(Action<DbContextOptionsBuilder> database, CancellationToken cancellationToken)
+                    {
+                        var services = new ServiceCollection();
+                        services.AddDbContext<ShopContext>(database);
+                        services.AddShopContextApi();
+                        using var provider = services.BuildServiceProvider();
+                        using (var scope = provider.CreateScope())
+                        {
+                            var db = scope.ServiceProvider.GetRequiredService<ShopContext>();
+                            db.Database.EnsureCreated();
+                            db.Categories.Add(new Category { Id = 1, Name = "Tools" });
+                            db.Products.Add(new Product { Id = 1, Name = "Hammer", CategoryId = 1, TenantId = 1 });
+                            db.Products.Add(new Product { Id = 2, Name = "Saw", CategoryId = 1, TenantId = 1, Discontinued = true });
+                            db.Products.Add(new Product { Id = 3, Name = "Drill", CategoryId = 1, TenantId = 2 });
+                            await db.SaveChangesAsync(cancellationToken);
+                        }
+
+                        var caller = provider.GetRequiredService<IApi<ShopContext>>()
+                            .For(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")))
+                            .For(new Tenant(1));
+                        var result = await caller.Query<Product>().OrderBy(p => p.Id).ToListAsync(cancellationToken);
+                        return result.IsSuccess + ":" + string.Join(",", result.Value.Select(p => p.Name));
+                    }
+                }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        var runAsync = Load(run, library).GetType("Shop.Runtime", throwOnError: true)!.GetMethod("RunAsync")!;
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var database = new Action<DbContextOptionsBuilder>(options => options.UseSqlite(connection));
+
+        var result = await (Task<string>)runAsync.Invoke(null, [database, TestContext.Current.CancellationToken])!;
+
+        // ActiveOnlyFilter hides the saw and TenantOneFilter, registered on ITenantOwned, hides the drill.
+        result.Should().Be("True:Hammer");
+    }
+
+    private static Library HooksLibrary() => BuildLibrary("Hooks", generate: true, [], Entities, Hooks);
+
+    private static Diagnostic[] Diagnostics(GeneratorRun run)
+        => [.. run.Driver.GetRunResult().Diagnostics.OrderBy(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal)];
+}

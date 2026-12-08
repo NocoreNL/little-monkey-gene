@@ -288,6 +288,15 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    // Reported by the generator, not by an analyzer, so that only the context's project reads referenced assemblies.
+    internal static readonly DiagnosticDescriptor ReferencedHookUnavailable = new(
+        "LMG035",
+        "Listed hook or caller context class cannot be registered",
+        "'{0}' is listed by assembly '{1}' but is not a hook or caller context class that can be registered; rebuild '{1}'",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     internal static readonly DiagnosticDescriptor ConfigureApiForAnotherContext = new(
         "LMG037",
         "ConfigureApi implemented for another context",

@@ -36,4 +36,5 @@ LMG031 | LittleMonkeyGene | Error | Two operations get the same typed in-process
 LMG032 | LittleMonkeyGene | Error | ConfigureApi lambda is not a property access
 LMG033 | LittleMonkeyGene | Warning | Navigation to a type without a DbSet
 LMG034 | LittleMonkeyGene | Warning | Hook or caller context class not visible to the context's project
+LMG035 | LittleMonkeyGene | Warning | Listed hook or caller context class cannot be registered
 LMG037 | LittleMonkeyGene | Error | ConfigureApi implemented for another context

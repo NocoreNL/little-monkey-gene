@@ -9,6 +9,7 @@ internal static class KnownNames
     internal const string Namespace = "LittleMonkeyGene";
     internal const string ApiContextAttribute = "LittleMonkeyGene.ApiContextAttribute";
     internal const string HookOrderAttribute = "HookOrderAttribute";
+    internal const string HooksAttribute = "LittleMonkeyGeneHooksAttribute";
     internal const string OptionalCallerContextAttribute = "OptionalCallerContextAttribute";
     internal const string OperationNameAttribute = "OperationNameAttribute";
     internal const string NoArgs = "NoArgs";
