@@ -96,19 +96,42 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 }
             });
 
-        // HookClassAnalyzer reports LMG009 for the project's own hooks; an analyzer does not see what the generator reads
-        // from the listings, so the generator reports it for referenced hooks, by the same rule and against the entities
-        // of every marked context, as the analyzer does. The listing is in a compiled assembly, so it has no location.
+        // The base classes and interfaces of every marked context's entities, for LMG038 on referenced sources.
+        var allEntityBaseTypes = contexts
+            .Select(static (marked, _) => marked.Context.Entities)
+            .Collect()
+            .Select(static (all, _) => new EquatableArray<string>(
+                all.SelectMany(static entities => entities.SelectMany(static e => e.BaseTypes)).Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
+
+        // HookClassAnalyzer reports LMG009 and LMG038 for the project's own hooks; an analyzer does not see what the
+        // generator reads from the listings, so the generator reports them for referenced hooks, by the same rules and
+        // against the entities of every marked context, as the analyzer does. The listing is in a compiled assembly, so
+        // it has no location. A referenced source for a type unrelated to every entity is not reported, as no other
+        // referenced hook is: a hook library may serve several contexts, so the startup check logs it as unused.
         context.RegisterSourceOutput(
-            referencedHooks.Combine(allEntities),
+            referencedHooks.Combine(allEntities).Combine(allEntityBaseTypes),
             static (output, input) =>
             {
-                var entities = new HashSet<string>(input.Right, StringComparer.Ordinal);
-                foreach (var referenced in input.Left)
+                var ((referencedHookModels, entityTypes), baseTypes) = input;
+                var entities = new HashSet<string>(entityTypes, StringComparer.Ordinal);
+                var bases = new HashSet<string>(baseTypes, StringComparer.Ordinal);
+                foreach (var referenced in referencedHookModels)
                 {
                     foreach (var implementation in referenced.Hook!.Implementations)
                     {
-                        if (!DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
+                        if (implementation.Kind == HookKind.QuerySource)
+                        {
+                            if (!entities.Contains(implementation.Argument)
+                                && (bases.Contains(implementation.Argument) || implementation.ArgumentBaseClasses.Any(entities.Contains)))
+                            {
+                                output.ReportDiagnostic(Diagnostic.Create(
+                                    Analyzers.DiagnosticDescriptors.QuerySourceNotOnEntity,
+                                    Location.None,
+                                    SourceText.WithoutGlobal(referenced.Type),
+                                    SourceText.WithoutGlobal(implementation.Argument)));
+                            }
+                        }
+                        else if (!DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
                             && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entities))
                         {
                             output.ReportDiagnostic(Diagnostic.Create(
@@ -119,6 +142,35 @@ public sealed class ApiGenerator : IIncrementalGenerator
                                 "I" + implementation.Kind,
                                 SourceText.WithoutGlobal(implementation.Argument)));
                         }
+                    }
+                }
+            });
+
+        // HookClassAnalyzer reports LMG036 when two of the project's own classes are sources for one entity; the
+        // generator reports it when at least one of them comes from a referenced assembly, naming each with its
+        // assembly. Local classes come first, as they are registered first.
+        var assemblyName = context.CompilationProvider.Select(static (compilation, _) => compilation.AssemblyName ?? string.Empty);
+        context.RegisterSourceOutput(
+            hooks.Combine(referencedHooks).Combine(allEntities).Combine(assemblyName),
+            static (output, input) =>
+            {
+                var (((localHooks, referencedHookModels), entityTypes), assembly) = input;
+                var entities = new HashSet<string>(entityTypes, StringComparer.Ordinal);
+                var sources = localHooks.Select(h => (Hook: h, Assembly: assembly, Referenced: false))
+                    .Concat(referencedHookModels.Select(static r => (Hook: r.Hook!, r.Assembly, Referenced: true)))
+                    .SelectMany(s => s.Hook.Implementations
+                        .Where(i => i.Kind == HookKind.QuerySource && entities.Contains(i.Argument))
+                        .Select(i => (Entity: i.Argument, s.Hook.Type, s.Assembly, s.Referenced)));
+                foreach (var entity in sources.GroupBy(static s => s.Entity, StringComparer.Ordinal).OrderBy(static g => g.Key, StringComparer.Ordinal))
+                {
+                    var all = entity.ToList();
+                    if (all.Count > 1 && all.Any(static s => s.Referenced))
+                    {
+                        output.ReportDiagnostic(Diagnostic.Create(
+                            Analyzers.DiagnosticDescriptors.MoreThanOneQuerySource,
+                            Location.None,
+                            SourceText.WithoutGlobal(entity.Key),
+                            string.Join(", ", all.Select(static s => $"'{SourceText.WithoutGlobal(s.Type)}' in assembly '{s.Assembly}'"))));
                     }
                 }
             });

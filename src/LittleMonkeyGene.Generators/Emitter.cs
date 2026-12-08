@@ -248,6 +248,12 @@ internal static class Emitter
                 return $".DerivedAsyncFilter<{implementation.Argument}, {hook.Type}>()";
             case HookKind.Authorize when direct:
                 return $".Authorize<{hook.Type}>()";
+
+            // A source applies to the entity type itself only; there is no base or derived form, so a source on any
+            // other type falls through to the default. LMG038 reports it, except a referenced source for a type related
+            // to no entity, which the startup check logs as unused, as it does any referenced hook.
+            case HookKind.QuerySource when direct:
+                return $".Source<{hook.Type}>()";
             case HookKind.BeforeInsert or HookKind.Validate or HookKind.AroundInsert or HookKind.AfterInsert or HookKind.AfterInsertCommitted
                 or HookKind.BeforeUpdate or HookKind.AroundUpdate or HookKind.AfterUpdate or HookKind.AfterUpdateCommitted
                 or HookKind.BeforeDelete or HookKind.AroundDelete or HookKind.AfterDelete or HookKind.AfterDeleteCommitted when direct:

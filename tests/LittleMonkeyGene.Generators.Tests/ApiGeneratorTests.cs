@@ -183,6 +183,39 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Source_is_registered()
+    {
+        var run = Run(Model, "namespace Shop { public sealed class ProductView : IQuerySource<Product> { public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); } }");
+
+        run.Problems.Should().BeEmpty();
+        Regex.Count(run.Single, Regex.Escape("TryAddScoped<global::Shop.ProductView>(services);")).Should().Be(1);
+        EntityBlock(run.Single, "Products").Should().Contain(".Source<global::Shop.ProductView>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("ProductView");
+    }
+
+    [Theory]
+    [InlineData("ITenantOwned")]
+    [InlineData("object")]
+    [InlineData("Animal")]
+    [InlineData("Dog")]
+    public void Source_not_on_an_exposed_entity_is_not_registered(string argument)
+    {
+        // Animal is a base class of the exposed Dog, Dog derives from the exposed Animal: LMG038 reports each, and
+        // nothing registers them, neither directly nor through a base or derived form.
+        var model = argument switch
+        {
+            "Animal" => Zoo.Replace("public DbSet<Animal> Animals => Set<Animal>();", string.Empty, StringComparison.Ordinal),
+            "Dog" => Zoo.Replace("public DbSet<Dog> Dogs => Set<Dog>();", string.Empty, StringComparison.Ordinal),
+            _ => Model,
+        };
+        var ns = argument is "Animal" or "Dog" ? "Zoo" : "Shop";
+        var run = Run(model, $"namespace {ns} {{ public sealed class Wide : IQuerySource<{argument}> {{ public System.Linq.IQueryable<{argument}> Source(ReadContext context) => context.DbContext.Set<{argument}>(); }} }}");
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(".Source<").And.NotContain("TryAddScoped<global::" + ns + ".Wide>");
+    }
+
+    [Fact]
     public void Hook_with_direct_and_base_registrations_is_added_once()
     {
         const string source = """

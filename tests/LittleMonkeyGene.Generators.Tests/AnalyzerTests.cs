@@ -28,6 +28,9 @@ public class AnalyzerTests
     private const string MammalBetween = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Mammal : Animal { } public class Dog : Mammal { } "
         + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Animal> Animals => Set<Animal>(); public DbSet<Dog> Dogs => Set<Dog>(); } }";
 
+    private const string DogsOnly = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Dog : Animal { } "
+        + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Dog> Dogs => Set<Dog>(); } }";
+
     private const string ConfigureHelpers = "namespace Shop { public static class Detached { public static DbSet<Product> Products => null!; } public class Box { public Category Value = null!; } }";
 
     private const string SetlessTypes = "namespace Shop { public class Supplier { public int Id { get; set; } } public class Tag { public int Id { get; set; } } }";
@@ -286,6 +289,77 @@ public class AnalyzerTests
         var diagnostics = await Analyze(
             MammalBetween,
             "namespace Zoo { public class MammalFilter : IFilter<Mammal> { public Expression<Func<Mammal, bool>> Filter(ReadContext context) => m => true; } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG036_two_sources()
+    {
+        var diagnostics = await AnalyzeDiagnostics(Model, QuerySource("ProductView", "Product"), QuerySource("ProductSql", "Product"), QuerySource("CategoryView", "Category"));
+
+        diagnostics.Select(static d => d.Id + ":" + d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)).Should().BeEquivalentTo(
+            "LMG036:ProductView", "LMG036:ProductSql");
+        diagnostics.Should().OnlyContain(static d => d.Severity == DiagnosticSeverity.Error);
+        diagnostics.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Distinct().Should().Equal(
+            "'Product' has more than one IQuerySource: 'ProductSql', 'ProductView'; an entity has at most one source");
+    }
+
+    [Fact]
+    public async Task LMG036_not_reported_for_one_source_per_entity_or_an_abstract_base_of_a_source()
+    {
+        var diagnostics = await Analyze(
+            Model,
+            QuerySource("CategoryView", "Category"),
+            "namespace Shop { public abstract class SourceBase : IQuerySource<Product> { public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); } public sealed class ProductView : SourceBase { } }");
+
+        // The abstract base gets LMG005, as any abstract hook does, but is not a second source.
+        diagnostics.Should().Equal(["LMG005:SourceBase"]);
+    }
+
+    [Fact]
+    public async Task LMG038_source_for_a_non_entity()
+    {
+        // LMG038 replaces LMG001 for a source: a source for a type unrelated to every entity is never applied either.
+        var all = await AnalyzeDiagnostics(Model, "namespace Shop { public class Other { } }", QuerySource("Stray", "Other"));
+
+        var diagnostic = all.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG038");
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Error);
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'Stray' implements IQuerySource<Other>, which is not an exposed entity; a query source applies only to the entity type itself");
+    }
+
+    [Theory]
+    [InlineData("ITenantOwned")]
+    [InlineData("object")]
+    public async Task LMG038_source_on_an_interface_or_object(string argument)
+    {
+        var diagnostics = await Analyze(Model, QuerySource("Wide", argument));
+
+        diagnostics.Should().Equal(["LMG038:Wide"]);
+    }
+
+    [Fact]
+    public async Task LMG038_source_on_a_base_class_of_an_entity()
+    {
+        var all = await AnalyzeDiagnostics(DogsOnly, QuerySource("AnimalSource", "Animal", "Zoo"));
+
+        all.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "'AnimalSource' implements IQuerySource<Animal>, which is not an exposed entity; a query source applies only to the entity type itself");
+    }
+
+    [Fact]
+    public async Task LMG038_and_not_LMG009_for_a_source_on_a_type_derived_from_an_entity()
+    {
+        (await Analyze(AnimalsOnly, QuerySource("DogSource", "Dog", "Zoo"))).Should().Equal(["LMG038:DogSource"]);
+        (await Analyze(MammalBetween, QuerySource("MammalSource", "Mammal", "Zoo"))).Should().Equal(["LMG038:MammalSource"]);
+    }
+
+    [Fact]
+    public async Task Source_on_an_entity_that_is_also_a_base_reports_nothing()
+    {
+        var diagnostics = await Analyze(Zoo, QuerySource("AnimalSource", "Animal", "Zoo"), QuerySource("DogSource", "Dog", "Zoo"));
 
         diagnostics.Should().BeEmpty();
     }
@@ -1557,6 +1631,10 @@ public class AnalyzerTests
         throughBase.Should().BeEmpty();
         unmarked.Should().NotContain(static d => d.StartsWith("LMG037", StringComparison.Ordinal));
     }
+
+    // A query source class for an entity type, in the given namespace.
+    private static string QuerySource(string name, string entity, string ns = "Shop")
+        => $"namespace {ns} {{ public sealed class {name} : IQuerySource<{entity}> {{ public System.Linq.IQueryable<{entity}> Source(ReadContext context) => context.DbContext.Set<{entity}>(); }} }}";
 
     /// <summary>
     /// Returns a base context, <c>AppDb</c>, that implements <c>IConfigureApi</c> for the given type.

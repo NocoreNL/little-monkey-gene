@@ -48,6 +48,7 @@ internal static class KnownNames
             case "IAroundDelete": kind = HookKind.AroundDelete; return true;
             case "IAfterDelete": kind = HookKind.AfterDelete; return true;
             case "IAfterDeleteCommitted": kind = HookKind.AfterDeleteCommitted; return true;
+            case "IQuerySource": kind = HookKind.QuerySource; return true;
             default: kind = default; return false;
         }
     }

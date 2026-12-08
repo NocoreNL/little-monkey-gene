@@ -25,6 +25,8 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.ContextNotAccessible,
         DiagnosticDescriptors.HookTakesServiceProvider,
         DiagnosticDescriptors.TakesHttpContextAccessor,
+        DiagnosticDescriptors.MoreThanOneQuerySource,
+        DiagnosticDescriptors.QuerySourceNotOnEntity,
     ];
 
     /// <inheritdoc />
@@ -210,6 +212,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         // By full name, as the generator compares the hooks referenced assemblies list.
         var entityNames = new HashSet<string>(entities.Select(static e => e.FullName()), StringComparer.Ordinal);
         var assembly = context.Compilation.AssemblyName ?? string.Empty;
+        var sources = new Dictionary<ITypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         foreach (var hook in hooks)
         {
             foreach (var (kind, argument) in hook.HookInterfaces())
@@ -222,6 +225,32 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
                 // A type can be an entity and the base of another entity at the same time; both are applied.
                 var isEntity = entities.Contains(argument);
+
+                // A source is registered on the entity type itself only (Emitter.Registration): one on a base type, an
+                // interface, a derived type or any other type is never applied, so LMG038 reports it in place of
+                // LMG009 or LMG001. The generator applies the same rules to the sources referenced assemblies list.
+                if (kind == HookKind.QuerySource)
+                {
+                    if (!isEntity)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.QuerySourceNotOnEntity,
+                            hook.Locations[0],
+                            hook.Name,
+                            argument.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                    }
+                    else if (hook.IsRegistrableHook())
+                    {
+                        if (!sources.TryGetValue(argument, out var list))
+                        {
+                            sources[argument] = list = [];
+                        }
+
+                        list.Add(hook);
+                    }
+
+                    continue;
+                }
 
                 // DerivedTypeRule mirrors Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), and the
                 // generator applies it to referenced hooks, so change the rule there. A type that derives from an entity
@@ -247,6 +276,15 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                         hook.Name,
                         argument.Name));
                 }
+            }
+        }
+
+        foreach (var pair in sources.Where(static p => p.Value.Count > 1))
+        {
+            var names = string.Join(", ", pair.Value.Select(static h => "'" + h.Name + "'").OrderBy(static n => n, StringComparer.Ordinal));
+            foreach (var hook in pair.Value)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.MoreThanOneQuerySource, hook.Locations[0], pair.Key.Name, names));
             }
         }
     }

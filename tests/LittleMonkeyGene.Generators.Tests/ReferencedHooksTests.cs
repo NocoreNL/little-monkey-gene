@@ -365,6 +365,104 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public void Referenced_source_is_registered()
+    {
+        var hooks = HooksLibrary();
+
+        var run = RunWithReferences([hooks.Reference, SourcesLibrary("Sources", hooks, "ProductView").Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        Regex.Count(run.Single, Regex.Escape("TryAddScoped<global::Shop.ProductView>(services);")).Should().Be(1);
+        EntityBlock(run.Single, "Products").Should().Contain(".Source<global::Shop.ProductView>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("ProductView");
+    }
+
+    [Fact]
+    public void Local_and_referenced_sources_for_one_entity_report_LMG036()
+    {
+        var hooks = HooksLibrary();
+
+        var run = RunWithReferences([hooks.Reference, SourcesLibrary("Sources", hooks, "ProductView").Reference], Context, QuerySource("ProductSql"));
+
+        var diagnostic = Diagnostics(run).Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG036");
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Error);
+        diagnostic.Location.Should().Be(Location.None);
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql' in assembly 'Sample', 'Shop.ProductView' in assembly 'Sources'; an entity has at most one source");
+    }
+
+    [Fact]
+    public void Sources_for_one_entity_from_two_referenced_assemblies_report_LMG036()
+    {
+        var hooks = HooksLibrary();
+
+        var run = RunWithReferences(
+            [hooks.Reference, SourcesLibrary("Sources", hooks, "ProductView").Reference, SourcesLibrary("MoreSources", hooks, "ProductCopy").Reference],
+            Context);
+
+        Diagnostics(run).Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "'Shop.Product' has more than one IQuerySource: 'Shop.ProductCopy' in assembly 'MoreSources', 'Shop.ProductView' in assembly 'Sources'; an entity has at most one source");
+    }
+
+    [Fact]
+    public void Two_local_sources_are_left_to_the_analyzer()
+    {
+        // HookClassAnalyzer reports LMG036 at both classes; the generator does not report it a second time.
+        var run = RunWithReferences([HooksLibrary().Reference], Context, QuerySource("ProductSql"), QuerySource("ProductView"));
+
+        Diagnostics(run).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Referenced_source_on_an_interface_reports_LMG038_and_one_for_an_unrelated_type_is_only_logged()
+    {
+        var hooks = HooksLibrary();
+        const string Sources = """
+            namespace Shop
+            {
+                public sealed class Wide : IQuerySource<ITenantOwned>
+                {
+                    public System.Linq.IQueryable<ITenantOwned> Source(ReadContext context) => context.DbContext.Set<Product>();
+                }
+
+                public sealed class SupplierSource : IQuerySource<Supplier>
+                {
+                    public System.Linq.IQueryable<Supplier> Source(ReadContext context) => context.DbContext.Set<Supplier>();
+                }
+            }
+
+            """;
+        var library = BuildLibrary("Sources", generate: true, [hooks.Reference], Sources);
+
+        var run = RunWithReferences([hooks.Reference, library.Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(".Source<");
+        var diagnostic = Diagnostics(run).Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG038");
+        diagnostic.Location.Should().Be(Location.None);
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'Shop.Wide' implements IQuerySource<Shop.ITenantOwned>, which is not an exposed entity; a query source applies only to the entity type itself");
+
+        // A hook library may serve several contexts, so a source for none of this context's types is only logged.
+        run.Single.Should().Contain("builder.UnusedReferencedHook(\"Shop.SupplierSource\", \"Sources\", nameof(global::Shop.ShopContext));");
+    }
+
+    [Fact]
+    public void Referenced_source_on_a_derived_type_reports_LMG038_and_not_LMG009()
+    {
+        var library = ZooLibrary("public sealed class DogSource : IQuerySource<Dog> { public System.Linq.IQueryable<Dog> Source(ReadContext context) => context.DbContext.Set<Dog>(); }");
+
+        var run = RunWithReferences([library.Reference], ZooContext("Animals"));
+
+        run.Single.Should().NotContain(".Source<");
+        Diagnostics(run).Select(d => d.Id + ":" + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "LMG038:'Zoo.DogSource' implements IQuerySource<Zoo.Dog>, which is not an exposed entity; a query source applies only to the entity type itself");
+    }
+
+    [Fact]
     public async Task Referenced_required_caller_context_reports_LMG017()
     {
         const string Chains = """
@@ -508,6 +606,14 @@ public class ReferencedHooksTests
         logs.Where(l => l.Contains("Hook ", StringComparison.Ordinal)).Should().Equal(
             "Information 6: Hook Shop.SupplierFilter from Hooks matches no entity of ShopContext; it is not used.");
     }
+
+    // A query source for Product, compiled into the context's project.
+    private static string QuerySource(string name)
+        => $"namespace Shop {{ public sealed class {name} : IQuerySource<Product> {{ public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); }} }}";
+
+    // A library without a marked context whose only hook is a query source for the hooks library's Product.
+    private static Library SourcesLibrary(string name, Library hooks, string source)
+        => BuildLibrary(name, generate: true, [hooks.Reference], QuerySource(source));
 
     private static Library HooksLibrary() => BuildLibrary("Hooks", generate: true, [], Entities, Hooks);
 

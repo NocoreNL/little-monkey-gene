@@ -297,6 +297,17 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    // Reported by HookClassAnalyzer for the project's own sources, and by the generator when a referenced assembly
+    // lists one of them.
+    internal static readonly DiagnosticDescriptor MoreThanOneQuerySource = new(
+        "LMG036",
+        "More than one IQuerySource for an entity",
+        "'{0}' has more than one IQuerySource: {1}; an entity has at most one source",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
     internal static readonly DiagnosticDescriptor ConfigureApiForAnotherContext = new(
         "LMG037",
         "ConfigureApi implemented for another context",
@@ -305,6 +316,16 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: ConfigureApiForAnotherContextDescription);
+
+    // Reported by HookClassAnalyzer for the project's own sources, and by the generator for listed ones.
+    internal static readonly DiagnosticDescriptor QuerySourceNotOnEntity = new(
+        "LMG038",
+        "Query source for a type that is not an exposed entity",
+        "'{0}' implements IQuerySource<{1}>, which is not an exposed entity; a query source applies only to the entity type itself",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     private const string Category = "LittleMonkeyGene";
 

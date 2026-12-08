@@ -37,4 +37,6 @@ LMG032 | LittleMonkeyGene | Error | ConfigureApi lambda is not a property access
 LMG033 | LittleMonkeyGene | Warning | Navigation to a type without a DbSet
 LMG034 | LittleMonkeyGene | Warning | Hook or caller context class not visible to the context's project
 LMG035 | LittleMonkeyGene | Warning | Listed hook or caller context class cannot be registered
+LMG036 | LittleMonkeyGene | Error | More than one IQuerySource for an entity
 LMG037 | LittleMonkeyGene | Error | ConfigureApi implemented for another context
+LMG038 | LittleMonkeyGene | Error | Query source for a type that is not an exposed entity
