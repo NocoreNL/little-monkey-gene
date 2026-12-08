@@ -130,6 +130,14 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public void Startup_log_names_a_hook_without_any_global_qualifier()
+    {
+        // The startup log (event 6) names a hook as a person reads it, inside type arguments too.
+        SourceText.WithoutGlobal("global::Shop.Filter<global::Shop.Supplier, global::System.Collections.Generic.List<global::Shop.Tag>>")
+            .Should().Be("Shop.Filter<Shop.Supplier, System.Collections.Generic.List<Shop.Tag>>");
+    }
+
+    [Fact]
     public void Referenced_base_type_step_is_registered()
     {
         var run = RunWithReferences([HooksLibrary().Reference], Context);

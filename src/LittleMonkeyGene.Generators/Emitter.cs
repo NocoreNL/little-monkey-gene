@@ -104,7 +104,7 @@ internal static class Emitter
         foreach (var referenced in referencedHooks.Where(r => !registrations.Contains(r.Type)))
         {
             unused.Append("            builder.UnusedReferencedHook(")
-                .Append(SymbolDisplay.FormatLiteral(TrimGlobal(referenced.Type), quote: true)).Append(", ")
+                .Append(SymbolDisplay.FormatLiteral(SourceText.WithoutGlobal(referenced.Type), quote: true)).Append(", ")
                 .Append(SymbolDisplay.FormatLiteral(referenced.Assembly, quote: true)).Append(", nameof(")
                 .Append(context.Type).Append("));\n");
         }
@@ -223,9 +223,6 @@ internal static class Emitter
 
         return source.ToString();
     }
-
-    private static string TrimGlobal(string type)
-        => type.StartsWith("global::", StringComparison.Ordinal) ? type.Substring("global::".Length) : type;
 
     private static string? Registration(EntityModel entity, HookModel hook, HookImplementation implementation)
     {
