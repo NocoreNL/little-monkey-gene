@@ -70,7 +70,7 @@ public static class ShopDatabase
     /// <exception cref="NotSupportedException">The provider is not one the sample is run on.</exception>
     private static string CreateSupplierList(ShopContext context) => context.Database.ProviderName switch
     {
-        // SELECT * is expanded when the view is created: a later change to the Suppliers table needs the view recreated.
+        // On SQL Server and PostgreSQL, SELECT * is expanded when the view is created, so a later column change needs the view recreated; SQLite expands it on use.
         "Microsoft.EntityFrameworkCore.Sqlite" => """CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers";""",
         "Microsoft.EntityFrameworkCore.SqlServer" => "CREATE VIEW [SupplierList] AS SELECT * FROM [Suppliers];",
         "Npgsql.EntityFrameworkCore.PostgreSQL" => """CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers";""",
