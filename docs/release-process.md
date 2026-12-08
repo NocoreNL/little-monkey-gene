@@ -12,7 +12,7 @@ The OData package compiles Microsoft's OpenAPI converter from a git submodule (`
 |---|---|---|
 | Pull request to `main` | `build`, `aikido-cli` | Build (warnings as errors), tests with coverage, SonarCloud analysis, pack, package layout check, install in a consumer project; the locked Aikido CLI installs and starts |
 | Push to `main` | `build`, `sign`, `publish-preview` | Signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set. When the commit already carries its `v*` tag, the version is a release and only the tag run publishes it |
-| Tag `v*` | `build`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org (the GraphQL package only when `GRAPHQL_NUGET_RELEASE` is `'true'`, see "The GraphQL package and nuget.org") and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
+| Tag `v*` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org (the GraphQL package only when `GRAPHQL_NUGET_RELEASE` is `'true'`, see "The GraphQL package and nuget.org") and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
 
 `docs.yml` builds the API reference with DotNetDocs on changes to `src/`, `docs/api/` or the build configuration, and on `main` publishes it to the `docs-site` branch that Mintlify deploys (see "API docs").
 
