@@ -52,7 +52,8 @@ internal static class OpenApiPostProcessing
 
     /// <summary>
     /// Marks every property that the model marks <c>Core.Computed</c>, or <c>Core.Permissions</c> <c>Read</c> only,
-    /// <c>readOnly</c>, where the converter did not.
+    /// <c>readOnly</c>, where the converter did not; and every navigation property, since the service refuses nested
+    /// entities in a body (no deep insert or deep update), while a response holds them when they are expanded.
     /// </summary>
     /// <param name="document">The document.</param>
     /// <param name="model">The EDM model the document was converted from.</param>
@@ -74,7 +75,9 @@ internal static class OpenApiPostProcessing
                 continue;
             }
 
-            foreach (var property in type.DeclaredStructuralProperties().Where(p => IsReadOnly(model, p)))
+            var readOnly = type.DeclaredStructuralProperties().Where(p => IsReadOnly(model, p)).Cast<IEdmProperty>()
+                .Concat(type.DeclaredNavigationProperties());
+            foreach (var property in readOnly)
             {
                 if (!properties.TryGetValue(property.Name, out var propertySchema))
                 {

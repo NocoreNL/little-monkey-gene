@@ -146,7 +146,9 @@ public sealed class OperationMetadataTests
             Capabilities.Tag(model, set, "TopSupported").Should().BeTrue();
             Capabilities.Tag(model, set, "SkipSupported").Should().BeTrue();
             Capabilities.Record(model, set, "CountRestrictions").Should().Equal(("Countable", true));
-            Capabilities.Record(model, set, "ExpandRestrictions").Should().Equal(("Expandable", true));
+            Capabilities.Record(model, set, "ExpandRestrictions").Should().Equal(
+                [("Expandable", set.EntityType.NavigationProperties().Any())],
+                "a set without navigations, Suppliers and StockLevels, has nothing to expand");
             Capabilities.Record(model, set, "SelectSupport").Should().Equal(("Supported", true));
             Capabilities.Record(model, set, "InsertRestrictions").Should().Equal(("Insertable", writable));
             Capabilities.Record(model, set, "UpdateRestrictions").Should().Equal(("Updatable", writable));
@@ -175,7 +177,9 @@ public sealed class OperationMetadataTests
         var (expandable, refused) = Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Customers"));
         expandable.Should().BeTrue();
         refused.Should().BeEquivalentTo("Badges", "Coupons", "Gizmos", "Stamps");
-        Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Coupons")).NonExpandable.Should().Equal("Customer");
+
+        // Customer is a coupon's only navigation, so no $expand of coupons is served at all.
+        Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Coupons")).Should().Match<(bool Expandable, IReadOnlyList<string> NonExpandable)>(e => !e.Expandable && e.NonExpandable.Count == 0);
         Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Stamps")).Expandable.Should().BeFalse();
         Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Gizmos")).Expandable.Should().BeFalse();
         Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Orders")).Should().Match<(bool Expandable, IReadOnlyList<string> NonExpandable)>(e => e.Expandable && e.NonExpandable.Count == 0);

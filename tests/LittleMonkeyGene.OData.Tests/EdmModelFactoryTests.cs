@@ -423,12 +423,13 @@ public sealed class EdmModelFactoryTests
         Capabilities.Record(model, products, "InsertRestrictions").Should().Equal(("Insertable", true));
 
         // Without a constructor call, an expansion cannot build a category either: not at the top, nor below a product.
+        // Category is a product's only navigation, so no $expand of products is served at all.
         var (expandable, refused) = Capabilities.Expand(model, categories);
         expandable.Should().BeFalse();
         refused.Should().BeEmpty();
         (expandable, refused) = Capabilities.Expand(model, products);
-        expandable.Should().BeTrue();
-        refused.Should().Equal("Category");
+        expandable.Should().BeFalse();
+        refused.Should().BeEmpty();
         model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
 

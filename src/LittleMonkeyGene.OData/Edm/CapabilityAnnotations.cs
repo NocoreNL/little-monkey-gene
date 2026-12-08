@@ -12,8 +12,9 @@ namespace LittleMonkeyGene;
 /// <remarks>
 /// <para>
 /// Every set: no <c>$search</c>; <c>$filter</c>, <c>$orderby</c>, <c>$top</c>, <c>$skip</c>, <c>$count</c> and
-/// <c>$select</c>; <c>$expand</c> where the expansion can build the set's entities, except of the navigations it
-/// cannot project; inserts where the set has a factory; updates and deletes. No write goes through a navigation.
+/// <c>$select</c>; <c>$expand</c> where the expansion can build the set's entities and at least one of its navigations,
+/// except of the navigations it cannot project; inserts where the set has a factory; updates and deletes. No write goes
+/// through a navigation.
 /// </para>
 /// <para>
 /// A nested-only set is reached through navigations alone, and writes through a navigation are refused, so it states
@@ -95,6 +96,8 @@ internal static class CapabilityAnnotations
     /// <summary>
     /// States whether the set can be expanded, and which of its navigations cannot: those whose projection cannot set
     /// them, and those that lead to a set whose entities an expansion cannot build. Each is refused with <c>400</c>.
+    /// A set none of whose navigations can be expanded, which includes a set without navigations, states that it
+    /// cannot be expanded at all, since no <c>$expand</c> of it is served.
     /// </summary>
     private static EdmRecordExpression ExpandRestrictions(ExposedEntity<IPropertyDescriptor, INavigationDescriptor> entity, ApiModel? configured)
     {
@@ -108,6 +111,11 @@ internal static class CapabilityAnnotations
                 || (configured is not null && ProjectionBuilder.NavigationProblem(configured, entity.Set.ClrType, n.Descriptor.Name) is not null))
             .Select(n => (IEdmExpression)new EdmNavigationPropertyPathExpression(n.Navigation.Name))
             .ToList();
+        if (refused.Count == entity.Navigations.Count)
+        {
+            return Record(("Expandable", Bool(false)));
+        }
+
         return refused.Count == 0
             ? Record(("Expandable", Bool(true)))
             : Record(("Expandable", Bool(true)), ("NonExpandableProperties", new EdmCollectionExpression(refused)));
