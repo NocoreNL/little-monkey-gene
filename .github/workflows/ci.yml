@@ -381,8 +381,6 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -470,8 +468,6 @@ jobs:
           exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       # The CLI and every dependency come from build/aikido/package-lock.json; no install scripts run.
       - name: Install the Aikido CLI
@@ -496,8 +492,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       - name: Install the Aikido CLI
         run: npm ci --ignore-scripts --prefix build/aikido
@@ -518,7 +512,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
           fetch-depth: 0
 
       - name: Check the release tag again

@@ -42,6 +42,10 @@ dotnet_diagnostic.SA1201.severity = none
 # edited here, so StyleCop and the analyzers do not apply to it.
 generated_code = true
 dotnet_analyzer_diagnostic.severity = none
+# Except the trim, single-file and Native AOT analyzers (IL2xxx, IL3xxx): the converter runs on a request path, under trimming and AOT.
+dotnet_analyzer_diagnostic.category-Trimming.severity = warning
+dotnet_analyzer_diagnostic.category-SingleFile.severity = warning
+dotnet_analyzer_diagnostic.category-AOT.severity = warning
 dotnet_diagnostic.IDE0161.severity = none
 # Upstream sets OpenApiSchema.Example, which Microsoft.OpenApi 3.x marks obsolete in favour of Examples.
 dotnet_diagnostic.CS0618.severity = none

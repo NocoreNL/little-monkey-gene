@@ -23,9 +23,13 @@
   <PropertyGroup>
     <OpenApiConverterSource>$(MSBuildThisFileDirectory)OpenApi/Upstream/src/</OpenApiConverterSource>
   </PropertyGroup>
+  <!--
+    Upstream's Properties/AssemblyInfo.cs is left out: it grants InternalsVisibleTo to Microsoft.OpenApi.OData.Reader.Tests, and the
+    submodule ships the key pair that assembly is signed with, so anyone could build a friend of this assembly. It holds no other attribute.
+  -->
   <ItemGroup Condition="Exists('$(OpenApiConverterSource)')">
     <Compile Include="$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/**/*.cs"
-             Exclude="$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/bin/**;$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/obj/**" />
+             Exclude="$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/bin/**;$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/obj/**;$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/Properties/AssemblyInfo.cs" />
     <EmbeddedResource Include="$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/Properties/SRResource.resx"
                       LogicalName="Microsoft.OpenApi.OData.Properties.SRResource.resources" />
   </ItemGroup>
