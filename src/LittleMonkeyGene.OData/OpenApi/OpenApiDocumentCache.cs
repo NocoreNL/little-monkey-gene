@@ -24,10 +24,11 @@ internal sealed class OpenApiDocumentCache
     /// </summary>
     /// <param name="schema">The schema of the endpoint's context.</param>
     /// <param name="version">The OpenAPI version.</param>
-    /// <param name="serviceRoot">
-    /// The service root, ending in a slash, which becomes the document's server URL; only the call that builds a
-    /// version's document uses it, as <c>$metadata</c> takes the first request's, so the request's host cannot add
-    /// entries.
+    /// <param name="server">
+    /// The document's server URL, relative: the request's path base, the endpoint's configured prefix and a slash.
+    /// Only the call that builds a version's document uses it. It holds nothing of the request's host or scheme, so no
+    /// client can change it; the path base is the host's own configuration, so taking it from the first request that
+    /// builds a version is safe.
     /// </param>
     /// <returns>The document.</returns>
     /// <remarks>
@@ -35,18 +36,18 @@ internal sealed class OpenApiDocumentCache
     /// included, the exception reaches every call that waited for that build, and nothing is kept: the next call
     /// builds it again.
     /// </remarks>
-    internal byte[] Get(ODataSchema schema, OpenApiSpecVersion version, Uri serviceRoot)
+    internal byte[] Get(ODataSchema schema, OpenApiSpecVersion version, string server)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        ArgumentNullException.ThrowIfNull(serviceRoot);
+        ArgumentException.ThrowIfNullOrEmpty(server);
         if (!_documents.TryGetValue(version, out var entry))
         {
             entry = _documents.GetOrAdd(
                 version,
                 static (v, build) => new Lazy<byte[]>(
-                    () => OpenApiDocuments.Build(build.Schema, build.ServiceRoot, v, build.Configure),
+                    () => OpenApiDocuments.Build(build.Schema, build.Server, v, build.Configure),
                     LazyThreadSafetyMode.ExecutionAndPublication),
-                (Schema: schema, ServiceRoot: serviceRoot, Configure: _configure));
+                (Schema: schema, Server: server, Configure: _configure));
         }
 
         try

@@ -187,8 +187,9 @@ public sealed class ODataOptions
     /// <see langword="true"/>.
     /// </summary>
     /// <remarks>
-    /// The document is OpenAPI 3.1 JSON, or 3.0 with <c>?version=3.0</c>; its server URL is the endpoint's service root
-    /// as the first request for each version addressed it. Serving it needs no caller values, as no operation runs.
+    /// The document is OpenAPI 3.1 JSON, or 3.0 with <c>?version=3.0</c>. Its server URL is relative, the path base and
+    /// the prefix, such as <c>/odata/</c>, so that no request's host or scheme is kept in it; set an absolute server in
+    /// <see cref="ConfigureOpenApi"/> if clients need one. Serving it needs no caller values, as no operation runs.
     /// When disabled, <c>$openapi</c> is <c>404</c>, as any unknown segment.
     /// </remarks>
     public bool OpenApiEnabled { get; set; } = true;

@@ -26,7 +26,7 @@ public sealed class OpenApiEndpointTests
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
         var document = await DocumentAsync(response);
         document["openapi"]!.GetValue<string>().Should().StartWith("3.1");
-        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("http://localhost/odata/");
+        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
         document["paths"]!.AsObject().Should().ContainKey("/Products");
     }
 
@@ -155,7 +155,7 @@ public sealed class OpenApiEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var document = await DocumentAsync(response);
-        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("http://localhost/api/v1/odata/");
+        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/api/v1/odata/");
         document["paths"]!.AsObject().Select(p => p.Key).Should().Contain(["/Products", "/Products({Id})", "/Categories"])
             .And.AllSatisfy(p => p.Should().NotContain("odata"));
     }
@@ -171,26 +171,39 @@ public sealed class OpenApiEndpointTests
         var second = await DocumentAsync(await host.Client.GetAsync("/second/$openapi", Ct));
         var firstAgain = await DocumentAsync(await host.Client.GetAsync("/odata/$openapi", Ct));
 
-        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("http://localhost/odata/");
+        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
         first["info"]!["title"]!.GetValue<string>().Should().Be("First");
-        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("http://localhost/second/");
+        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/second/");
         second["info"]!["title"]!.GetValue<string>().Should().Be("Second");
         firstAgain["info"]!["title"]!.GetValue<string>().Should().Be("First");
     }
 
     [Fact]
-    public async Task The_first_request_fixes_the_server_url()
+    public async Task The_server_url_ignores_the_host()
     {
         await using var host = await ODataTestHost.StartAsync();
-        using var other = new HttpRequestMessage(HttpMethod.Get, "/odata/$openapi");
-        other.Headers.Host = "elsewhere.example";
+        using var spoofed = new HttpRequestMessage(HttpMethod.Get, "/ODATA/$openapi");
+        spoofed.Headers.Host = "evil.example";
 
-        var first = await DocumentAsync(await host.Client.GetAsync("/odata/$openapi", Ct));
-        var second = await DocumentAsync(await host.Client.SendAsync(other, Ct));
+        // The first request, which builds the document, names another host and other casing.
+        using var firstResponse = await host.Client.SendAsync(spoofed, Ct);
+        var firstText = await firstResponse.Content.ReadAsStringAsync(Ct);
+        var first = await DocumentAsync(firstResponse);
+        var second = await DocumentAsync(await host.Client.GetAsync("/odata/$openapi", Ct));
 
-        // The document is kept per version only, so another host neither changes it nor adds one.
-        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("http://localhost/odata/");
-        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("http://localhost/odata/");
+        first["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
+        second["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
+        firstText.Should().NotContain("evil.example").And.NotContain("localhost").And.NotContain("http://");
+    }
+
+    [Fact]
+    public async Task The_server_url_has_the_path_base()
+    {
+        await using var host = await ODataTestHost.StartAsync(prefix: "api/v1/odata", pathBase: "/shop");
+
+        using var response = await host.Client.GetAsync("/shop/api/v1/odata/$openapi", Ct);
+
+        (await DocumentAsync(response))["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/shop/api/v1/odata/");
     }
 
     [Fact]

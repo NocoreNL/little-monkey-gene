@@ -26,7 +26,7 @@ public sealed class OpenApiDocumentTests
 {
     private const string Shop = "LittleMonkeyGene.Samples.Shop.";
 
-    private static readonly Uri ServiceRoot = new("http://localhost/odata/");
+    private const string Server = "/odata/";
 
     public static TheoryData<string> Versions => ["3.0", "3.1"];
 
@@ -36,7 +36,7 @@ public sealed class OpenApiDocumentTests
         var document = await DocumentAsync(OpenApiSpecVersion.OpenApi3_1);
 
         document["openapi"]!.GetValue<string>().Should().StartWith("3.1");
-        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("http://localhost/odata/");
+        document["servers"]![0]!["url"]!.GetValue<string>().Should().Be("/odata/");
         Paths(document).Should().Contain(
         [
             "/Products",
@@ -83,7 +83,7 @@ public sealed class OpenApiDocumentTests
         var raw = schema.Model.ConvertToOpenApi(new OpenApiConvertSettings { EnableUnqualifiedCall = true, OpenApiSpecVersion = Version(version) });
         raw.Paths[path].Operations![HttpMethod.Get].Parameters.Should().Contain(p => p.Name == "$search");
 
-        var document = JsonNode.Parse(OpenApiDocuments.Build(schema, ServiceRoot, Version(version), null))!;
+        var document = JsonNode.Parse(OpenApiDocuments.Build(schema, Server, Version(version), null))!;
 
         Paths(document).Should().Contain(path);
         Search(document).Should().BeEmpty();
@@ -160,14 +160,14 @@ public sealed class OpenApiDocumentTests
         var schema = await SchemaAsync(shop);
 
         // The converter writes the one shared @odata.nextLink schema into every collection response.
-        var first = OpenApiDocuments.Convert(schema, ServiceRoot, OpenApiSpecVersion.OpenApi3_1, d =>
+        var first = OpenApiDocuments.Convert(schema, Server, OpenApiSpecVersion.OpenApi3_1, d =>
         {
             foreach (var link in NextLinks(d))
             {
                 ((OpenApiSchema)link).Description = "Changed by a hook.";
             }
         });
-        var second = OpenApiDocuments.Convert(schema, ServiceRoot, OpenApiSpecVersion.OpenApi3_1, null);
+        var second = OpenApiDocuments.Convert(schema, Server, OpenApiSpecVersion.OpenApi3_1, null);
 
         NextLinks(first).Should().NotBeEmpty().And.AllSatisfy(l => l.Description.Should().Be("Changed by a hook."));
         NextLinks(second).Should().NotBeEmpty().And.AllSatisfy(l =>
@@ -237,7 +237,7 @@ public sealed class OpenApiDocumentTests
             .Select(v => (Version: v, Task: Task.Run(() =>
             {
                 start.Wait(TestContext.Current.CancellationToken);
-                return documents.Get(schema, v, ServiceRoot);
+                return documents.Get(schema, v, Server);
             })))
             .ToList();
         start.Set();
@@ -252,7 +252,7 @@ public sealed class OpenApiDocumentTests
             Encoding.UTF8.GetString(first).Should().Contain(group.Key == OpenApiSpecVersion.OpenApi3_0 ? "\"openapi\": \"3.0" : "\"openapi\": \"3.1");
         }
 
-        documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, ServiceRoot).Should().BeSameAs(built[1]);
+        documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, Server).Should().BeSameAs(built[1]);
         builds.Should().Be(2);
     }
 
@@ -272,7 +272,7 @@ public sealed class OpenApiDocumentTests
             d.Info.Title = "Shop";
         });
 
-        var get = () => documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, ServiceRoot);
+        var get = () => documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, Server);
 
         get.Should().Throw<InvalidOperationException>().WithMessage("The host's hook failed.");
         get.Should().Throw<InvalidOperationException>();
@@ -316,7 +316,7 @@ public sealed class OpenApiDocumentTests
     private static async Task<string> JsonAsync(OpenApiSpecVersion version)
     {
         await using var shop = await ShopFactory.StartAsync();
-        return Encoding.UTF8.GetString(OpenApiDocuments.Build(await SchemaAsync(shop), ServiceRoot, version, null));
+        return Encoding.UTF8.GetString(OpenApiDocuments.Build(await SchemaAsync(shop), Server, version, null));
     }
 
     private static async Task<JsonNode> DocumentAsync(OpenApiSpecVersion version)

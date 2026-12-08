@@ -429,7 +429,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         if (_openApi is not null && string.Equals(routePath, OpenApiPath, StringComparison.Ordinal))
         {
             RequireGet(http, OpenApiPath);
-            await WriteOpenApiAsync(http, schema, serviceRoot, _openApi).ConfigureAwait(false);
+            await WriteOpenApiAsync(http, schema, _openApi).ConfigureAwait(false);
             return;
         }
 
@@ -501,13 +501,16 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     /// such as when the host's hook throws, is logged and answered with <c>500</c>; nothing is kept, so the next
     /// request builds it again.
     /// </summary>
-    private async Task WriteOpenApiAsync(HttpContext http, ODataSchema schema, Uri serviceRoot, OpenApiDocumentCache documents)
+    private async Task WriteOpenApiAsync(HttpContext http, ODataSchema schema, OpenApiDocumentCache documents)
     {
         var version = OpenApiVersion(http.Request);
+
+        // Relative and from the configured prefix: the request's host, scheme and path casing are not in the document.
+        var server = http.Request.PathBase.Add(new PathString("/" + _prefix + "/")).ToUriComponent();
         byte[] document;
         try
         {
-            document = documents.Get(schema, version, serviceRoot);
+            document = documents.Get(schema, version, server);
         }
         catch (Exception e)
         {
