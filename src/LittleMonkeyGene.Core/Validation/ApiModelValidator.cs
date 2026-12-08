@@ -50,6 +50,12 @@ public static class ApiModelValidator
 
             foreach (var (hookType, filteredType, scope) in entity.FilterScopes)
             {
+                if (filteredType != entity.EntityType && filteredType.IsAssignableFrom(entity.EntityType))
+                {
+                    CheckBaseScope(model, entityTypes, entity.EntityType, hookType, filteredType, scope, errors);
+                    continue;
+                }
+
                 foreach (var hop in scope.Hops)
                 {
                     var navigation = Find(entityTypes.GetValueOrDefault(hop.ParentType), hop.Navigation);
@@ -178,6 +184,45 @@ public static class ApiModelValidator
         }
 
         errors.AddRange(found.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Checks the scope of a filter written against a base type or interface, as registered on one entity. A hop names
+    /// its parent through the base type, so it matches every navigation of that name on a type assignable to the
+    /// parent; on this entity it must be one that leads to the entity, or the hop would never match here.
+    /// </summary>
+    private static void CheckBaseScope(
+        ApiModel model,
+        Dictionary<Type, IEntityType> entityTypes,
+        Type entity,
+        Type hookType,
+        Type baseType,
+        ScopeDefinition scope,
+        List<string> errors)
+    {
+        foreach (var hop in scope.Hops)
+        {
+            var name = $"{hop.ParentType.Name}.{hop.Navigation}";
+            var navigations = entityTypes
+                .Where(e => hop.ParentType.IsAssignableFrom(e.Key))
+                .Select(e => (Parent: e.Key, Navigation: Find(e.Value, hop.Navigation)))
+                .Where(n => n.Navigation is not null)
+                .ToList();
+            var reaching = navigations.Where(n => entity.IsAssignableFrom(n.Navigation!.TargetEntityType.ClrType)).ToList();
+            if (navigations.Count == 0)
+            {
+                errors.Add($"The scope of {hookType.Name} on {entity.Name} names {name}, which is not a navigation in the model.");
+            }
+            else if (reaching.Count == 0)
+            {
+                errors.Add($"The scope of {hookType.Name} names {name}, which does not lead to {entity.Name}; the filter is registered on {entity.Name} through {baseType.Name}, where the hop would never match.");
+            }
+            else if (reaching.TrueForAll(n => model.ConfiguredOmissions.OmitsNavigation(n.Parent, hop.Navigation, n.Navigation!.TargetEntityType.ClrType)))
+            {
+                // The scope could never match on this entity: no request reaches it through a navigation the API leaves out.
+                errors.Add($"The scope of {hookType.Name} names {name}, which ConfigureApi hides on the way to {entity.Name}.");
+            }
+        }
     }
 
     /// <summary>

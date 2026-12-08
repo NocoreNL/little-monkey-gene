@@ -84,6 +84,33 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Scoped_base_filter_is_emitted()
+    {
+        const string source = """
+            namespace Shop
+            {
+                public class S1 : IFilter<ITenantOwned>, IScoped<ITenantOwned>
+                {
+                    public static void Scope(FilterScope<ITenantOwned> scope) => scope.Via<Category>(c => c.Products);
+                    public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => true;
+                }
+
+                public class S2 : IAsyncFilter<ITenantOwned>, IScoped<ITenantOwned>
+                {
+                    public static void Scope(FilterScope<ITenantOwned> scope) => scope.AtRoot();
+                    public ValueTask<Expression<Func<ITenantOwned, bool>>> FilterAsync(ReadContext context) => new(e => true);
+                }
+            }
+            """;
+        var run = Run(Model, source);
+        run.Problems.Should().BeEmpty();
+        var block = EntityBlock(run.Single, "Products");
+        block.Should().Contain(".ScopedBaseFilter<global::Shop.ITenantOwned, global::Shop.S1>()");
+        block.Should().Contain(".ScopedBaseAsyncFilter<global::Shop.ITenantOwned, global::Shop.S2>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("global::Shop.S1>").And.NotContain("global::Shop.S2>");
+    }
+
+    [Fact]
     public void Base_step_is_registered_on_each_entity()
     {
         var run = Run(Model, Audit);

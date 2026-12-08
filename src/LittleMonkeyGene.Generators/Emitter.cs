@@ -211,7 +211,7 @@ internal static class Emitter
     private static string? Registration(EntityModel entity, HookModel hook, HookImplementation implementation)
     {
         var direct = implementation.Argument == entity.Type;
-        var scoped = direct && hook.ScopedFor.Contains(entity.Type);
+        var scoped = hook.ScopedFor.Contains(implementation.Argument);
         var order = hook.Order == 0 ? string.Empty : "order: " + hook.Order.ToString(System.Globalization.CultureInfo.InvariantCulture);
         switch (implementation.Kind)
         {
@@ -220,9 +220,9 @@ internal static class Emitter
             case HookKind.AsyncFilter when direct:
                 return $".{(scoped ? "ScopedAsyncFilter" : "AsyncFilter")}<{hook.Type}>()";
             case HookKind.Filter when entity.BaseTypes.Contains(implementation.Argument):
-                return $".BaseFilter<{implementation.Argument}, {hook.Type}>()";
+                return $".{(scoped ? "ScopedBaseFilter" : "BaseFilter")}<{implementation.Argument}, {hook.Type}>()";
             case HookKind.AsyncFilter when entity.BaseTypes.Contains(implementation.Argument):
-                return $".BaseAsyncFilter<{implementation.Argument}, {hook.Type}>()";
+                return $".{(scoped ? "ScopedBaseAsyncFilter" : "BaseAsyncFilter")}<{implementation.Argument}, {hook.Type}>()";
 
             // A filter on a type derived from an entity is wired; HookClassAnalyzer.AnalyzeEntities
             // accepts the same hooks for LMG001, so change the two rule sets together.

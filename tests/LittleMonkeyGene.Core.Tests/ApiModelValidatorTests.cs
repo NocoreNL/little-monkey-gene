@@ -78,6 +78,23 @@ public sealed class ApiModelValidatorTests : IDisposable
     }
 
     [Fact]
+    public void Base_scope_hop_missing_on_an_entity_fails_validation()
+    {
+        // Order.Customer reaches customers but no address: on Addresses the hop could never match.
+        using var sales = Sales.SalesDb.CreateSeeded();
+        using var context = sales.NewContext();
+        ApiModelValidator.Validate(TenantViaOrderModel(onAddresses: false), context.Model);
+
+        var model = TenantViaOrderModel(onAddresses: true);
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+
+        var error = validate.Should().Throw<ApiModelValidationException>().Which.Errors.Should().ContainSingle().Subject;
+        error.Should().Contain(nameof(TenantViaOrder));
+        error.Should().Contain("Order.Customer");
+        error.Should().Contain(nameof(Sales.Address));
+    }
+
+    [Fact]
     public void All_errors_are_collected()
     {
         var model = new ApiModelBuilder()
@@ -204,6 +221,21 @@ public sealed class ApiModelValidatorTests : IDisposable
             return exception.Errors;
         }
     }
+
+    private static ApiModel TenantViaOrderModel(bool onAddresses)
+        => new ApiModelBuilder()
+            .Entity<Sales.Customer>("Customers", c => c.ScopedBaseFilter<Sales.ITenantOwned, TenantViaOrder>())
+            .Entity<Sales.Address>("Addresses", a =>
+            {
+                if (onAddresses)
+                {
+                    a.ScopedBaseFilter<Sales.ITenantOwned, TenantViaOrder>();
+                }
+            })
+            .Entity<Sales.Order>("Orders", _ => { })
+            .Reference<Sales.Order, Sales.Customer>("Customer", o => o.Customer!)
+            .Reference<Sales.Customer, Sales.Address>("Address", c => c.Address!)
+            .Build();
 
     private static ApiModel Shop(Action<EntityBuilder<Product>> product)
         => new ApiModelBuilder()
@@ -377,6 +409,13 @@ public sealed class ApiModelValidatorTests : IDisposable
         public static void Scope(FilterScope<FeaturedProduct> scope) => scope.Via<FeaturedCategory>(c => c.Featured);
 
         public Expression<Func<FeaturedProduct, bool>> Filter(ReadContext context) => p => true;
+    }
+
+    private sealed class TenantViaOrder : IFilter<Sales.ITenantOwned>, IScoped<Sales.ITenantOwned>
+    {
+        public static void Scope(FilterScope<Sales.ITenantOwned> scope) => scope.Via<Sales.Order>(o => o.Customer);
+
+        public Expression<Func<Sales.ITenantOwned, bool>> Filter(ReadContext context) => e => true;
     }
 
     private sealed class Post

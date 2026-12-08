@@ -91,14 +91,27 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
         where THook : class, IFilter<TBase>
     {
         EnsureAssignableTo<TBase>(typeof(THook));
-        _binding.Filters.Add(new FilterEntry<T>(
-            typeof(THook),
-            typeof(TBase),
-            ScopeDefinition.Everywhere,
-            IsAsync: false,
-            static (services, context) =>
-                new(BaseFilterAdapter.Adapt<T, TBase>(services.GetRequiredService<THook>().Filter(context)))));
-        return this;
+        return AddBaseFilter<TBase, THook>(ScopeDefinition.Everywhere);
+    }
+
+    /// <summary>
+    /// Registers a filter written against a base type or interface of the entity that applies where its
+    /// <see cref="IScoped{T}"/> declaration says. A navigation the scope lists matches the navigation of the same
+    /// name by which this entity is reached; startup validation reports one that does not reach it.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the filter and its scope are written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The entity type is not assignable to <typeparamref name="TBase"/>, or the declared scope is empty, mixed or
+    /// names something other than a property.
+    /// </exception>
+    public EntityBuilder<T> ScopedBaseFilter<TBase, THook>()
+        where TBase : class
+        where THook : class, IFilter<TBase>, IScoped<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        return AddBaseFilter<TBase, THook>(ScopeDefinition.For<THook, TBase>());
     }
 
     /// <summary>
@@ -113,14 +126,27 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
         where THook : class, IAsyncFilter<TBase>
     {
         EnsureAssignableTo<TBase>(typeof(THook));
-        _binding.Filters.Add(new FilterEntry<T>(
-            typeof(THook),
-            typeof(TBase),
-            ScopeDefinition.Everywhere,
-            IsAsync: true,
-            static async (services, context) => BaseFilterAdapter.Adapt<T, TBase>(
-                await services.GetRequiredService<THook>().FilterAsync(context).ConfigureAwait(false))));
-        return this;
+        return AddBaseAsyncFilter<TBase, THook>(ScopeDefinition.Everywhere);
+    }
+
+    /// <summary>
+    /// Registers an asynchronous filter written against a base type or interface of the entity that applies where its
+    /// <see cref="IScoped{T}"/> declaration says. A navigation the scope lists matches the navigation of the same
+    /// name by which this entity is reached; startup validation reports one that does not reach it.
+    /// </summary>
+    /// <typeparam name="TBase">The base type or interface the filter and its scope are written against.</typeparam>
+    /// <typeparam name="THook">The hook class.</typeparam>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The entity type is not assignable to <typeparamref name="TBase"/>, or the declared scope is empty, mixed or
+    /// names something other than a property.
+    /// </exception>
+    public EntityBuilder<T> ScopedBaseAsyncFilter<TBase, THook>()
+        where TBase : class
+        where THook : class, IAsyncFilter<TBase>, IScoped<TBase>
+    {
+        EnsureAssignableTo<TBase>(typeof(THook));
+        return AddBaseAsyncFilter<TBase, THook>(ScopeDefinition.For<THook, TBase>());
     }
 
     /// <summary>
@@ -599,6 +625,34 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
             scope,
             IsAsync: false,
             static (services, context) => new(services.GetRequiredService<THook>().Filter(context))));
+        return this;
+    }
+
+    private EntityBuilder<T> AddBaseFilter<TBase, THook>(ScopeDefinition scope)
+        where TBase : class
+        where THook : class, IFilter<TBase>
+    {
+        _binding.Filters.Add(new FilterEntry<T>(
+            typeof(THook),
+            typeof(TBase),
+            scope,
+            IsAsync: false,
+            static (services, context) =>
+                new(BaseFilterAdapter.Adapt<T, TBase>(services.GetRequiredService<THook>().Filter(context)))));
+        return this;
+    }
+
+    private EntityBuilder<T> AddBaseAsyncFilter<TBase, THook>(ScopeDefinition scope)
+        where TBase : class
+        where THook : class, IAsyncFilter<TBase>
+    {
+        _binding.Filters.Add(new FilterEntry<T>(
+            typeof(THook),
+            typeof(TBase),
+            scope,
+            IsAsync: true,
+            static async (services, context) => BaseFilterAdapter.Adapt<T, TBase>(
+                await services.GetRequiredService<THook>().FilterAsync(context).ConfigureAwait(false))));
         return this;
     }
 
