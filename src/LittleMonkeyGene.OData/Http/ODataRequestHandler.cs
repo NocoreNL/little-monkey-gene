@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
+using Microsoft.OpenApi;
 
 namespace LittleMonkeyGene;
 
@@ -23,6 +24,10 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 {
     private const string PathRouteValue = "path";
 
+    // The path of the OpenAPI document, which is not an OData segment, and its version parameter.
+    private const string OpenApiPath = "$openapi";
+    private const string OpenApiVersionParameter = "version";
+
     // The methods an entity set and an entity by key accept, as the Allow header of a 405 lists them.
     private const string SetMethods = "GET, POST";
     private const string KeyMethods = "GET, PATCH, PUT, DELETE";
@@ -37,6 +42,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     private readonly string _prefix;
     private readonly Action<HttpContext, CallerValues<TContext>>? _values;
     private readonly ODataOptions _options;
+
+    // This endpoint's OpenAPI documents, with its own server URL and hook; null when it serves none.
+    private readonly OpenApiDocumentCache? _openApi;
     private int _limitingLogged;
 
     /// <summary>
@@ -56,6 +64,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         _prefix = prefix;
         _values = values;
         _options = options;
+        _openApi = options.OpenApiEnabled ? new OpenApiDocumentCache(options.ConfigureOpenApi) : null;
     }
 
     /// <summary>
@@ -133,6 +142,22 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Reads the OpenAPI version a request asks for: <c>3.1</c>, the default, or <c>3.0</c>.
+    /// </summary>
+    private static OpenApiSpecVersion OpenApiVersion(HttpRequest request)
+    {
+        var values = request.Query[OpenApiVersionParameter];
+        return values.Count == 0
+            ? OpenApiSpecVersion.OpenApi3_1
+            : values.ToString() switch
+            {
+                "3.1" => OpenApiSpecVersion.OpenApi3_1,
+                "3.0" => OpenApiSpecVersion.OpenApi3_0,
+                var other => throw ODataRequestException.BadRequest($"The OpenAPI version '{other}' is not supported; use 3.1 or 3.0."),
+            };
     }
 
     private static ODataRequestException Unsupported(ODataPathSegment segment)
@@ -391,10 +416,20 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         var schema = await _service.GetSchemaAsync().ConfigureAwait(false);
         LogLimiting(schema);
         var serviceRoot = ServiceRoot(http.Request);
-        if (string.IsNullOrEmpty(http.GetRouteValue(PathRouteValue) as string))
+        var routePath = http.GetRouteValue(PathRouteValue) as string;
+        if (string.IsNullOrEmpty(routePath))
         {
             RequireGet(http, "The service document");
             await ODataDocuments.WriteServiceDocumentAsync(http, schema, serviceRoot).ConfigureAwait(false);
+            return;
+        }
+
+        // Answered before ODataLib parses the path, as it is not an OData segment; no caller is built, as no operation
+        // runs. Only the whole path matches, so $openapi/x and Products/$openapi are ODataLib's to answer.
+        if (_openApi is not null && string.Equals(routePath, OpenApiPath, StringComparison.Ordinal))
+        {
+            RequireGet(http, OpenApiPath);
+            await WriteOpenApiAsync(http, schema, serviceRoot, _openApi).ConfigureAwait(false);
             return;
         }
 
@@ -459,6 +494,35 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             default:
                 throw Unsupported(path.LastSegment);
         }
+    }
+
+    /// <summary>
+    /// Writes the endpoint's OpenAPI document of the version the request asks for. A document that cannot be built,
+    /// such as when the host's hook throws, is logged and answered with <c>500</c>; nothing is kept, so the next
+    /// request builds it again.
+    /// </summary>
+    private async Task WriteOpenApiAsync(HttpContext http, ODataSchema schema, Uri serviceRoot, OpenApiDocumentCache documents)
+    {
+        var version = OpenApiVersion(http.Request);
+        byte[] document;
+        try
+        {
+            document = documents.Get(schema, version, serviceRoot);
+        }
+        catch (Exception e)
+        {
+            ODataLog.OpenApiFailed(_service.Logger, e, _prefix);
+            await WriteErrorAsync(
+                http,
+                StatusCodes.Status500InternalServerError,
+                "InternalServerError",
+                "The server could not process the request.").ConfigureAwait(false);
+            return;
+        }
+
+        http.Response.ContentType = "application/json";
+        http.Response.ContentLength = document.Length;
+        await http.Response.Body.WriteAsync(document, http.RequestAborted).ConfigureAwait(false);
     }
 
     private ODataPath Parse(HttpRequest request, ODataSchema schema, ODataUriParser parser)

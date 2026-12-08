@@ -154,10 +154,35 @@ public sealed class OpenApiDocumentTests
     }
 
     [Fact]
+    public async Task A_hook_changes_the_next_links_of_its_own_document_only()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var schema = await SchemaAsync(shop);
+
+        // The converter writes the one shared @odata.nextLink schema into every collection response.
+        var first = OpenApiDocuments.Convert(schema, ServiceRoot, OpenApiSpecVersion.OpenApi3_1, d =>
+        {
+            foreach (var link in NextLinks(d))
+            {
+                ((OpenApiSchema)link).Description = "Changed by a hook.";
+            }
+        });
+        var second = OpenApiDocuments.Convert(schema, ServiceRoot, OpenApiSpecVersion.OpenApi3_1, null);
+
+        NextLinks(first).Should().NotBeEmpty().And.AllSatisfy(l => l.Description.Should().Be("Changed by a hook."));
+        NextLinks(second).Should().NotBeEmpty().And.AllSatisfy(l =>
+        {
+            l.Should().NotBeSameAs(ODataConstants.OdataNextLink.Value);
+            l.Description.Should().BeNull();
+        });
+        ODataConstants.OdataNextLink.Value.Description.Should().BeNull();
+    }
+
+    [Fact]
     public void A_hook_changes_its_own_document_only()
     {
-        // The converter shares its @odata.nextLink and @odata.deltaLink schemas between documents. With the settings
-        // used here (no pagination, no delta functions) it writes neither, so documents are built with them directly.
+        // The converter shares its @odata.nextLink and @odata.deltaLink schemas between documents. The model has no
+        // delta functions, so it writes no delta link; documents are built with both links directly.
         static OpenApiDocument Converted() => new()
         {
             Components = new OpenApiComponents
@@ -197,6 +222,7 @@ public sealed class OpenApiDocumentTests
         await using var shop = await ShopFactory.StartAsync();
         var schema = await SchemaAsync(shop);
         var builds = 0;
+        var documents = new OpenApiDocumentCache(Hook);
         void Hook(OpenApiDocument document)
         {
             Interlocked.Increment(ref builds);
@@ -211,14 +237,14 @@ public sealed class OpenApiDocumentTests
             .Select(v => (Version: v, Task: Task.Run(() =>
             {
                 start.Wait(TestContext.Current.CancellationToken);
-                return schema.OpenApi(v, ServiceRoot, Hook);
+                return documents.Get(schema, v, ServiceRoot);
             })))
             .ToList();
         start.Set();
-        var documents = await Task.WhenAll(calls.Select(c => c.Task));
+        var built = await Task.WhenAll(calls.Select(c => c.Task));
 
         builds.Should().Be(2);
-        var results = calls.Select(c => c.Version).Zip(documents).ToList();
+        var results = calls.Select(c => c.Version).Zip(built).ToList();
         foreach (var group in results.GroupBy(r => r.First, r => r.Second))
         {
             var first = group.First();
@@ -226,7 +252,7 @@ public sealed class OpenApiDocumentTests
             Encoding.UTF8.GetString(first).Should().Contain(group.Key == OpenApiSpecVersion.OpenApi3_0 ? "\"openapi\": \"3.0" : "\"openapi\": \"3.1");
         }
 
-        schema.OpenApi(OpenApiSpecVersion.OpenApi3_1, ServiceRoot, Hook).Should().BeSameAs(documents[1]);
+        documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, ServiceRoot).Should().BeSameAs(built[1]);
         builds.Should().Be(2);
     }
 
@@ -236,18 +262,49 @@ public sealed class OpenApiDocumentTests
         await using var shop = await ShopFactory.StartAsync();
         var schema = await SchemaAsync(shop);
         var calls = 0;
-
-        var failing = () => schema.OpenApi(OpenApiSpecVersion.OpenApi3_1, ServiceRoot, _ =>
+        var documents = new OpenApiDocumentCache(d =>
         {
-            calls++;
-            throw new InvalidOperationException("The host's hook failed.");
+            if (++calls <= 2)
+            {
+                throw new InvalidOperationException("The host's hook failed.");
+            }
+
+            d.Info.Title = "Shop";
         });
 
-        failing.Should().Throw<InvalidOperationException>().WithMessage("The host's hook failed.");
-        failing.Should().Throw<InvalidOperationException>();
+        var get = () => documents.Get(schema, OpenApiSpecVersion.OpenApi3_1, ServiceRoot);
+
+        get.Should().Throw<InvalidOperationException>().WithMessage("The host's hook failed.");
+        get.Should().Throw<InvalidOperationException>();
         calls.Should().Be(2);
-        schema.OpenApi(OpenApiSpecVersion.OpenApi3_1, ServiceRoot, d => d.Info.Title = "Shop").Should().NotBeEmpty();
-        Encoding.UTF8.GetString(schema.OpenApi(OpenApiSpecVersion.OpenApi3_1, ServiceRoot, null)).Should().Contain("\"title\": \"Shop\"");
+        var document = get();
+        Encoding.UTF8.GetString(document).Should().Contain("\"title\": \"Shop\"");
+        get().Should().BeSameAs(document);
+        calls.Should().Be(3);
+    }
+
+    private static List<IOpenApiSchema> NextLinks(OpenApiDocument document)
+    {
+        var links = new List<IOpenApiSchema>();
+        void Collect(IOpenApiSchema schema)
+        {
+            if (schema.Properties?.TryGetValue("@odata.nextLink", out var link) == true)
+            {
+                links.Add(link);
+            }
+
+            foreach (var part in schema.AllOf ?? [])
+            {
+                Collect(part);
+            }
+        }
+
+        foreach (var schema in document.Components!.Schemas!.Values)
+        {
+            Collect(schema);
+        }
+
+        return links;
     }
 
     private static OpenApiSpecVersion Version(string version)

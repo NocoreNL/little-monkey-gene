@@ -186,16 +186,21 @@ public sealed class ODataOptions
     /// Gets or sets a value indicating whether the endpoint serves its OpenAPI document at <c>$openapi</c>. The default is
     /// <see langword="true"/>.
     /// </summary>
+    /// <remarks>
+    /// The document is OpenAPI 3.1 JSON, or 3.0 with <c>?version=3.0</c>; its server URL is the endpoint's service root
+    /// as the first request for each version addressed it. Serving it needs no caller values, as no operation runs.
+    /// When disabled, <c>$openapi</c> is <c>404</c>, as any unknown segment.
+    /// </remarks>
     public bool OpenApiEnabled { get; set; } = true;
 
     /// <summary>
     /// Gets or sets the host's hook on the OpenAPI document, such as to add a title, security schemes or headers. It
-    /// runs once per OpenAPI version, on the document as it will be served, the first time that version is asked for.
-    /// The default, <see langword="null"/>, changes nothing.
+    /// runs once per OpenAPI version of this endpoint, on the document as it will be served, the first time that version
+    /// is asked for. The default, <see langword="null"/>, changes nothing.
     /// </summary>
     /// <remarks>
-    /// The document is built and the hook run on a request, and the result is kept. When the hook throws, nothing is
-    /// kept, and the next request runs it again.
+    /// The document is built and the hook run on a request, and the result is kept. When the hook throws, the request is
+    /// answered with <c>500</c> and logged, nothing is kept, and the next request runs it again.
     /// </remarks>
     public Action<OpenApiDocument>? ConfigureOpenApi { get; set; }
 

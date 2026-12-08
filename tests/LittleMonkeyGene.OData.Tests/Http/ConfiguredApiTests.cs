@@ -35,6 +35,24 @@ public sealed class ConfiguredApiTests
     }
 
     [Fact]
+    public async Task Openapi_follows_the_configuration()
+    {
+        await using var host = await StartAsync();
+
+        using var response = await host.Client.GetAsync("/odata/$openapi", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        using var json = JsonDocument.Parse(text);
+        var paths = json.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
+
+        // The hidden set and navigation are nowhere; the nested-only set is reached only through its navigations.
+        text.Should().NotContain("Address").And.NotContain("Orders({Id})/Customer");
+        paths.Should().Contain(["/Orders", "/Orders({Id})/Lines"]);
+        paths.Should().NotContain(p => p.StartsWith("/OrderLines", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Nested_only_set_is_not_in_the_service_document()
     {
         await using var host = await StartAsync();
