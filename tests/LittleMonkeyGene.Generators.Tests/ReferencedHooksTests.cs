@@ -169,6 +169,26 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public void Class_listed_by_two_assemblies_registers_once()
+    {
+        // A second library that lists the first library's filter as well, as a hand-written or merged listing would.
+        var hooks = HooksLibrary();
+        var other = BuildLibrary(
+            "Other",
+            generate: false,
+            [hooks.Reference],
+            "[assembly: LittleMonkeyGene.LittleMonkeyGeneHooks(typeof(Shop.ActiveOnlyFilter))]");
+
+        var run = RunWithReferences([hooks.Reference, other.Reference], Context);
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        var text = run.Single;
+        Regex.Count(text, Regex.Escape("TryAddScoped<global::Shop.ActiveOnlyFilter>(services);")).Should().Be(1);
+        Regex.Count(EntityBlock(text, "Products"), Regex.Escape(".Filter<global::Shop.ActiveOnlyFilter>()")).Should().Be(1);
+    }
+
+    [Fact]
     public void Stale_listing_reports_LMG035()
     {
         // A library built by an older generator: its attribute lists a type that is gone from the references of the

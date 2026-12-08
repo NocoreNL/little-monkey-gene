@@ -7,6 +7,7 @@ namespace LittleMonkeyGene.Generators;
 internal static class KnownNames
 {
     internal const string Namespace = "LittleMonkeyGene";
+    internal const string CoreAssembly = "LittleMonkeyGene.Core";
     internal const string ApiContextAttribute = "LittleMonkeyGene.ApiContextAttribute";
     internal const string HookOrderAttribute = "HookOrderAttribute";
     internal const string HooksAttribute = "LittleMonkeyGeneHooksAttribute";

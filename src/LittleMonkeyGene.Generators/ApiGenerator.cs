@@ -56,7 +56,11 @@ public sealed class ApiGenerator : IIncrementalGenerator
         // with every edit, but the transform projects it to equatable models, so that the steps after it stay cached.
         // Local classes come first, then referenced ones, each list ordered by name; a class that is both, as through
         // a linked file, is registered once, as the local class that C# names.
-        var referenced = context.CompilationProvider.Select(static (compilation, cancellationToken) => ReadReferenced(compilation, cancellationToken));
+        // Only a project with wired contexts registers referenced classes, so a hook library or a test project reads
+        // nothing.
+        var hasContexts = contexts.Collect().Select(static (all, _) => !all.IsEmpty);
+        var referenced = context.CompilationProvider.Combine(hasContexts).Select(static (input, cancellationToken) =>
+            input.Right ? ReadReferenced(input.Left, cancellationToken) : default);
         var allHooks = hooks.Combine(referenced).Select(static (input, _) => new EquatableArray<HookModel>(
             Merge(input.Left, input.Right.Select(static r => r.Hook).OfType<HookModel>(), static h => h.Type)));
         var allCallerContexts = callerContexts.Combine(referenced).Select(static (input, _) => new EquatableArray<CallerContextModel>(
@@ -72,18 +76,12 @@ public sealed class ApiGenerator : IIncrementalGenerator
                     Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes)));
             });
 
-        // Only a project with wired contexts registers referenced classes, so only there is a stale listing reported.
-        var hasContexts = contexts.Collect().Select(static (all, _) => !all.IsEmpty);
+        // Referenced classes are read only where a context is wired, so only there is a stale listing reported.
         context.RegisterSourceOutput(
-            referenced.Combine(hasContexts),
-            static (output, input) =>
+            referenced,
+            static (output, referencedClasses) =>
             {
-                if (!input.Right)
-                {
-                    return;
-                }
-
-                foreach (var unavailable in input.Left.Where(static r => !r.IsAvailable))
+                foreach (var unavailable in referencedClasses.Where(static r => !r.IsAvailable))
                 {
                     output.ReportDiagnostic(Diagnostic.Create(
                         Analyzers.DiagnosticDescriptors.ReferencedHookUnavailable, Location.None, unavailable.Type, unavailable.Assembly));
@@ -186,7 +184,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// Reads the classes every referenced assembly lists in its <c>LittleMonkeyGeneHooks</c> attribute, ordered by name
+    /// Reads the classes every referenced assembly built against the core library lists in its <c>LittleMonkeyGeneHooks</c> attribute, ordered by name
     /// and then by the assembly that lists them. A listed type that does not resolve, or is no longer a hook or caller
     /// context class the context's project can register, is kept without a model, for LMG035.
     /// </summary>
@@ -196,6 +194,13 @@ public sealed class ApiGenerator : IIncrementalGenerator
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // Only an assembly built against the core library can carry the attribute; the framework's are skipped.
+            if (!assembly.Modules.Any(static m => m.ReferencedAssemblies.Any(static r => r.Name == KnownNames.CoreAssembly)))
+            {
+                continue;
+            }
+
             foreach (var attribute in assembly.GetAttributes())
             {
                 if (attribute.AttributeClass is not { Name: KnownNames.HooksAttribute } attributeClass
