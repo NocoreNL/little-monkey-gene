@@ -21,8 +21,12 @@ public class ODataGeneratorTests
     }
 
     [Fact]
-    public void Emits_nothing_without_a_marked_context()
-        => RunOData(withPackage: true, Model.Replace("[ApiContext]", string.Empty)).Generated.Should().BeEmpty();
+    public void Emits_no_registration_without_a_marked_context()
+    {
+        var run = RunOData(withPackage: true, Model.Replace("[ApiContext]", string.Empty));
+        ODataTrees(run).Should().BeEmpty();
+        run.Generated.Should().ContainSingle("only the hooks attribute is written").Which.Should().Contain("LittleMonkeyGeneHooks(");
+    }
 
     [Fact]
     public void Emits_the_registration_for_the_harness_model()

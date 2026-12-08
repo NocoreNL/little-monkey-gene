@@ -70,6 +70,18 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Tells whether the generator registers a type as a hook class: a concrete, non-generic class that generated code
+    /// can name and that implements a hook interface.
+    /// </summary>
+    internal static bool IsRegistrableHook(this INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Class
+            && !type.IsAbstract
+            && !type.IsStatic
+            && !type.IsOpenGeneric()
+            && type.IsAccessibleFromAssembly()
+            && type.HookInterfaces().Any();
+
+    /// <summary>
     /// Tells whether the generator registers a type as a caller context class: a concrete, non-generic class that
     /// generated code can name and that implements <c>ICallerContext</c>.
     /// </summary>

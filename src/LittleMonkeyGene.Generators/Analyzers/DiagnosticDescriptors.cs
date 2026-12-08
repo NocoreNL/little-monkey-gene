@@ -146,10 +146,10 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
-    internal static readonly DiagnosticDescriptor CallerContextNotRegistered = new(
+    internal static readonly DiagnosticDescriptor CallerContextValueNotVisibleToContext = new(
         "LMG018",
-        "Caller context class in a project without a marked context",
-        "'{0}' is not registered: this project has no context marked [ApiContext]; register it by hand or move it to the project with the marked context",
+        "Caller context class for a type another project cannot name",
+        "'{0}' is in a project without a marked context but is a caller context for '{1}', which is not public; the context's project cannot register it",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -277,6 +277,15 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: NavigationToTypeWithoutSetDescription,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    internal static readonly DiagnosticDescriptor HookNotVisibleToContext = new(
+        "LMG034",
+        "Hook or caller context class not visible to the context's project",
+        "'{0}' is in a project without a marked context but is not public; the context's project cannot register it",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     internal static readonly DiagnosticDescriptor ConfigureApiForAnotherContext = new(

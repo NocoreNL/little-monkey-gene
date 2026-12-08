@@ -37,8 +37,8 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
-    public void No_context_no_output()
-        => Run(Model.Replace("[ApiContext]", string.Empty)).Generated.Should().BeEmpty();
+    public void No_context_no_wiring()
+        => Run(Model.Replace("[ApiContext]", string.Empty)).Single.Should().Contain("LittleMonkeyGeneHooks(").And.NotContain("ShopContextApi");
 
     [Fact]
     public void Entities_and_navigations_are_emitted()

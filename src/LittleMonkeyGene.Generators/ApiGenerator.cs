@@ -8,8 +8,10 @@ namespace LittleMonkeyGene.Generators;
 /// <summary>
 /// Emits, for every database context marked with <c>[ApiContext]</c>, the code that registers the project's hook
 /// classes, fills the hook table and registers the neutral entity table the adapters build their descriptors from; and,
-/// for each adapter the compilation references, the adapter's registration method. The emitted code names every type
-/// directly, so nothing is discovered at run time.
+/// for each adapter the compilation references, the adapter's registration method. In a project without a marked
+/// context it emits the <c>LittleMonkeyGeneHooks</c> assembly attribute that lists the project's public hook and caller
+/// context classes for the context's project. The emitted code names every type directly, so nothing is discovered at
+/// run time.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ApiGenerator : IIncrementalGenerator
@@ -30,7 +32,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
             static (syntax, cancellationToken) =>
                 syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
-                    ? new ClassModels(ReadHook(type), ModelReader.ReadCallerContext(type), OperationReader.Read(type, syntax.SemanticModel.Compilation))
+                    ? ReadClass(type, syntax.SemanticModel.Compilation)
                     : null)
             .Where(static models => models is { Hook: not null } or { CallerContext: not null } or { Operation: not null })
             .Select(static (models, _) => models!)
@@ -58,6 +60,28 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 output.AddSource(
                     $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
                     Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes)));
+            });
+
+        // A project without a marked context lists its hook and caller context classes in an assembly attribute, which
+        // the generator of the context's project reads. Only the listed names feed the output, so that an edit to a hook
+        // body leaves it cached. A marked context counts even when it gets no wiring, as in the analyzers.
+        var hasMarkedContext = context.SyntaxProvider.ForAttributeWithMetadataName(
+            KnownNames.ApiContextAttribute,
+            static (node, _) => node is ClassDeclarationSyntax,
+            static (attributed, _) => !((INamedTypeSymbol)attributed.TargetSymbol).IsOpenGeneric())
+            .Where(static marked => marked)
+            .Collect()
+            .Select(static (all, _) => !all.IsEmpty);
+        var listed = classes.Select(static (all, _) => new EquatableArray<string>(
+            all.Select(static m => m.Listed).OfType<string>().Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
+        context.RegisterSourceOutput(
+            listed.Combine(hasMarkedContext),
+            static (output, input) =>
+            {
+                if (!input.Right && input.Left.Count > 0)
+                {
+                    output.AddSource(HooksAttributeEmitter.HintName, HooksAttributeEmitter.Emit(input.Left));
+                }
             });
 
         // The adapters' registration methods depend on the table and the adapters present only, so that an edit to a
@@ -132,9 +156,24 @@ public sealed class ApiGenerator : IIncrementalGenerator
         }
     }
 
+    private static ClassModels ReadClass(INamedTypeSymbol type, Compilation compilation)
+    {
+        var hook = ReadHook(type);
+        var callerContext = ModelReader.ReadCallerContext(type);
+
+        // Another project can register the class only if it can name the class and, for a caller context, its value
+        // types; ProjectWithoutContextAnalyzer reports the rest (LMG034, LMG018), so change the two together.
+        var listed = (hook is not null || callerContext is not null)
+            && callerContext is not { NonPublicValueTypes.Count: > 0 }
+            && type.IsPublicEverywhere()
+                ? type.FullName()
+                : null;
+        return new ClassModels(hook, callerContext, OperationReader.Read(type, compilation), listed);
+    }
+
     private static HookModel? ReadHook(INamedTypeSymbol type)
     {
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        if (!type.IsRegistrableHook())
         {
             return null;
         }

@@ -729,28 +729,25 @@ public class AnalyzerTests
 
         var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), source);
 
-        diagnostics.Should().Equal(["LMG018:TenantContext"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG018_caller_context_in_a_project_without_a_marked_context()
+    public async Task LMG018_not_reported_for_a_public_caller_context_in_a_project_without_a_marked_context()
     {
-        var all = await AnalyzeDiagnostics(Model.Replace("[ApiContext]", string.Empty), Caller("public sealed class TenantContext : ICallerContext<Tenant>"));
+        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), Caller("public sealed class TenantContext : ICallerContext<Tenant>"));
 
-        var diagnostic = all.Should().ContainSingle().Subject;
-        diagnostic.Id.Should().Be("LMG018");
-        diagnostic.Severity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
-        diagnostic.GetMessage().Should().Be("'TenantContext' is not registered: this project has no context marked [ApiContext]; register it by hand or move it to the project with the marked context");
+        diagnostics.Should().BeEmpty("the generator lists it in the hooks attribute");
     }
 
     [Fact]
-    public async Task LMG018_reported_for_each_registrable_class()
+    public async Task LMG034_reported_for_each_caller_context_that_is_not_public()
     {
         var diagnostics = await Analyze(
             Model.Replace("[ApiContext]", string.Empty),
-            "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public sealed class OtherContext : ICallerContext<Tenant> { " + Apply + " } }");
+            "namespace Shop { " + TenantType + " internal sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } internal sealed class OtherContext : ICallerContext<Tenant> { " + Apply + " } }");
 
-        diagnostics.Should().BeEquivalentTo(["LMG018:TenantContext", "LMG018:OtherContext"]);
+        diagnostics.Should().Equal(["LMG034:TenantContext", "LMG034:OtherContext"]);
     }
 
     [Fact]

@@ -19,7 +19,7 @@ LMG014 | LittleMonkeyGene | Warning | Class takes IHttpContextAccessor in its co
 LMG015 | LittleMonkeyGene | Error | Caller context for a ClaimsPrincipal type
 LMG016 | LittleMonkeyGene | Warning | Caller context for a primitive type
 LMG017 | LittleMonkeyGene | Warning | Caller chain without a required value
-LMG018 | LittleMonkeyGene | Warning | Caller context class in a project without a marked context
+LMG018 | LittleMonkeyGene | Warning | Caller context class for a type another project cannot name
 LMG019 | LittleMonkeyGene | Error | Marked context cannot be named by generated code
 LMG020 | LittleMonkeyGene | Error | Two operations with the same name and binding
 LMG021 | LittleMonkeyGene | Error | Operation name collides with a set, a member of the bound type, or a reserved segment
@@ -35,4 +35,5 @@ LMG030 | LittleMonkeyGene | Warning | Operation class in a project without a mar
 LMG031 | LittleMonkeyGene | Error | Two operations get the same typed in-process method
 LMG032 | LittleMonkeyGene | Error | ConfigureApi lambda is not a property access
 LMG033 | LittleMonkeyGene | Warning | Navigation to a type without a DbSet
+LMG034 | LittleMonkeyGene | Warning | Hook or caller context class not visible to the context's project
 LMG037 | LittleMonkeyGene | Error | ConfigureApi implemented for another context

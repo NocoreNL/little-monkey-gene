@@ -211,7 +211,7 @@ internal static class GeneratorHarness
             .ToArray();
         errors.Should().BeEmpty("the analyzed source must compile");
         var compilation = generated.WithAnalyzers(
-            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer()]);
+            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer()]);
         var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
         return
         [
