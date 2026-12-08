@@ -36,3 +36,15 @@ dotnet_diagnostic.CS1591.severity = none
 dotnet_diagnostic.SA1402.severity = none
 dotnet_diagnostic.SA1649.severity = none
 dotnet_diagnostic.SA1201.severity = none
+
+[src/LittleMonkeyGene.OData/OpenApi/Upstream/**]
+# Microsoft's OpenAPI.NET.OData, a git submodule of our fork that is compiled into LittleMonkeyGene.OData. Its files are never
+# edited here, so StyleCop and the analyzers do not apply to it.
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none
+dotnet_diagnostic.IDE0161.severity = none
+# Upstream sets OpenApiSchema.Example, which Microsoft.OpenApi 3.x marks obsolete in favour of Examples.
+dotnet_diagnostic.CS0618.severity = none
+# Generated code is compiled without a nullable context, so upstream's nullable annotations would each give CS8669.
+# They only annotate; the compiled code is the same.
+dotnet_diagnostic.CS8669.severity = none

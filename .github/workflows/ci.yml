@@ -37,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
           fetch-depth: 0 # MinVer and SonarCloud need the history and tags
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -48,6 +49,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Check the OpenAPI converter submodule
+        run: build/check-submodule.sh
 
       - run: dotnet tool restore
 
@@ -77,7 +81,7 @@ jobs:
           /d:sonar.token="${SONAR_TOKEN}"
           /d:sonar.cs.vscoveragexml.reportsPaths="TestResults/*.xml"
           /d:sonar.cs.vstest.reportsPaths="TestResults/*.trx"
-          /d:sonar.exclusions="docs/**,build/**,tests/PackageConsumer/**,samples/**/CompiledModels/**"
+          /d:sonar.exclusions="docs/**,build/**,tests/PackageConsumer/**,samples/**/CompiledModels/**,src/LittleMonkeyGene.OData/OpenApi/Upstream/**"
 
       - name: Build for analysis
         if: env.SONAR_ENABLED == 'true'
@@ -171,6 +175,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
           fetch-depth: 0 # MinVer
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -214,6 +219,8 @@ jobs:
       GRAPHQL_SMOKE_URL: http://127.0.0.1:5199
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -286,6 +293,8 @@ jobs:
       GRAPHQL_SMOKE_AOT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -372,6 +381,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -459,6 +470,8 @@ jobs:
           exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       # The CLI and every dependency come from build/aikido/package-lock.json; no install scripts run.
       - name: Install the Aikido CLI
@@ -483,6 +496,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       - name: Install the Aikido CLI
         run: npm ci --ignore-scripts --prefix build/aikido
@@ -503,6 +518,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
           fetch-depth: 0
 
       - name: Check the release tag again

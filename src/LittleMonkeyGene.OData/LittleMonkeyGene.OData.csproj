@@ -4,6 +4,8 @@
     <RootNamespace>LittleMonkeyGene</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Serves an OData API over an Entity Framework Core model described by Little Monkey Gene, through its hook pipeline.</Description>
+    <!-- The converter's submodule is compiled through the items below only; its tests, tools and other projects are not. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);OpenApi/Upstream/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -11,7 +13,26 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.OData.Core" />
     <PackageReference Include="Microsoft.OData.Edm" />
+    <PackageReference Include="Microsoft.OpenApi" />
   </ItemGroup>
+  <!--
+    Microsoft's OData to OpenAPI converter (OpenAPI.NET.OData), compiled into this assembly from a git submodule of our fork
+    (https://github.com/NocoreNL/OpenAPI.NET.OData, branch little-monkey-gene), whose types are internal. The folder is generated
+    code for .editorconfig, SonarCloud and DotNetDocs; its files are never edited here. See THIRD-PARTY-NOTICES.md.
+  -->
+  <PropertyGroup>
+    <OpenApiConverterSource>$(MSBuildThisFileDirectory)OpenApi/Upstream/src/</OpenApiConverterSource>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(OpenApiConverterSource)')">
+    <Compile Include="$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/**/*.cs"
+             Exclude="$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/bin/**;$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/obj/**" />
+    <EmbeddedResource Include="$(OpenApiConverterSource)Microsoft.OpenApi.OData.Reader/Properties/SRResource.resx"
+                      LogicalName="Microsoft.OpenApi.OData.Properties.SRResource.resources" />
+  </ItemGroup>
+  <!-- A clone without the submodule has none of the items above and fails here, with one error, instead of with missing types in CoreCompile. -->
+  <Target Name="RequireOpenApiConverterSubmodule" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(OpenApiConverterSource)')" Text="The OpenAPI converter is a git submodule; run: git submodule update --init" />
+  </Target>
   <ItemGroup>
     <!-- PrivateAssets="none": a consumer of this package gets the Core generator, which emits AddXApi and AddXOData. -->
     <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" PrivateAssets="none" />
