@@ -129,6 +129,57 @@ public sealed class OperationMetadataTests
     }
 
     [Fact]
+    public async Task Every_set_states_its_capabilities()
+    {
+        var model = await SampleModelAsync();
+
+        var sets = model.EntityContainer.EntitySets().ToList();
+        sets.Select(s => s.Name).Should().BeEquivalentTo("Categories", "Products", "Suppliers", "StockLevels");
+        foreach (var set in sets)
+        {
+            // StockLevels is nested-only: reached through Product.StockLevels alone, where writes are refused.
+            var writable = set.Name != "StockLevels";
+            Capabilities.Record(model, set, "SearchRestrictions").Should().Equal(("Searchable", false));
+            Capabilities.Record(model, set, "FilterRestrictions").Should().Equal(("Filterable", true));
+            Capabilities.Record(model, set, "SortRestrictions").Should().Equal(("Sortable", true));
+            Capabilities.Tag(model, set, "TopSupported").Should().BeTrue();
+            Capabilities.Tag(model, set, "SkipSupported").Should().BeTrue();
+            Capabilities.Record(model, set, "CountRestrictions").Should().Equal(("Countable", true));
+            Capabilities.Record(model, set, "ExpandRestrictions").Should().Equal(("Expandable", true));
+            Capabilities.Record(model, set, "SelectSupport").Should().Equal(("Supported", true));
+            Capabilities.Record(model, set, "InsertRestrictions").Should().Equal(("Insertable", writable));
+            Capabilities.Record(model, set, "UpdateRestrictions").Should().Equal(("Updatable", writable));
+            Capabilities.Record(model, set, "DeleteRestrictions").Should().Equal(("Deletable", writable));
+
+            var navigations = set.EntityType.NavigationProperties().Select(n => n.Name).ToList();
+            var restricted = Capabilities.NavigationRestrictions(model, set);
+            restricted.Select(r => r.Navigation).Should().BeEquivalentTo(navigations, $"every navigation of {set.Name} refuses writes");
+            restricted.Should().AllSatisfy(r => r.Writes.Should().Equal(("Insertable", false), ("Updatable", false), ("Deletable", false)));
+        }
+
+        model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
+    public async Task Navigations_the_expansion_refuses_are_not_expandable()
+    {
+        await using var host = await SalesHost.StartAsync();
+        var metadata = await host.Client.GetStringAsync("/odata/$metadata", Ct);
+        using var reader = XmlReader.Create(new StringReader(metadata));
+        CsdlReader.TryParse(reader, out var model, out var errors).Should().BeTrue(string.Join("; ", errors ?? []));
+
+        // Badges, Coupons and Coupon.Customer cannot be projected; a gizmo has no parameterless constructor, and a stamp's
+        // key no setter to project into.
+        var (expandable, refused) = Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Customers"));
+        expandable.Should().BeTrue();
+        refused.Should().BeEquivalentTo("Badges", "Coupons", "Gizmos", "Stamps");
+        Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Coupons")).NonExpandable.Should().Equal("Customer");
+        Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Stamps")).Expandable.Should().BeFalse();
+        Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Gizmos")).Expandable.Should().BeFalse();
+        Capabilities.Expand(model, model.EntityContainer.FindEntitySet("Orders")).Should().Match<(bool Expandable, IReadOnlyList<string> NonExpandable)>(e => e.Expandable && e.NonExpandable.Count == 0);
+    }
+
+    [Fact]
     public async Task Service_document_lists_parameterless_function_imports_only()
     {
         await using var host = await ODataTestHost.StartAsync(

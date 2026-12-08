@@ -10,7 +10,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Builds the EDM model from EF Core's <see cref="IModel"/> and the entity set descriptors. Core's
 /// <see cref="ExposedModelBuilder"/> decides what is exposed, leaving out with a warning whatever has no descriptor or,
-/// by <see cref="ODataExposureRules"/>, no EDM type; this class maps what it keeps to EDM types, sets and bindings.
+/// by <see cref="ODataExposureRules"/>, no EDM type; this class maps what it keeps to EDM types, sets and bindings, and
+/// states what each set supports (<see cref="CapabilityAnnotations"/>).
 /// </summary>
 internal sealed class EdmModelFactory
 {
@@ -147,6 +148,8 @@ internal sealed class EdmModelFactory
                 });
                 edmSet.AddNavigationTarget(edmNavigation, targetSet);
             }
+
+            CapabilityAnnotations.Annotate(_edm, edmSet, entity, _configured);
         }
 
         // Last, so that every type an operation's name is checked against is in the model.

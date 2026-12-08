@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Csdl;
 using Microsoft.OData.Edm.Validation;
+using Microsoft.OData.Edm.Vocabularies;
 
 namespace LittleMonkeyGene.OData.Tests;
 
@@ -409,6 +410,29 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
+    public void A_set_without_a_constructible_type_is_not_insertable()
+    {
+        var schema = Build(ModelOf.Build<ShopContext>(), ShopOData.SetsWithoutCategoryCreate);
+        var model = Reparse(schema);
+
+        var categories = model.EntityContainer.FindEntitySet("Categories");
+        var products = model.EntityContainer.FindEntitySet("Products");
+        Capabilities.Record(model, categories, "InsertRestrictions").Should().Equal(("Insertable", false));
+        Capabilities.Record(model, categories, "UpdateRestrictions").Should().Equal(("Updatable", true));
+        Capabilities.Record(model, categories, "DeleteRestrictions").Should().Equal(("Deletable", true));
+        Capabilities.Record(model, products, "InsertRestrictions").Should().Equal(("Insertable", true));
+
+        // Without a constructor call, an expansion cannot build a category either: not at the top, nor below a product.
+        var (expandable, refused) = Capabilities.Expand(model, categories);
+        expandable.Should().BeFalse();
+        refused.Should().BeEmpty();
+        (expandable, refused) = Capabilities.Expand(model, products);
+        expandable.Should().BeTrue();
+        refused.Should().Equal("Category");
+        model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
+    }
+
+    [Fact]
     public void Operation_with_an_unsupported_parameter_leaves_no_complex_type()
     {
         var window = new RecordEntry<Window>([new RecordMember<Window>("From", typeof(double), false, false, null, w => w.From)], null);
@@ -527,6 +551,14 @@ public sealed class EdmModelFactoryTests
             entries: [entry]);
     }
 
+    // Written as $metadata writes it and read back, so that the annotations are read as a client reads them.
+    private static IEdmModel Reparse(ODataSchema schema)
+    {
+        using var reader = XmlReader.Create(new MemoryStream(schema.Metadata));
+        CsdlReader.TryParse(reader, out var model, out var errors).Should().BeTrue(string.Join("; ", errors ?? []));
+        return model;
+    }
+
     private static XDocument Csdl(IEdmModel model)
     {
         using var stream = new MemoryStream();
@@ -541,4 +573,78 @@ public sealed class EdmModelFactoryTests
 
     private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)
         => EdmModelFactory.Build(model, sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
+}
+
+/// <summary>
+/// Reads the Capabilities annotations of an entity set.
+/// </summary>
+internal static class Capabilities
+{
+    private const string Namespace = "Org.OData.Capabilities.V1.";
+
+    /// <summary>
+    /// Gives the properties of a record-valued annotation, each of which must be a boolean.
+    /// </summary>
+    internal static IReadOnlyList<(string Name, bool Value)> Record(IEdmModel model, IEdmEntitySet set, string term)
+        => Booleans(Annotation(model, set, term));
+
+    /// <summary>
+    /// Gives the value of a tag annotation.
+    /// </summary>
+    internal static bool Tag(IEdmModel model, IEdmEntitySet set, string term)
+        => Annotation(model, set, term).Should().BeAssignableTo<IEdmBooleanConstantExpression>().Which.Value;
+
+    /// <summary>
+    /// Gives whether the set is expandable and the navigations it states cannot be expanded.
+    /// </summary>
+    internal static (bool Expandable, IReadOnlyList<string> NonExpandable) Expand(IEdmModel model, IEdmEntitySet set)
+    {
+        var record = Annotation(model, set, "ExpandRestrictions").Should().BeAssignableTo<IEdmRecordExpression>().Which;
+        record.Properties.Select(p => p.Name).Should().BeSubsetOf(["Expandable", "NonExpandableProperties"]);
+        var expandable = record.FindProperty("Expandable").Value.Should().BeAssignableTo<IEdmBooleanConstantExpression>().Which.Value;
+        var paths = new List<string>();
+        if (record.FindProperty("NonExpandableProperties") is { } refused)
+        {
+            var collection = refused.Value.Should().BeAssignableTo<IEdmCollectionExpression>().Which;
+            paths.AddRange(collection.Elements.Cast<IEdmPathExpression>().Select(p => p.Path));
+        }
+
+        return (expandable, paths);
+    }
+
+    /// <summary>
+    /// Gives each restricted navigation with its insert, update and delete restrictions, in that order; none when the
+    /// set states no navigation restrictions, which it does when it has no navigation.
+    /// </summary>
+    internal static IReadOnlyList<(string Navigation, IReadOnlyList<(string Name, bool Value)> Writes)> NavigationRestrictions(IEdmModel model, IEdmEntitySet set)
+    {
+        var annotations = model.FindVocabularyAnnotations<IEdmVocabularyAnnotation>(set, Namespace + "NavigationRestrictions").ToList();
+        annotations.Should().HaveCountLessThanOrEqualTo(1);
+        if (annotations.Count == 0)
+        {
+            return [];
+        }
+
+        var record = annotations[0].Value.Should().BeAssignableTo<IEdmRecordExpression>().Which;
+        record.Properties.Select(p => p.Name).Should().Equal("RestrictedProperties");
+        var restricted = record.FindProperty("RestrictedProperties").Value.Should().BeAssignableTo<IEdmCollectionExpression>().Which;
+        var result = new List<(string, IReadOnlyList<(string, bool)>)>();
+        foreach (var restriction in restricted.Elements.Cast<IEdmRecordExpression>())
+        {
+            restriction.Properties.Select(p => p.Name).Should().Equal("NavigationProperty", "InsertRestrictions", "UpdateRestrictions", "DeleteRestrictions");
+            var navigation = ((IEdmPathExpression)restriction.FindProperty("NavigationProperty").Value).Path;
+            result.Add((navigation, restriction.Properties.Skip(1).SelectMany(p => Booleans(p.Value)).ToList()));
+        }
+
+        return result;
+    }
+
+    private static IEdmExpression Annotation(IEdmModel model, IEdmEntitySet set, string term)
+        => model.FindVocabularyAnnotations<IEdmVocabularyAnnotation>(set, Namespace + term)
+            .Should().ContainSingle($"{set.Name} states {term} once").Which.Value;
+
+    private static List<(string Name, bool Value)> Booleans(IEdmExpression value)
+        => value.Should().BeAssignableTo<IEdmRecordExpression>().Which.Properties
+            .Select(p => (p.Name, p.Value.Should().BeAssignableTo<IEdmBooleanConstantExpression>().Which.Value))
+            .ToList();
 }

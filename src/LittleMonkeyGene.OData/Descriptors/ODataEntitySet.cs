@@ -31,6 +31,12 @@ internal abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescripto
     /// </summary>
     internal abstract Type ClrType { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether an insert can create an entity of the set: the generated code has a factory for
+    /// it. Without one, every insert into the set is refused with <c>400</c>.
+    /// </summary>
+    internal abstract bool CanCreate { get; }
+
     /// <inheritdoc/>
     IPropertyDescriptor? IEntitySetDescriptor<IPropertyDescriptor, INavigationDescriptor>.Property(string name) => Property(name);
 
@@ -43,6 +49,15 @@ internal abstract class ODataEntitySet : IEntitySetDescriptor<IPropertyDescripto
     /// <param name="name">The property name.</param>
     /// <returns>The descriptor, or <see langword="null"/> if the property has none.</returns>
     internal abstract IPropertyDescriptor? Property(string name);
+
+    /// <summary>
+    /// Decides whether an expansion can read entities of the set, as the expansion's translator decides it: the set
+    /// has a parameterless constructor call to build them with, and every key property a setter to project into.
+    /// Without either, every <c>$expand</c> that reaches the set is refused with <c>400</c>.
+    /// </summary>
+    /// <param name="keys">The names of the key properties.</param>
+    /// <returns>Whether entities of the set can be expanded.</returns>
+    internal abstract bool CanExpand(IEnumerable<string> keys);
 
     /// <summary>
     /// Finds the descriptor of a navigation, seen without the entity types.
