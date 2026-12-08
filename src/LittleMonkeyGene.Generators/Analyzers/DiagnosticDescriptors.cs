@@ -73,10 +73,10 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
-    internal static readonly DiagnosticDescriptor StepOnBaseType = new(
+    internal static readonly DiagnosticDescriptor HookOnDerivedType = new(
         "LMG009",
-        "Step or wrapper on a base type",
-        "'{0}' implements {1} for '{2}', a base type or interface of an entity; only filters are applied through base types for now",
+        "Step, wrapper or authorizer on a derived type",
+        "'{0}' implements {1} for '{2}', a type derived from an entity; only filters are applied to derived types",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,

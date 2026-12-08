@@ -19,7 +19,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.HookCannotBeRegistered,
         DiagnosticDescriptors.SyncAndAsyncFilter,
         DiagnosticDescriptors.HookTakesDbContext,
-        DiagnosticDescriptors.StepOnBaseType,
+        DiagnosticDescriptors.HookOnDerivedType,
         DiagnosticDescriptors.HookNotAccessible,
         DiagnosticDescriptors.GenericContext,
         DiagnosticDescriptors.ContextNotAccessible,
@@ -217,21 +217,15 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
-                // A type can be an entity and the base of another entity at the same time.
-                var isBase = baseTypes.Contains(argument);
-                if (!isBase && entities.Contains(argument))
+                // A type can be an entity and the base of another entity at the same time; both are applied.
+                if (entities.Contains(argument) || baseTypes.Contains(argument))
                 {
                     continue;
                 }
 
-                // A filter on a type derived from an entity is wired by the generator; this mirrors
+                // Only filters are wired for a type derived from an entity; this mirrors
                 // Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), so change the two rule sets together.
-                if (!isBase && kind is (HookKind.Filter or HookKind.AsyncFilter) && DerivesFromEntity(argument, entities))
-                {
-                    continue;
-                }
-
-                if (!isBase)
+                if (!DerivesFromEntity(argument, entities))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookForUnknownEntity,
@@ -242,7 +236,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 else if (kind is not (HookKind.Filter or HookKind.AsyncFilter))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
-                        DiagnosticDescriptors.StepOnBaseType,
+                        DiagnosticDescriptors.HookOnDerivedType,
                         hook.Locations[0],
                         hook.Name,
                         "I" + kind,

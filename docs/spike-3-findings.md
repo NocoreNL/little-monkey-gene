@@ -52,7 +52,7 @@ This matches the feasibility study: our own code is clean, and end-to-end Native
 
 - Update and delete, `$expand` and projections, `IQuerySource<T>`, `IApiQuery`, `IConfigureApi`, changesets.
 - Hooks in other projects and the aggregated registration.
-- Base-type hooks other than filters (LMG009 warns about them).
+- Steps, wrappers and authorizers on a type derived from an entity (LMG009 warns about them).
 - Code fixes for the analyzers.
 - A `DbContext` per operation through `IDbContextFactory`; the tests pass one context per call by hand.
 - More than one marked context per application: the generated method registers `ApiModel` as a singleton.

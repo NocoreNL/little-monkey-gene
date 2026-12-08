@@ -62,14 +62,6 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG001_reports_a_step_on_a_type_derived_from_an_entity()
-    {
-        var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
-
-        diagnostics.Should().ContainSingle(d => d.StartsWith("LMG001", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task LMG001_not_reported_for_base_interface()
     {
         var diagnostics = await Analyze(Model);
@@ -227,27 +219,43 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG009_step_on_a_base_type()
+    public async Task LMG009_not_reported_for_a_step_on_a_base_type()
     {
         var diagnostics = await Analyze(Model, "namespace Shop { public class Audit : IBeforeInsert<ITenantOwned> { public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue; } }");
 
-        diagnostics.Should().Equal(["LMG009:Audit"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG009_reports_a_delete_step_on_a_base_type()
+    public async Task LMG009_not_reported_for_a_delete_step_on_a_base_type()
     {
         var diagnostics = await Analyze(Model, "namespace Shop { public class Audit : IBeforeDelete<ITenantOwned> { public ValueTask<HookResult> BeforeDelete(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue; } }");
 
-        diagnostics.Should().Equal(["LMG009:Audit"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG009_step_on_a_base_entity_that_has_derived_sets()
+    public async Task LMG009_not_reported_for_an_authorizer_on_a_base_entity_that_has_derived_sets()
     {
         var diagnostics = await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Animal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
 
-        diagnostics.Should().Equal(["LMG009:Guard"]);
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG009_step_on_a_type_derived_from_an_entity()
+    {
+        var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG009:DogStep"]);
+    }
+
+    [Fact]
+    public async Task LMG009_not_reported_for_a_derived_type_with_its_own_set()
+    {
+        var diagnostics = await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Dog> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
