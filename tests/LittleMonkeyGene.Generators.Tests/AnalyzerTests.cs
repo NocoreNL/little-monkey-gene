@@ -267,7 +267,7 @@ public class AnalyzerTests
         var all = await AnalyzeDiagnostics(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
 
         all.Should().ContainSingle().Subject.GetMessage().Should().Be(
-            "'DogStep' implements IBeforeInsert for 'Dog', a type derived from an entity; it is not applied to a 'Dog' reached through the set of the entity it derives from, only filters are");
+            "'DogStep' in assembly 'Sample' implements IBeforeInsert for 'Dog', a type derived from an entity; it is not applied to a 'Dog' reached through the set of the entity it derives from, only filters are");
     }
 
     [Fact]

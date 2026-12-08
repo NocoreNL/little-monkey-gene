@@ -207,6 +207,9 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        // By full name, as the generator compares the hooks referenced assemblies list.
+        var entityNames = new HashSet<string>(entities.Select(static e => e.FullName()), StringComparer.Ordinal);
+        var assembly = context.Compilation.AssemblyName ?? string.Empty;
         foreach (var hook in hooks)
         {
             foreach (var (kind, argument) in hook.HookInterfaces())
@@ -220,19 +223,19 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 // A type can be an entity and the base of another entity at the same time; both are applied.
                 var isEntity = entities.Contains(argument);
 
-                // Only filters are wired for a type derived from an entity; this mirrors
-                // Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), so change the two rule sets together.
-                // A type that derives from an entity and is also the base of another entity (Mammal between the sets
-                // of Animal and Dog) gets base registrations on the derived entity's set, but a Mammal written through
-                // the base entity's set skips any other kind, so that is reported too. System.Object is a base type
-                // of every entity and derives from none, so a hook on object is silent here and applies everywhere.
-                var derivesFromEntity = !isEntity && DerivesFromEntity(argument, entities);
-                if (derivesFromEntity && kind is not (HookKind.Filter or HookKind.AsyncFilter))
+                // DerivedTypeRule mirrors Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), and the
+                // generator applies it to referenced hooks, so change the rule there. A type that derives from an entity
+                // and is also the base of another entity (Mammal between the sets of Animal and Dog) gets base
+                // registrations on the derived entity's set, but a Mammal written through the base entity's set skips any
+                // kind but a filter, so that is reported too.
+                var derivesFromEntity = DerivedTypeRule.DerivesFromEntity(argument.FullName(), argument.BaseClassNames(), entityNames);
+                if (derivesFromEntity && !DerivedTypeRule.AppliesToDerivedType(kind))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookOnDerivedType,
                         hook.Locations[0],
                         hook.Name,
+                        assembly,
                         "I" + kind,
                         argument.Name));
                 }
@@ -246,18 +249,5 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 }
             }
         }
-    }
-
-    private static bool DerivesFromEntity(ITypeSymbol argument, HashSet<ITypeSymbol> entities)
-    {
-        for (var current = argument.BaseType; current is not null; current = current.BaseType)
-        {
-            if (entities.Contains(current))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

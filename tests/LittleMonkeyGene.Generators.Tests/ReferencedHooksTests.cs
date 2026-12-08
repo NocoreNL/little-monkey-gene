@@ -316,6 +316,55 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public void Referenced_authorizer_on_a_type_between_two_entities_reports_LMG009()
+    {
+        // Registered on Dogs through its base type Mammal, but a Mammal that is not a Dog, reached through Animals,
+        // skips it.
+        var library = ZooLibrary("public sealed class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }");
+
+        var run = RunWithReferences([library.Reference], ZooContext("Animals", "Dogs"));
+
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<global::Zoo.Mammal, global::Zoo.MammalGate>()");
+        var diagnostic = Diagnostics(run).Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG009");
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
+        diagnostic.Location.Should().Be(Location.None);
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'Zoo.MammalGate' in assembly 'ZooHooks' implements IAuthorize for 'Zoo.Mammal', a type derived from an entity; it is not applied to a 'Zoo.Mammal' reached through the set of the entity it derives from, only filters are");
+    }
+
+    [Fact]
+    public void Referenced_validator_on_a_derived_type_without_a_set_reports_LMG009()
+    {
+        var library = ZooLibrary("public sealed class DogCheck : IValidate<Dog> { public ValueTask<HookResult> Validate(Dog item, WriteContext<Dog> context) => HookResult.Continue; }");
+
+        var run = RunWithReferences([library.Reference], ZooContext("Animals"));
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("TryAddScoped<global::Zoo.DogCheck>");
+        Diagnostics(run).Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "'Zoo.DogCheck' in assembly 'ZooHooks' implements IValidate for 'Zoo.Dog', a type derived from an entity; it is not applied to a 'Zoo.Dog' reached through the set of the entity it derives from, only filters are");
+    }
+
+    [Theory]
+    [InlineData("Animals")]
+    [InlineData("Animals", "Dogs")]
+    public void Referenced_filter_on_a_derived_type_reports_nothing(params string[] sets)
+    {
+        // Filters are applied to a derived type through the base set, so they are not LMG009's concern.
+        var library = ZooLibrary(
+            "public sealed class MammalFilter : IFilter<Mammal> { public Expression<Func<Mammal, bool>> Filter(ReadContext context) => m => m.Id > 0; }",
+            "public sealed class DogFilter : IAsyncFilter<Dog> { public ValueTask<Expression<Func<Dog, bool>>> FilterAsync(ReadContext context) => new(d => d.Id > 0); }");
+
+        var run = RunWithReferences([library.Reference], ZooContext(sets));
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        EntityBlock(run.Single, "Animals").Should().Contain(".DerivedFilter<global::Zoo.Mammal, global::Zoo.MammalFilter>()");
+    }
+
+    [Fact]
     public void Hook_body_edit_keeps_outputs_cached()
     {
         var first = RunWithReferences([HooksLibrary().Reference], Context, LocalFilter);
@@ -412,6 +461,19 @@ public class ReferencedHooksTests
     }
 
     private static Library HooksLibrary() => BuildLibrary("Hooks", generate: true, [], Entities, Hooks);
+
+    // Dog : Mammal : Animal, with the given hooks, in a library without a marked context.
+    private static Library ZooLibrary(params string[] hooks)
+    {
+        var source = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Mammal : Animal { } public class Dog : Mammal { } "
+            + string.Join(" ", hooks) + " }";
+        return BuildLibrary("ZooHooks", generate: true, [], source);
+    }
+
+    private static string ZooContext(params string[] sets)
+        => "namespace Zoo { [ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } "
+            + string.Concat(sets.Select(set => $"public DbSet<{(set == "Dogs" ? "Dog" : "Animal")}> {set} => Set<{(set == "Dogs" ? "Dog" : "Animal")}>(); "))
+            + "} }";
 
     private static Diagnostic[] Diagnostics(GeneratorRun run)
         => [.. run.Driver.GetRunResult().Diagnostics.OrderBy(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal)];

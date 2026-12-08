@@ -96,6 +96,33 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 }
             });
 
+        // HookClassAnalyzer reports LMG009 for the project's own hooks; an analyzer does not see what the generator reads
+        // from the listings, so the generator reports it for referenced hooks, by the same rule and against the entities
+        // of every marked context, as the analyzer does. The listing is in a compiled assembly, so it has no location.
+        context.RegisterSourceOutput(
+            referencedHooks.Combine(allEntities),
+            static (output, input) =>
+            {
+                var entities = new HashSet<string>(input.Right, StringComparer.Ordinal);
+                foreach (var referenced in input.Left)
+                {
+                    foreach (var implementation in referenced.Hook!.Implementations)
+                    {
+                        if (!DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
+                            && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entities))
+                        {
+                            output.ReportDiagnostic(Diagnostic.Create(
+                                Analyzers.DiagnosticDescriptors.HookOnDerivedType,
+                                Location.None,
+                                SourceText.WithoutGlobal(referenced.Type),
+                                referenced.Assembly,
+                                "I" + implementation.Kind,
+                                SourceText.WithoutGlobal(implementation.Argument)));
+                        }
+                    }
+                }
+            });
+
         // A project without a marked context lists its hook and caller context classes in an assembly attribute, which
         // the generator of the context's project reads. Only the listed names feed the output, so that an edit to a hook
         // body leaves it cached. A marked context counts even when it gets no wiring; like the contexts above, and like
@@ -167,14 +194,6 @@ public sealed class ApiGenerator : IIncrementalGenerator
             new EquatableArray<EntityModel>(entities),
             context.ConfiguresApi());
         return (model, table);
-    }
-
-    private static IEnumerable<string> BaseClasses(ITypeSymbol type)
-    {
-        for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-        {
-            yield return current.FullName();
-        }
     }
 
     // System.Object is included, so a hook written against object is registered on every exposed entity.
@@ -263,7 +282,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
         }
 
         var implementations = type.HookInterfaces()
-            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(BaseClasses(h.Argument).ToImmutableArray())))
+            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(h.Argument.BaseClassNames().ToImmutableArray())))
             .Distinct()
             .OrderBy(h => h.Kind)
             .ThenBy(h => h.Argument, StringComparer.Ordinal)

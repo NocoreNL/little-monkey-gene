@@ -231,6 +231,17 @@ internal static class SymbolExtensions
         return false;
     }
 
+    /// <summary>
+    /// Lists the full names of the base classes of a type, nearest first, without <see cref="object"/>.
+    /// </summary>
+    internal static IEnumerable<string> BaseClassNames(this ITypeSymbol type)
+    {
+        for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            yield return current.FullName();
+        }
+    }
+
     internal static bool DerivesFrom(this ITypeSymbol type, string metadataName)
     {
         for (var current = type.BaseType; current is not null; current = current.BaseType)
