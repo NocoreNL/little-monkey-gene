@@ -78,6 +78,22 @@ public abstract class SmokeScenarios
             .And.Contain("Org.OData.Core.V1.DefaultNamespace");
     }
 
+    [Fact(SkipUnless = nameof(Reachable), Skip = NotReachable)]
+    public async Task OpenApi_document()
+    {
+        // The converter, the post-processing and the sample's hook run under trimming and Native AOT too; the document
+        // reads no data, so no caller values are sent.
+        using var response = await GetAsync("/odata/$openapi", user: null, tenant: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        using var json = await Json(response);
+        json.RootElement.GetProperty("openapi").GetString().Should().StartWith("3.1.");
+        json.RootElement.GetProperty("info").GetProperty("title").GetString().Should().Be("Shop sample");
+        json.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name)
+            .Should().Contain("/PriceCount(minPrice={minPrice})");
+    }
+
     [Fact(SkipUnless = nameof(AotScenario), Skip = NotAot)]
     public async Task Data_query_fails_under_native_aot()
     {

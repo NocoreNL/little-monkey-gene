@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.OData.Tests.Models;
 using Microsoft.Extensions.Logging;
+using Microsoft.OpenApi;
 
 namespace LittleMonkeyGene.OData.Tests.OpenApi;
 
@@ -247,6 +248,46 @@ public sealed class OpenApiEndpointTests
         var document = await DocumentAsync(response);
         var schema = document["paths"]!["/Products"]!["get"]!["responses"]!["200"]!;
         Resolve(document, schema).Should().Contain(s => s.AsObject().ContainsKey("properties") && s["properties"]!.AsObject().ContainsKey("@odata.nextLink"));
+    }
+
+    [Theory]
+    [InlineData("3.0")]
+    [InlineData("3.1")]
+    public async Task Sample_hook_describes_its_headers_and_the_document_validates(string version)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var client = shop.Client();
+
+        using var response = await client.GetAsync("/odata/$openapi?version=" + version, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadAsStringAsync(Ct);
+        var (parsed, diagnostic) = OpenApiDocument.Parse(json, "json");
+        parsed.Should().NotBeNull();
+        diagnostic!.SpecificationVersion.Should().Be(version == "3.0" ? OpenApiSpecVersion.OpenApi3_0 : OpenApiSpecVersion.OpenApi3_1);
+        diagnostic.Errors.Should().BeEmpty();
+        diagnostic.Warnings.Should().BeEmpty();
+
+        var document = JsonNode.Parse(json)!;
+        document["info"]!["title"]!.GetValue<string>().Should().Be("Shop sample");
+        document["info"]!["version"]!.GetValue<string>().Should().Be("1.0");
+
+        var scheme = document["components"]!["securitySchemes"]!["X-User"]!;
+        scheme["type"]!.GetValue<string>().Should().Be("apiKey");
+        scheme["in"]!.GetValue<string>().Should().Be("header");
+        scheme["name"]!.GetValue<string>().Should().Be("X-User");
+        document["security"]!.AsArray().Should().ContainSingle()
+            .Which!.AsObject().Select(r => r.Key).Should().Equal("X-User");
+
+        var tenant = document["components"]!["parameters"]!["X-Tenant"]!;
+        tenant["in"]!.GetValue<string>().Should().Be("header");
+        tenant["required"]!.GetValue<bool>().Should().BeTrue();
+        var operations = document["paths"]!.AsObject()
+            .SelectMany(p => p.Value!.AsObject().Where(m => m.Key is "get" or "post" or "patch" or "put" or "delete").Select(m => (Path: p.Key, Method: m.Key, Operation: m.Value!)))
+            .ToList();
+        operations.Should().HaveCountGreaterThan(20).And.AllSatisfy(o => o.Operation["parameters"]!.AsArray()
+            .Select(p => p!["$ref"]?.GetValue<string>())
+            .Should().ContainSingle(r => r == "#/components/parameters/X-Tenant", $"{o.Method} {o.Path}"));
     }
 
     private static IEnumerable<JsonNode> Resolve(JsonNode document, JsonNode node)

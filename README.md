@@ -234,11 +234,52 @@ On a provider that is not in `LateralJoinProviders` (SQLite, which lacks `APPLY`
 
 Refused with `400` (messages start with `$expand:`): `$levels`, `*`, `$ref` and `$count` segments and type casts in the expand path, a type without a parameterless constructor the generated code can call, a key or selected property without a setter, a navigation whose API model registration the projection cannot set (its property has no setter or cannot hold a `List<T>` such as `HashSet<T>`, or the registration is not a plain property read; those navigations can still be read through a path), `$search`, `$compute` and `$apply` inside an expand, `$it` of an outer entity in a nested `$filter` or `$orderby` (use `$this`, or a property without a prefix), more levels or expansions than the limits above, a nested `$filter` deeper than the filter limits (navigations are counted across the whole request), a worst case over `MaxExpandRows`, and `$expand` on a write response or a `$count` path. Nested `$filter` literals take the same path as top-level ones, so the non-UTC `DateTimeOffset` literal limit of [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16) applies to them too (PostgreSQL refuses such a literal, SQLite compares text).
 
+## OpenAPI
+
+Every OData endpoint serves an OpenAPI document of itself at `GET {prefix}/$openapi` (`/odata/$openapi` in the sample): OpenAPI 3.1 JSON by default, 3.0 with `?version=3.0` (`?version=3.1` names the default). Any other version is `400`, another method `405` with `Allow: GET`. It is built from the same EDM as `$metadata`, by Microsoft's OData to OpenAPI converter, and serving it runs no query and needs no caller values.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `OpenApiEnabled` | `true` | `false` stops serving it; `$openapi` is then `404`, as any unknown segment |
+| `ConfigureOpenApi` | `null` | an `Action<OpenApiDocument>` (Microsoft.OpenApi 3.x) run on the document before it is served, to add a title, security schemes, headers or servers |
+
+The server URL in the document is relative: the path base and the prefix, such as `/odata/`, so that nothing from a request's `Host` or scheme is kept in it, and clients resolve it against where they fetched the document. Set an absolute server in the hook if clients need one (`document.Servers = [new() { Url = "https://api.example.com/odata/" }]`).
+
+The hook runs once per endpoint and version, the first time that version is asked for, and the result is kept for the life of the endpoint; each endpoint and version gets a document of its own, so a change in one is not seen in another. When the hook throws, that request is `500`, the failure is logged (event 106), nothing is kept, and the next request runs it again. The sample's hook (`DescribeShop` in `Program.cs`) sets the title, adds an `apiKey` scheme for `X-User` as the document's security requirement, and adds the `X-Tenant` header to every operation:
+
+```csharp
+app.MapOData<ShopContext>("odata", configure: static options => options.ConfigureOpenApi = DescribeShop);
+```
+
+What the document describes:
+
+- every exposed entity set, its key paths and `$count`, and the navigation paths the service reads (nested-only sets through their navigations only; no path starts at one);
+- per set, the query options the service serves (`$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$select`, and `$expand` where some navigation can be expanded) and the writes it accepts (`POST` where the type can be created, `PATCH` and `DELETE`), taken from the Capabilities annotations `$metadata` now carries;
+- functions, actions and their imports, with their parameters and results, and complex types and enums as schemas;
+- `readOnly` on properties the model computes (`Core.Computed`) or that have no public setter (`Core.Permissions` Read), and on every navigation property, as deep insert and deep update are refused;
+- `If-Match` on `DELETE`, as the converter writes it (not on `PATCH`, and responses do not list `@odata.etag`);
+- paging: collection responses carry `@odata.nextLink`, with `x-ms-pageable`.
+
+What it does not describe:
+
+- `$batch`, `$ref` paths, `$search`, `$apply`, `$compute` and `$levels`, which the service does not serve (the converter offers `$search` even where `Capabilities.SearchRestrictions` says no, so it is removed);
+- deep insert and deep update (refused, hence `readOnly` navigations);
+- which navigations can be expanded on which path: `$expand` is a list of strings wherever the set allows it, and this version of the converter cannot list per path the navigations that `$metadata`'s `NonExpandableProperties` rules out, so such a value can still be `400`.
+
+What it under-advertises (served, but not in the document): query options and `/$count` on composable functions (`/odata/CheapProducts(maxPrice=15)?$filter=…`), and `PUT`, which the service accepts wherever it accepts `PATCH`.
+
+A keyed entity type that EF Core maps only to a view or a SQL query (`ToView`, `ToSqlQuery`) is advertised, in `$metadata` and here, as insertable, updatable and deletable like any other set, because the adapter does not read EF Core's relational mapping; EF Core refuses to save it, so such a write fails. Refuse the writes with an authorizer for `Operation.Insert`, `Operation.Update` and `Operation.Delete`, or read the view through a query source over a table (as the sample's suppliers do), whose writes go to the table.
+
+GraphQL has no OpenAPI document: its contract is its SDL (`GET /graphql?sdl`, see "Over GraphQL").
+
+The converter is Microsoft's OpenAPI.NET.OData (MIT), compiled into `LittleMonkeyGene.OData` from a git submodule of our fork; its licence is in `THIRD-PARTY-NOTICES.md`, which every package carries.
+
 ## Build and test
 
-Requires the .NET SDK from `global.json`.
+Requires the .NET SDK from `global.json`. The OpenAPI converter is a git submodule (`src/LittleMonkeyGene.OData/OpenApi/Upstream`), so clone with `--recursive`, or run `git submodule update --init` in an existing clone; without it the build stops with that instruction.
 
 ```bash
+git clone --recursive https://github.com/NocoreNL/little-monkey-gene.git
 dotnet build
 dotnet test
 ```

@@ -4,6 +4,8 @@
 
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
+The OData package compiles Microsoft's OpenAPI converter from a git submodule (`src/LittleMonkeyGene.OData/OpenApi/Upstream`, our fork NocoreNL/OpenAPI.NET.OData). Clones need it: `git clone --recursive`, or `git submodule update --init` in an existing clone; without it the build stops with that instruction. Every job of `ci.yml` and `docs.yml` that builds checks out with `submodules: true`, and the `build` job runs `build/check-submodule.sh` first.
+
 ## What runs when
 
 | Event | `ci.yml` jobs | Result |
