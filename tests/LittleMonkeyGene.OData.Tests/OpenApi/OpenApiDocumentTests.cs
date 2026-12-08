@@ -4,9 +4,20 @@ using System.Text.Json.Nodes;
 using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OpenApi;
+using Microsoft.OpenApi.OData;
+using TestModels = LittleMonkeyGene.OData.Tests.Models;
 
 namespace LittleMonkeyGene.OData.Tests.OpenApi;
+
+/// <summary>
+/// A function bound to a product that returns a collection, which the converter offers <c>$search</c> on.
+/// </summary>
+public sealed class Similar : IBoundFunction<TestModels.Product, NoArgs, IQueryable<TestModels.Product>>
+{
+    public IQueryable<TestModels.Product> Invoke(TestModels.Product entity, NoArgs args, FunctionContext context) => null!;
+}
 
 /// <summary>
 /// The OpenAPI document of the Shop sample's schema, built in-process.
@@ -48,9 +59,35 @@ public sealed class OpenApiDocumentTests
     {
         var json = await JsonAsync(Version(version));
 
-        var search = Nodes(JsonNode.Parse(json)!).OfType<JsonObject>()
-            .Where(o => o["name"]?.GetValue<string>() == "$search" || o["$ref"]?.GetValue<string>() == "#/components/parameters/search");
-        search.Should().BeEmpty();
+        Search(JsonNode.Parse(json)!).Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Versions))]
+    public void Search_is_not_offered_on_bound_functions(string version)
+    {
+        var api = new ApiModelBuilder()
+            .Entity<TestModels.Category>("Categories", _ => { })
+            .Entity<TestModels.Product>("Products", _ => { })
+            .BoundFunction<Similar, TestModels.Product, NoArgs, IQueryable<TestModels.Product>>("Similar");
+        var schema = EdmModelFactory.Build(
+            TestModels.ModelOf.Build<TestModels.ShopContext>(),
+            TestModels.ShopOData.Sets,
+            NullLogger.Instance,
+            "LittleMonkeyGene.OData.Tests.Models",
+            operations: api.Build().Operations,
+            entries: [new OperationEntry<NoArgs>("Similar", typeof(Similar), typeof(TestModels.Product), [], [], false, _ => NoArgs.Value)]);
+        const string path = "/Products({Id})/Similar()";
+
+        // The converter offers it there, which no set's capabilities can take back.
+        var raw = schema.Model.ConvertToOpenApi(new OpenApiConvertSettings { EnableUnqualifiedCall = true, OpenApiSpecVersion = Version(version) });
+        raw.Paths[path].Operations![HttpMethod.Get].Parameters.Should().Contain(p => p.Name == "$search");
+
+        var document = JsonNode.Parse(OpenApiDocuments.Build(schema, ServiceRoot, Version(version), null))!;
+
+        Paths(document).Should().Contain(path);
+        Search(document).Should().BeEmpty();
+        document["components"]!["parameters"]!.AsObject().Should().NotContainKey("search");
     }
 
     [Theory]
@@ -114,6 +151,44 @@ public sealed class OpenApiDocumentTests
             "/Products({Id})/StockLevels/$count",
         ]);
         paths.Should().NotContain(p => p.Contains("$ref", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_hook_changes_its_own_document_only()
+    {
+        // The converter shares its @odata.nextLink and @odata.deltaLink schemas between documents. With the settings
+        // used here (no pagination, no delta functions) it writes neither, so documents are built with them directly.
+        static OpenApiDocument Converted() => new()
+        {
+            Components = new OpenApiComponents
+            {
+                Schemas = new Dictionary<string, IOpenApiSchema>
+                {
+                    ["Base"] = new OpenApiSchema
+                    {
+                        Properties = new Dictionary<string, IOpenApiSchema>
+                        {
+                            [ODataConstants.OdataNextLink.Key] = ODataConstants.OdataNextLink.Value,
+                            [ODataConstants.OdataDeltaLink.Key] = ODataConstants.OdataDeltaLink.Value,
+                        },
+                    },
+                },
+            },
+        };
+        static IDictionary<string, IOpenApiSchema> Links(OpenApiDocument document) => document.Components!.Schemas!["Base"].Properties!;
+
+        var first = Converted();
+        var second = Converted();
+        OpenApiPostProcessing.DetachSharedSchemas(first);
+        OpenApiPostProcessing.DetachSharedSchemas(second);
+        ((OpenApiSchema)Links(first)["@odata.nextLink"]).Description = "Changed by a hook.";
+        ((OpenApiSchema)Links(first)["@odata.deltaLink"]).Description = "Changed by a hook.";
+
+        Links(first)["@odata.nextLink"].Should().NotBeSameAs(ODataConstants.OdataNextLink.Value);
+        Links(first)["@odata.nextLink"].Type.Should().Be(ODataConstants.OdataNextLink.Value.Type);
+        Links(second).Values.Should().AllSatisfy(l => l.Description.Should().BeNull());
+        ODataConstants.OdataNextLink.Value.Description.Should().BeNull();
+        ODataConstants.OdataDeltaLink.Value.Description.Should().BeNull();
     }
 
     [Fact]
@@ -191,6 +266,10 @@ public sealed class OpenApiDocumentTests
         => JsonNode.Parse(await JsonAsync(version))!;
 
     private static List<string> Paths(JsonNode document) => [.. document["paths"]!.AsObject().Select(p => p.Key)];
+
+    private static IEnumerable<JsonObject> Search(JsonNode document)
+        => Nodes(document).OfType<JsonObject>()
+            .Where(o => o["name"]?.GetValue<string>() == "$search" || o["$ref"]?.GetValue<string>() == "#/components/parameters/search");
 
     private static bool IsReferenceWrapper(JsonObject schema)
         => schema["allOf"] is JsonArray { Count: 1 } array && array[0] is JsonObject reference && reference.ContainsKey("$ref");

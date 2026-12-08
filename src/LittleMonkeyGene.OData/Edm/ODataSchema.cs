@@ -131,7 +131,10 @@ internal sealed class ODataSchema
         {
             entry = _openApi.GetOrAdd(
                 version,
-                v => new Lazy<byte[]>(() => OpenApiDocuments.Build(this, serviceRoot, v, configure), LazyThreadSafetyMode.ExecutionAndPublication));
+                static (v, build) => new Lazy<byte[]>(
+                    () => OpenApiDocuments.Build(build.Schema, build.ServiceRoot, v, build.Configure),
+                    LazyThreadSafetyMode.ExecutionAndPublication),
+                (Schema: this, ServiceRoot: serviceRoot, Configure: configure));
         }
 
         try

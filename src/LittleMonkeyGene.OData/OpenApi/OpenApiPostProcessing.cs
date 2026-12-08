@@ -2,6 +2,7 @@ using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Vocabularies;
 using Microsoft.OData.Edm.Vocabularies.V1;
 using Microsoft.OpenApi;
+using Microsoft.OpenApi.OData;
 
 namespace LittleMonkeyGene;
 
@@ -13,11 +14,10 @@ internal static class OpenApiPostProcessing
 {
     private const string Capabilities = "Org.OData.Capabilities.V1.";
 
-    // Each query option the converter writes, with the Capabilities term and record property that state whether a set
+    // Each query option the converter writes but $search, which RemoveSearch removes everywhere, with the Capabilities term and record property that state whether a set
     // supports it; a null property means the term is a tag.
     private static readonly (string Option, string Term, string? Property)[] QueryOptions =
     [
-        ("$search", "SearchRestrictions", "Searchable"),
         ("$filter", "FilterRestrictions", "Filterable"),
         ("$orderby", "SortRestrictions", "Sortable"),
         ("$top", "TopSupported", null),
@@ -26,6 +26,18 @@ internal static class OpenApiPostProcessing
         ("$select", "SelectSupport", "Supported"),
         ("$expand", "ExpandRestrictions", "Expandable"),
     ];
+
+    /// <summary>
+    /// Replaces the schemas the converter shares between documents (<c>@odata.nextLink</c> and
+    /// <c>@odata.deltaLink</c>, static instances of <see cref="ODataConstants"/>) with copies of
+    /// this document's own, so that a hook that changes them changes this document only.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    internal static void DetachSharedSchemas(OpenApiDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        new OpenApiWalker(new SharedSchemaCopier()).Walk(document);
+    }
 
     /// <summary>
     /// Rewrites, for OpenAPI 3.0, each nullable reference the converter writes as <c>anyOf</c> of the reference and a
@@ -100,6 +112,7 @@ internal static class OpenApiPostProcessing
 
         foreach (var (path, item) in paths.ToList())
         {
+            RemoveSearch(item);
             var target = PathTarget.Of(schema.Model, path);
             if (target.Root is IEdmEntitySet root && schema.IsNestedOnly(root))
             {
@@ -143,6 +156,23 @@ internal static class OpenApiPostProcessing
         }
 
         RemoveUnusedParameters(document);
+    }
+
+    // The service supports $search nowhere, so it is removed from every operation, those that call an operation
+    // included, whose paths no set's capabilities describe: the converter offers it on every bound function that
+    // returns a collection.
+    private static void RemoveSearch(IOpenApiPathItem item)
+    {
+        foreach (var parameters in (item.Operations ?? []).Values.Select(o => o.Parameters).Append(item.Parameters))
+        {
+            for (var i = (parameters?.Count ?? 0) - 1; i >= 0; i--)
+            {
+                if (parameters![i] is { In: ParameterLocation.Query, Name: "$search" })
+                {
+                    parameters.RemoveAt(i);
+                }
+            }
+        }
     }
 
     private static void RemoveUnsupportedOptions(IEdmModel model, IEdmNavigationSource source, OpenApiOperation operation)
@@ -327,6 +357,9 @@ internal static class OpenApiPostProcessing
     /// </summary>
     private sealed class NullableReferenceRepair : OpenApiVisitorBase
     {
+        // Under OAS 3.0.3, nullable without a sibling type may be ignored by strict tools, which then read the
+        // reference as not nullable. The shape is chosen because it validates with Microsoft.OpenApi's reader and rule
+        // set, unlike the converter's untyped {enum: [null], nullable: true} member, which says nothing in 3.0.
         public override void Visit(IOpenApiSchema schema)
         {
             if (schema is OpenApiSchema { Type: null, AllOf: null or { Count: 0 }, OneOf: null or { Count: 0 } } wrapper
@@ -341,5 +374,27 @@ internal static class OpenApiPostProcessing
 
         private static bool IsBareNull(OpenApiSchema schema)
             => schema is { AllOf: null or { Count: 0 }, AnyOf: null or { Count: 0 }, OneOf: null or { Count: 0 }, Properties: null or { Count: 0 }, Enum: null or { Count: 0 } };
+    }
+
+    /// <summary>
+    /// Replaces each property schema that is one of the converter's static, shared instances with a copy.
+    /// </summary>
+    private sealed class SharedSchemaCopier : OpenApiVisitorBase
+    {
+        public override void Visit(IOpenApiSchema schema)
+        {
+            if (schema is not OpenApiSchema { Properties: { Count: > 0 } properties })
+            {
+                return;
+            }
+
+            foreach (var (name, property) in properties.ToList())
+            {
+                if (ReferenceEquals(property, ODataConstants.OdataNextLink.Value) || ReferenceEquals(property, ODataConstants.OdataDeltaLink.Value))
+                {
+                    properties[name] = property.CreateShallowCopy();
+                }
+            }
+        }
     }
 }

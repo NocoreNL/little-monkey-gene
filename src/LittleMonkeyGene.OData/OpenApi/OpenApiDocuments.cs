@@ -20,7 +20,7 @@ internal static class OpenApiDocuments
     /// <param name="configure">The host's hook, run on the document last, or <see langword="null"/>.</param>
     /// <returns>The document.</returns>
     /// <remarks>
-    /// The post-processing runs in this order: for 3.0, nullable references are repaired; properties the model marks
+    /// The post-processing runs in this order: the schemas the converter shares between documents are copied; for 3.0, nullable references are repaired; properties the model marks
     /// read-only are marked <c>readOnly</c>; paths, methods and query options the service refuses are removed; then
     /// the hook runs, so that it sees, and may change, the document as served. An exception of the hook is not caught.
     /// </remarks>
@@ -38,6 +38,7 @@ internal static class OpenApiDocuments
             OpenApiSpecVersion = version,
         };
         var document = schema.Model.ConvertToOpenApi(settings);
+        OpenApiPostProcessing.DetachSharedSchemas(document);
         if (version == OpenApiSpecVersion.OpenApi3_0)
         {
             OpenApiPostProcessing.RepairNullableReferences(document);
