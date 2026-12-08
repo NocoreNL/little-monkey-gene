@@ -27,12 +27,15 @@ public static class ShopDatabase
     public static async Task<bool> EnsureCreatedAsync(ShopContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        // Before the tables, so that a provider without a view statement here fails before anything is created.
+        var view = CreateSupplierList(context);
         if (!await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false))
         {
             return false;
         }
 
-        await context.Database.ExecuteSqlRawAsync(CreateSupplierList(context), cancellationToken).ConfigureAwait(false);
+        await context.Database.ExecuteSqlRawAsync(view, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -45,12 +48,15 @@ public static class ShopDatabase
     public static bool EnsureCreated(ShopContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        // Before the tables, so that a provider without a view statement here fails before anything is created.
+        var view = CreateSupplierList(context);
         if (!context.Database.EnsureCreated())
         {
             return false;
         }
 
-        context.Database.ExecuteSqlRaw(CreateSupplierList(context));
+        context.Database.ExecuteSqlRaw(view);
         return true;
     }
 
@@ -64,6 +70,7 @@ public static class ShopDatabase
     /// <exception cref="NotSupportedException">The provider is not one the sample is run on.</exception>
     private static string CreateSupplierList(ShopContext context) => context.Database.ProviderName switch
     {
+        // SELECT * is expanded when the view is created: a later change to the Suppliers table needs the view recreated.
         "Microsoft.EntityFrameworkCore.Sqlite" => """CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers";""",
         "Microsoft.EntityFrameworkCore.SqlServer" => "CREATE VIEW [SupplierList] AS SELECT * FROM [Suppliers];",
         "Npgsql.EntityFrameworkCore.PostgreSQL" => """CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers";""",

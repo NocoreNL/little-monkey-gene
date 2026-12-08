@@ -10,7 +10,7 @@ namespace LittleMonkeyGene.OData.Tests.Http;
 /// <summary>
 /// An entity's <see cref="IQuerySource{T}"/> over OData: it starts the set's lists, counts and lookups, and the entity
 /// reached through a navigation comes from the navigation. The sources here restrict rows, which a source must never
-/// do, only to make visible where each read starts.
+/// do, only to make visible where each read starts. The parent of a nested path is a top-level read of its own set.
 /// </summary>
 public sealed class QuerySourceTests
 {
@@ -60,6 +60,40 @@ public sealed class QuerySourceTests
     }
 
     [Fact]
+    public async Task Parent_of_a_nested_path_starts_from_its_source()
+    {
+        await using var host = await StartAsync(
+            categories: c => c.Source<NotGarden>(),
+            services: s => s.AddScoped<NotGarden>());
+
+        var hiddenParent = await host.Client.GetAsync("/odata/Categories(2)/Products", Ct);
+        var hiddenCount = await host.Client.GetAsync("/odata/Categories(2)/Products/$count", Ct);
+        var children = await host.Client.GetAsync("/odata/Categories(1)/Products?$orderby=Name", Ct);
+        var child = await host.Client.GetAsync("/odata/Categories(1)/Products(3)", Ct);
+        var reached = await host.Client.GetAsync("/odata/Products(4)/Category", Ct);
+
+        // The parent of Categories(k)/Products is a top-level read of the categories and starts from their source, so a
+        // category the source leaves out answers 404 like a missing one; the products come from the navigation.
+        hiddenParent.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        hiddenCount.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        children.StatusCode.Should().Be(HttpStatusCode.OK, await children.Content.ReadAsStringAsync(Ct));
+        using (var json = await Json(children))
+        {
+            json.RootElement.GetProperty("value").EnumerateArray().Select(i => i.GetProperty("Name").GetString())
+                .Should().Equal("Hammer", "Nail", "Saw");
+        }
+
+        child.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // At the end of a navigation the category comes from the navigation, so the source does not hide it there.
+        reached.StatusCode.Should().Be(HttpStatusCode.OK, await reached.Content.ReadAsStringAsync(Ct));
+        using (var json = await Json(reached))
+        {
+            json.RootElement.GetProperty("Name").GetString().Should().Be("Garden");
+        }
+    }
+
+    [Fact]
     public async Task Source_over_another_context_is_500_and_logged_naming_the_source()
     {
         await using var host = await StartAsync<ForeignContextSource>();
@@ -75,13 +109,20 @@ public sealed class QuerySourceTests
                 && e.Exception.Message == "The query source ForeignContextSource of Product returned a query that does not run on the operation's DbContext; start it from ReadContext.DbContext.");
     }
 
-    private static async Task<ODataTestHost> StartAsync<TSource>()
+    private static Task<ODataTestHost> StartAsync<TSource>()
         where TSource : class, IQuerySource<Product>
+        => StartAsync(products: p => p.Source<TSource>(), services: s => s.AddScoped<TSource>());
+
+    private static async Task<ODataTestHost> StartAsync(
+        Action<EntityBuilder<Category>>? categories = null,
+        Action<EntityBuilder<Product>>? products = null,
+        Action<IServiceCollection>? services = null)
     {
         var host = await ODataTestHost.StartAsync(
             model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category),
-            products: p => p.Source<TSource>(),
-            services: s => s.AddScoped<TSource>());
+            categories: categories,
+            products: products,
+            services: services);
         await using var scope = host.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
         context.Categories.AddRange(new Category { Id = 1, Name = "Tools" }, new Category { Id = 2, Name = "Garden" });
@@ -103,6 +144,14 @@ public sealed class QuerySourceTests
     private sealed class PricedOverNine : IQuerySource<Product>
     {
         public IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>().Where(p => p.Price > 9);
+    }
+
+    /// <summary>
+    /// Starts reads of categories from all but the garden.
+    /// </summary>
+    private sealed class NotGarden : IQuerySource<Category>
+    {
+        public IQueryable<Category> Source(ReadContext context) => context.DbContext.Set<Category>().Where(c => c.Name != "Garden");
     }
 
     /// <summary>
