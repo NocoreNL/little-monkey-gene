@@ -50,8 +50,9 @@ internal sealed class ConfiguredOmissions
     internal bool IsHidden(Type type) => _hiddenTypes.Contains(type);
 
     /// <summary>
-    /// Tells whether the configuration leaves a navigation out: it starts or ends at a hidden type, or it was
-    /// registered, on the parent type or one of its base types (where a query looks it up), and then dropped.
+    /// Tells whether the configuration leaves a navigation out: it starts or ends at a hidden type or a type derived
+    /// from one (hidden with its hierarchy, though it has no set to hide), or it was registered, on the parent type or
+    /// one of its base types (where a query looks it up), and then dropped.
     /// </summary>
     /// <param name="parentType">The entity type the navigation is declared on.</param>
     /// <param name="name">The name of the navigation.</param>
@@ -59,7 +60,7 @@ internal sealed class ConfiguredOmissions
     /// <returns><see langword="true"/> when the configuration leaves the navigation out; otherwise <see langword="false"/>.</returns>
     internal bool OmitsNavigation(Type parentType, string name, Type targetType)
     {
-        if (IsHidden(parentType) || IsHidden(targetType))
+        if (IsHiddenWithBase(parentType) || IsHiddenWithBase(targetType))
         {
             return true;
         }
@@ -67,6 +68,20 @@ internal sealed class ConfiguredOmissions
         for (var type = parentType; type is not null; type = type.BaseType)
         {
             if (_hiddenNavigations.Contains((type, name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A type is hidden with its hierarchy when it or one of its base types is hidden.
+    private bool IsHiddenWithBase(Type type)
+    {
+        for (Type? current = type; current is not null; current = current.BaseType)
+        {
+            if (IsHidden(current))
             {
                 return true;
             }

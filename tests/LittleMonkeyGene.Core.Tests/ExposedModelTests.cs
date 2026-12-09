@@ -164,6 +164,27 @@ public class ExposedModelTests
     }
 
     [Fact]
+    public void A_navigation_to_a_derived_type_of_a_hidden_hierarchy_is_left_out_without_a_warning()
+    {
+        // As generated, Keeper has no descriptor for Puppies: Puppy has no set of its own, and Pets is hidden.
+        var configured = new ApiModelBuilder()
+            .Entity<Keeper>("Keepers", _ => { })
+            .Entity<Pet>("Pets", _ => { })
+            .Configure(static r => new ApiConfiguration<KennelContext>(r).Hide(db => db.Pets))
+            .Build();
+        var keepers = new TestSet("Keepers", typeof(Keeper), [new("Id", typeof(int))], []);
+        var pets = new TestSet("Pets", typeof(Pet), [new("Id", typeof(int))], []);
+        using var context = new KennelContext();
+
+        var plain = ExposedModelBuilder.Build(context.Model, [keepers, pets], new TestRules([], []), null);
+        var exposed = ExposedModelBuilder.Build(context.Model, [keepers, pets], new TestRules([], []), configured.CanNavigate, configured);
+
+        plain.Warnings.Should().Contain("Navigation 'Puppies' of entity type Keeper has no descriptor; it is left out.");
+        exposed.Find(typeof(Keeper))!.Navigations.Should().BeEmpty();
+        exposed.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_descriptor_of_the_wrong_type_throws()
     {
         var products = new TestSet("Products", typeof(Product), [new("Id", typeof(int)), new("Name", typeof(int))], []);
@@ -288,6 +309,25 @@ public class ExposedModelTests
     {
     }
 
+    public class Keeper
+    {
+        public int Id { get; set; }
+
+        public List<Puppy> Puppies { get; set; } = [];
+    }
+
+    public class Pet
+    {
+        public int Id { get; set; }
+    }
+
+    public class Puppy : Pet
+    {
+        public int? KeeperId { get; set; }
+
+        public Keeper? Keeper { get; set; }
+    }
+
     public class Thing
     {
         public int Id { get; set; }
@@ -329,6 +369,16 @@ public class ExposedModelTests
         public DbSet<Animal> Animals => Set<Animal>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Dog>();
+    }
+
+    // Model only: no query reaches the database, so the provider does not matter.
+    private sealed class KennelContext() : DbContext(new DbContextOptionsBuilder<KennelContext>().UseSqlite("DataSource=:memory:").Options)
+    {
+        public DbSet<Keeper> Keepers => Set<Keeper>();
+
+        public DbSet<Pet> Pets => Set<Pet>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Puppy>();
     }
 
     // Model only: no query reaches the database, so the provider does not matter.
