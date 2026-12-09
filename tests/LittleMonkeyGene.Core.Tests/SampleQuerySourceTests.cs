@@ -51,6 +51,28 @@ public sealed class SampleQuerySourceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_existing_database_without_the_view_gets_it_on_the_next_start()
+    {
+        // Creating the view once failed, say: the tables exist and the view does not.
+        await using var scope = _services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        await context.Database.ExecuteSqlRawAsync("""DROP VIEW "SupplierList";""", Ct);
+
+        var createdAsync = await ShopDatabase.EnsureCreatedAsync(context, Ct);
+        var afterAsync = await SuppliersInViewAsync(context);
+        var createdAgain = await ShopDatabase.EnsureCreatedAsync(context, Ct);
+        await context.Database.ExecuteSqlRawAsync("""DROP VIEW "SupplierList";""", Ct);
+        var createdSync = ShopDatabase.EnsureCreated(context);
+        var afterSync = await SuppliersInViewAsync(context);
+
+        createdAsync.Should().BeFalse();
+        createdAgain.Should().BeFalse();
+        createdSync.Should().BeFalse();
+        afterAsync.Should().Be(2);
+        afterSync.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Query_starts_from_the_source()
     {
         await using var scope = _services.CreateAsyncScope();
@@ -102,6 +124,9 @@ public sealed class SampleQuerySourceTests : IAsyncLifetime
 
     private static ApiCaller<ShopContext> Caller(AsyncServiceScope scope)
         => scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1));
+
+    private static Task<int> SuppliersInViewAsync(ShopContext context)
+        => context.Database.SqlQueryRaw<int>("""SELECT COUNT(*) AS "Value" FROM "SupplierList" """).SingleAsync(Ct);
 
     private void Record(string command)
     {

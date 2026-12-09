@@ -18,7 +18,8 @@ public static class ShopDatabase
     private const string NeedsDynamicCode = "EnsureCreated builds the design-time model, which Native AOT cannot; create the database from a JIT build.";
 
     /// <summary>
-    /// Creates the database with its tables and the <c>SupplierList</c> view, unless it exists.
+    /// Creates the database with its tables, unless it exists, and the <c>SupplierList</c> view, unless it exists: an
+    /// existing database that lacks the view, because creating it failed once, gets it now.
     /// </summary>
     /// <param name="context">A context on the database.</param>
     /// <param name="cancellationToken">Cancels the creation.</param>
@@ -30,17 +31,14 @@ public static class ShopDatabase
 
         // Before the tables, so that a provider without a view statement here fails before anything is created.
         var view = CreateSupplierList(context);
-        if (!await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false))
-        {
-            return false;
-        }
-
+        var created = await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
         await context.Database.ExecuteSqlRawAsync(view, cancellationToken).ConfigureAwait(false);
-        return true;
+        return created;
     }
 
     /// <summary>
-    /// Creates the database with its tables and the <c>SupplierList</c> view, unless it exists.
+    /// Creates the database with its tables, unless it exists, and the <c>SupplierList</c> view, unless it exists: an
+    /// existing database that lacks the view, because creating it failed once, gets it now.
     /// </summary>
     /// <param name="context">A context on the database.</param>
     /// <returns><see langword="true"/> when the database was created; <see langword="false"/> when it existed.</returns>
@@ -51,19 +49,15 @@ public static class ShopDatabase
 
         // Before the tables, so that a provider without a view statement here fails before anything is created.
         var view = CreateSupplierList(context);
-        if (!context.Database.EnsureCreated())
-        {
-            return false;
-        }
-
+        var created = context.Database.EnsureCreated();
         context.Database.ExecuteSqlRaw(view);
-        return true;
+        return created;
     }
 
     /// <summary>
-    /// Gives the <c>CREATE VIEW</c> of <c>SupplierList</c> in the syntax of the context's provider. The view selects
-    /// every column of <c>Suppliers</c>, <c>TenantId</c> and the shadow version included, and every row: the filters
-    /// restrict what a caller reads, never the view.
+    /// Gives the statement that creates the <c>SupplierList</c> view unless it exists, in the syntax of the context's
+    /// provider. The view selects every column of <c>Suppliers</c>, <c>TenantId</c> and the shadow version included,
+    /// and every row: the filters restrict what a caller reads, never the view.
     /// </summary>
     /// <param name="context">A context on the database.</param>
     /// <returns>The statement.</returns>
@@ -71,9 +65,10 @@ public static class ShopDatabase
     private static string CreateSupplierList(ShopContext context) => context.Database.ProviderName switch
     {
         // On SQL Server and PostgreSQL, SELECT * is expanded when the view is created, so a later column change needs the view recreated; SQLite expands it on use.
-        "Microsoft.EntityFrameworkCore.Sqlite" => """CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers";""",
-        "Microsoft.EntityFrameworkCore.SqlServer" => "CREATE VIEW [SupplierList] AS SELECT * FROM [Suppliers];",
-        "Npgsql.EntityFrameworkCore.PostgreSQL" => """CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers";""",
+        // SQL Server's CREATE VIEW must start its batch, so it runs through EXEC; PostgreSQL has no CREATE VIEW IF NOT EXISTS.
+        "Microsoft.EntityFrameworkCore.Sqlite" => """CREATE VIEW IF NOT EXISTS "SupplierList" AS SELECT * FROM "Suppliers";""",
+        "Microsoft.EntityFrameworkCore.SqlServer" => "IF OBJECT_ID(N'[SupplierList]', N'V') IS NULL EXEC(N'CREATE VIEW [SupplierList] AS SELECT * FROM [Suppliers];');",
+        "Npgsql.EntityFrameworkCore.PostgreSQL" => """DO $$ BEGIN IF to_regclass('"SupplierList"') IS NULL THEN CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers"; END IF; END $$;""",
         var other => throw new NotSupportedException($"The sample creates its SupplierList view on SQLite, SQL Server and PostgreSQL, not on {other}."),
     };
 }
