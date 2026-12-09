@@ -264,6 +264,10 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     }
 
     /// <inheritdoc/>
+    ApiQuery<T> IApiCaller.ReadAgain<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
+        => new(this, new QuerySource<T>.Root(nestedOnlyAllowed: true));
+
+    /// <inheritdoc/>
     ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call)
         => new(this, new QuerySource<T>.Invoked(call, nestedOnlyAllowed: true));
 

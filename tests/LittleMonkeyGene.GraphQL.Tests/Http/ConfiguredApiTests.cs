@@ -31,6 +31,16 @@ public sealed class Recount : IBoundAction<StockLevel, NoArgs, NoResult>
 }
 
 /// <summary>
+/// The stock levels of four and more as a list, the largest first: an unbound function over the nested-only stock
+/// levels, which an operation may read at the root.
+/// </summary>
+public sealed class TopStock : IFunction<NoArgs, IReadOnlyList<StockLevel>>
+{
+    public IReadOnlyList<StockLevel> Invoke(NoArgs args, FunctionContext context)
+        => [.. context.Query.Set<StockLevel>().Where(s => s.Quantity >= 4).OrderByDescending(s => s.Quantity)];
+}
+
+/// <summary>
 /// The stock levels below four: an unbound composable function over the nested-only stock levels, which an operation
 /// may read at the root.
 /// </summary>
@@ -169,6 +179,29 @@ public sealed class ConfiguredApiTests
     }
 
     [Fact]
+    public async Task Function_returning_a_list_of_nested_only_type_is_read_again_for_its_navigations()
+    {
+        // The list is read again by key to load the product: the nested-only set is addressed for that read, and the
+        // filters of the products still apply: the lantern is another tenant's, the rake is retired. A hidden navigation
+        // stays refused.
+        await using var host = await StartAsync();
+
+        var response = await host.Client().QueryAsync(
+            "{ topStock { warehouse quantity product { name } } }",
+            cancellationToken: Ct);
+        var hidden = await host.Client().QueryAsync(
+            "{ topStock { warehouse product { replacedBy { name } } } }",
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        var top = response.Data.GetProperty("topStock").EnumerateArray().ToList();
+        top.Select(s => s.GetProperty("quantity").GetInt32()).Should().Equal(8, 5, 4);
+        top.Select(s => s.GetProperty("product").ValueKind == JsonValueKind.Null ? null : s.GetProperty("product").GetProperty("name").GetString())
+            .Should().Equal(null, "Hammer", null);
+        hidden.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString().Should().Contain("replacedBy");
+    }
+
+    [Fact]
     public async Task Schema_without_query_fields_stops_startup()
     {
         var start = () => LedgerHost.StartAsync(model: m => m.Configure(static r => new ApiConfiguration<Models.LedgerContext>(r)
@@ -204,6 +237,7 @@ public sealed class ConfiguredApiTests
                 .CollectionFunction<StockTotal, StockLevel, NoArgs, int>("StockTotal")
                 .BoundAction<Recount, StockLevel, NoArgs, NoResult>("Recount")
                 .Function<LowStock, NoArgs, IQueryable<StockLevel>>("LowStock")
+                .Function<TopStock, NoArgs, IReadOnlyList<StockLevel>>("TopStock")
                 .Configure(static r => new ApiConfiguration<ShopContext>(r)
                     .Hide(db => db.Suppliers)
                     .NestedOnly(db => db.StockLevels)
@@ -214,8 +248,9 @@ public sealed class ConfiguredApiTests
                 new OperationEntry<NoArgs>("StockTotal", typeof(StockTotal), typeof(StockLevel), [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("Recount", typeof(Recount), typeof(StockLevel), [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("LowStock", typeof(LowStock), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("TopStock", typeof(TopStock), null, [], [], false, _ => NoArgs.Value),
             ],
-            services: s => s.AddScoped<StockNote>().AddScoped<StockTotal>().AddScoped<Recount>().AddScoped<LowStock>());
+            services: s => s.AddScoped<StockNote>().AddScoped<StockTotal>().AddScoped<Recount>().AddScoped<LowStock>().AddScoped<TopStock>());
 
     private static List<string> Warnings(GraphQLTestHost host)
         => host.Logs.Entries

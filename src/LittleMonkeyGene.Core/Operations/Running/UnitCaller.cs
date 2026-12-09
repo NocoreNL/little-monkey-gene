@@ -41,6 +41,11 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
         return new(this, new QuerySource<T>.Root(nestedOnlyAllowed: true));
     }
 
+    /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">The operation has returned, or its unit is poisoned.</exception>
+    ApiQuery<T> IApiCaller.ReadAgain<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
+        => Query<T>();
+
     /// <summary>
     /// Inserts one item through the insert hooks, inside the action's unit of work.
     /// </summary>

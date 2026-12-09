@@ -28,6 +28,18 @@ internal interface IApiCaller
         where T : class;
 
     /// <summary>
+    /// Starts a query over the entity set of <typeparamref name="T"/> that reads again, by their keys, entities an
+    /// operation returned, so that what the adapter selects of them is loaded through the guarded projection. Unlike
+    /// <see cref="Query{T}"/>, it may address a nested-only set: the operation already returned its entities at the top
+    /// level. The filters of <typeparamref name="T"/> and its read authorization apply as in any read, and a set that is
+    /// not exposed is refused as by <see cref="Query{T}"/>. Adapters read operation results again only here.
+    /// </summary>
+    /// <typeparam name="T">The entity type the operation returned.</typeparam>
+    /// <returns>The query description, which runs on this caller.</returns>
+    ApiQuery<T> ReadAgain<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
+        where T : class;
+
+    /// <summary>
     /// Inserts one entity through the insert hooks. Adapters start every insert here.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>

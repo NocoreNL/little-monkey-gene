@@ -403,7 +403,7 @@ internal static class OperationHandler
             }
 
             var end = single ? ODataReadEnd.Reference : ODataReadEnd.Collection;
-            var tree = ReadHandler.Expansion(request, new ODataReadTarget<T>(set, edmSet, request.Caller.Query<T>(), end, null, null, 0));
+            var tree = ReadHandler.Expansion(request, new ODataReadTarget<T>(set, edmSet, ((IApiCaller)request.Caller).ReadAgain<T>(), end, null, null, 0));
             if (tree is null || items.Count == 0)
             {
                 var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
@@ -416,7 +416,7 @@ internal static class OperationHandler
             var key = KeyOf(set, edmSet.EntityType);
             if (single)
             {
-                var query = request.Caller.Query<T>().Where(AnyKey(key, items));
+                var query = ((IApiCaller)request.Caller).ReadAgain<T>().Where(AnyKey(key, items));
                 await ExpandReader.WriteSingleAsync(request, tree, query, () => NoContentAsync(http)).ConfigureAwait(false);
                 return;
             }
@@ -424,7 +424,7 @@ internal static class OperationHandler
             var read = new Dictionary<object?[], object>(KeyComparer.Instance);
             foreach (var chunk in items.Chunk(ChunkSize))
             {
-                var rows = await request.Caller.Query<T>().Where(AnyKey(key, chunk)).Project(tree.Selection).ToListAsync(http.RequestAborted).ConfigureAwait(false);
+                var rows = await ((IApiCaller)request.Caller).ReadAgain<T>().Where(AnyKey(key, chunk)).Project(tree.Selection).ToListAsync(http.RequestAborted).ConfigureAwait(false);
                 if (rows.Problem is { } problem)
                 {
                     await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);

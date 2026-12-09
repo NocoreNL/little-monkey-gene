@@ -207,6 +207,26 @@ public sealed class ConfiguredApiTests
     }
 
     [Fact]
+    public async Task Function_returning_nested_only_type_is_expanded_through_the_filters()
+    {
+        // The list is read again by key to expand it: the nested-only set is addressed for that read, and the filters of
+        // the lines and of what they expand still apply. A hidden navigation stays refused.
+        await using var host = await StartAsync();
+
+        using var items = await Json(await host.Client.GetAsync("/odata/TopLines()?$expand=Item", Ct));
+        using var allocations = await Json(await host.Client.GetAsync("/odata/TopLines()?$expand=Allocations($filter=Quantity le 1;$select=Id)&$select=Id", Ct));
+        var hidden = await host.Client.GetAsync("/odata/TopLines()?$expand=Order($expand=Customer)", Ct);
+
+        var lines = items.RootElement.GetProperty("value").EnumerateArray().ToList();
+        lines.Select(l => l.GetProperty("Id").GetInt32()).Should().Equal(3, 2, 1);
+        lines.Select(l => l.GetProperty("Item").ValueKind == JsonValueKind.Null ? null : l.GetProperty("Item").GetProperty("Name").GetString())
+            .Should().Equal(null, null, "Bolt");
+        var lineOne = allocations.RootElement.GetProperty("value").EnumerateArray().Last();
+        lineOne.GetProperty("Allocations").EnumerateArray().Select(a => a.GetProperty("Id").GetInt32()).Should().Equal(1);
+        hidden.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task No_warning_for_configured_omissions()
     {
         await using var host = await StartAsync();
@@ -226,6 +246,7 @@ public sealed class ConfiguredApiTests
         => SalesHost.StartAsync(
             model: m => m
                 .Function<CheapLines, NoArgs, IQueryable<OrderLine>>("CheapLines")
+                .Function<TopLines, NoArgs, IReadOnlyList<OrderLine>>("TopLines")
                 .BoundFunction<LineName, OrderLine, NoArgs, string>("LineName")
                 .CollectionFunction<LineCount, OrderLine, NoArgs, int>("LineCount")
                 .Configure(static r => new ApiConfiguration<SalesContext>(r)
@@ -236,10 +257,11 @@ public sealed class ConfiguredApiTests
             operations:
             [
                 new OperationEntry<NoArgs>("CheapLines", typeof(CheapLines), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("TopLines", typeof(TopLines), null, [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("LineName", typeof(LineName), typeof(OrderLine), [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("LineCount", typeof(LineCount), typeof(OrderLine), [], [], false, _ => NoArgs.Value),
             ],
-            services: s => s.AddScoped<CheapLines>().AddScoped<LineName>().AddScoped<LineCount>(),
+            services: s => s.AddScoped<CheapLines>().AddScoped<TopLines>().AddScoped<LineName>().AddScoped<LineCount>(),
             linesAtRoot: true);
 
     private static List<int> Quantities(JsonElement element)
@@ -267,6 +289,15 @@ public sealed class ConfiguredApiTests
     {
         public IQueryable<OrderLine> Invoke(NoArgs args, FunctionContext context)
             => context.Query.Set<OrderLine>().Where(l => l.Quantity < 6);
+    }
+
+    /// <summary>
+    /// A function returning the order lines as a list, the largest quantity first, which reads them at the root.
+    /// </summary>
+    public sealed class TopLines : IFunction<NoArgs, IReadOnlyList<OrderLine>>
+    {
+        public IReadOnlyList<OrderLine> Invoke(NoArgs args, FunctionContext context)
+            => [.. context.Query.Set<OrderLine>().OrderByDescending(l => l.Quantity)];
     }
 
     /// <summary>
