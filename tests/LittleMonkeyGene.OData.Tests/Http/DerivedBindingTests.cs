@@ -1,0 +1,247 @@
+using System.Net;
+using System.Text.Json;
+using LittleMonkeyGene.Testing;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.OData.Tests.Http;
+
+/// <summary>
+/// Operations bound to a base type, called on an entity of a derived type's set at the end of a navigation path:
+/// <c>Feed</c> and <c>Describe</c> are bound to <see cref="Animal"/>, and <c>Owners(1)/Dogs(2)</c> leads to the
+/// <c>Dogs</c> set of <see cref="Dog"/>.
+/// </summary>
+public sealed class DerivedBindingTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("POST", "/odata/Owners(1)/Dogs(2)/Feed")]
+    [InlineData("POST", "/odata/Owners(1)/Dogs(2)/LittleMonkeyGene.OData.Tests.Http.Feed")]
+    [InlineData("GET", "/odata/Owners(1)/Dogs(2)/Describe()")]
+    [InlineData("POST", "/odata/Dogs(2)/Feed")]
+    [InlineData("GET", "/odata/Dogs(2)/Describe()")]
+    public async Task Base_bound_operation_on_a_derived_set_is_not_found(string method, string path)
+    {
+        await using var host = await PetHost.StartAsync();
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await host.Client.SendAsync(request, Ct);
+
+        // The EDM types are flat: Dog does not derive from Animal there, so ODataLib does not bind an operation of
+        // Animal to a Dogs segment, and the request never reaches the operation.
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, body);
+        body.Should().Contain("Resource not found for the segment");
+        (await host.FedAsync(2)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Base_bound_operation_runs_on_the_base_set()
+    {
+        await using var host = await PetHost.StartAsync();
+
+        using var fed = await host.Client.PostAsync("/odata/Animals(1)/LittleMonkeyGene.OData.Tests.Http.Feed", null, Ct);
+        using var described = await host.Client.GetAsync("/odata/Animals(1)/Describe()", Ct);
+
+        fed.StatusCode.Should().Be(HttpStatusCode.NoContent, await fed.Content.ReadAsStringAsync(Ct));
+        described.StatusCode.Should().Be(HttpStatusCode.OK, await described.Content.ReadAsStringAsync(Ct));
+        using var json = await JsonDocument.ParseAsync(await described.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+        json.RootElement.GetProperty("value").GetString().Should().Be("Tom");
+        (await host.FedAsync(1)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("POST", "/odata/Animals(2)/Feed")]
+    [InlineData("GET", "/odata/Animals(2)/Describe()")]
+    public async Task Base_bound_operation_on_a_derived_entity_through_the_base_set_is_refused(string method, string path)
+    {
+        // The dog's own set has hooks an operation located through Animals would bypass, so Core refuses it.
+        await using var host = await PetHost.StartAsync();
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await host.Client.SendAsync(request, Ct);
+
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("The entity with key 2 is a Dog");
+        (await host.FedAsync(2)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Feeds an animal.
+    /// </summary>
+    public sealed class Feed : IBoundAction<Animal, NoArgs, NoResult>
+    {
+        public ValueTask<ApiResult<NoResult>> InvokeAsync(Animal entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            entity.Fed++;
+            return ValueTask.FromResult<ApiResult<NoResult>>(NoResult.Value);
+        }
+    }
+
+    /// <summary>
+    /// Gives an animal's name.
+    /// </summary>
+    public sealed class Describe : IBoundFunction<Animal, NoArgs, string>
+    {
+        public string Invoke(Animal entity, NoArgs args, FunctionContext context) => entity.Name;
+    }
+
+    public class Owner
+    {
+        public int Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public List<Dog> Dogs { get; set; } = [];
+    }
+
+    public class Animal
+    {
+        public int Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public int Fed { get; set; }
+    }
+
+    public class Dog : Animal
+    {
+        public int? OwnerId { get; set; }
+
+        public Owner? Owner { get; set; }
+    }
+
+    /// <summary>
+    /// Owners and their dogs, which are animals: <see cref="Dog"/> is mapped as a derived type of <see cref="Animal"/>,
+    /// with a set of its own.
+    /// </summary>
+    public class PetContext(DbContextOptions<PetContext> options) : DbContext(options)
+    {
+        public DbSet<Owner> Owners => Set<Owner>();
+
+        public DbSet<Animal> Animals => Set<Animal>();
+
+        public DbSet<Dog> Dogs => Set<Dog>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Owner>().HasMany(o => o.Dogs).WithOne(d => d.Owner).HasForeignKey(d => d.OwnerId);
+    }
+
+    private sealed class PetHost : IAsyncDisposable
+    {
+        private readonly WebApplication _app;
+        private readonly TestDatabase _db;
+
+        private PetHost(WebApplication app, TestDatabase db)
+        {
+            _app = app;
+            _db = db;
+            Client = app.GetTestClient();
+        }
+
+        public HttpClient Client { get; }
+
+        private static IReadOnlyList<ODataEntitySet> Sets { get; } =
+        [
+            new ODataEntitySet<Owner>(
+                "Owners",
+                () => new Owner(),
+                [
+                    new ODataProperty<Owner, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new ODataProperty<Owner, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                ],
+                [
+                    new ODataCollection<Owner, Dog>("Dogs", e => e.Dogs),
+                ]),
+            new ODataEntitySet<Animal>(
+                "Animals",
+                () => new Animal(),
+                [
+                    new ODataProperty<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new ODataProperty<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    new ODataProperty<Animal, int>("Fed", e => e.Fed, e => e.Fed, (e, v) => e.Fed = v),
+                ],
+                []),
+            new ODataEntitySet<Dog>(
+                "Dogs",
+                () => new Dog(),
+                [
+                    new ODataProperty<Dog, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new ODataProperty<Dog, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    new ODataProperty<Dog, int>("Fed", e => e.Fed, e => e.Fed, (e, v) => e.Fed = v),
+                    new ODataProperty<Dog, int?>("OwnerId", e => e.OwnerId, e => e.OwnerId, (e, v) => e.OwnerId = v),
+                ],
+                [
+                    new ODataReference<Dog, Owner>("Owner", e => e.Owner),
+                ]),
+        ];
+
+        public static async Task<PetHost> StartAsync()
+        {
+            var db = await TestDatabase.CreateAsync();
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services.AddSingleton(new ApiModelBuilder()
+                .Entity<Owner>("Owners", _ => { })
+                .Entity<Animal>("Animals", _ => { })
+                .Entity<Dog>("Dogs", _ => { })
+                .Collection<Owner, Dog>("Dogs", o => o.Dogs)
+                .Reference<Dog, Owner>("Owner", d => d.Owner!)
+                .BoundAction<Feed, Animal, NoArgs, NoResult>("Feed")
+                .BoundFunction<Describe, Animal, NoArgs, string>("Describe")
+                .Build());
+            builder.Services.AddDbContext<PetContext>(o => db.Use(o, sharedConnection: true));
+            builder.Services.AddScoped<Feed>().AddScoped<Describe>();
+            builder.Services.AddSingleton(new OperationTable<PetContext>(() =>
+            [
+                new OperationEntry<NoArgs>("Feed", typeof(Feed), typeof(Animal), [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("Describe", typeof(Describe), typeof(Animal), [], [], false, _ => NoArgs.Value),
+            ]));
+            builder.Services.AddOData<PetContext>(() => Sets);
+            var app = builder.Build();
+            app.MapOData<PetContext>("odata");
+            try
+            {
+                await using (var scope = app.Services.CreateAsyncScope())
+                {
+                    var context = scope.ServiceProvider.GetRequiredService<PetContext>();
+                    await context.Database.EnsureCreatedAsync();
+                    context.Owners.Add(new Owner { Id = 1, Name = "Ann" });
+                    context.Animals.Add(new Animal { Id = 1, Name = "Tom" });
+                    context.Dogs.Add(new Dog { Id = 2, Name = "Rex", OwnerId = 1 });
+                    await context.SaveChangesAsync();
+                    await db.ResetKeySequencesAsync(context);
+                }
+
+                await app.StartAsync();
+            }
+            catch
+            {
+                await app.DisposeAsync();
+                await db.DisposeAsync();
+                throw;
+            }
+
+            return new PetHost(app, db);
+        }
+
+        public async Task<int> FedAsync(int id)
+        {
+            await using var scope = _app.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<PetContext>();
+            return (await context.Animals.AsNoTracking().SingleAsync(a => a.Id == id)).Fed;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await _app.DisposeAsync();
+            await _db.DisposeAsync();
+        }
+    }
+}
