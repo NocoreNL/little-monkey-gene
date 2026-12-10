@@ -1,0 +1,194 @@
+---
+title: In-process API
+description: Query, write and call operations from code in the same process, through the same hooks as OData and GraphQL.
+---
+
+The in-process API is the typed entry point for code that runs in the same process as the model: a background job, a message handler, your own endpoint or a test. It runs the same pipeline as OData and GraphQL. Filters, authorizers, write steps and validators all apply, so a job sees and changes only what its caller may.
+
+The sample serves only HTTP, so the calls on this page come from the library's tests. Most run on the Shop sample's context; the file each comes from is named with it, and so is a test model when one is used instead. In the tests, `InProcessAsync`, `Caller`, `Shop` and `Ct` are small helpers: the first three give a caller for a signed-in user of a tenant, and `Ct` is the test's cancellation token.
+
+## Register it
+
+`Add{Context}Api()` registers [`IApi<TContext>`](/api-reference/LittleMonkeyGene/IApi) as a singleton, with the hooks and the hook table. `Add{Context}OData()` and `Add{Context}GraphQL()` call it, so a host with an endpoint has the in-process API already. A host without one references `LittleMonkeyGene.Core` and calls `Add{Context}Api()` itself. This setup is from `tests/LittleMonkeyGene.Core.Tests/SampleQuerySourceTests.cs`; `_db.Use` points the context at the test database:
+
+```csharp
+var services = new ServiceCollection();
+services.AddDbContext<ShopContext>(o => _db.Use(o, sharedConnection: true).LogTo(Record, [RelationalEventId.CommandExecuted]));
+services.AddScoped<CurrentTenant>();
+services.AddShopContextApi();
+_services = services.BuildServiceProvider(validateScopes: true);
+```
+
+As with the endpoints, you register the `DbContext` (or an `IDbContextFactory`) and the state your caller context classes fill, here `CurrentTenant`.
+
+### Check the model at startup
+
+The OData and GraphQL adapters check the hook table against the EF Core model when the host starts. A host that uses only the in-process API runs that check itself, with the generated `Validate{Context}Api()` on the service provider. A mismatch throws an [`ApiModelValidationException`](/api-reference/LittleMonkeyGene/ApiModelValidationException) that lists every fault. When logging is registered, the check also logs warnings worth knowing, such as an operation without an authorizer of its own (event 3). From `tests/LittleMonkeyGene.EndToEnd.Tests/EndToEndTests.cs`:
+
+```csharp
+_provider.ValidateShopContextApi();
+```
+
+## Get a caller
+
+Every call runs for a caller: a user and the values your caller context classes take. Start with `For(user)` on `IApi<TContext>`, then pass each value with the generated `For` overload for its type. From `tests/LittleMonkeyGene.Core.Tests/SampleQuerySourceTests.cs`:
+
+```csharp
+var tenantOne = scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1));
+```
+
+`Alice` is a `ClaimsPrincipal`. The generator writes a `For` overload on [`ApiCaller<TContext>`](/api-reference/LittleMonkeyGene/ApiCaller) for each type a caller context class of the context takes, such as `Tenant` in the sample. Each overload calls `With<TValue>`, which you can also call directly.
+
+- A caller is immutable: `For` and `With` return a new one. Keep one and use it for as many calls as you like.
+- The user is passed to `IApi.For` only. Passing a `ClaimsPrincipal` as a value throws `The user is passed with For, not with With.`
+- A value of a type that was already passed throws.
+- A value that no caller context class takes throws `InvalidOperationException` at the call, because it would be ignored.
+- A required caller context class without its value throws `InvalidOperationException` at the call, naming the class, before any hook runs. LMG017 warns about such a call chain at compile time; see [Hooks](/guides/hooks#required-and-optional).
+
+## A `DbContext` per operation
+
+Each terminal call (a query's `ToListAsync`, `CountAsync`, an insert, an update) is one operation, and runs in a new service scope of its own, created from the root provider:
+
+1. The caller context classes run in that scope, for the user and then for each value in the order passed.
+2. The scope gives the `DbContext`, or the `IDbContextFactory` creates one, which is disposed after the operation.
+3. The hooks run, then the query or the write.
+
+So two calls are two scopes, two contexts and, for writes, two transactions. Nothing is tracked after a call: entities you get back are detached. A call does not see the scoped services of the code that makes it, such as the current HTTP request's; the state its hooks need comes from the caller context classes. To make several writes in one transaction, write an [action](/guides/operations#one-unit-of-work-per-action) and call it.
+
+Use the `DbContext` itself only for work that should bypass the API: its reads skip the API's filters, and its writes skip the hooks.
+
+## Query
+
+`Query<T>()` starts a query at the entity set of `T`. It is a description: nothing touches the database until a terminal call. From `tests/LittleMonkeyGene.Core.Tests/SampleQuerySourceTests.cs`:
+
+```csharp
+var list = await tenantOne.Query<Supplier>().OrderBy(s => s.Code).ToListAsync(Ct);
+var count = await tenantOne.Query<Supplier>().CountAsync(Ct);
+var lookup = await tenantOne.Query<Supplier>().Where(s => s.Code == "O'Brien").ToListAsync(Ct);
+```
+
+[`ApiQuery<T>`](/api-reference/LittleMonkeyGene/ApiQuery) has:
+
+| Method | What it does |
+| --- | --- |
+| `Where` | Restricts the rows. Repeated calls are combined with AND. |
+| `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending` | Orders the rows. |
+| `Skip`, `Take` | Pages. Rows are ordered by your ordering and then by the key, so pages are stable. |
+| `Select`, `SelectMany` | Continues at the related entities of a reference or collection navigation. |
+| `WithConcurrencyTokens` | Reads each row with its concurrency token. |
+| `ToListAsync`, `FirstOrDefaultAsync`, `CountAsync`, `AnyAsync` | Runs the query as one operation. |
+
+The filters of `T` apply at the source, and the filters of every entity a lambda reaches through a navigation apply inside the lambda. So a condition on a navigation cannot match a row the caller may not see. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ParityTests.cs`, a product whose category is hidden from tenant 1:
+
+```csharp
+var categories = await scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1))
+    .Query<Product>().Where(p => p.Id == LampId).Select(p => p.Category).ToListAsync(Ct);
+```
+
+The result is empty: the product is visible, its category is not. `Select` and `SelectMany` hop to the related entities, each hop filtered at its place; they come before any ordering or paging.
+
+A lambda may use the entity's properties and registered navigations, constants and captured values, `Enumerable` methods such as `Any` over a collection navigation, and the members of `string`, `Math`, the date and time types, `Guid`, `decimal`, nullable values and `EF.Functions`. Anything else, such as a call to a method of your own, throws `NotSupportedException` at the terminal call, before any hook runs.
+
+`Query<T>()` refuses a set that is hidden or nested-only, as OData and GraphQL do. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ConfiguredApiParityTests.cs`, where it answers `There is no entity set of StockLevel.`:
+
+```csharp
+var read = await InProcessAsync(shop, caller => caller.Query<StockLevel>().ToListAsync(Ct));
+```
+
+Reach a nested-only set through its parent with `SelectMany`. A [query source](/guides/query-sources), when the entity has one, is where `Query<T>()` starts.
+
+### Results
+
+Every terminal call returns an [`ApiResult<T>`](/api-reference/LittleMonkeyGene/ApiResult): `IsSuccess`, and either `Value` or `Problem`. A refusal by a hook, such as an authorizer's, is a [`Problem`](/api-reference/LittleMonkeyGene/Problem) with the same `ProblemKind` and message that OData and GraphQL turn into a status or an error code; [Hooks](/guides/hooks#how-a-hook-refuses) lists them. Reading `Value` of a failed result throws `InvalidOperationException`, with the problem in its message.
+
+An exception a hook throws is not a problem: the in-process API lets it through.
+
+## Write
+
+`InsertAsync`, `UpdateAsync`, `ReplaceAsync` and `DeleteAsync` each run one write, through the same pipeline as OData and GraphQL, in one transaction: authorization first, outside it; then the before-steps, validators, wrappers, the save and the after-steps; then the commit and the after-commit steps. See [Hooks](/guides/hooks#write-steps).
+
+### Insert
+
+`InsertAsync(item)` inserts the item and returns it with its generated values. The item must not carry related entities: set the foreign key instead. From `tests/LittleMonkeyGene.Core.Tests/InProcessInsertTests.cs`, on the tests' own sales model:
+
+```csharp
+var result = await Caller(1).InsertAsync(new OrderLine { OrderId = 1, ProductName = "Nail", Quantity = 3, TenantId = 1 }, Ct);
+```
+
+An item that does carry one is refused as `Invalid`, such as `An item for 'Orders' must not carry related entities; set the foreign key instead (navigation 'Customer').` An empty collection is allowed.
+
+### Update
+
+`UpdateAsync<T>(key, changes)` changes the properties the changes set, and keeps the rest. The entity is found through the filters, as a read finds it, so a hidden row is `NotFound`, the same as a missing one. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ConfiguredApiParityTests.cs`:
+
+```csharp
+var result = await InProcessAsync(shop, caller => caller.UpdateAsync<Product>(Hammer, c => c.Set(p => p.Price, 11.0), cancellationToken: Ct));
+```
+
+`Set` names a property with a lambda, so a renamed property is a compile error. For a composite key, pass an `object[]` with the key values in key order. A key of the wrong type throws `ArgumentException`.
+
+### Replace
+
+`ReplaceAsync(item)` replaces the entity with the item's key: every property a caller may set gets the item's value. Keys, generated values, concurrency tokens and shadow properties keep the values the database holds. A replace runs the update hooks. From `tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`, on the tests' own shop model:
+
+```csharp
+var result = await Shop(1).ReplaceAsync(
+    new Product { Id = Hammer, Name = "Mallet", Price = 12, TenantId = 1, CategoryId = 1 },
+    cancellationToken: Ct);
+```
+
+### Delete
+
+`DeleteAsync<T>(key)` deletes the entity with the key, found through the filters. A delete hook may take it over, as the sample's soft delete does. From `tests/LittleMonkeyGene.Core.Tests/SampleQuerySourceTests.cs`:
+
+```csharp
+var deleted = await Caller(scope).DeleteAsync<Supplier>("A/B", cancellationToken: Ct);
+```
+
+`SupplierArchive` archives the supplier instead of removing it, and `ArchivedSupplierFilter` hides it from later reads.
+
+### Concurrency tokens
+
+An update and a replace return a [`Versioned<T>`](/api-reference/LittleMonkeyGene/Versioned): the entity as committed and its [`ConcurrencyToken`](/api-reference/LittleMonkeyGene/ConcurrencyToken), or `null` for a type without one. To make a write conditional, read the token and pass it as `expected`. These lines are from `tests/LittleMonkeyGene.GraphQL.Tests/Parity/WriteParityTests.cs`, on the sample's `Supplier`, whose token is a shadow property:
+
+```csharp
+var result = await InProcessAsync(shop, api => api.Query<Supplier>().Where(s => s.Code == code).WithConcurrencyTokens().FirstOrDefaultAsync(Ct));
+```
+
+```csharp
+var result = await InProcessAsync(shop, api => api.UpdateAsync<Supplier>(
+    InProcess, c => c.Set(s => s.Name, "  Renamed Supplies  "), ConcurrencyToken.Parse(inProcessBefore), Ct));
+```
+
+```csharp
+var deletedInProcess = await InProcessAsync(shop, api => api.DeleteAsync<Supplier>(InProcess, ConcurrencyToken.Parse(inProcess), Ct));
+```
+
+- `WithConcurrencyTokens()` reads each row as a `Versioned<T>`, shadow tokens included.
+- A token's string, `ToString()`, is the same as the OData ETag without `W/"…"` and the GraphQL `concurrencyToken`. `ConcurrencyToken.Parse` reads it back.
+- A stale token is refused as `PreconditionFailed`, with `The entity was changed by someone else since it was read.`, before any hook runs.
+- `ConcurrencyTokenOf<T>(entity)` gives the token from an entity you hold, without the database. It throws for a token that is a shadow property, such as `Supplier`'s; read with `WithConcurrencyTokens()` instead.
+- Passing a token for a type without concurrency tokens throws `ArgumentException`.
+
+A save that fails in the database is `Conflict`, or `PreconditionFailed` when a concurrency token changed in between. Inside an action that works differently; see [Operations](/guides/operations#when-a-save-fails).
+
+## Operations
+
+The generator writes a typed method on the caller for each [operation](/guides/operations): `PriceCountAsync`, `DiscontinueProductAsync`, and `CheapProducts` for a composable function, which starts a query you compose further. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/OperationParityTests.cs`:
+
+```csharp
+var inProcess = await InProcessAsync(shop, caller => caller.PriceCountAsync(new PriceCountArgs(15), Ct));
+```
+
+```csharp
+var result = await InProcessAsync(shop, caller => caller.DiscontinueProductAsync(Hammer, new DiscontinueArgs("old"), Ct));
+```
+
+The arguments are the operation's own record, so a missing argument is a compile error. An operation's authorizers run as for any caller. [Operations](/guides/operations#typed-in-process-methods) lists how the methods are named.
+
+## Where to go next
+
+- [Hooks](/guides/hooks): the filters, authorizers and write steps every call runs, and caller contexts.
+- [Operations](/guides/operations): functions and actions, and one unit of work for several writes.
+- [OData](/guides/odata) and [GraphQL](/guides/graphql): the same pipeline over HTTP.
+- [`ApiCaller<TContext>`](/api-reference/LittleMonkeyGene/ApiCaller) and [`ApiQuery<T>`](/api-reference/LittleMonkeyGene/ApiQuery) in the API reference.

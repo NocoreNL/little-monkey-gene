@@ -1,0 +1,416 @@
+---
+title: GraphQL
+description: Serve a marked context as a Hot Chocolate schema; its sets, lookups, connections, filters, mutations, operations, limits and error codes.
+---
+
+`LittleMonkeyGene.GraphQL` serves a marked context as a GraphQL schema built on Hot Chocolate 16. It runs the same hooks as OData and the in-process API. You don't write resolvers or types: the schema is built from the model when the host starts.
+
+The examples on this page are real requests to the Shop sample, run as [Getting started](/guides/getting-started#send-a-first-request) shows. Each sends `X-Tenant: 1` and `X-User: alice` unless it says otherwise.
+
+<Warning>
+`LittleMonkeyGene.GraphQL` is published to GitHub Packages only for now, not to nuget.org. It builds on Hot Chocolate's `HotChocolate.AspNetCore`, which depends on `ChilliCream.Nitro.App` (the Nitro GraphQL IDE). That package is not MIT but source-available under the [ChilliCream License 1.0](https://chillicream.com/licensing/chillicream-license), and it comes with every app that uses the adapter, even with the IDE off. Check that the licence suits you before you take the package. The core package and the OData adapter are not affected. See [Known issues](/#known-issues).
+</Warning>
+
+## Set it up
+
+[Getting started](/guides/getting-started#add-graphql) shows how to add the package from GitHub Packages. With it referenced, the generator writes `Add{Context}GraphQL()`, which also registers the API it serves. Map the schema with `MapGraphQLApi`. The sample registers it next to OData:
+
+```csharp Program.cs
+builder.Services.AddShopContextGraphQL().DisableIntrospection(false);
+```
+
+```csharp Program.cs
+app.MapGraphQLApi<ShopContext>("graphql", static (http, values) =>
+{
+    if (http.Request.Headers.TryGetValue(TenantHeader, out var tenant))
+    {
+        values.Add(new Tenant(
+            int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+                ? id
+                : throw new GraphQLBadRequestException("X-Tenant must be a positive number.")));
+    }
+});
+```
+
+- `Add{Context}GraphQL` takes an optional callback that sets the [`GraphQLOptions`](/api-reference/LittleMonkeyGene/GraphQLOptions), and returns Hot Chocolate's schema builder, for your own types and settings. Hot Chocolate turns introspection off outside the Development environment; the sample keeps it on with `DisableIntrospection(false)`.
+- `MapGraphQLApi` takes a literal path and an optional values callback, as `MapOData` does; [Hooks](/guides/hooks#caller-contexts) explains caller values. The user is always `HttpContext.User`.
+- `MapGraphQLApi` serves the schema with the Nitro IDE off, and returns the endpoint's convention builder, for authorization, rate limiting or CORS. Its `WithOptions` can turn the IDE on.
+- `MapGraphQLApi` throws when `Add{Context}GraphQL` was not called, or when the endpoint is already mapped.
+
+Each HTTP request gets one caller, built when the request arrives, and every field of the request runs for it. A `GraphQLBadRequestException` from the values callback fails every field that needs the caller with `INVALID_ARGUMENT` and the exception's message. Any other exception there is logged (event 201) and fails them with `INTERNAL`. Batched requests are off: a JSON array of requests answers `Invalid GraphQL Request.` with Hot Chocolate's code `HC0009`.
+
+When the host starts, the schema is built and checked against the EF Core model. A problem, such as two root fields with the same name, stops the host.
+
+## The schema
+
+Each entity set gets two fields on `Query`, named in camelCase: the set's name for a page of entities, and the entity type's name for a lookup by key. The sample's `Query` begins like this (an excerpt of its SDL, without descriptions and directives):
+
+```graphql
+type Query {
+  categories(where: CategoryFilterInput, order: [CategorySortInput!], first: Int, after: String): CategoriesConnection
+  category(id: Int!): Category
+  products(where: ProductFilterInput, order: [ProductSortInput!], first: Int, after: String): ProductsConnection
+  product(id: Int!): Product
+  suppliers(where: SupplierFilterInput, order: [SupplierSortInput!], first: Int, after: String): SuppliersConnection
+  supplier(code: String!): Supplier
+}
+```
+
+An entity type becomes an object type with its properties in camelCase, a nullable field for each reference navigation and a list for each collection navigation:
+
+```graphql
+type Product {
+  id: Int!
+  categoryId: Int!
+  discontinued: Boolean!
+  name: String!
+  price: Float!
+  replacedById: Int
+  status: ProductStatus!
+  tenantId: Int!
+  category: Category
+  replacedBy: Product
+  stockLevels: [StockLevel!]!
+}
+
+enum ProductStatus {
+  ACTIVE
+  RETIRED
+}
+```
+
+A set hidden by [`ConfigureApi`](/guides/shaping-the-api) is not in the schema, and a nested-only set, such as `StockLevels`, has no root fields: it is reached through `stockLevels` on a product. Asking for one is refused by the schema, before anything runs: `{ stockLevels { nodes { warehouse } } }` answers ``The field `stockLevels` does not exist on the type `Query`.``
+
+### Lookups
+
+A lookup takes the key and answers the entity, or `null` when there is none the caller may see. A hidden row answers the same as a missing one:
+
+```graphql
+{ product(id: 3) { name } }
+```
+
+```json
+{ "data": { "product": null } }
+```
+
+Product 3 belongs to tenant 2.
+
+### Connections and paging
+
+A set's field answers a connection with `nodes`, `edges` (each with `node` and `cursor`), `pageInfo` and `totalCount`. `first` sets the page size; without it, and as its largest value, the page holds `PageSize` entities, 100 by default. A larger `first` gets `PageSize`, and a negative one is refused. Pages are read forwards with `after`, the `endCursor` of the page before:
+
+```graphql
+{
+  products(where: { price: { gt: 5 } }, order: [{ price: DESC }], first: 1) {
+    totalCount
+    nodes { name price category { name } }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "products": {
+      "totalCount": 2,
+      "nodes": [{ "name": "Saw", "price": 20, "category": { "name": "Tools" } }],
+      "pageInfo": { "hasNextPage": true, "endCursor": "WyJwcmljZTpERVNDfGlkOkFTQyIsMjAsMl0" }
+    }
+  }
+}
+```
+
+The same query with `after: "WyJwcmljZTpERVNDfGlkOkFTQyIsMjAsMl0"` answers the hammer, with `hasNextPage` false. A cursor belongs to its ordering: sent with another `order`, it answers `INVALID_ARGUMENT` with `The cursor does not belong to this ordering.` `totalCount` is counted on its own, only when you select it. `hasPreviousPage` is always false.
+
+Nested lists, such as `stockLevels`, are not paged. `MaxEntitiesPerField` bounds them; see [Limits](#limits).
+
+### `where`
+
+`where` takes conditions on the entity's properties, combined with AND, and `and` and `or` lists:
+
+| Property type | Operations |
+| --- | --- |
+| Numbers, strings, enums, dates and times | `eq`, `neq`, `gt`, `gte`, `lt`, `lte` |
+| Strings, also | `contains`, `startsWith`, `endsWith` |
+| Booleans, UUIDs, byte arrays | `eq`, `neq` |
+
+Conditions also follow navigations. A reference takes conditions on the related entity, and `eq: null` or `neq: null` for whether there is one the caller may see. A collection takes `some`, `all` and `none`:
+
+```graphql
+{ categories(where: { products: { some: { name: { eq: "Hammer" } } } }) { nodes { name } } }
+```
+
+```json
+{ "data": { "categories": { "nodes": [{ "name": "Tools" }] } } }
+```
+
+The filters of every entity a condition reaches apply there, so a condition cannot match a row the caller may not see. A hidden reference matches no condition on its members, and counts as `null`.
+
+### `order`
+
+`order` takes a list of sort inputs, each a property with `ASC` or `DESC`, applied in the order given. The key breaks ties. Only the entity's own properties sort: not navigations, and not properties of a type without an order, such as `Boolean`, a UUID or a byte array.
+
+### Nested selections
+
+A selection can follow navigations below a root field, to at most `MaxSelectionDepth` hops, 3 by default. Each hop gets the filters of its type, and a hidden reference reads as `null`:
+
+```graphql
+{ product(id: 1) { name stockLevels { warehouse quantity } } }
+```
+
+```json
+{
+  "data": {
+    "product": {
+      "name": "Hammer",
+      "stockLevels": [
+        { "warehouse": "North", "quantity": 5 },
+        { "warehouse": "South", "quantity": 0 }
+      ]
+    }
+  }
+}
+```
+
+A deeper selection is refused, naming its path:
+
+```json
+{
+  "errors": [
+    {
+      "message": "Selection too deep at categories/products/category/products/category (maximum 3).",
+      "path": ["categories"],
+      "extensions": { "code": "INVALID_ARGUMENT" }
+    }
+  ],
+  "data": { "categories": null }
+}
+```
+
+## Mutations
+
+Each set that is not nested-only gets mutation fields on `Mutation`, named after the entity type: `createSupplier`, `updateSupplier`, `deleteSupplier`. Every such set gets `delete{T}`. It gets `update{T}` when it has a property a caller may change, and `create{T}` when it has a property a caller may set on insert and the generated code can create the type. There is no replace in GraphQL. Each mutation runs the same write pipeline as OData and the in-process API; see [Hooks](/guides/hooks#write-steps).
+
+| Field | Input | Answers |
+| --- | --- | --- |
+| `create{T}` | `Create{T}Input`: a field per property a caller may set | The key, and the new entity as the caller sees it |
+| `update{T}` | `Update{T}Input`: the key, the fields to change, and `concurrencyToken` when the type has one | The key, and the entity as it reads back |
+| `delete{T}` | `Delete{T}Input`: the key, and `concurrencyToken` when the type has one | The key |
+
+```graphql
+mutation { createSupplier(input: { code: "ACME", name: "Acme Tools" }) { code supplier { name tenantId concurrencyToken } } }
+```
+
+```json
+{
+  "data": {
+    "createSupplier": {
+      "code": "ACME",
+      "supplier": {
+        "name": "Acme Tools",
+        "tenantId": 1,
+        "concurrencyToken": "WyJkMDVhZDAxMy03MmYwLTQyYmEtOGY1Ni02NzJlODY3ZTI3ZjAiXQ"
+      }
+    }
+  }
+}
+```
+
+The input leaves out `tenantId`; the sample's `TenantStamp` hook fills it in.
+
+- In `Create{T}Input` every field is optional. A field left out keeps the property's default, so a property with a database default gets it.
+- In `Update{T}Input` a field left out keeps its value. `null` clears a nullable one; for one that cannot be null it is `INVALID_ARGUMENT`, such as `The property 'name' of Supplier cannot be null.`
+- Neither input has a field for a concurrency token or a property without a setter. `Update{T}Input` has none for a generated property either.
+- A missing key field is refused by the schema, before anything runs.
+
+A mutation that is refused answers `null` with an error, and the other root fields keep their data. Creating `ACME` a second time fails in the database:
+
+```json
+{
+  "errors": [
+    {
+      "message": "The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.",
+      "path": ["createSupplier"],
+      "extensions": { "code": "CONFLICT" }
+    }
+  ],
+  "data": { "createSupplier": null }
+}
+```
+
+Once a write has committed, the field is not `null`: a failure to read the entity back is an error on its entity field alone.
+
+### `concurrencyToken`
+
+Every entity type with an EF Core concurrency token, a shadow one included, has a `concurrencyToken: String!` field at any depth. It holds the same token as the OData ETag, without the `W/"…"`, and as the in-process API. Read it, then send it with the update or delete:
+
+```graphql
+{ supplier(code: "A/B") { code name concurrencyToken } }
+```
+
+```json
+{
+  "data": {
+    "supplier": {
+      "code": "A/B",
+      "name": "Slash Supplies",
+      "concurrencyToken": "WyI0NjcwYThlMS0wNzFlLTRiYmEtYTQ2Mi0wNzdlYTU3MGU5MDEiXQ"
+    }
+  }
+}
+```
+
+```graphql
+mutation {
+  updateSupplier(input: { code: "A/B", name: "Slash and Co", concurrencyToken: "WyI0NjcwYThlMS0wNzFlLTRiYmEtYTQ2Mi0wNzdlYTU3MGU5MDEiXQ" }) {
+    code
+    supplier { name concurrencyToken }
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "updateSupplier": {
+      "code": "A/B",
+      "supplier": { "name": "Slash and Co", "concurrencyToken": "WyIyZjczMzhkYS1iODc0LTQyZjMtYWRiOC02MzE0MmRiZWY4YzYiXQ" }
+    }
+  }
+}
+```
+
+The payload holds the new token, ready for the next write. The same mutation with the old token again is stale:
+
+```json
+{
+  "errors": [
+    {
+      "message": "The entity was changed by someone else since it was read.",
+      "path": ["updateSupplier"],
+      "extensions": { "code": "PRECONDITION_FAILED" }
+    }
+  ],
+  "data": { "updateSupplier": null }
+}
+```
+
+- The token is optional: left out or `null`, nothing is compared.
+- A token this service did not issue, such as `"abc"`, is `INVALID_ARGUMENT`: `The concurrencyToken is not a token this service issued.`
+- A hidden or missing row is `NOT_FOUND`, such as `There is no Suppliers with key ACME.`, whatever token is sent.
+- The field holds the token read when the entity was projected. An entity your own field serves from elsewhere, not read through the adapter, has none, and the field then answers `INTERNAL`.
+
+## Operations
+
+A function becomes a field of `Query` and an action a field of `Mutation`, such as `priceCount(minPrice: 15)` and `discontinueProduct(input: { id: 1, reason: "old" })`. Every operation field is nullable, so one refusal leaves the other root fields' data in place. [Operations](/guides/operations#over-graphql) explains the names, arguments and results.
+
+A required argument that is missing is refused by the schema, before the operation runs, with Hot Chocolate's own error and no `code`:
+
+```graphql
+mutation { discontinueProduct(input: { id: 1 }) { id } }
+```
+
+```json
+{
+  "errors": [
+    {
+      "message": "`reason` is a required field and cannot be null.",
+      "locations": [{ "line": 1, "column": 38 }],
+      "path": ["discontinueProduct"],
+      "extensions": {
+        "field": "reason",
+        "specifiedBy": "https://spec.graphql.org/September2025/#sec-Input-Object-Required-Fields"
+      }
+    }
+  ]
+}
+```
+
+## The SDL endpoint
+
+Clients fetch the schema as SDL at `GET {path}?sdl`, such as `GET /graphql?sdl`. It is served in every environment, also where Hot Chocolate has turned introspection off. The sample's answers with `Content-Type: application/graphql; charset=utf-8` and `Content-Disposition: attachment; filename="ShopContext.schema.graphql"`.
+
+## Limits
+
+The adapter enforces its own limits. Set them with the callback of `Add{Context}GraphQL`:
+
+| Option | Default | What it limits |
+| --- | --- | --- |
+| `MaxSelectionDepth` | 3 | Navigation hops below a root field. |
+| `PageSize` | 100 | The page of a root list field, and the largest `first`. At most `MaxEntitiesPerField`. |
+| `MaxEntitiesPerField` | 10,000 | Entities one root field may load, nested lists included. |
+| `MaxEntitiesPerRequest` | 50,000 | Entities one request may load across its root fields. At least `MaxEntitiesPerField`. |
+| `MaxRootFieldsPerRequest` | 32 | The adapter's root fields in one request, aliases and mutations included. |
+| `MaxConcurrentOperations` | 4 | Operations that run at once in one request, with an `IDbContextFactory`. |
+| `MaxFilterDepth` | 32 | Nesting levels of a `where`. |
+| `MaxFilterNodes` | 200 | Nodes of a `where`. |
+| `MaxFilterNavigations` | 16 | Navigations a `where` follows, each `some`, `all` or `none` counted. |
+| `LimitNestedCollectionsInDatabase` | `null` | Whether nested lists are limited in SQL; see below. |
+| `LateralJoinProviders` | SQL Server, PostgreSQL | The providers that limit nested lists in SQL. |
+| `AssumedNestedListSize` | 50 | The list size Hot Chocolate's cost analysis assumes. |
+| `EnforceCostLimits` | `false` | Whether Hot Chocolate's own cost limits are enforced. |
+
+A field over a limit answers `null` with `INVALID_ARGUMENT` and a message that names the limit. Some details:
+
+- `MaxEntitiesPerField` is checked after the load: the field's entities are loaded, then counted, and a field that loaded more is refused rather than cut short.
+- A root list field reserves its page from `MaxEntitiesPerRequest` before it loads, and is refused when nothing is left. Once the budget is used up, every later root field of the request is refused.
+- Root fields beyond `MaxRootFieldsPerRequest` are refused before they do any work. Your own fields do not count.
+- Without an `IDbContextFactory`, a request's fields share its `DbContext` and run one at a time. With one, each operation gets its own context, and up to `MaxConcurrentOperations` run at once.
+- Hot Chocolate's cost analysis assumes the worst case for every list, and would refuse queries the adapter serves, so it is off unless you set `EnforceCostLimits`. The costs are still computed.
+
+### Nested lists and the database
+
+The adapter limits every nested list in SQL to one more than `MaxEntitiesPerField` per parent, on the providers that can. A limited list with a navigation below it needs `APPLY` or `LATERAL`. Which providers do that is decided as for OData's `$expand`: `LateralJoinProviders` names them by `Database.ProviderName`, and `LimitNestedCollectionsInDatabase`, when `true` or `false`, overrides the list for the whole schema. To add MySQL 8.0.14 or later, add `"Pomelo.EntityFrameworkCore.MySql"` to `LateralJoinProviders`.
+
+On a provider that is not listed, SQLite among them, nested lists are loaded in full and counted afterwards. The response is bounded, but the database work is not. A listed provider without `APPLY` or `LATERAL` answers `INTERNAL` for such a selection. The decision is logged once at startup, as event 205. The sample on SQLite logs:
+
+```text
+info: LittleMonkeyGene.GraphQL[205]
+      GraphQL schema: nested lists limited in the database: False (provider Microsoft.EntityFrameworkCore.Sqlite is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)
+```
+
+Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times 10,001 rows at the defaults before the field is refused. [Trimming, AOT and databases](/guides/trimming-aot-and-databases) covers providers further.
+
+## Errors
+
+A field that fails answers `null`, with an error whose `extensions.code` says why. The other root fields keep their data:
+
+```graphql
+{ categories { nodes { name } } products(first: 1) { nodes { name } } }
+```
+
+Sent without `X-User`:
+
+```json
+{
+  "errors": [
+    {
+      "message": "Sign in to work with products.",
+      "path": ["products"],
+      "extensions": { "code": "AUTH_NOT_AUTHENTICATED" }
+    }
+  ],
+  "data": { "categories": { "nodes": [{ "name": "Tools" }, { "name": "Garden" }] }, "products": null }
+}
+```
+
+| Code | When |
+| --- | --- |
+| `AUTH_NOT_AUTHENTICATED` | A hook refused with `Forbidden`, and the user is not signed in. |
+| `AUTH_NOT_AUTHORIZED` | A hook refused with `Forbidden`, and the user is signed in. |
+| `NOT_FOUND` | A hidden or missing entity, for an update, a delete or a bound operation. |
+| `INVALID` | A hook refused with `Invalid`, such as `The price cannot be negative.` |
+| `CONFLICT` | A hook refused with `Conflict`, or a save failed in the database outside an action. |
+| `PRECONDITION_FAILED` | A stale `concurrencyToken`, or a hook refused with `PreconditionFailed`. |
+| `INVALID_ARGUMENT` | An argument, a caller value or a selection the adapter refuses, or a limit. The message names it. |
+| `INTERNAL` | A server fault, such as an exception in a hook or a missing required caller value. The message is `The server could not process the request.`; the fault is logged (event 203 for a field), not sent. |
+
+A hook's messages per property are in the error's `details` extension. Errors that Hot Chocolate finds while validating the document, such as an unknown field or a missing required argument, come before any field runs and have Hot Chocolate's own shape, as in the examples above.
+
+## Where to go next
+
+- [Operations](/guides/operations): functions and actions as GraphQL fields.
+- [OData](/guides/odata): the same model as an OData service.
+- [In-process API](/guides/in-process-api): the same pipeline for code in the same process.
+- [`GraphQLOptions`](/api-reference/LittleMonkeyGene/GraphQLOptions) in the API reference.
