@@ -187,6 +187,8 @@ public static class ApiModelValidator
     /// property of the type named. A member of an owned type cannot be hidden: the owned reference is hidden as a whole,
     /// as a navigation. A property must be hidden on the type that declares it, as a navigation is, and it must not be
     /// part of a key or a foreign key, or be a concurrency token: the API needs those to address, relate and check rows.
+    /// Nor can a property of a keyless entity type be hidden: the reset of a hidden value before a caller gets the row
+    /// needs an entry of the context, which EF Core gives a keyless row none of.
     /// </summary>
     private static void CheckHiddenMember(IModel efModel, IEntityType? entityType, Type parentType, string name, List<string> errors)
     {
@@ -227,6 +229,11 @@ public static class ApiModelValidator
         {
             var declaring = property.DeclaringType.ClrType.Name;
             errors.Add($"ConfigureApi hides {member}, which is declared on {declaring}; hide it as Hide<{declaring}>.");
+        }
+        else if (entityType.FindPrimaryKey() is null)
+        {
+            // A read resets a hidden property through an entry of the context, and EF Core gives none to a keyless row.
+            errors.Add($"ConfigureApi hides {member}, but {parentType.Name} is a keyless entity type; a property of a keyless entity type cannot be hidden.");
         }
         else if (property.IsKey())
         {

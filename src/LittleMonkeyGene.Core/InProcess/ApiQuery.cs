@@ -404,7 +404,9 @@ public sealed class ApiQuery<T>
     private static Action<T?> HiddenReset(ApiModel model, OperationScope scope)
     {
         var db = scope.DbContext;
-        if (EntityModelIndex.For(db.Model).FindEntityType(typeof(T)) is not { } type || !model.HiddenValues.MayHide(type))
+        var type = EntityModelIndex.For(db.Model).FindEntityType(typeof(T))
+            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}, so its hidden properties cannot be reset.");
+        if (!model.HiddenValues.MayHide(type))
         {
             return NoReset;
         }
@@ -492,12 +494,19 @@ public sealed class ApiQuery<T>
         }
     }
 
-    // Counts and existence checks return no entity, so they have nothing to reset.
+    // Counts and existence checks return no entity, so no reset is built for them.
     private Task<ApiResult<TResult>> RunAsync<TResult>(
         bool first,
         Func<IQueryable<T>, CancellationToken, Task<TResult>> terminal,
         CancellationToken cancellationToken)
-        => RunShapedAsync<T, TResult>(first, ApplyProjection, (rows, _, ct) => terminal(rows, ct), cancellationToken);
+        => _caller.RunAsync(
+            (model, session) => Analyse(model, session, first),
+            async (model, scope, session, ct) =>
+            {
+                var (rows, projection) = await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false);
+                return await terminal(ApplyProjection(rows, projection, scope), ct).ConfigureAwait(false);
+            },
+            cancellationToken);
 
     private Problem? Analyse(ApiModel model, GuardSession session, bool first)
     {
