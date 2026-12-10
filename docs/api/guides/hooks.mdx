@@ -1,0 +1,484 @@
+---
+title: Hooks
+description: Filter rows, authorize callers, run steps around writes, validate entities and pass per-request values to your hooks.
+---
+
+Hooks are how you put your own rules into the API. Each hook is a class that implements a typed interface, such as [`IFilter<T>`](/api-reference/LittleMonkeyGene/IFilter) or [`IValidate<T>`](/api-reference/LittleMonkeyGene/IValidate). The source generator finds the class at compile time and registers it, so you never wire it up yourself. The same hooks run for every caller: OData, GraphQL and the in-process API.
+
+The examples on this page come from the Shop sample in [`samples/LittleMonkeyGene.Samples.Shop`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Shop) and its tenancy library. Where the sample has no hook of a kind, the example comes from the library's tests, and the text says so.
+
+## The hook kinds
+
+| Kind | Interfaces | What it does |
+| --- | --- | --- |
+| Filter | `IFilter<T>`, `IAsyncFilter<T>` | Restricts the rows a caller can see. |
+| Scope | `IScoped<T>` | Limits a filter on the same class to certain places in a request. |
+| Authorizer | `IAuthorize<T>` | Decides whether the caller may read, insert, update or delete `T` at all. |
+| Before-step | `IBeforeInsert<T>`, `IBeforeUpdate<T>`, `IBeforeDelete<T>` | Changes the entity, or refuses the write, before it is saved. |
+| Validator | `IValidate<T>` | Checks the entity after every before-step has run. |
+| Wrapper | `IAroundInsert<T>`, `IAroundUpdate<T>`, `IAroundDelete<T>` | Wraps the staging of the change, and may replace it. |
+| After-step | `IAfterInsert<T>`, `IAfterUpdate<T>`, `IAfterDelete<T>` | Runs after the save, inside the transaction. |
+| After-commit | `IAfterInsertCommitted<T>`, `IAfterUpdateCommitted<T>`, `IAfterDeleteCommitted<T>` | Runs once the transaction has committed. |
+| Caller context | `ICallerContext<TValue>` | Turns a per-request value, such as a tenant, into scoped state that hooks read. |
+
+One more kind, the query source (`IQuerySource<T>`), has a guide of its own: [Query sources](/guides/query-sources).
+
+`T` is usually an entity type. It can also be a base class or an interface of your entities, or `object`; then the hook applies to every entity that derives from it. [Hooks on base types and in other projects](/guides/hooks-across-types-and-projects) explains how.
+
+### What a hook class looks like
+
+The generator registers each hook class as a scoped service, so its constructor can take your scoped services. A class may implement several hook interfaces; it is registered once. The analyzers check hook classes as you type:
+
+- A hook must be a non-abstract, non-generic class (LMG005) that generated code can name: public or internal, and not file-local (LMG010).
+- A hook should not take a database context in its constructor (LMG007). Every hook context has a `DbContext` property: use that one, because it is the instance of the current operation.
+- A hook should not take an `IServiceProvider` (LMG012) or an `IHttpContextAccessor` (LMG014). Pass per-request values through a [caller context](#caller-contexts) instead.
+
+A hook for a type that is not an entity of a marked context, nor a base type of one, gets LMG001. The [analyzer rules](/guides/analyzer-rules) list every rule.
+
+## How a hook refuses
+
+Authorizers, steps, wrappers and validators return a [`HookResult`](/api-reference/LittleMonkeyGene/HookResult): `HookResult.Continue` to go on, or `HookResult.Reject(kind, message)` to stop the request. The message is shown to the caller, so keep it safe to show. The first rejection wins: no later hook of the request runs, and a write is rolled back.
+
+The [`ProblemKind`](/api-reference/LittleMonkeyGene/ProblemKind) decides what each endpoint answers:
+
+| `ProblemKind` | OData | GraphQL error code |
+| --- | --- | --- |
+| `Forbidden` | `403`, or a challenge of the default authentication scheme (usually `401`) when the user is not signed in | `AUTH_NOT_AUTHORIZED`, or `AUTH_NOT_AUTHENTICATED` when the user is not signed in |
+| `NotFound` | `404` | `NOT_FOUND` |
+| `Invalid` | `400` | `INVALID` |
+| `Conflict` | `409` | `CONFLICT` |
+| `PreconditionFailed` | `412` | `PRECONDITION_FAILED` |
+
+The in-process API returns the same problem in its result's `Problem` property. For messages per property, reject with a [`Problem`](/api-reference/LittleMonkeyGene/Problem) and its `Details`; OData lists them in the error's `details`, and GraphQL in the error's `details` extension.
+
+An exception a hook throws is not a refusal: it fails the request. A write is rolled back. OData answers `500` and GraphQL `INTERNAL`, both without the exception's detail, and both log it. The in-process API lets the exception through.
+
+## Filters
+
+A filter restricts which rows a caller can see. It implements [`IFilter<T>`](/api-reference/LittleMonkeyGene/IFilter) and returns a predicate, which is translated into the SQL of the query. This one, from the sample, hides retired products:
+
+```csharp Hooks.cs
+public sealed class RetiredHiddenFilter : IFilter<Product>
+{
+    /// <inheritdoc/>
+    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => p.Status != ProductStatus.Retired;
+}
+```
+
+A filter applies wherever its entity is read: lists, lookups by key, counts, OData navigation paths and `$expand`, nested GraphQL fields, and in-process queries, including the lambdas you pass to them. When several filters apply to an entity, they are combined with AND.
+
+A hidden row answers like a missing one. In OData, a lookup by key of a hidden product answers `404` with the same message as a key that does not exist, so a caller cannot tell the two apart.
+
+Writes find their target through the filters too. An update, replace or delete of a hidden row is `NotFound`, the same as a missing one. The [`ReadContext`](/api-reference/LittleMonkeyGene/ReadContext) tells the filter why it runs: its `Operation` is `Read` for a read, and `Update` or `Delete` when a write looks for its target. An insert has no target to find, so filters do not apply to it. Use a before-step or a validator to keep new rows in bounds, as the sample's `TenantStamp` and `TenantCheck` do.
+
+A filter that throws fails the request; rows are never returned without their filters.
+
+### Asynchronous filters
+
+When a filter must await something before it can build its predicate, such as a cache lookup, implement [`IAsyncFilter<T>`](/api-reference/LittleMonkeyGene/IAsyncFilter) instead. The sample has none; this one is from the library's tests:
+
+```csharp
+public sealed class CheapAsyncFilter : IAsyncFilter<Product>
+{
+    public async ValueTask<Expression<Func<Product, bool>>> FilterAsync(ReadContext context)
+    {
+        await Task.Yield();
+        return p => p.Price < 25;
+    }
+}
+```
+
+The synchronous filters of an entity run first, then the asynchronous ones, awaited one at a time. A class cannot implement both `IFilter<T>` and `IAsyncFilter<T>` for the same entity (LMG006); split it into two classes. Inside an operation, `ctx.Query.Set<T>()` refuses an entity whose asynchronous filters apply; use `SetAsync<T>()` there. See [Operations](/guides/operations).
+
+## Scopes
+
+A filter without a scope applies everywhere its entity appears. To limit it to certain places, implement [`IScoped<T>`](/api-reference/LittleMonkeyGene/IScoped) on the same class. Its static `Scope` method declares the places on a [`FilterScope<T>`](/api-reference/LittleMonkeyGene/FilterScope). The sample has no scoped filter; these two are from the library's tests:
+
+```csharp
+public sealed class ActiveOnlyFilter : IFilter<Product>, IScoped<Product>
+{
+    public static void Scope(FilterScope<Product> scope) => scope.AtRoot();
+
+    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => !p.Discontinued;
+}
+
+public sealed class ActiveExceptViaCategory : IFilter<Product>, IScoped<Product>
+{
+    public static void Scope(FilterScope<Product> scope) => scope.Except<Category>(c => c.Products);
+
+    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => !p.Discontinued;
+}
+```
+
+The first hides discontinued products from a list of products, but still shows them under a category or another entity that leads to them. The second hides them everywhere except under a category's `Products`.
+
+A place is either the root of the request, where the entity is what was asked for, or the navigation by which the entity was reached. Only the last step counts: under `/odata/Categories(1)/Products`, a product is reached through `Category.Products`. A scope uses one of two forms:
+
+- **Places:** `AtRoot()` and `Via<TParent>(…)`. The filter applies only there.
+- **Exceptions:** `ExceptRoot()` and `Except<TParent>(…)`. The filter applies everywhere else.
+
+The analyzers check a scope at compile time. A lambda that is not a plain property access is LMG002, a scope that lists nothing (or a scope without a filter) is LMG003, and a scope that mixes places and exceptions is LMG004. When the host starts, a navigation that is not in the model, that `ConfigureApi` hides, or that leads to another entity stops the host, naming the filter.
+
+## Authorizers
+
+An authorizer decides whether the caller may perform an operation on an entity type at all. It implements [`IAuthorize<T>`](/api-reference/LittleMonkeyGene/IAuthorize). The sample lets only signed-in users work with products:
+
+```csharp Hooks.cs
+public sealed class ProductAuthorizer : IAuthorize<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.User.Identity?.IsAuthenticated == true
+            ? HookResult.Continue
+            : HookResult.Reject(ProblemKind.Forbidden, "Sign in to work with products.");
+    }
+}
+```
+
+The [`AuthorizeContext`](/api-reference/LittleMonkeyGene/AuthorizeContext) carries the `User` and the `Operation`: `Read`, `Insert`, `Update` (which a replace uses too) or `Delete`. Return a rejection for the operations you refuse, and `HookResult.Continue` for the rest.
+
+- **On a read,** every entity type the request reads is authorized once for `Read`: the root, each type reached through `$expand` or a nested field, and each type that the request's own filter or ordering reaches through a navigation. One refusal refuses the whole read; no partial result is returned.
+- **On a write,** the authorizers run before the target is looked up and before any step.
+- **Every authorizer must allow.** They run in registration order, and the first refusal wins.
+
+In the sample, a request for products without the `X-User` header is refused. The sample's authentication scheme answers the challenge with `401`, and GraphQL answers `AUTH_NOT_AUTHENTICATED`.
+
+Functions and actions have authorizers of their own, `IAuthorize<TOperation>`, which see the operation `Invoke`. See [Operations](/guides/operations).
+
+## Write steps
+
+Insert, update, replace and delete run through one pipeline. Inside a transaction, each write goes through these stages in order:
+
+<Steps>
+  <Step title="Authorize">
+    The authorizers of the entity type run for the write's operation.
+  </Step>
+  <Step title="Locate the target">
+    An update, replace or delete loads its target through the filters. A hidden or missing row stops the write as `NotFound`.
+  </Step>
+  <Step title="Before-steps">
+    `IBeforeInsert<T>`, `IBeforeUpdate<T>` or `IBeforeDelete<T>` may change the entity or refuse the write. An update's changes are already applied to the entity.
+  </Step>
+  <Step title="Validators">
+    `IValidate<T>` checks the final values, on an insert, update or replace.
+  </Step>
+  <Step title="Wrappers and the save">
+    `IAroundInsert<T>`, `IAroundUpdate<T>` or `IAroundDelete<T>` wrap the staging of the change. Then the pipeline saves.
+  </Step>
+  <Step title="After-steps">
+    `IAfterInsert<T>`, `IAfterUpdate<T>` or `IAfterDelete<T>` run after the save. Changes they stage are saved in the same transaction.
+  </Step>
+  <Step title="Commit and after-commit">
+    The transaction commits. Then `IAfterInsertCommitted<T>`, `IAfterUpdateCommitted<T>` or `IAfterDeleteCommitted<T>` run.
+  </Step>
+</Steps>
+
+A replace (OData `PUT`, in-process `ReplaceAsync`) is an update: it runs the update hooks.
+
+A rejection at any stage before the commit rolls the whole write back, including what earlier steps saved. So does an exception. A save that fails in the database becomes `Conflict` (`409`), or `PreconditionFailed` (`412`) when a concurrency token changed.
+
+<Note>
+EF Core's execution strategy may run a write more than once when the database reports a transient fault. Everything before the commit runs again on each attempt, on a freshly loaded entity, so keep before-steps, validators, wrappers and after-steps repeatable.
+</Note>
+
+### Before-steps
+
+A before-step can change the entity before it is saved, or refuse the write. The sample trims a supplier's name on every update:
+
+```csharp Hooks.cs
+public sealed class SupplierNameNormalizer : IBeforeUpdate<Supplier>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeUpdate(Supplier item, WriteContext<Supplier> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        item.Name = item.Name.Trim();
+        return item.Name.Length == 0
+            ? HookResult.Reject(ProblemKind.Invalid, "A supplier needs a name.")
+            : HookResult.Continue;
+    }
+}
+```
+
+On an insert, the entity is not tracked yet while the before-steps run.
+
+### Wrappers
+
+A wrapper gets the rest of the write as a [`WriteStep`](/api-reference/LittleMonkeyGene/WriteStep) called `next`: the next wrapper, or the staging of the change itself. The first wrapper in [order](#order) is the outermost. The sample's `SupplierVersionStamp` gives a new supplier a new version after `next` has staged it. Here is its insert wrapper:
+
+```csharp Hooks.cs
+public async ValueTask<HookResult> AroundInsert(Supplier item, WriteContext<Supplier> context, WriteStep next)
+{
+    ArgumentNullException.ThrowIfNull(item);
+    ArgumentNullException.ThrowIfNull(context);
+    ArgumentNullException.ThrowIfNull(next);
+    var result = await next();
+    if (!result.IsRejected)
+    {
+        Stamp(item, context);
+    }
+
+    return result;
+}
+```
+
+A wrapper that does not call `next` replaces the staging. The sample deletes suppliers softly: it archives the supplier instead of removing it, and a filter hides archived suppliers.
+
+```csharp Hooks.cs
+public sealed class SupplierArchive : IAroundDelete<Supplier>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> AroundDelete(Supplier item, WriteContext<Supplier> context, WriteStep next)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        item.Archive();
+        return HookResult.Continue;
+    }
+}
+```
+
+When no wrapper reaches the staging, an insert adds nothing, an update gives the entity back the values it was loaded with, and a delete leaves the row in place but saves what the hooks changed on it. Saving and the transaction always stay with the pipeline.
+
+### After-steps
+
+An after-step runs once the change is saved, still inside the transaction. It sees generated values, such as a new key. Changes it stages through the context are saved in the same transaction, without running their own hooks. The sample records every update of a product in an audit table:
+
+```csharp Hooks.cs
+public sealed class ProductAudit : IAfterUpdate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> AfterUpdate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
+        context.Set<AuditEntry>().Add(new AuditEntry
+        {
+            ProductId = item.Id,
+            Changed = string.Join(",", context.ChangedProperties.Order(StringComparer.Ordinal)),
+            User = context.User.Identity?.Name,
+            At = DateTimeOffset.UtcNow,
+        });
+        return HookResult.Continue;
+    }
+}
+```
+
+An update that is rolled back leaves no entry, and a committed one always has its entry.
+
+### After-commit steps
+
+An after-commit step runs once the transaction has committed. Use it for side effects that must not happen for a write that is rolled back, such as sending a message or clearing a cache. It returns a plain `ValueTask`, because it can no longer refuse anything. The sample has none; this one is from the library's tests:
+
+```csharp
+public sealed class RecCommitted(Recorder recorder) : IAfterInsertCommitted<Product>
+{
+    public ValueTask AfterInsertCommitted(Product item, WriteContext<Product> context)
+    {
+        recorder.Events.Add("committed");
+        return ValueTask.CompletedTask;
+    }
+}
+```
+
+A failing after-commit step does not change the response: the write has committed. The failure is logged as an error, event id 1, `After-commit hook {Hook} failed for {Entity}. The write has committed and the response is unchanged.` The remaining after-commit steps still run. A write made inside an action runs its after-commit steps once the action's unit of work commits.
+
+<Warning>
+Hooks run for writes through the API: OData, GraphQL, the in-process API, and `ctx.Api` inside an operation. A write through a `DbContext` directly, in your own code or through an action's `ctx.Db`, runs no hooks. Database cascades run none either. The startup check stops the host when a `Cascade` relationship reaches an entity with delete hooks, or a `SetNull` one reaches an entity with update hooks.
+</Warning>
+
+## Validators
+
+A validator checks the entity after every before-step has run, so it sees the final values. It runs on an insert, an update and a replace, not on a delete. The sample refuses negative prices:
+
+```csharp Hooks.cs
+public sealed class PriceValidator : IValidate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Validate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Price < 0 ? HookResult.Reject(ProblemKind.Invalid, "The price cannot be negative.") : HookResult.Continue;
+    }
+}
+```
+
+A `PATCH` that sets a negative price answers `400` with that message, and GraphQL answers `INVALID`.
+
+A validator can query the database through its context. The sample's `StockLevelProductCheck` refuses a stock level for a product the caller cannot see, with `context.Set<Product>().AnyAsync(…, context.CancellationToken)`.
+
+## Order
+
+Steps, validators, wrappers and after-commit steps of one stage run in a fixed order: by [`[HookOrder]`](/api-reference/LittleMonkeyGene/HookOrderAttribute), lowest first, then by the full name of the hook class. A class without the attribute has order `0`. This one, from the library's tests, runs before the other before-insert steps of `Product`:
+
+```csharp
+[HookOrder(-10)]
+public sealed class ZFirst(Recorder recorder) : IBeforeInsert<Product>
+{
+    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
+    {
+        recorder.Events.Add("ZFirst");
+        return HookResult.Continue;
+    }
+}
+```
+
+- The attribute goes on the class, so it sets the order of every hook the class implements.
+- Among wrappers, the first in order is the outermost.
+- `[HookOrder]` does not affect filters, which are combined with AND, nor authorizers. Authorizers run in registration order: the project's own classes by full name, then those of [other projects](/guides/hooks-across-types-and-projects#hooks-in-other-projects).
+
+## The write context and its invocation
+
+Every step, wrapper, validator and after-commit step gets a [`WriteContext<T>`](/api-reference/LittleMonkeyGene/WriteContext). Like every hook context ([`HookContext`](/api-reference/LittleMonkeyGene/HookContext)) it carries:
+
+- `User`, the caller;
+- `DbContext`, the context of the current operation, and `Set<TEntity>()` for queries and further changes;
+- `EntityType`, the entity the hook runs for;
+- `CancellationToken`;
+- `Items`, a dictionary that the hooks of one operation share. An authorizer can put a value in it for a later step;
+- `Invocation`, described below.
+
+A write context adds the write's `Operation`, the entity's `OriginalValues` as it was loaded (`null` on an insert), and `ChangedProperties`, the names of the properties the write changes (empty on an insert and a delete).
+
+### Invocation
+
+`Invocation` is the function or action the hook runs inside, or `null` for a plain read or write. Its [`Invocation`](/api-reference/LittleMonkeyGene/Invocation) type has the operation's `Name`, its `OperationType`, and `Is<TOperation>()`. The sample's `Discontinue` action updates a product through `ctx.Api`, so the product's update hooks run, and they see the action. This step makes the action the only way to discontinue a product:
+
+```csharp Hooks.cs
+public sealed class DiscontinuedOnlyThroughAction : IBeforeUpdate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeUpdate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.ChangedProperties.Contains(nameof(Product.Discontinued)) && context.Invocation?.Is<Discontinue>() != true
+            ? HookResult.Reject(ProblemKind.Forbidden, "A product is discontinued through the Discontinue action only.")
+            : HookResult.Continue;
+    }
+}
+```
+
+The test is by type, so renaming the action is a compile error here, not a silent gap.
+
+## Caller contexts
+
+Hooks often need a value of the request, such as the caller's tenant. A hook should not read the HTTP request: the same hook runs for the in-process API, which has none. Instead, the request passes the value, and a caller context class turns it into scoped state that hooks take in their constructors.
+
+The sample's tenancy library has a value type, a scoped state class, and the caller context class that fills one from the other:
+
+```csharp Tenancy.cs
+public sealed record Tenant(int Id);
+
+public sealed class CurrentTenant
+{
+    public int Id { get; set; }
+}
+
+public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant>
+{
+    /// <inheritdoc/>
+    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        current.Id = value.Id;
+        return ValueTask.CompletedTask;
+    }
+}
+```
+
+The generator registers `TenantContext`, as it registers hooks. The state class is yours to register: `builder.Services.AddScoped<CurrentTenant>()`. Hooks then take `CurrentTenant`, as the sample's `TenantFilter` does:
+
+```csharp Tenancy.cs
+public sealed class TenantFilter(CurrentTenant tenant) : IFilter<ITenantOwned>
+{
+    /// <inheritdoc/>
+    public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == tenant.Id;
+}
+```
+
+### Passing the value
+
+For each value type, the generator writes an `Add` overload for the endpoints and a `For` overload for the in-process API.
+
+<Tabs>
+  <Tab title="OData and GraphQL">
+    `MapOData` and `MapGraphQLApi` take a callback that gets the `HttpContext` and the request's [`CallerValues`](/api-reference/LittleMonkeyGene/CallerValues). The sample reads the tenant from a header (in a real host, take it from something the server trusts, such as a claim):
+
+    ```csharp Program.cs
+    app.MapOData<ShopContext>(
+        "odata",
+        static (http, values) =>
+        {
+            if (http.Request.Headers.TryGetValue(TenantHeader, out var tenant))
+            {
+                values.Add(new Tenant(
+                    int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+                        ? id
+                        : throw new ODataBadRequestException("X-Tenant must be a positive number.")));
+            }
+        },
+        static options => options.ConfigureOpenApi = DescribeShop);
+    ```
+
+    An `ODataBadRequestException` from the callback answers `400` with its message; in GraphQL, a `GraphQLBadRequestException` answers `INVALID_ARGUMENT`.
+  </Tab>
+  <Tab title="In-process">
+    Pass the user to `For`, then each value to the generated `For` overload:
+
+    ```csharp
+    var caller = api.For(user).For(new Tenant(1));
+    ```
+
+    See the [in-process API](/guides/in-process-api).
+  </Tab>
+</Tabs>
+
+The user is always passed, and is never a value: `CallerValues` refuses a `ClaimsPrincipal`. A class that implements `ICallerContext<ClaimsPrincipal>` runs for the user, before the classes for the other values.
+
+### Required and optional
+
+A caller context class is required unless it is marked [`[OptionalCallerContext]`](/api-reference/LittleMonkeyGene/OptionalCallerContextAttribute). Without a value for a required class, the operation fails closed before any hook runs: it throws `InvalidOperationException` with `Required caller context classes were not applied: …`, naming the class and the value types it takes. In the sample, a request without the `X-Tenant` header therefore answers `500` in OData and `INTERNAL` in GraphQL, and the in-process call throws. For an in-process call chain without a required value, LMG017 warns at compile time.
+
+An optional class is skipped when its value is missing. A value that no class takes is refused with `InvalidOperationException`, because it would be ignored.
+
+`Apply` should throw when it cannot do its job, so that a required class is never satisfied by doing nothing.
+
+The analyzers check caller context classes too. A class that cannot be registered is LMG013. A class for a type derived from `ClaimsPrincipal` is LMG015, because that value is bound as the user and the class never runs. A class for a primitive type such as `int` gets LMG016: wrap the value in a type of its own, as `Tenant` wraps the tenant's number.
+
+## Hand-built tables
+
+The generator writes the hook table for you. Tests, and applications that do not use the generator, can build one by hand with [`ApiModelBuilder`](/api-reference/LittleMonkeyGene/ApiModelBuilder): expose each set with `Entity<T>`, register its hooks on the [`EntityBuilder<T>`](/api-reference/LittleMonkeyGene/EntityBuilder), and register the hook classes as scoped services yourself:
+
+```csharp
+var model = new ApiModelBuilder()
+    .Entity<Category>("Categories", e => e.Filter<ArchivedCategoryFilter>())
+    .Entity<Product>("Products", e => e
+        .Authorize<ProductAuthorizer>()
+        .Filter<RetiredHiddenFilter>()
+        .BaseFilter<ITenantOwned, TenantFilter>()
+        .Validate<PriceValidator>())
+    .Collection<Category, Product>("Products", c => c.Products)
+    .Reference<Product, Category>("Category", p => p.Category)
+    .CallerContext<Tenant, TenantContext>()
+    .Build();
+
+services.AddScoped<CurrentTenant>();
+services.AddScoped<TenantContext>();
+services.AddScoped<ArchivedCategoryFilter>();
+services.AddScoped<ProductAuthorizer>();
+services.AddScoped<RetiredHiddenFilter>();
+services.AddScoped<TenantFilter>();
+services.AddScoped<PriceValidator>();
+services.AddSingleton(model);
+services.AddInProcessApi<ShopContext>();
+```
+
+The step methods take an optional `order` in place of `[HookOrder]`. A hand-built table serves the in-process API only: the OData and GraphQL adapters also need the descriptor tables that the generator writes, and without them the host fails to start, naming the missing `Add{Context}Api()`.
+
+## Where to go next
+
+- [Hooks on base types and in other projects](/guides/hooks-across-types-and-projects): one hook for many entities, and hooks in a library of their own.
+- [Operations](/guides/operations): functions and actions, and their authorizers.
+- [Shaping the API](/guides/shaping-the-api): hide sets and navigations.
+- [Analyzer rules](/guides/analyzer-rules): every `LMG` diagnostic and its fix.

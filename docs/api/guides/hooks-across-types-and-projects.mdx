@@ -1,0 +1,185 @@
+---
+title: Hooks on base types and in other projects
+description: Write one hook for every entity that shares a base class or an interface, and keep hooks in a library of their own.
+---
+
+A hook does not have to name one entity. Written for a base class or an interface, it applies to every entity that derives from it. And a hook does not have to live in the project of the context: a library of hooks can serve any context project that references it.
+
+The Shop sample does both. Its tenancy rules are written once, for an `ITenantOwned` interface, in a project of their own: [`samples/LittleMonkeyGene.Samples.Tenancy`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Tenancy). They cover both `Product` and `Supplier`. This page assumes you know the hook kinds from [Hooks](/guides/hooks).
+
+## Hooks on base types and interfaces
+
+The generator registers a hook written for a base class or an interface on every exposed entity set whose type derives from it or implements it. An entity you add later is covered without another registration.
+
+```csharp Tenancy.cs
+public interface ITenantOwned
+{
+    int TenantId { get; set; }
+}
+
+public sealed class TenantFilter(CurrentTenant tenant) : IFilter<ITenantOwned>
+{
+    /// <inheritdoc/>
+    public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == tenant.Id;
+}
+
+public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<ITenantOwned>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.TenantId == 0)
+        {
+            item.TenantId = tenant.Id;
+        }
+
+        return HookResult.Continue;
+    }
+}
+```
+
+```csharp Shop.cs
+public class Product : ITenantOwned
+```
+
+Read filters do not apply to inserts, so `TenantStamp` gives a new row the caller's tenant, and the sample's validator `TenantCheck` refuses an insert into another tenant.
+
+These hook kinds apply through a base type or an interface:
+
+- filters (`IFilter<T>`, `IAsyncFilter<T>`) and their scopes (`IScoped<T>`);
+- authorizers (`IAuthorize<T>`);
+- validators (`IValidate<T>`);
+- the before-steps, wrappers, after-steps and after-commit steps of insert, update and delete.
+
+A hook written for `object` (`IAuthorize<object>`, `IFilter<object>`, `IBeforeInsert<object>`) is a hook on a base type of every entity: it is registered on every exposed set.
+
+A set that `ConfigureApi` hides takes its base-type registrations with it, as it does its own. See [Shaping the API](/guides/shaping-the-api).
+
+### The view a base-type hook gets
+
+A step, wrapper or validator written for `TBase` gets a `WriteContext<TBase>`. It is a view of the entity's own write context: the same `User`, `DbContext`, `Items`, `Invocation`, `Operation`, `OriginalValues` and `ChangedProperties`, the same objects that the entity's own hooks see. `EntityType` names the entity the hook runs for, such as `Product`, not `ITenantOwned`. The item is the entity itself, so a change to it is saved.
+
+The sample's `TenantCheck` uses `EntityType` for its messages:
+
+```csharp Tenancy.cs
+public sealed class TenantCheck(CurrentTenant tenant) : IValidate<ITenantOwned>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Validate(ITenantOwned item, WriteContext<ITenantOwned> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
+        var entity = context.EntityType.Name.ToLowerInvariant();
+        return context.Operation switch
+        {
+            Operation.Insert when item.TenantId != 0 && item.TenantId != tenant.Id
+                => HookResult.Reject(ProblemKind.Invalid, $"A {entity} can only be added to your own tenant."),
+            Operation.Update when context.ChangedProperties.Contains(nameof(ITenantOwned.TenantId))
+                => HookResult.Reject(ProblemKind.Invalid, $"The tenant of a {entity} cannot be changed."),
+            _ => HookResult.Continue,
+        };
+    }
+}
+```
+
+An insert of a product for tenant 2 by a caller of tenant 1 answers `400` with `A product can only be added to your own tenant.`
+
+### Derived types and LMG009
+
+A type *derived* from an entity, without a set of its own, is different. Take `Dog : Animal`, where only `Animals` is a set. Rows of type `Dog` are written through `Animals`, so the hooks of `Animal` run for them. A step, wrapper, validator or authorizer written for `Dog` is not applied to them, and the analyzer warns about it with **LMG009**.
+
+LMG009 also warns when such a type is the base of another entity with a set. With sets `Animals` and `Dogs`, and `Dog : Mammal : Animal`, an `IAuthorize<Mammal>` is registered on `Dogs`. But a `Mammal` that is not a `Dog`, read or written through `Animals`, skips it.
+
+Filters are the exception. A filter on a derived type does apply: it follows its rows through the base set and through navigations typed as the base.
+
+### Order
+
+Base-type hooks and the entity's own hooks run as one list per kind. Steps, wrappers, validators and after-commit steps are ordered by `[HookOrder]`, then by the full name of the hook class, wherever the hook was written. Authorizers run in registration order, and the first refusal wins.
+
+A class can implement a hook both for an entity and for a base type of it, such as `IBeforeInsert<Product>` and `IBeforeInsert<ITenantOwned>`. It is registered with dependency injection once, but runs twice on that entity, once per registration. With the same class, and so the same order, the two run in the order they are registered: by the full name of the type argument, not the order in which the interfaces are declared. So `global::Shop.ITenantOwned` runs before `global::Shop.Product`. If the order matters, put the two hooks on separate classes and give them different `[HookOrder]` values.
+
+### Scoped base filters
+
+A scope on a base-type filter is honoured on every entity it is registered on. A hop, such as `scope.Via<Order>(o => o.Customer)`, matches the navigation of that name by which the entity is reached.
+
+Every hop must reach every entity the filter is registered on. The host stops at startup, naming the hook, the entity and the hop, when a hop does not lead to one of those entities, or leads to it only through a navigation that `ConfigureApi` hides. For example, `scope.Via<Order>(o => o.Product).Via<Order>(o => o.Supplier)` on an `ITenantOwned` filter fails on both `Products` and `Suppliers`, because each hop misses the other set. When the scope differs per entity, write a filter per entity, or per group of entities that are reached alike.
+
+## Hooks in other projects
+
+Hooks and caller context classes can live in a library of their own, and the context's project registers them as it registers its own. In the sample, `ITenantOwned`, `Tenant`, `CurrentTenant`, `TenantContext`, `TenantFilter`, `TenantStamp` and `TenantCheck` are in the tenancy project. The Shop project references it, and its `Product` and `Supplier` implement `ITenantOwned` from there.
+
+<Steps>
+  <Step title="Create the library">
+    Create a class library without a context marked `[ApiContext]`, and add the core package, which brings the source generator:
+
+    ```bash
+    dotnet add package LittleMonkeyGene.Core
+    ```
+
+    Put your public hook and caller context classes in it.
+  </Step>
+  <Step title="Reference it directly">
+    Reference the library from the project with the marked context. The reference must be a direct, compile-time reference, as in the Shop sample's project file:
+
+    ```xml LittleMonkeyGene.Samples.Shop.csproj
+    <ProjectReference Include="..\LittleMonkeyGene.Samples.Tenancy\LittleMonkeyGene.Samples.Tenancy.csproj" />
+    ```
+
+    A package reference to a published hook library works the same way.
+  </Step>
+  <Step title="Build">
+    The generator of the context's project registers the library's hooks for the context's entities. Nothing else is needed.
+  </Step>
+</Steps>
+
+### How it works
+
+In a project without a class marked `[ApiContext]`, the generator writes an assembly attribute that lists the project's hook and caller context classes:
+
+```csharp
+[assembly: LittleMonkeyGeneHooks(typeof(TenantCheck), typeof(TenantContext), …)]
+```
+
+You never write [`LittleMonkeyGeneHooks`](/api-reference/LittleMonkeyGene/LittleMonkeyGeneHooksAttribute) yourself. The generator of the context's project reads it from every referenced assembly built against `LittleMonkeyGene.Core`, and registers what it lists exactly as it registers local classes: on the entities each hook is written for, directly or through a base type or interface.
+
+### What is listed
+
+A class is listed only when the context's project can name and construct it. It must be public, as must every type it is nested in. It needs a public constructor. Its hook interfaces, their base classes and its scopes may name only public types.
+
+- Any other hook or caller context class gets **LMG034** (warning), and is not listed.
+- A public caller context class whose value type is not public gets **LMG018** (warning), and is not listed either: the context's project could not name the value to pass.
+
+### Order
+
+The generator registers the library's hooks after the project's own. Steps, wrappers, validators and after-commit steps still run by `[HookOrder]` and full class name, wherever they come from. Authorizers run in registration order, so a context's own authorizers run before those of a library. A class that is reached twice, through a library and a linked source file, or through two listings, is registered once.
+
+### Shared libraries and startup event 6
+
+One hook library can serve several contexts, in one project or in several. Each context registers the listed hooks that match its own entities. A listed hook that matches no entity of a context is therefore not an error, and it does not get LMG001. It is not registered, and the startup check logs it once, at Information level, with event id 6:
+
+```text
+Hook {Hook} from {Assembly} matches no entity of {Context}; it is not used.
+```
+
+The OData and GraphQL adapters run that check when the host starts. A host that uses only the in-process API runs it by calling the generated `Validate{Context}Api()` at startup, which uses the host's logger.
+
+The compile-time checks still cover listed hooks. A listed step, wrapper, validator or authorizer on a type derived from an entity of the context gets LMG009, naming the hook's assembly, with no source location. LMG017 checks an in-process call chain against the required caller context classes that libraries list, as it does against the project's own.
+
+### Stale listings
+
+When a listed type no longer resolves, or is no longer a hook or caller context class that the context's project can register, the context's project gets **LMG035** (warning). It names the type and the assembly, but has no source location, because the listing is in a compiled assembly. Rebuild the library.
+
+### Only a project without a context lists its hooks
+
+A project with a class marked `[ApiContext]` lists nothing. Its hooks reach only its own contexts, even when another context project references it. Put hooks that several context projects share in a project without a marked context, as the sample's tenancy project is.
+
+<Warning>
+**Only compile-time references are read.** The generator reads the listings of the context project's compile-time references only. A library that reaches the context's project only at run time is not wired, and nothing warns about it. That includes a library loaded by a plugin mechanism, and a transitive reference when `DisableTransitiveProjectReferences` is set. Reference a hook library directly, as the Shop sample references its tenancy project.
+</Warning>
+
+## Where to go next
+
+- [Hooks](/guides/hooks): every hook kind, its order and its failures.
+- [Shaping the API](/guides/shaping-the-api): hide sets and navigations, which takes their hooks with them.
+- [Analyzer rules](/guides/analyzer-rules): LMG009, LMG018, LMG034, LMG035 and the others, with their fixes.
