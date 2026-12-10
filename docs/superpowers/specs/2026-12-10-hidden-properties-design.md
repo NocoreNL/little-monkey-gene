@@ -56,6 +56,9 @@ Each refusal is an error that names the property:
 - a property that is part of a foreign key;
 - a concurrency token;
 - a property of an owned type, reached through the owner. The owned reference as a whole is a navigation, and is hidden as one.
+- a property declared on a base type, hidden through `Hide<Derived>(...)`. A property declared on a base type is hidden on the base, as navigations are.
+
+These errors come from the startup validation. Hosts that use only the in-process API get them only when they call `Validate{Context}Api`.
 
 ### Warned at startup
 - A hidden property that is required has no database default or value generation, and has no insert step on its entity type, gets a warning. The warning says that an insert through the API stores the default, or fails for a non-nullable reference type, unless a step sets it. **(controller's call after the builder check: this covers every required hidden property, worded as "stored as the default")**
@@ -76,21 +79,19 @@ Each refusal is an error that names the property:
   - `InsertAsync`: the caller's value is replaced by the CLR default before the steps run, so a step can set it.
   - `UpdateAsync`: a change to it is refused as `Invalid`.
   - `ReplaceAsync`: keeps the database value.
-- Results returned from writes carry the CLR default.
+- Results returned from writes carry the CLR default, reset in place as described under "Instances".
 
 ### Instances: who sees what
-**(controller's call after the builder check)** For an entity type with hidden properties, the pipeline never works on, or hands back, an object the caller holds:
-- **Insert.** The pipeline copies the caller's instance and resets the hidden properties on the copy. That copy is what is tracked, what the steps change, and what the hooks see, including the after-insert and committed hooks, with the real value.
-- **Results.** What a write or read returns to a caller is a fresh copy with the hidden properties at their CLR default.
-- **The caller's own object** is never changed.
-- **Types without hidden properties** keep today's behaviour, with no copies.
+**(controller's call, revised after the plan review)** Nothing is copied. Each hidden property is reset in place at the point where an object leaves the pipeline for a caller. This keeps object identity, the token table used for ETags and `concurrencyToken`, the key written back on insert, and derived runtime types.
+- **Insert.** The caller's value is reset on the caller's object, which EF then tracks as today, before the steps run, so a step can set it. All hooks, the after-insert and committed hooks included, see the real value. After the last committed hook, the hidden properties are reset on that object before it is returned. The caller's object therefore ends with the key filled in and the hidden properties at their default.
+- **Update and replace.** The tracked entity is reset in place after the last committed hook. `ReplaceAsync` leaves hidden properties out of the replace copy, so the database value is kept.
+- **Reads.** `AsNoTracking` reads give fresh instances. The in-process reads (`Query<T>()`, `WithConcurrencyTokens`) reset them in place before returning them, and so do re-reads of operation results (`EntityReread`). In-process reads may fetch the column. The adapters' projected reads must not fetch it.
+- **The copy and reset helper.** It is built from EF metadata (property getters and setters, as `InsertOperation` and `ReplaceOperation` already use) and dispatches on the runtime type. There is no reflection on a request path, and it is trim/AOT-safe with a compiled model.
 
-### Operations (owner's decision after the builder check: hide here too)
-For in-process callers, hiding also covers what operations pass in and hand back:
-- **Results.** An operation's entity results are returned as copies with hidden properties at their CLR default. That covers an entity, a list of entities, entities inside result records or collections, and composable queries, whose rows go through the read projection.
-- **Parameters.** An entity passed as an operation parameter gets the insert-style reset on a copy.
-- **Code inside the operation.** It still sees real values through `ctx.Db` and hooks.
-- **Query-source rows.** They go through the same read projection as `Query<T>()`, so the column is never read for callers.
+### Operations (owner's decision: hide here too; corrected after the plan review)
+For in-process callers, an operation's entity results, single or in a list, and the rows of a composable result, have their hidden properties reset before they are returned (`EntityReread` and the composable read path). Code inside the operation still sees real values through `ctx.Db` and hooks.
+
+Entities inside result or parameter records cannot occur: the model build refuses them (`EntityCarriage.Check`), and so does the generator (`EntityInOperationRecord`). An entity cannot be an operation parameter. The tests pin these refusals instead.
 
 ### ETags and tokens
 - Concurrency tokens can't be hidden.
