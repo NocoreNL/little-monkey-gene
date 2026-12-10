@@ -107,6 +107,8 @@ An action gets an [`ActionContext`](/api-reference/LittleMonkeyGene/ActionContex
 - `Db`: the action's `DbContext`, for direct writes that run no hooks.
 - `AfterCommit`: a callback to run once the action has committed.
 
+The body is your own code, so [hidden properties](/guides/shaping-the-api#hidden-properties) are hidden from what it passes to `ctx.Api` only. A lambda on `ctx.Api` that touches one throws `NotSupportedException`, and a read through `ctx.Api` carries the default in it, as for any caller. `ctx.Query` and `ctx.Db` are EF Core queryables and contexts, so your lambdas there may use the property, and what they read carries its real value. Inside an action, a write result that `ctx.Api` returns still shows the real value until the action has committed.
+
 A context can be used only while the body runs. Using it afterwards, for example from an after-commit callback, throws `The context of operation {Name} can no longer be used: the operation has returned.` An operation cannot invoke another operation: that throws `NotSupportedException`.
 
 <Note>
@@ -279,7 +281,7 @@ An operation takes [`NoArgs`](/api-reference/LittleMonkeyGene/NoArgs), or a non-
 
 ### Results
 
-- **Entities.** An entity result is the entity, `IReadOnlyList<TEntity>`, `List<TEntity>`, `IEnumerable<TEntity>` or `TEntity[]`. It is read again through the filters, by key, and keeps the order the body returned.
+- **Entities.** An entity result is the entity, `IReadOnlyList<TEntity>`, `List<TEntity>`, `IEnumerable<TEntity>` or `TEntity[]`. It is read again through the filters, by key, and keeps the order the body returned. An in-process caller gets it, and the rows of a composable function, with the default in every hidden property; OData and GraphQL never write one.
 - **Values.** Anything else is a value: a primitive, an enum, a record of those, or a list of them. Generated code is held to what the adapters describe, `IReadOnlyList<T>` and arrays as lists (LMG024). An operation registered by hand on a [hand-built table](/guides/hooks#hand-built-tables) may also return other collection shapes as a value, such as `List<T>`, `ICollection<T>`, `HashSet<T>` or a dictionary.
 - **Order.** A set, such as a `HashSet<T>`, has no order: OData, GraphQL and the in-process caller see its elements in whatever order the set enumerates them.
 

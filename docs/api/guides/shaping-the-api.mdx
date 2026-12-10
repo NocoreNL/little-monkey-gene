@@ -1,9 +1,9 @@
 ---
 title: Shaping the API
-description: Hide entity sets, keep sets reachable only through navigations, and hide single navigations, in one static method on the context.
+description: Hide entity sets, keep sets reachable only through navigations, and hide single navigations and properties, in one static method on the context.
 ---
 
-By default, every `DbSet` of the marked context is an entity set of the API. Often you want less than that: an audit table no client may see, child rows that only make sense under their parent, or a back reference that would let a caller walk out of bounds. You say so in one static method on the context. Your entity classes stay free of attributes from this library.
+By default, every `DbSet` of the marked context is an entity set of the API. Often you want less than that: an audit table no client may see, child rows that only make sense under their parent, a back reference that would let a caller walk out of bounds, or a column such as a cost price that only your own code may read. You say so in one static method on the context. Your entity classes stay free of attributes from this library.
 
 The examples come from the Shop sample in [`samples/LittleMonkeyGene.Samples.Shop`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Shop).
 
@@ -30,15 +30,17 @@ public partial class ShopContext : DbContext, IConfigureApi<ShopContext>
         ArgumentNullException.ThrowIfNull(api);
         api
             .Hide(db => db.AuditEntries)
+            .Hide<Product>(p => p.CostPrice)
             .NestedOnly(db => db.StockLevels)
             .Hide<StockLevel>(s => s.Product);
     }
 }
 ```
 
-The three calls do three different things:
+The four calls do four different things:
 
 - `Hide(db => db.AuditEntries)` leaves the set and its entity type out of the API entirely, together with every navigation to the type.
+- `Hide<Product>(p => p.CostPrice)` leaves one scalar property out. The column stays in the EF Core model, and your hooks and your own code still read and write it. See [Hidden properties](#hidden-properties).
 - `NestedOnly(db => db.StockLevels)` keeps the type, but without a top-level set. A client reaches stock levels only through `Product.StockLevels`, where the product's filters decide which stock it sees.
 - `Hide<StockLevel>(s => s.Product)` leaves one navigation out. A stock level is reached through its product, so the sample hides the way back, `StockLevel.Product`.
 
@@ -51,6 +53,7 @@ The generated model calls `ConfigureApi` once, when the model is built, and read
 | **Hidden set** | No entity set, no entity type, and no navigation to it in `$metadata`. `/odata/AuditEntries` answers `404` with `Resource not found for the segment 'AuditEntries'.` | No object type, no field and no mutation. | `Query<T>()` and every write answer `NotFound` with `There is no entity set of AuditEntry.` |
 | **Nested-only set** | The type and its entity set stay, because a navigation needs a target set, but the service document leaves the set out. `/odata/StockLevels`, a lookup by key and `$count` at the top level answer `404`, as does every write there. It is readable through paths such as `/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')` and through `$expand`. The OpenAPI document at `$openapi` leaves out every path that starts at the set. | The object type stays. There is no root list or lookup field, and no `create`, `update` or `delete` mutation. It is readable as a nested field, and `where` can reach it through the parent. | `Query<T>()` and every write answer `NotFound` with `There is no entity set of StockLevel.` Hops such as `Query<Product>().SelectMany(p => p.StockLevels)` and lambdas through the navigation work. |
 | **Hidden navigation** | Absent from `$metadata`. A path through it answers `404`; `$expand` or `$filter` through it answers `400`. | No field, and no `where` or `order` input field. | A hop or a lambda through it throws `NotSupportedException`. |
+| **Hidden property** | Absent from `$metadata`, `$openapi` and every response. A query option or a write that names it gets the answer for an unknown property. | No field, and no `where`, `order` or input field. A query that names it gets the error for an unknown field. | A lambda that touches it throws `NotSupportedException`. Results carry the default in it. |
 
 Clients cannot write a nested-only set at all.
 
@@ -75,6 +78,87 @@ Operations that are bound to these types, or return them, are checked when the m
 - An operation bound to a nested-only type is allowed. OData serves it through navigation paths only. GraphQL leaves it out, with a startup warning, because its field would be a root field. The in-process caller answers `NotFound`, unless a collection-bound call is given an `entities` collection reached through a navigation.
 - A function that returns a nested-only type is allowed.
 
+## Hidden properties
+
+`Hide<TEntity>(e => e.Property)` hides one scalar property of an exposed entity, such as a password hash, internal notes or a cost price. The property stays in the EF Core model. The Shop sample's `Product` has a cost price:
+
+```csharp Shop.cs
+/// <summary>
+/// Gets or sets what the product costs the shop, if known. The API hides it (<see cref="ShopContext.ConfigureApi"/>):
+/// no client reads, filters or writes it, while hooks and the host read it through EF Core.
+/// </summary>
+public decimal? CostPrice { get; set; }
+```
+
+`ConfigureApi` hides it with `.Hide<Product>(p => p.CostPrice)`, as shown above. No surface then reveals that the property exists:
+
+- **OData.** `$metadata` and `$openapi` leave it out, and no response contains it. `$select`, `$filter`, `$orderby` and the nested options of `$expand` that name it get the same `400` as an unknown property, with the same message apart from the name. So does a `POST` or `PATCH` body that names it, and a property path such as `/odata/Products(1)/CostPrice` answers as one to an unknown property. A `PUT` keeps the value the database holds.
+- **GraphQL.** The object type has no field for it, and the `where`, `order`, `create` and `update` input types leave it out. A query that names it gets the error for an unknown field.
+- **In-process.** A lambda that touches it, in `Where` or an ordering, directly or through a navigation, throws `NotSupportedException` with `'p.CostPrice' is not supported in a lambda passed to the API: Product.CostPrice is not part of the API.`, the same wording as for a `[NotMapped]` property. `Set` on it in `UpdateAsync` is refused as `Invalid`, again as for a `[NotMapped]` property. `ReplaceAsync` keeps the value the database holds.
+
+The `$expand` projections and GraphQL selections never select the column. A plain OData read loads whole entities and so reads the column, but the serializer writes only the properties in `$metadata`.
+
+### What cannot be hidden
+
+The startup check refuses a hidden property that the API needs, or that it cannot reset. Each error names the property:
+
+| You hide | The error |
+| --- | --- |
+| A key property | `ConfigureApi hides {Type}.{Property}, which is part of a key; a key cannot be hidden.` |
+| A foreign-key property | `ConfigureApi hides {Type}.{Property}, which is part of a foreign key; a foreign key cannot be hidden.` |
+| A concurrency token | `ConfigureApi hides {Type}.{Property}, which is a concurrency token; a concurrency token cannot be hidden.` |
+| A member of an owned type | `ConfigureApi hides {Type}.{Property}, which is a member of an owned type; hide the owning navigation {Owner}.{Navigation} instead.` |
+| A property declared on a base type, through `Hide<Derived>` | `ConfigureApi hides {Derived}.{Property}, which is declared on {Base}; hide it as Hide<{Base}>.` |
+| A property of a keyless entity type | `ConfigureApi hides {Type}.{Property}, but {Type} is a keyless entity type; a property of a keyless entity type cannot be hidden.` |
+
+Because tokens cannot be hidden, ETags and the GraphQL `concurrencyToken` work as before.
+
+<Note>
+The OData and GraphQL adapters run the startup check when the host starts, and the generated `Validate{Context}Api()` runs it for a host that uses only the in-process API. Such a host that never calls it still gets these errors: the in-process API checks the hidden properties on its first call, after the caller context classes and before any hook runs, and throws `InvalidOperationException` with every fault. Call `Validate{Context}Api()` at startup anyway, so that the host fails there and the warning below is logged.
+</Note>
+
+### The warning for required properties
+
+A client cannot set a hidden property, so an insert through the API leaves it at its default. The startup check logs event 7, a warning, for a hidden property when all of these hold:
+
+- it is required;
+- it has no database default and no value generated on insert;
+- its entity type has no insert step, an `IBeforeInsert<T>` or an `IAroundInsert<T>`, including one registered through a base type.
+
+The message is `Hidden property {Entity}.{Property} is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of {Entity} sets it.` The sample's `CostPrice` is nullable, so it gets no warning. To fill a required hidden property, write an insert step that sets it; see [Hooks](/guides/hooks#write-steps).
+
+### Hooks and `ctx.Db` see the real value
+
+Hiding a property changes what callers can address, not what your code can do:
+
+- Filters, scopes, write steps, validators, wrappers and authorizers receive the full entity and may use the property. A filter on it applies as usual; only lambdas a caller writes are refused.
+- On insert, the caller's value is reset to the default before the steps run, so a value a client could have set never reaches the database. A before-insert step can then set it.
+- On update, the steps see the value the database holds, and may change it.
+- Every hook of the write, the after-commit hooks included, sees the real value.
+- An operation's `ctx.Db` is plain EF Core and reads and writes the property as usual.
+- `ctx.Query` hands an operation its own EF Core queryable, as `ctx.Db` does. A lambda you write on it is your code, so it may use the property, as in `ctx.Query.Set<Product>().Where(p => p.CostPrice < 5)`.
+
+If a step changes a hidden value on update, the row changes in the database. A rowversion the database maintains then changes too, and so do the ETag and the `concurrencyToken` the client gets, although no property the client can see changed.
+
+### What a caller holds
+
+The library never copies an entity to hide a value. Each hidden property is reset in place, to its default (EF Core's sentinel for the property), where an object leaves the pipeline for a caller. Object identity, the concurrency token read with the object and a derived runtime type are kept.
+
+- **Reads.** `Query<T>()` results, including rows of a hop and of `WithConcurrencyTokens()`, carry the default in every hidden property, on a derived type's own hidden properties too.
+- **Insert.** `InsertAsync(item)` returns the object you passed. After the write it holds its key and its generated values, and the default in each hidden property, even when a step set one.
+- **Update and replace.** The `Versioned<T>` result carries the default.
+- **Operations.** For an in-process caller, an operation's entity results, single or in a list, and the rows of a composable function have their hidden properties reset. The operation's body still sees real values through `ctx.Db`, `ctx.Query` and hooks.
+
+The reset happens after the context's last commit. Inside an action, it waits until the action has committed and its after-commit hooks and callbacks have run. Until then, a write result that `ctx.Api` returns to the body still shows the real value: the body is your code, and the action's results reach its caller reset.
+
+After the reset, the written entity is detached, so that no later `SaveChanges` stores the default. This matters when your code shares the write's context, as it does with the request's `DbContext` during an OData or GraphQL request. If your code tracked the same entity there, it finds that object detached and reset; a tracking read loads it again with its real values.
+
+<Warning>
+Detaching does not clear navigations. If you loaded a graph in the same context, such as a category with its `Products`, that graph still holds the reset object. A plain `SaveChanges` stores nothing, but re-attaching the graph, with `db.Update(category)` or `db.Attach(category)`, tracks the reset object as modified and stores the default over the real value. After an in-process write of a type with hidden properties in a shared context, do not re-attach graphs that hold the written entity; read them again instead.
+</Warning>
+
+An after-commit hook that runs an action which writes the same entity on the same context resets that entity when the action's write completes. The after-commit hooks that run after it then see the default. Nothing is stored.
+
 ## Inheritance hierarchies
 
 Rows of a derived type flow through the set of its base type, and the other way around. So the configuration must treat an EF Core inheritance hierarchy as a whole. Building the model fails with an `InvalidOperationException` that lists every problem (`The API model is not valid: …`). The OData and GraphQL adapters build the model when the host starts, as does the generated `Validate{Context}Api()`, so the host stops at startup. These are refused:
@@ -84,7 +168,7 @@ Rows of a derived type flow through the set of its base type, and the other way 
 - A set that is both hidden and nested-only.
 - Hiding a navigation through a derived type when it is registered on a base type. The message tells you what to write instead: `ConfigureApi hides {Derived}.{Navigation}, which is registered on {Base}; hide it as Hide<{Base}>`.
 
-Hiding a navigation on a type hides it on every type derived from it as well, through their own sets too. Hiding a property that is not a navigation fails the startup check with `ConfigureApi hides {Type}.{Property}, which is not a navigation in the model.`
+Hiding a navigation or a property on a type hides it on every type derived from it as well, through their own sets too. Hiding a member that is neither fails the startup check with `ConfigureApi hides {Type}.{Member}, which is not a property or navigation in the model.`
 
 ## Analyzer rules
 

@@ -23,7 +23,7 @@ As with the endpoints, you register the `DbContext` (or an `IDbContextFactory`) 
 
 ### Check the model at startup
 
-The OData and GraphQL adapters check the hook table against the EF Core model when the host starts. A host that uses only the in-process API runs that check itself, with the generated `Validate{Context}Api()` on the service provider. A mismatch throws an [`ApiModelValidationException`](/api-reference/LittleMonkeyGene/ApiModelValidationException) that lists every fault. When logging is registered, the check also logs what is worth knowing: event 3, a warning, for an operation without an authorizer of its own, and event 6, at information level, for a hook a referenced assembly lists that matches no entity of the context. From `tests/LittleMonkeyGene.EndToEnd.Tests/EndToEndTests.cs`:
+The OData and GraphQL adapters check the hook table against the EF Core model when the host starts. A host that uses only the in-process API runs that check itself, with the generated `Validate{Context}Api()` on the service provider. A mismatch throws an [`ApiModelValidationException`](/api-reference/LittleMonkeyGene/ApiModelValidationException) that lists every fault. When logging is registered, the check also logs what is worth knowing: event 3, a warning, for an operation without an authorizer of its own; event 6, at information level, for a hook a referenced assembly lists that matches no entity of the context; and event 7, a warning, for a required [hidden property](/guides/shaping-the-api#hidden-properties) that no insert step sets. A host that skips the check still gets its errors about hidden properties: the first in-process call checks those and throws `InvalidOperationException`. From `tests/LittleMonkeyGene.EndToEnd.Tests/EndToEndTests.cs`:
 
 ```csharp
 _provider.ValidateShopContextApi();
@@ -87,7 +87,7 @@ var categories = await scope.ServiceProvider.GetRequiredService<IApi<ShopContext
 
 The result is empty: the product is visible, its category is not. `Select` and `SelectMany` hop to the related entities, each hop filtered at its place; they come before any ordering or paging.
 
-A lambda may use the entity's properties and registered navigations, constants and captured values, `Enumerable` methods such as `Any` over a collection navigation, and the members of `string`, `Math`, the date and time types, `Guid`, `decimal`, nullable values and `EF.Functions`. Anything else, such as a call to a method of your own, throws `NotSupportedException` at the terminal call, before any hook runs.
+A lambda may use the entity's properties and registered navigations, constants and captured values, `Enumerable` methods such as `Any` over a collection navigation, and the members of `string`, `Math`, the date and time types, `Guid`, `decimal`, nullable values and `EF.Functions`. Anything else, such as a call to a method of your own, throws `NotSupportedException` at the terminal call, before any hook runs. So does a property that `ConfigureApi` hides, with the same reason as a `[NotMapped]` property: `Product.CostPrice is not part of the API.` See [Hidden properties](/guides/shaping-the-api#hidden-properties).
 
 `Query<T>()` refuses a set that is hidden or nested-only, as OData and GraphQL do. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ConfiguredApiParityTests.cs`, where it answers `There is no entity set of StockLevel.`:
 
@@ -103,6 +103,8 @@ Every terminal call returns an [`ApiResult<T>`](/api-reference/LittleMonkeyGene/
 
 An exception a hook throws is not a problem: the in-process API lets it through.
 
+Entities you get back carry the default in every hidden property. The library resets them in place, so an object keeps its identity, its runtime type and its concurrency token.
+
 ## Write
 
 `InsertAsync`, `UpdateAsync`, `ReplaceAsync` and `DeleteAsync` each run one write, through the same pipeline as OData and GraphQL, in one transaction: authorization first, outside it; then the before-steps, validators, wrappers, the save and the after-steps; then the commit and the after-commit steps. See [Hooks](/guides/hooks#write-steps).
@@ -117,6 +119,8 @@ var result = await Caller(1).InsertAsync(new OrderLine { OrderId = 1, ProductNam
 
 An item that does carry one is refused as `Invalid`, such as `An item for 'Orders' must not carry related entities; set the foreign key instead (navigation 'Customer').` An empty collection is allowed.
 
+The result is the object you passed. For a type with hidden properties, the item's hidden values are reset to their defaults before the steps run, so only a step can set them, and after the write the object holds its key and the default in each hidden property. See [What a caller holds](/guides/shaping-the-api#what-a-caller-holds).
+
 ### Update
 
 `UpdateAsync<T>(key, changes)` changes the properties the changes set, and keeps the rest. The entity is found through the filters, as a read finds it, so a hidden row is `NotFound`, the same as a missing one. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ConfiguredApiParityTests.cs`:
@@ -129,7 +133,7 @@ var result = await InProcessAsync(shop, caller => caller.UpdateAsync<Product>(Ha
 
 ### Replace
 
-`ReplaceAsync(item)` replaces the entity with the item's key: every property a caller may set gets the item's value. Keys, generated values, concurrency tokens and shadow properties keep the values the database holds. A replace runs the update hooks. From `tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`, on the tests' own shop model:
+`ReplaceAsync(item)` replaces the entity with the item's key: every property a caller may set gets the item's value. Keys, generated values, concurrency tokens, shadow properties and hidden properties keep the values the database holds. A replace runs the update hooks. From `tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`, on the tests' own shop model:
 
 ```csharp
 var result = await Shop(1).ReplaceAsync(

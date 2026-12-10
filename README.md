@@ -28,7 +28,7 @@ The documentation site, https://nocore.mintlify.site, has a guide for each part 
 - [Getting started](https://nocore.mintlify.site/guides/getting-started): install, mark a context, serve it over OData and GraphQL, and send a first request.
 - [Hooks](https://nocore.mintlify.site/guides/hooks): filters, scopes, authorizers, the write pipeline (insert, update, replace and delete), validators, their order, and caller contexts.
 - [Hooks on base types and in other projects](https://nocore.mintlify.site/guides/hooks-across-types-and-projects): one hook for every entity that shares a base class or an interface, and hook libraries that several contexts reference.
-- [Shaping the API](https://nocore.mintlify.site/guides/shaping-the-api): hide sets and navigations, or make a set reachable only through its parent, with `IConfigureApi`.
+- [Shaping the API](https://nocore.mintlify.site/guides/shaping-the-api): hide sets, navigations and properties, or make a set reachable only through its parent, with `IConfigureApi`.
 - [Query sources](https://nocore.mintlify.site/guides/query-sources): start an entity's top-level reads from a view, raw SQL or another query, with `IQuerySource<T>`.
 - [Operations](https://nocore.mintlify.site/guides/operations): functions and actions, bound or unbound, as one unit of work, over OData, GraphQL and the in-process API.
 - [OData](https://nocore.mintlify.site/guides/odata): queries, navigation paths, `$expand`, writes, ETags and `If-Match`, `$metadata` and the limits.
