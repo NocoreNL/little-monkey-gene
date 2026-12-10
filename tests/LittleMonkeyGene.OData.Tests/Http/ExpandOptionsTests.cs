@@ -78,10 +78,7 @@ public sealed class ExpandOptionsTests
         Numbers(json).Should().Equal("A-03");
     }
 
-    [Fact(
-        Skip = SkipReasons.NonUtcOffsetLiteralBug,
-        SkipUnless = nameof(TestProviders.IsSqlServer),
-        SkipType = typeof(TestProviders))]
+    [Fact]
     public async Task Nested_filter_accepts_a_non_utc_offset()
     {
         // The same instant as A-03's Placed, written at +01:00.
@@ -90,6 +87,18 @@ public sealed class ExpandOptionsTests
         using var json = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($filter=Placed eq 2026-01-03T13:00:00%2B01:00)");
 
         Numbers(json).Should().Equal("A-03");
+    }
+
+    [Fact]
+    public async Task Top_level_filter_accepts_a_non_utc_offset()
+    {
+        // The nested test's literal in a top-level $filter, which takes the same literal path.
+        await using var host = await SalesHost.StartAsync();
+
+        using var json = await GetAsync(host, "/odata/Orders?$filter=Placed eq 2026-01-03T13:00:00%2B01:00&$select=Number");
+
+        json.RootElement.GetProperty("value").EnumerateArray().Select(o => o.GetProperty("Number").GetString())
+            .Should().Equal("A-03");
     }
 
     [Fact]

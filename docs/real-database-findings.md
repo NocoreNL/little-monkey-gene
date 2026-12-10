@@ -60,7 +60,6 @@ The wall-clock figures predate the OData expand work (multi-hop `ApiQuery`, nest
 | `ConcurrencyTests.Database_token_is_read_and_changes_on_update`, `Database_token_is_read_inside_a_projection`, `Stale_database_token_is_PreconditionFailed`, `Shadow_token_is_refused_by_ConcurrencyTokenOf` | SQLite | They need a database-generated concurrency token (`rowversion`, `xmin`), which SQLite lacks. |
 | `ExpandProviderTests.On_sqlite_collections_with_a_navigation_below_are_windowed_in_memory`, `Forced_on_sqlite_a_navigation_below_an_expanded_collection_fails`, `Sqlite_listed_as_a_lateral_join_provider_fails_as_forced_on` | SQL Server, PostgreSQL | They pin SQLite's behaviour (no `APPLY`: the in-memory window, and the `500` when the database path is forced or SQLite is added to `LateralJoinProviders`), skipped on the servers so that a provider change shows up. |
 | `ExpandProviderTests.On_servers_expanded_collections_are_limited_in_the_database_by_default`, `On_servers_the_in_memory_window_matches_the_sql_window`, `On_servers_a_provider_left_out_of_the_lateral_join_providers_is_limited_in_memory` | SQLite | They need `APPLY` or `LATERAL` to see the servers' limit in SQL, or its absence when the server is left out of `LateralJoinProviders`. |
-| `ExpandOptionsTests.Nested_filter_accepts_a_non_utc_offset` | SQLite, PostgreSQL | A non-UTC `DateTimeOffset` literal in a nested `$filter` reaches the provider unchanged: PostgreSQL refuses it and SQLite compares text; [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16), `SkipReasons.NonUtcOffsetLiteralBug`. It runs on SQL Server. |
 | `TestDatabaseTests.Drop_succeeds_with_an_open_connection` | SQLite | It drops a server database, which SQLite does not have. |
 
 No test is skipped for a library bug, so no issue was needed.
@@ -140,7 +139,6 @@ The 632 first measured corrected a count of 631 that had been stale since the pa
 | `NestingTests.Forced_on_SQLite_nested_lists_of_scalars_are_limited_in_sql`, `Forced_on_SQLite_a_navigation_below_a_nested_list_answers_INTERNAL`, `Automatic_on_SQLite_nested_lists_are_loaded_in_full_and_navigations_below_them_work` (3 tests in 3 host variants) | SQL Server, PostgreSQL | They assert how nested-list limits behave on SQLite, which lacks APPLY; `ProviderHostTests.Nested_lists_are_limited_in_sql_by_default_on_servers` covers the servers. |
 | `ProviderHostTests.Sqlite_listed_as_a_lateral_join_provider_answers_INTERNAL_as_forced_on` | SQL Server, PostgreSQL | It pins SQLite's behaviour when it is added to `GraphQLOptions.LateralJoinProviders` (no `APPLY`: the same `INTERNAL` as forcing `LimitNestedCollectionsInDatabase = true`), skipped on the servers so that a provider change shows up; `SkipReasons.SqliteLacksApply`. |
 | `ProviderHostTests.On_servers_a_provider_left_out_of_the_lateral_join_providers_loads_nested_lists_in_full` | SQLite | It needs `APPLY` or `LATERAL` to see the default run limit in SQL, and their absence when the running server is removed from `GraphQLOptions.LateralJoinProviders`, with the same results; `SkipReasons.ServerApplyBehaviour`. |
-| `ScalarTests.Where_on_when_accepts_a_non_utc_offset` | SQLite, PostgreSQL | A filter literal with a non-UTC offset reaches the provider unchanged: Npgsql refuses it ("Cannot write DateTimeOffset with Offset=01:00:00, only offset 0 (UTC) is supported"), and SQLite compares the stored text, so the same instant at `+01:00` matches nothing. Whether the library should normalise such literals to UTC is a library question, filed as [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16); the skip reason is `SkipReasons.NonUtcOffsetLiteralBug`. |
 
 ### Per-provider expectations
 
@@ -196,16 +194,16 @@ Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is listed in th
 
 | Provider | Skips | Where |
 | --- | --- | --- |
-| SQLite | 72 | Core 17 (the server-only tests: 4 concurrency, `Drop_succeeds_with_an_open_connection`, the server sibling of the projection test, the 3 server nested-limit probes, the 8 cases of the server projection theory); OData 35 (29 smoke cases, 2 database-generated ETag tests, the 3 server `$expand` tests, the non-UTC nested filter); GraphQL 20 (13 smoke cases, the token round trip, 4 ordering cases on `TimeSpan` and `DateTimeOffset`, the non-UTC offset filter, the server `LateralJoinProviders` test) |
+| SQLite | 70 | Core 17 (the server-only tests: 4 concurrency, `Drop_succeeds_with_an_open_connection`, the server sibling of the projection test, the 3 server nested-limit probes, the 8 cases of the server projection theory); OData 34 (29 smoke cases, 2 database-generated ETag tests, the 3 server `$expand` tests); GraphQL 19 (13 smoke cases, the token round trip, 4 ordering cases on `TimeSpan` and `DateTimeOffset`, the server `LateralJoinProviders` test) |
 | SQL Server | 71 | Core 14 (the SQLite projection pin, the 3 SQLite nested-limit probes, the 10 cases of the SQLite projection theory); OData 32 (29 smoke, the 3 SQLite `$expand` tests); GraphQL 25 (13 smoke, 2 SQLite ordering refusals, 9 nested-list SQLite behaviour cases, the SQLite `LateralJoinProviders` test) |
-| PostgreSQL | 73 | Core 14; OData 33 (the 32 of SQL Server and the non-UTC nested filter); GraphQL 26 (the 25 of SQL Server and the non-UTC offset filter) |
+| PostgreSQL | 71 | Core 14; OData 32 and GraphQL 25, the same as SQL Server |
 
 Reasons:
 
 - Smoke scenarios (42 cases, every provider): they need a published sample.
 - Database-generated tokens (`rowversion`, `xmin`), `TimeSpan` and `DateTimeOffset` ordering, dropping a server database: SQLite lacks them.
 - Tests that pin SQLite's behaviour (no APPLY, refusal to order by `TimeSpan` or `DateTimeOffset`), skipped on the servers so that a provider change shows up.
-- Two skips stand for a library bug: `ScalarTests.Where_on_when_accepts_a_non_utc_offset` (GraphQL) and `ExpandOptionsTests.Nested_filter_accepts_a_non_utc_offset` (OData, nested `$filter`); both run on SQL Server only, skip reason `SkipReasons.NonUtcOffsetLiteralBug`, [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16). The repository has no `real-database` label, so the recorded issue is the list. `ProviderHostTests.Bug_skip_reasons_link_an_issue` fails a bug skip reason that does not link a numbered issue.
+- No skip stands for a library bug. The two that did, `ScalarTests.Where_on_when_accepts_a_non_utc_offset` (GraphQL) and `ExpandOptionsTests.Nested_filter_accepts_a_non_utc_offset` (OData), run on every provider since the fix of [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16). `ProviderHostTests.Bug_skip_reasons_link_an_issue` fails a bug skip reason (a `SkipReasons` constant ending in `Bug`) that does not link a numbered issue.
 
 ## Library fixes
 

@@ -142,7 +142,7 @@ SQLite is the default for the tests and the samples, and fine for development. T
 - **Nested collections are loaded in full.** SQLite is not in `LateralJoinProviders`, as above. In OData, an expanded collection with no navigation below it is still limited in SQL, because that needs only `ROW_NUMBER`, which SQLite has. GraphQL loads every nested list in full on SQLite.
 - **No database-generated concurrency tokens.** SQLite has no `rowversion` (SQL Server) or `xmin` (PostgreSQL), so a token the database generates is only available on the servers. See [ETags and `If-Match`](/guides/odata#etags-and-if-match).
 - **`TimeSpan` and `DateTimeOffset` are stored as text**, and EF Core cannot order by them. In the library's tests, a GraphQL `order` on such a field answers `INTERNAL` on SQLite and works on the servers.
-- **A `DateTimeOffset` literal with an offset other than UTC** in a filter is compared as text on SQLite, so the same instant written at `+01:00` matches nothing. PostgreSQL refuses such a literal. This is a known issue, [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16), and holds in OData's `$filter`, nested `$filter`s included, and GraphQL's `where`.
+- **Stored `DateTimeOffset` values should be UTC.** The library gives every `DateTimeOffset` literal of a filter, a key or a cursor at offset zero, so `2026-12-04T10:03:00+01:00` finds the row stored as `09:03:00+00:00` on every provider. SQLite compares the stored text, so a row stored at another offset is not found by the same instant written in UTC.
 
 ## Where to go next
 

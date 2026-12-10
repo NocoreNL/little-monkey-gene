@@ -4,6 +4,8 @@ See `docs/release-process.md` for how a release is cut.
 
 ## Unreleased
 
+- Core, OData and GraphQL: a `DateTimeOffset` literal from a request (an OData `$filter`, nested ones included, a key, a GraphQL `where` or a cursor) reaches EF Core at offset zero, so the same instant written at another offset finds the same rows on every provider. PostgreSQL refused such a literal (`INTERNAL` in GraphQL, `500` in OData), and SQLite matched nothing, because it compares the stored text. A row SQLite stores at an offset other than zero is still not found by its instant ([issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16)).
+
 ## 0.1.0
 
 The first release. `LittleMonkeyGene.Core` and `LittleMonkeyGene.OData` are published to nuget.org. `LittleMonkeyGene.GraphQL` is published to GitHub Packages only for now, because it depends on `ChilliCream.Nitro.App`, which is not MIT (see "Known issues" in the README).
