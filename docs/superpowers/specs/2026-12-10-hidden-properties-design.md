@@ -88,6 +88,11 @@ These errors come from the startup validation. Hosts that use only the in-proces
 - **Reads.** `AsNoTracking` reads give fresh instances. The in-process reads (`Query<T>()`, `WithConcurrencyTokens`) reset them in place before returning them, and so do re-reads of operation results (`EntityReread`). In-process reads may fetch the column. The adapters' projected reads (`$expand`, GraphQL selections) must not fetch it. Plain OData reads without `$expand` load whole entities through the in-process query and fetch the column, but the serializer writes EDM properties only. **(controller's call after task 2)**
 - **The copy and reset helper.** It is built from EF metadata (property getters and setters, as `InsertOperation` and `ReplaceOperation` already use) and dispatches on the runtime type. There is no reflection on a request path, and it is trim/AOT-safe with a compiled model.
 
+### After a write (controller's call after task 7)
+- The hidden properties are reset only after the context's last commit. After the reset, the entity is detached, so no later `SaveChanges` can store the default.
+- Inside an action, the reset is deferred until the action has committed and its committed hooks and callbacks have run. Until then, a `ctx.Api` write result inside the action body still shows the real value. The body is host code, and the action's results reach the caller reset.
+- For entity types with hidden properties, the entity is no longer tracked after an in-process write. A host that tracked the same entity in a reused context finds its object detached and reset.
+
 ### Operations (owner's decision: hide here too; corrected after the plan review)
 For in-process callers, an operation's entity results, single or in a list, and the rows of a composable result, have their hidden properties reset before they are returned (`EntityReread` and the composable read path). Code inside the operation still sees real values through `ctx.Db` and hooks.
 
