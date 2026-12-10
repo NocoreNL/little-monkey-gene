@@ -25,6 +25,7 @@ public sealed class ApiModel
         IEnumerable<UnusedHook>? unusedHooks = null)
     {
         ConfiguredOmissions = configuredOmissions ?? ConfiguredOmissions.None;
+        HiddenValues = new HiddenValues(ConfiguredOmissions);
         UnusedHooks = [.. unusedHooks ?? []];
         _bySet = entities.ToDictionary(e => e.SetName, StringComparer.Ordinal);
         _byType = _bySet.Values.ToDictionary(e => e.EntityType);
@@ -59,6 +60,11 @@ public sealed class ApiModel
     /// Gets what the API configuration left out of the model, so that adapters can leave it out without a warning.
     /// </summary>
     internal ConfiguredOmissions ConfiguredOmissions { get; }
+
+    /// <summary>
+    /// Gets the reset of the hidden properties of an entity that leaves the pipeline for a caller.
+    /// </summary>
+    internal HiddenValues HiddenValues { get; }
 
     /// <summary>
     /// Gets every caller context registration, in registration order.
