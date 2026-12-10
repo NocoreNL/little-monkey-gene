@@ -518,6 +518,10 @@ On entity sets:
 | `NavigationRestrictions` | every navigation with `Insertable`, `Updatable` and `Deletable` false |
 | `ReadRestrictions` | `Readable` false, on a nested-only set only |
 
+## Hidden properties
+
+A property hidden with `Hide<T>(e => e.Property)` in `ConfigureApi` is left out of `$metadata` and `$openapi`, and never appears in a response, write responses included. Naming it in `$select`, `$filter`, `$orderby`, a nested `$expand` option, a path through a navigation such as `Product/CostPrice`, or a `POST` or `PATCH` body gets exactly the answer an unknown property gets. A `PUT` keeps its database value. Reads with `$expand` never fetch its column. Plain reads may fetch it, but the response never contains it. See [Hidden properties](/guides/shaping-the-api#hidden-properties).
+
 ## Errors
 
 Errors use the OData JSON error format: `{"error": {"code", "message"}}`, with `details` when a hook rejects with messages per property. The code follows the status:

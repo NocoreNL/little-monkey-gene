@@ -374,6 +374,10 @@ info: LittleMonkeyGene.GraphQL[205]
 
 Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times 10,001 rows at the defaults before the field is refused. [Trimming, AOT and databases](/guides/trimming-aot-and-databases) covers providers further.
 
+## Hidden properties
+
+A property hidden with `Hide<T>(e => e.Property)` in `ConfigureApi` has no field in the object type, in the `where` and `order` inputs, or in the create and update inputs, so it is absent from the SDL. Selecting it, filtering or ordering on it (also through a navigation), or naming it in a mutation input gets exactly the error an unknown field gets. Selections never fetch its column. Mutation payloads and `concurrencyToken` work as usual. See [Hidden properties](/guides/shaping-the-api#hidden-properties).
+
 ## Errors
 
 A field that fails answers `null`, with an error whose `extensions.code` says why. The other root fields keep their data:

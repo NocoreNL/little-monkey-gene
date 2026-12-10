@@ -146,6 +146,10 @@ Both versions of the sample's document validate with Microsoft.OpenApi's reader 
 - **Top-level paths of a nested-only set.** No path starts at one, `$count` included; it appears only through its navigations, such as `/Products({Id})/StockLevels`. See [Shaping the API](/guides/shaping-the-api).
 - **Which navigations can be expanded on which path.** `$expand` is a list of strings wherever the set allows it. This version of the converter cannot list per path the navigations that `$metadata` marks as not expandable, so a value the document allows can still be `400`.
 
+### Hidden properties
+
+The document is built from the same model as `$metadata`, so a property hidden with `Hide<T>(e => e.Property)` is absent from every schema, request body and response, in both 3.1 and 3.0. See [Hidden properties](/guides/shaping-the-api#hidden-properties).
+
 ## What it under-advertises
 
 Two things the service serves are missing from the document:
