@@ -100,6 +100,29 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Shadow_token_survives_the_reset_of_a_hidden_property()
+    {
+        // The write resets the hidden amount and detaches the posting; the shadow stamp lives only in the entry, so the
+        // token must be read before the detach.
+        await using var host = await LedgerHost.StartAsync(
+            model: m => m.Configure(static r => new ApiConfiguration<Models.LedgerContext>(r).Hide<Models.Posting>(p => p.Amount)));
+        var before = await ETagOfAsync(host, "/odata/Postings(1)");
+
+        var response = await PatchAsync(host, "/odata/Postings(1)", """{"AccountId":1}""", ifMatch: before);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync(Ct));
+        var etag = response.Headers.ETag!.ToString();
+        etag.Should().NotBe(before);
+        etag.Should().Be(await ETagOfAsync(host, "/odata/Postings(1)"));
+        var stored = await host.InScopeAsync(c => c.Postings.AsNoTracking()
+            .Where(p => p.Id == 1)
+            .Select(p => new { p.Amount, Stamp = EF.Property<long>(p, "Stamp") })
+            .SingleAsync(Ct));
+        stored.Amount.Should().Be(5);
+        stored.Stamp.Should().Be(2);
+    }
+
+    [Fact]
     public async Task If_match_star_updates_an_existing_row()
     {
         await using var host = await LedgerHost.StartAsync();

@@ -143,6 +143,34 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     }
 
     [Fact]
+    public async Task Shadow_token_survives_the_reset_of_a_hidden_property()
+    {
+        // The write resets the hidden amount and detaches the posting; the shadow stamp lives only in the entry, so the
+        // token must be read before the detach.
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _ledger.NewContext());
+        services.AddScoped<RenewStamp>();
+        services.AddSingleton(new ApiModelBuilder()
+            .Entity<Account>("Accounts", _ => { })
+            .Entity<Posting>("Postings", p => p.BeforeUpdate<RenewStamp>())
+            .Configure(static r => new ApiConfiguration<LedgerContext>(r).Hide<Posting>(p => p.Amount))
+            .Build());
+        services.AddInProcessApi<LedgerContext>();
+        await using var provider = services.BuildServiceProvider();
+        var caller = provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+
+        var updated = await caller.UpdateAsync<Posting>(1, c => c.Set(p => p.AccountId, 1), ConcurrencyToken.From([100L]), Ct);
+
+        updated.IsSuccess.Should().BeTrue();
+        updated.Value.Item.Amount.Should().Be(0);
+        updated.Value.Token.Should().Be(ConcurrencyToken.From([101L]));
+        var read = await caller.Query<Posting>().Where(p => p.Id == 1).WithConcurrencyTokens().FirstOrDefaultAsync(Ct);
+        read.Value!.Token.Should().Be(updated.Value.Token);
+        await using var context = _ledger.NewContext();
+        (await context.Postings.AsNoTracking().SingleAsync(p => p.Id == 1, Ct)).Amount.Should().Be(60);
+    }
+
+    [Fact]
     public async Task Reading_with_tokens_after_a_hop()
     {
         var result = await Ledger().Query<Account>().Where(a => a.Id == 1)
@@ -344,6 +372,15 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     private sealed class HideSecondAccount : IFilter<Account>
     {
         public Expression<Func<Account, bool>> Filter(ReadContext context) => a => a.Id != 2;
+    }
+
+    private sealed class RenewStamp : IBeforeUpdate<Posting>
+    {
+        public ValueTask<HookResult> BeforeUpdate(Posting item, WriteContext<Posting> context)
+        {
+            context.DbContext.Entry(item).Property<long>("Stamp").CurrentValue++;
+            return HookResult.Continue;
+        }
     }
 
     private sealed class MutableTenant : ICurrentTenant
