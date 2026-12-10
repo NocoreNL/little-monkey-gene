@@ -43,6 +43,14 @@ internal sealed class UnitOfWork(string operationName)
     internal List<Func<ILogger?, Task>> AfterCommit { get; } = [];
 
     /// <summary>
+    /// Gets what runs once the unit has committed and all its after-commit work is done: each hooked write's reset of
+    /// the hidden properties of the entity it handed back. Until then the entity keeps its real values, which the
+    /// body, its later writes, the unit's saves and the after-commit hooks see; afterwards the context no longer tracks
+    /// it, so no later save stores the defaults. Nothing here runs when the unit rolls back.
+    /// </summary>
+    internal List<Action> Leaving { get; } = [];
+
+    /// <summary>
     /// Fails the unit; the first problem is the one kept.
     /// </summary>
     /// <param name="problem">Why a write of the unit failed.</param>
@@ -84,8 +92,8 @@ internal sealed class UnitOfWork(string operationName)
 
     /// <summary>
     /// Starts a new attempt: puts back what the earlier attempt registered with <see cref="OnRetry"/>, drops the queued
-    /// after-commit work and clears the failed and poisoned flags. Called once the tracker is restored, so that no
-    /// item reset here is still tracked.
+    /// after-commit work and the <see cref="Leaving"/> resets, and clears the failed and poisoned flags. Called once the
+    /// tracker is restored, so that no item reset here is still tracked.
     /// </summary>
     internal void ResetAttempt()
     {
@@ -96,6 +104,7 @@ internal sealed class UnitOfWork(string operationName)
 
         _retryResets.Clear();
         AfterCommit.Clear();
+        Leaving.Clear();
         FailedProblem = null;
         PoisonedBy = null;
         PoisonedWith = null;

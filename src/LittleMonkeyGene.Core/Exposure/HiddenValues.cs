@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
@@ -37,27 +38,23 @@ internal sealed class HiddenValues(ConfiguredOmissions omissions)
     /// <param name="db">The database context of the operation, whose entry for the entity sets the values.</param>
     /// <param name="entity">The entity, tracked or not.</param>
     /// <param name="type">The entity type of the rows the entity was read as, or one of its base types.</param>
-    internal void Reset(DbContext db, object entity, IEntityType type)
+    internal void Reset(DbContext db, object entity, IEntityType type) => _ = ResetEntry(db, entity, type);
+
+    /// <summary>
+    /// Resets the hidden properties of an entity a write hands back to its caller, as <see cref="Reset"/> does, and
+    /// then stops tracking it, with the owned values it holds, so that no later save of the context, by a write or by
+    /// the host, stores the defaults. The context's own reads then load the entity anew, with its real values. An
+    /// entity without hidden properties is left alone, tracked as it was.
+    /// </summary>
+    /// <param name="db">The database context of the write.</param>
+    /// <param name="entity">The written entity, tracked or not.</param>
+    /// <param name="type">The entity type of the set the write went through, or one of its base types.</param>
+    internal void Release(DbContext db, object entity, IEntityType type)
     {
-        if (omissions.NamedMembers.Count == 0)
+        // Detaching an owner detaches the owned values it holds as well.
+        if (ResetEntry(db, entity, type) is { State: not EntityState.Detached } entry)
         {
-            return;
-        }
-
-        var properties = _byRuntimeType.GetOrAdd(
-            (type, entity.GetType()),
-            static (key, self) => self.Find(RuntimeType(key.Declared, key.Runtime)),
-            this);
-        if (properties.Length == 0)
-        {
-            return;
-        }
-
-        // An untracked entity gets a detached entry, which writes through the model's setters without tracking it.
-        var entry = db.Entry(entity);
-        foreach (var property in properties)
-        {
-            entry.Property(property).CurrentValue = property.Sentinel;
+            entry.State = EntityState.Detached;
         }
     }
 
@@ -77,6 +74,33 @@ internal sealed class HiddenValues(ConfiguredOmissions omissions)
         }
 
         return declared;
+    }
+
+    // Resets the entity's hidden properties and gives the entry that set them, or null when it has none.
+    private EntityEntry? ResetEntry(DbContext db, object entity, IEntityType type)
+    {
+        if (omissions.NamedMembers.Count == 0)
+        {
+            return null;
+        }
+
+        var properties = _byRuntimeType.GetOrAdd(
+            (type, entity.GetType()),
+            static (key, self) => self.Find(RuntimeType(key.Declared, key.Runtime)),
+            this);
+        if (properties.Length == 0)
+        {
+            return null;
+        }
+
+        // An untracked entity gets a detached entry, which writes through the model's setters without tracking it.
+        var entry = db.Entry(entity);
+        foreach (var property in properties)
+        {
+            entry.Property(property).CurrentValue = property.Sentinel;
+        }
+
+        return entry;
     }
 
     // The hidden scalar properties of a type, those it inherits included.

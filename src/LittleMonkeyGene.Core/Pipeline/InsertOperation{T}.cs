@@ -31,6 +31,9 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
     internal override bool Validates => true;
 
     /// <inheritdoc/>
+    internal override T CallerItem => _entity;
+
+    /// <inheritdoc/>
     internal override Problem? Check(DbContext db)
         => RelatedEntities.Refuse(db.Entry(_entity).Metadata, _entity, Binding.SetName);
 
@@ -38,6 +41,10 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
     internal override Task<(Problem? Problem, T? Target)> LocateAsync(WriteContext<T> context, OperationScope scope, CancellationToken ct)
     {
         var db = scope.DbContext;
+
+        // The caller cannot write a hidden property: its value is replaced by the default before any step runs, so
+        // that only a step sets it. Every attempt starts from the default, as a step of an earlier one may have set it.
+        Binding.Model.HiddenValues.Reset(db, _entity, db.Model.FindEntityType(typeof(T))!);
 
         // Values the database generates on insert, and which the caller left unset, are reset before every attempt:
         // a retried insert must not carry the key the rolled-back attempt was given. They are found on the first

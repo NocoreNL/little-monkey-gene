@@ -82,6 +82,12 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// The inserted item with its database-generated values; or the problem that stopped the insert, such as an
     /// entity type that is not exposed, an item carrying related entities, a denial or a rejection by a hook.
     /// </returns>
+    /// <remarks>
+    /// The item is the object inserted. A property the API configuration hides cannot be written: its value is replaced
+    /// by the default before the hooks run, so that only a step sets it; the hooks, the after-commit ones included, see
+    /// the value stored. Afterwards, and also when the insert is stopped, the item carries the default again; an item
+    /// with hidden properties is then no longer tracked by the database context.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
     /// caller context class; or the database context has pending changes, which the insert would save without hooks.
@@ -119,6 +125,11 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// entity type that is not exposed, a key no visible entity has (<see cref="ProblemKind.NotFound"/>), a stale
     /// token, a denial or a rejection by a hook.
     /// </returns>
+    /// <remarks>
+    /// The hooks, the after-commit ones included, see every value of the entity. The entity returned carries the
+    /// defaults of the properties the API configuration hides; an entity with hidden properties is then no longer
+    /// tracked by the database context.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
     /// caller context class; or the database context has pending changes, which the update would save without hooks.
@@ -160,6 +171,11 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// The replaced entity with its concurrency token as committed; or the problem that stopped the replace, such as
     /// an entity type that is not exposed, a key no visible entity has, a stale token, a denial or a rejection by a hook.
     /// </returns>
+    /// <remarks>
+    /// A property the API configuration hides is not replaced: the entity keeps the value the database holds, which
+    /// the hooks see. The entity returned carries its default; an entity with hidden properties is then no longer
+    /// tracked by the database context.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
     /// caller context class; or the database context has pending changes, which the replace would save without hooks.
