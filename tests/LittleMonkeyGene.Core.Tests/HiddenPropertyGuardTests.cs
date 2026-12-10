@@ -26,8 +26,8 @@ public sealed class HiddenPropertyGuardTests : IDisposable
     {
         using var context = NewContext();
         context.Database.EnsureCreated();
-        var acme = new Supplier { Id = 1, Name = "Acme" };
-        var bolt = new Supplier { Id = 2, Name = "Bolt" };
+        var acme = new Supplier { Id = 1, Name = "Acme", Secret = "acme-secret" };
+        var bolt = new Supplier { Id = 2, Name = "Bolt", Secret = "bolt-secret" };
         context.Suppliers.AddRange(acme, bolt);
         context.Items.AddRange(
             new Item { Id = 1, Supplier = acme, Name = "Hammer", Stock = 4, CostPrice = 10 },
@@ -40,6 +40,8 @@ public sealed class HiddenPropertyGuardTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static NewExpression NewItem => (NewExpression)((Expression<Func<Item>>)(() => new Item())).Body;
+
+    private static NewExpression NewSupplier => (NewExpression)((Expression<Func<Supplier>>)(() => new Supplier())).Body;
 
     private ApiCaller<StoreContext> Caller => _caller ??= Api(Hidden());
 
@@ -206,6 +208,96 @@ public sealed class HiddenPropertyGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task Hidden_property_through_a_reference_navigation_is_refused()
+    {
+        var control = await Caller.Query<Item>().Where(i => i.Supplier!.Name == "Acme").ToListAsync(Ct);
+        control.Value.Select(i => i.Id).Should().BeEquivalentTo([1, 2]);
+
+        var where = () => Caller.Query<Item>().Where(i => i.Supplier!.Secret == "acme-secret").ToListAsync(Ct);
+        var order = () => Caller.Query<Item>().OrderBy(i => i.Supplier!.Secret).ToListAsync(Ct);
+        var hop = () => Caller.Query<Item>().Select(i => i.Supplier).Where(s => s!.Secret == "acme-secret").ToListAsync(Ct);
+
+        (await where.Should().ThrowAsync<NotSupportedException>()).Which.Message
+            .Should().Be("'i.Supplier.Secret' is not supported in a lambda passed to the API: Supplier.Secret is not part of the API.");
+        (await order.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().EndWith(": Supplier.Secret is not part of the API.");
+        (await hop.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().EndWith(": Supplier.Secret is not part of the API.");
+    }
+
+    [Fact]
+    public async Task Conversions_and_calls_on_a_hidden_property_are_refused()
+    {
+        var controls = new Func<Task<ApiResult<IReadOnlyList<Item>>>>[]
+        {
+            () => Caller.Query<Item>().Where(i => (long?)i.Stock > 3).ToListAsync(Ct),
+            () => Caller.Query<Item>().Where(i => ((int?)i.Stock).GetValueOrDefault() > 3).ToListAsync(Ct),
+            () => Caller.Query<Item>().Where(i => ((int?)i.Stock ?? 0) > 3).ToListAsync(Ct),
+            () => Caller.Query<Item>().Where(i => (i.Stock > 3 ? 1 : 0) == 1).ToListAsync(Ct),
+        };
+        foreach (var control in controls)
+        {
+            (await control()).Value.Select(i => i.Id).Should().BeEquivalentTo([1, 3]);
+        }
+
+        var refused = new Func<Task>[]
+        {
+            () => Caller.Query<Item>().Where(i => (long?)i.CostPrice > 15).ToListAsync(Ct),
+            () => Caller.Query<Item>().Where(i => i.CostPrice.GetValueOrDefault() > 15).ToListAsync(Ct),
+            () => Caller.Query<Item>().Where(i => (i.CostPrice ?? 0) > 15).ToListAsync(Ct),
+            () => Caller.Query<Item>().Where(i => (i.CostPrice > 15 ? 1 : 0) == 1).ToListAsync(Ct),
+            () => Caller.Query<Item>().OrderBy(i => (long?)i.CostPrice).ToListAsync(Ct),
+            () => Caller.Query<Item>().OrderBy(i => i.CostPrice ?? 0).ToListAsync(Ct),
+        };
+        foreach (var call in refused)
+        {
+            (await call.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().EndWith($": {HiddenRefusal}");
+        }
+
+        // EF.Property is refused as a method, whatever the name it reads, so a hidden name answers as a visible one does.
+        var hiddenByName = () => Caller.Query<Item>().Where(i => EF.Property<int?>(i, "CostPrice") > 15).ToListAsync(Ct);
+        var visibleByName = () => Caller.Query<Item>().Where(i => EF.Property<int?>(i, "Stock_____") > 15).ToListAsync(Ct);
+        var hiddenMessage = (await hiddenByName.Should().ThrowAsync<NotSupportedException>()).Which.Message;
+        var visibleMessage = (await visibleByName.Should().ThrowAsync<NotSupportedException>()).Which.Message;
+        hiddenMessage.Should().EndWith(": the method EF.Property is not accepted.");
+        hiddenMessage.Replace("CostPrice", "Stock_____", StringComparison.Ordinal).Should().Be(visibleMessage);
+    }
+
+    [Fact]
+    public async Task Async_filter_on_hidden_property_still_applies()
+    {
+        var caller = Api(Hidden(item: static i => i.AsyncFilter<CheapItemsAsync>()));
+
+        var items = await caller.Query<Item>().OrderBy(i => i.Id).ToListAsync(Ct);
+        var suppliers = await caller.Query<Supplier>().Where(s => s.Items.Count() == 1).ToListAsync(Ct);
+
+        items.Value.Select(i => i.Id).Should().Equal(1, 3);
+        suppliers.Value.Select(s => s.Id).Should().BeEquivalentTo([1, 2]);
+    }
+
+    [Fact]
+    public async Task Hidden_property_in_a_projected_navigations_options_is_refused()
+    {
+        // Project is internal: the adapters reach it with a client's nested filter and ordering, as here.
+        EntitySelection Suppliers(NavigationSelection items)
+            => new(NewSupplier, [Member((Supplier s) => s.Id)], [items]);
+        EntitySelection Items() => new(NewItem, [Member(i => i.Id)], []);
+
+        var control = await Caller.Query<Supplier>()
+            .Project(Suppliers(new NavigationSelection("Items", Items()) { Filter = Member(i => i.Stock > 3), Ordering = [new(Member(i => i.Stock), false)] }))
+            .ToListAsync(Ct);
+        control.Value.SelectMany(s => s.Items).Select(i => i.Id).Should().BeEquivalentTo([1, 3]);
+
+        var filter = () => Caller.Query<Supplier>()
+            .Project(Suppliers(new NavigationSelection("Items", Items()) { Filter = Member(i => i.CostPrice > 15) }))
+            .ToListAsync(Ct);
+        var ordering = () => Caller.Query<Supplier>()
+            .Project(Suppliers(new NavigationSelection("Items", Items()) { Ordering = [new(Member(i => i.CostPrice), false)] }))
+            .ToListAsync(Ct);
+
+        (await filter.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().EndWith($": {HiddenRefusal}");
+        (await ordering.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().EndWith($": {HiddenRefusal}");
+    }
+
+    [Fact]
     public async Task In_process_only_host_refuses_a_hidden_foreign_key_on_first_use()
     {
         // No Validate call: the host uses only the in-process API.
@@ -232,6 +324,8 @@ public sealed class HiddenPropertyGuardTests : IDisposable
 
     private static LambdaExpression Member<TValue>(Expression<Func<Item, TValue>> member) => member;
 
+    private static LambdaExpression Member<TEntity, TValue>(Expression<Func<TEntity, TValue>> member) => member;
+
     private static ApiModel Hidden(
         Func<ApiConfiguration<StoreContext>, ApiConfiguration<StoreContext>>? configure = null,
         Action<EntityBuilder<Item>>? item = null)
@@ -240,7 +334,7 @@ public sealed class HiddenPropertyGuardTests : IDisposable
             .Entity<Item>("Items", i => item?.Invoke(i))
             .Reference<Item, Supplier>("Supplier", i => i.Supplier!)
             .Collection<Supplier, Item>("Items", s => s.Items)
-            .Configure(r => (configure ?? (static api => api.Hide<Item>(i => i.CostPrice)))(new ApiConfiguration<StoreContext>(r)))
+            .Configure(r => (configure ?? (static api => api.Hide<Item>(i => i.CostPrice).Hide<Supplier>(s => s.Secret)))(new ApiConfiguration<StoreContext>(r)))
             .Build();
 
     private StoreContext NewContext() => new(_database.Use(new DbContextOptionsBuilder<StoreContext>()).Options);
@@ -251,6 +345,7 @@ public sealed class HiddenPropertyGuardTests : IDisposable
         var services = new ServiceCollection();
         services.AddDbContext<StoreContext>(o => _database.Use(o));
         services.AddScoped<CheapItems>();
+        services.AddScoped<CheapItemsAsync>();
         services.AddSingleton(model);
         services.AddInProcessApi<StoreContext>();
         _provider = services.BuildServiceProvider();
@@ -262,6 +357,8 @@ public sealed class HiddenPropertyGuardTests : IDisposable
         public int Id { get; set; }
 
         public string Name { get; set; } = string.Empty;
+
+        public string? Secret { get; set; }
 
         public List<Item> Items { get; set; } = [];
     }
@@ -295,5 +392,12 @@ public sealed class HiddenPropertyGuardTests : IDisposable
     private sealed class CheapItems : IFilter<Item>
     {
         public Expression<Func<Item, bool>> Filter(ReadContext context) => i => i.CostPrice < 50;
+    }
+
+    // So may an asynchronous hook's.
+    private sealed class CheapItemsAsync : IAsyncFilter<Item>
+    {
+        public ValueTask<Expression<Func<Item, bool>>> FilterAsync(ReadContext context)
+            => ValueTask.FromResult<Expression<Func<Item, bool>>>(i => i.CostPrice < 50);
     }
 }

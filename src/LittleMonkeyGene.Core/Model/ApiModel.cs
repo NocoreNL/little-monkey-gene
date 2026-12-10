@@ -110,7 +110,9 @@ public sealed class ApiModel
     /// Refuses to serve an in-process call when the configuration hides a member the EF Core model cannot do without:
     /// a key, a foreign key or a concurrency token, among the other faults the startup validation reports for hidden
     /// members. A host that uses only the in-process API need not call the validation, so the check runs here, on
-    /// first use, once per EF Core model; later calls repeat the outcome.
+    /// first use, and later calls with the same EF Core model repeat the outcome. The cache holds the outcome for the
+    /// last EF Core model only: a call with another model checks again and replaces it, which a host that serves one
+    /// context type from one model never does.
     /// </summary>
     /// <param name="efModel">The model of the database context of the call.</param>
     /// <exception cref="InvalidOperationException">The configuration hides a member it cannot hide; the message lists every fault.</exception>
