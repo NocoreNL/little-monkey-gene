@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using LittleMonkeyGene.Core.Tests.Shop;
 using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,13 @@ public sealed class HiddenPropertyWriteTests : IDisposable
         context.Items.AddRange(
             new Item { Id = 1, Name = "Hammer", CostPrice = Cost, Revision = 5, Size = new Size { Width = 3 } },
             new SpecialItem { Id = 2, Name = "Gold saw", CostPrice = SpecialCost, Margin = Margin, Grade = "A+", Revision = 8 });
+        context.Shelves.Add(new Shelf { Id = 1, Name = "Tools" });
+        context.SaveChanges();
+        foreach (var item in context.Items)
+        {
+            item.ShelfId = 1;
+        }
+
         context.SaveChanges();
         _database.ResetKeySequences(context);
     }
@@ -366,6 +374,87 @@ public sealed class HiddenPropertyWriteTests : IDisposable
         special.Margin.Should().Be(Margin);
     }
 
+    [Fact]
+    public async Task Graph_the_host_loaded_keeps_the_written_entity_detached_with_the_default()
+    {
+        var provider = Provider(Hidden());
+        await using var scope = provider.CreateAsyncScope();
+        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ApiModel>(), User, [], null);
+        var db = scope.ServiceProvider.GetRequiredService<StoreContext>();
+        var shelf = await db.Shelves.Include(s => s.Items.OrderBy(i => i.Id)).SingleAsync(Ct);
+        var hammer = shelf.Items[0];
+        hammer.CostPrice.Should().Be(Cost);
+
+        var updated = await caller.UpdateAsync<Item>(1, c => c.Set(i => i.Name, "Mallet"), cancellationToken: Ct);
+
+        // The write located the host's tracked instance; detaching it does not take it out of the host's graph.
+        updated.Value.Item.Should().BeSameAs(hammer);
+        db.Entry(hammer).State.Should().Be(EntityState.Detached);
+        hammer.CostPrice.Should().BeNull();
+        shelf.Items.Should().Contain(hammer);
+
+        // A plain save without re-attaching the graph stores nothing. Re-attaching it would store the default: the
+        // documented rule is to reload such a graph instead.
+        (await db.SaveChangesAsync(Ct)).Should().Be(0);
+        var stored = await Stored(1);
+        stored.Name.Should().Be("Mallet");
+        stored.CostPrice.Should().Be(Cost);
+    }
+
+    [Fact]
+    public async Task Insert_refused_for_pending_changes_leaves_the_hosts_object_untouched()
+    {
+        var provider = Provider(Hidden());
+        await using var scope = provider.CreateAsyncScope();
+        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ApiModel>(), User, [], null);
+        var db = scope.ServiceProvider.GetRequiredService<StoreContext>();
+        var item = new Item { Name = "stepped", CostPrice = CallerCost };
+        db.Add(item);
+
+        var insert = () => caller.InsertAsync(item, Ct);
+
+        await insert.Should().ThrowAsync<InvalidOperationException>().WithMessage("*pending changes*");
+        db.Entry(item).State.Should().Be(EntityState.Added);
+        item.CostPrice.Should().Be(CallerCost);
+        _observed.Values.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Retried_insert_stores_the_step_value_and_returns_the_default()
+    {
+        var controlItem = new Item { Name = "stepped retry", CostPrice = CallerCost };
+        var control = await Api(Plain(), retrying: true).InsertAsync(controlItem, Ct);
+        control.IsSuccess.Should().BeTrue();
+        controlItem.CostPrice.Should().Be(StepCost);
+        _observed.Values.Clear();
+        _observed.Failed = false;
+
+        var item = new Item { Name = "stepped retry", CostPrice = CallerCost };
+        var result = await Api(Hidden(), retrying: true).InsertAsync(item, Ct);
+
+        // The first attempt failed after its steps; the second started from the default again, and its step set it.
+        result.IsSuccess.Should().BeTrue();
+        _observed.Values.Should().Equal("before ", $"after {StepCost}", "before ", $"after {StepCost}", $"committed {StepCost}");
+        item.CostPrice.Should().BeNull();
+        (await Stored(item.Id)).CostPrice.Should().Be(StepCost);
+    }
+
+    [Fact]
+    public async Task Rejected_insert_inside_an_action_leaves_the_default()
+    {
+        var control = await Api(Plain()).InvokeOperationAsync<NoResult>("InsertRejected", null, null, null, NoArgs.Value, Ct);
+        control.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        _observed.Values.Should().Equal($"before {CallerCost}", $"body rejected {StepCost}");
+        _observed.Values.Clear();
+
+        var result = await Api(Hidden()).InvokeOperationAsync<NoResult>("InsertRejected", null, null, null, NoArgs.Value, Ct);
+
+        result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        _observed.Values.Should().Equal("before ", "body rejected ");
+        await using var check = NewContext();
+        (await check.Items.CountAsync(Ct)).Should().Be(2);
+    }
+
     public void Dispose()
     {
         foreach (var provider in _providers)
@@ -387,10 +476,12 @@ public sealed class HiddenPropertyWriteTests : IDisposable
                 .BeforeInsert<CostStep>()
                 .Validate<RejectNamed>()
                 .AfterInsert<AfterInsertRecorder>()
+                .AfterInsert<FailOnceAfterInsert>()
                 .AfterInsertCommitted<InsertCommittedRecorder>()
                 .BeforeUpdate<BeforeUpdateRecorder>()
                 .AfterUpdateCommitted<UpdateCommittedRecorder>())
             .Action<Rework, IdArgs, Item>("Rework")
+            .Action<InsertRejected, NoArgs, NoResult>("InsertRejected")
             .BoundAction<Rename, Item, NoArgs, Item>("Rename")
             .Configure(r => configure(new ApiConfiguration<StoreContext>(r)))
             .Build();
@@ -398,17 +489,21 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     private static string Describe(Item item)
         => item is SpecialItem special ? $"{item.CostPrice} margin {special.Margin}" : $"{item.CostPrice}";
 
-    private ApiCaller<StoreContext> Api(ApiModel model)
-        => Provider(model).GetRequiredService<IApi<StoreContext>>().For(User);
+    private ApiCaller<StoreContext> Api(ApiModel model, bool retrying = false)
+        => Provider(model, retrying).GetRequiredService<IApi<StoreContext>>().For(User);
 
-    private ServiceProvider Provider(ApiModel model)
+    private ServiceProvider Provider(ApiModel model, bool retrying = false)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<StoreContext>(o => _database.Use(o));
+        services.AddDbContext<StoreContext>(o => _database.Use(
+            o,
+            executionStrategy: retrying ? dependencies => new RetryOnTransientTestException(dependencies) : null));
         services.AddSingleton(_observed);
         services.AddScoped<CostStep>();
         services.AddScoped<RejectNamed>();
         services.AddScoped<AfterInsertRecorder>();
+        services.AddScoped<FailOnceAfterInsert>();
+        services.AddScoped<InsertRejected>();
         services.AddScoped<InsertCommittedRecorder>();
         services.AddScoped<BeforeUpdateRecorder>();
         services.AddScoped<UpdateCommittedRecorder>();
@@ -442,6 +537,17 @@ public sealed class HiddenPropertyWriteTests : IDisposable
         public int Revision { get; set; }
 
         public Size? Size { get; set; }
+
+        public int? ShelfId { get; set; }
+    }
+
+    public class Shelf
+    {
+        public int Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public List<Item> Items { get; } = [];
     }
 
     [Owned]
@@ -461,6 +567,8 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     {
         public DbSet<Item> Items => Set<Item>();
 
+        public DbSet<Shelf> Shelves => Set<Shelf>();
+
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<SpecialItem>();
     }
 
@@ -471,6 +579,8 @@ public sealed class HiddenPropertyWriteTests : IDisposable
         public List<string> Values { get; } = [];
 
         public List<Item> Captured { get; } = [];
+
+        public bool Failed { get; set; }
     }
 
     // Records what the step sees, then sets the value for an item whose name asks for it.
@@ -499,6 +609,21 @@ public sealed class HiddenPropertyWriteTests : IDisposable
         public ValueTask<HookResult> AfterInsert(Item item, WriteContext<Item> context)
         {
             observed.Values.Add($"after {item.CostPrice}");
+            return HookResult.Continue;
+        }
+    }
+
+    // Fails the first attempt of a retried insert after its steps, as a transient fault would.
+    private sealed class FailOnceAfterInsert(Observed observed) : IAfterInsert<Item>
+    {
+        public ValueTask<HookResult> AfterInsert(Item item, WriteContext<Item> context)
+        {
+            if (item.Name == "stepped retry" && !observed.Failed)
+            {
+                observed.Failed = true;
+                throw new TransientTestException();
+            }
+
             return HookResult.Continue;
         }
     }
@@ -555,6 +680,18 @@ public sealed class HiddenPropertyWriteTests : IDisposable
                 return ValueTask.CompletedTask;
             });
             return again.Value.Item;
+        }
+    }
+
+    // Inserts an item a validator rejects after the step set its value, and records what the body's item holds then.
+    private sealed class InsertRejected(Observed observed) : IAction<NoArgs, NoResult>
+    {
+        public async ValueTask<ApiResult<NoResult>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            var item = new Item { Name = "stepped reject", CostPrice = CallerCost };
+            var inserted = await context.Api.InsertAsync(item, cancellationToken);
+            observed.Values.Add($"body rejected {item.CostPrice}");
+            return ApiResult<NoResult>.Failure(inserted.Problem!);
         }
     }
 

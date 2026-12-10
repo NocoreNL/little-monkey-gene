@@ -42,8 +42,13 @@ internal static class WriteRunner
     /// The entity a write hands back leaves the pipeline for its caller: after the last committed hook its hidden
     /// properties are reset in place and the context stops tracking it (<see cref="HiddenValues.Release"/>), so that
     /// no later save stores the defaults. Inside a unit that happens once the unit has committed and run its
-    /// after-commit work (<see cref="UnitOfWork.Leaving"/>). The caller's own object of a write that is stopped, or
-    /// throws, gets the defaults too.
+    /// after-commit work (<see cref="UnitOfWork.Leaving"/>). The caller's own object of an insert that is stopped, or
+    /// throws, once located gets the defaults too; an insert refused before (pending changes) leaves it untouched.
+    /// Detaching does not clear navigations: a graph the host loaded in the same context still holds the reset entity,
+    /// and re-attaching that graph (<c>Update</c>, <c>Attach</c>) would track it as modified and store the defaults.
+    /// A host reloads such a graph instead. And since the entity is the context's tracked instance, a committed hook
+    /// that invokes an action which writes the same entity on the same context has it reset by that action's write: the
+    /// hooks after it see the defaults. Nothing is stored either way.
     /// </remarks>
     internal static async Task<WriteResult> RunAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         WriteOperation<T> operation,

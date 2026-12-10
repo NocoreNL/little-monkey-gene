@@ -15,6 +15,7 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
 {
     private readonly T _entity;
     private List<IProperty>? _generated;
+    private bool _located;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InsertOperation{T}"/> class.
@@ -31,7 +32,11 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
     internal override bool Validates => true;
 
     /// <inheritdoc/>
-    internal override T CallerItem => _entity;
+    /// <remarks>
+    /// Only once the write has located it: a write refused before (pending changes, a check, a denial) ran no step, so
+    /// the item holds no value but the caller's own, and may be an object the host itself tracks.
+    /// </remarks>
+    internal override T? CallerItem => _located ? _entity : null;
 
     /// <inheritdoc/>
     internal override Problem? Check(DbContext db)
@@ -45,6 +50,7 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
         // The caller cannot write a hidden property: its value is replaced by the default before any step runs, so
         // that only a step sets it. Every attempt starts from the default, as a step of an earlier one may have set it.
         Binding.Model.HiddenValues.Reset(db, _entity, db.Model.FindEntityType(typeof(T))!);
+        _located = true;
 
         // Values the database generates on insert, and which the caller left unset, are reset before every attempt:
         // a retried insert must not carry the key the rolled-back attempt was given. They are found on the first

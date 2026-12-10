@@ -41,9 +41,9 @@ internal abstract class WriteOperation<[DynamicallyAccessedMembers(Trimming.Enti
     internal abstract bool Validates { get; }
 
     /// <summary>
-    /// Gets the caller's own object when the write tracks it as its target, as an insert does; otherwise
-    /// <see langword="null"/>. Whatever becomes of the write, the object goes back to the caller with the defaults of
-    /// its hidden properties.
+    /// Gets the caller's own object when the write tracks it as its target, as an insert does, once the write has
+    /// located it; otherwise <see langword="null"/>. Whatever then becomes of the write, the object goes back to the
+    /// caller with the defaults of its hidden properties.
     /// </summary>
     internal virtual T? CallerItem => null;
 

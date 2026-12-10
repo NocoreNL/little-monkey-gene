@@ -87,6 +87,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// by the default before the hooks run, so that only a step sets it; the hooks, the after-commit ones included, see
     /// the value stored. Afterwards, and also when the insert is stopped, the item carries the default again; an item
     /// with hidden properties is then no longer tracked by the database context.
+    /// A graph the host loaded in the same database context may still hold the entity, since detaching does not clear
+    /// navigations; re-attaching that graph (<c>Update</c>, <c>Attach</c>) would store the defaults, so reload it instead.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
@@ -129,6 +131,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// The hooks, the after-commit ones included, see every value of the entity. The entity returned carries the
     /// defaults of the properties the API configuration hides; an entity with hidden properties is then no longer
     /// tracked by the database context.
+    /// A graph the host loaded in the same database context may still hold the entity, since detaching does not clear
+    /// navigations; re-attaching that graph (<c>Update</c>, <c>Attach</c>) would store the defaults, so reload it instead.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
@@ -175,6 +179,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// A property the API configuration hides is not replaced: the entity keeps the value the database holds, which
     /// the hooks see. The entity returned carries its default; an entity with hidden properties is then no longer
     /// tracked by the database context.
+    /// A graph the host loaded in the same database context may still hold the entity, since detaching does not clear
+    /// navigations; re-attaching that graph (<c>Update</c>, <c>Attach</c>) would store the defaults, so reload it instead.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no

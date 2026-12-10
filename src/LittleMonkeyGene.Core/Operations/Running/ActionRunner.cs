@@ -133,6 +133,8 @@ internal static class ActionRunner
 
         // Only once every after-commit hook and callback has seen the real values do the entities the unit's writes
         // handed back get the defaults of their hidden properties, and leave the context: no later save stores them.
+        // The entities are the context's tracked instances: when this action runs from a committed hook of an outer
+        // write to the same entity, the outer write's later hooks see the defaults (nothing is stored).
         foreach (var leave in unit.Leaving)
         {
             leave();
