@@ -149,11 +149,11 @@ Functions and actions have authorizers of their own, `IAuthorize<TOperation>`, w
 
 ## Write steps
 
-Insert, update, replace and delete run through one pipeline. Inside a transaction, each write goes through these stages in order:
+Insert, update, replace and delete run through one pipeline. Each write goes through these stages in order. Authorization comes first, outside the transaction; the stages after it run inside the transaction:
 
 <Steps>
   <Step title="Authorize">
-    The authorizers of the entity type run for the write's operation.
+    The authorizers of the entity type run for the write's operation, once, before the transaction starts.
   </Step>
   <Step title="Locate the target">
     An update, replace or delete loads its target through the filters. A hidden or missing row stops the write as `NotFound`.
@@ -177,10 +177,10 @@ Insert, update, replace and delete run through one pipeline. Inside a transactio
 
 A replace (OData `PUT`, in-process `ReplaceAsync`) is an update: it runs the update hooks.
 
-A rejection at any stage before the commit rolls the whole write back, including what earlier steps saved. So does an exception. A save that fails in the database becomes `Conflict` (`409`), or `PreconditionFailed` (`412`) when a concurrency token changed.
+A rejection at any stage before the commit rolls the whole write back, including what earlier steps saved. So does an exception. Outside an action, a save that fails in the database becomes `Conflict` (`409`), or `PreconditionFailed` (`412`) when a concurrency token changed. Inside an action, the failed save poisons the action's unit of work, and the exception is rethrown to the action's body. No later write of that action can run. Unless the body catches the exception and returns a failure of its own, the action answers with the same problem once its transaction is rolled back. See [Operations](/guides/operations).
 
 <Note>
-EF Core's execution strategy may run a write more than once when the database reports a transient fault. Everything before the commit runs again on each attempt, on a freshly loaded entity, so keep before-steps, validators, wrappers and after-steps repeatable.
+EF Core's execution strategy may run a write more than once when the database reports a transient fault. The authorizers run once, before the first attempt, and are not run again. Everything inside the transaction runs again on each attempt, on a freshly loaded entity: locating the target, the before-steps, validators, wrappers and after-steps. Keep them repeatable.
 </Note>
 
 ### Before-steps
@@ -306,7 +306,7 @@ public sealed class PriceValidator : IValidate<Product>
 
 A `PATCH` that sets a negative price answers `400` with that message, and GraphQL answers `INVALID`.
 
-A validator can query the database through its context. The sample's `StockLevelProductCheck` refuses a stock level for a product the caller cannot see, with `context.Set<Product>().AnyAsync(…, context.CancellationToken)`.
+A validator can query the database through `context.Set<TEntity>()`. That is the plain `DbSet` of the operation's context: it bypasses the hook filters, so it sees every row, other tenants' rows included. The sample's `StockLevelProductCheck` refuses a stock level for a product the caller cannot see. To do that, it repeats the conditions of the product filters (`TenantFilter` and `RetiredHiddenFilter`) by hand in `context.Set<Product>().AnyAsync(…)`, and that copy must be kept in step with the filters. Hooks get no filtered view of the data.
 
 ## Order
 
@@ -333,7 +333,7 @@ public sealed class ZFirst(Recorder recorder) : IBeforeInsert<Product>
 Every step, wrapper, validator and after-commit step gets a [`WriteContext<T>`](/api-reference/LittleMonkeyGene/WriteContext). Like every hook context ([`HookContext`](/api-reference/LittleMonkeyGene/HookContext)) it carries:
 
 - `User`, the caller;
-- `DbContext`, the context of the current operation, and `Set<TEntity>()` for queries and further changes;
+- `DbContext`, the context of the current operation, and `Set<TEntity>()` for queries and further changes. Both bypass the hook filters;
 - `EntityType`, the entity the hook runs for;
 - `CancellationToken`;
 - `Items`, a dictionary that the hooks of one operation share. An authorizer can put a value in it for a later step;
@@ -424,10 +424,10 @@ For each value type, the generator writes an `Add` overload for the endpoints an
     An `ODataBadRequestException` from the callback answers `400` with its message; in GraphQL, a `GraphQLBadRequestException` answers `INVALID_ARGUMENT`.
   </Tab>
   <Tab title="In-process">
-    Pass the user to `For`, then each value to the generated `For` overload:
+    Pass the user to `For`, then each value to the generated `For` overload. The sample has no in-process caller; this line is from the library's tests (`tests/LittleMonkeyGene.Core.Tests/SampleQuerySourceTests.cs`), on the Shop sample's context:
 
     ```csharp
-    var caller = api.For(user).For(new Tenant(1));
+    var tenantOne = scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1));
     ```
 
     See the [in-process API](/guides/in-process-api).
@@ -448,30 +448,21 @@ The analyzers check caller context classes too. A class that cannot be registere
 
 ## Hand-built tables
 
-The generator writes the hook table for you. Tests, and applications that do not use the generator, can build one by hand with [`ApiModelBuilder`](/api-reference/LittleMonkeyGene/ApiModelBuilder): expose each set with `Entity<T>`, register its hooks on the [`EntityBuilder<T>`](/api-reference/LittleMonkeyGene/EntityBuilder), and register the hook classes as scoped services yourself:
+The generator writes the hook table for you. Tests, and applications that do not use the generator, can build one by hand with [`ApiModelBuilder`](/api-reference/LittleMonkeyGene/ApiModelBuilder): expose each set with `Entity<T>`, register its hooks on the [`EntityBuilder<T>`](/api-reference/LittleMonkeyGene/EntityBuilder), and register the hook classes as scoped services yourself. This setup comes from the library's tests (`tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`), on the tests' own shop model:
 
 ```csharp
-var model = new ApiModelBuilder()
-    .Entity<Category>("Categories", e => e.Filter<ArchivedCategoryFilter>())
-    .Entity<Product>("Products", e => e
-        .Authorize<ProductAuthorizer>()
-        .Filter<RetiredHiddenFilter>()
-        .BaseFilter<ITenantOwned, TenantFilter>()
-        .Validate<PriceValidator>())
-    .Collection<Category, Product>("Products", c => c.Products)
-    .Reference<Product, Category>("Category", p => p.Category)
-    .CallerContext<Tenant, TenantContext>()
-    .Build();
-
-services.AddScoped<CurrentTenant>();
-services.AddScoped<TenantContext>();
-services.AddScoped<ArchivedCategoryFilter>();
-services.AddScoped<ProductAuthorizer>();
-services.AddScoped<RetiredHiddenFilter>();
-services.AddScoped<TenantFilter>();
-services.AddScoped<PriceValidator>();
-services.AddSingleton(model);
-services.AddInProcessApi<ShopContext>();
+var shop = new ServiceCollection();
+shop.AddScoped(_ => _shop.NewContext());
+shop.AddScoped<MutableTenant>();
+shop.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
+shop.AddScoped<TenantFilter>();
+shop.AddScoped<ShopTenantContext>();
+shop.AddSingleton(new ApiModelBuilder()
+    .Entity<Category>("Categories", _ => { })
+    .Entity<Product>("Products", p => p.BaseFilter<ITenantOwned, TenantFilter>())
+    .CallerContext<ShopTenant, ShopTenantContext>()
+    .Build());
+shop.AddInProcessApi<ShopContext>();
 ```
 
 The step methods take an optional `order` in place of `[HookOrder]`. A hand-built table serves the in-process API only: the OData and GraphQL adapters also need the descriptor tables that the generator writes, and without them the host fails to start, naming the missing `Add{Context}Api()`.

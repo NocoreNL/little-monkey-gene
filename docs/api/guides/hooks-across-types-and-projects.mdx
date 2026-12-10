@@ -97,7 +97,7 @@ Filters are the exception. A filter on a derived type does apply: it follows its
 
 Base-type hooks and the entity's own hooks run as one list per kind. Steps, wrappers, validators and after-commit steps are ordered by `[HookOrder]`, then by the full name of the hook class, wherever the hook was written. Authorizers run in registration order, and the first refusal wins.
 
-A class can implement a hook both for an entity and for a base type of it, such as `IBeforeInsert<Product>` and `IBeforeInsert<ITenantOwned>`. It is registered with dependency injection once, but runs twice on that entity, once per registration. With the same class, and so the same order, the two run in the order they are registered: by the full name of the type argument, not the order in which the interfaces are declared. So `global::Shop.ITenantOwned` runs before `global::Shop.Product`. If the order matters, put the two hooks on separate classes and give them different `[HookOrder]` values.
+A class can implement a hook both for an entity and for a base type of it, such as `IBeforeInsert<Product>` and `IBeforeInsert<ITenantOwned>`. It is registered with dependency injection once, but runs twice on that entity, once per registration. With the same class, and so the same order, the two run in the order they are registered. That order is by the full name of the type argument, compared ordinally, not the order in which the interfaces are declared. With the sample's types, `LittleMonkeyGene.Samples.Shop.Product` sorts before `LittleMonkeyGene.Samples.Tenancy.ITenantOwned`, so the hook for `Product` would run first. If the order matters, put the two hooks on separate classes and give them different `[HookOrder]` values.
 
 ### Scoped base filters
 
