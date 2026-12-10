@@ -27,12 +27,13 @@ internal static class ExposedModelBuilder
     /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
     /// </param>
     /// <param name="configured">
-    /// The API model whose configuration applies: its hidden sets and the navigations it omits are left out without a
-    /// warning, and its nested-only sets are marked. <see langword="null"/> applies no configuration.
+    /// The API model whose configuration applies: its hidden sets, the navigations it omits and the properties it hides
+    /// are left out without a warning, and its nested-only sets are marked. <see langword="null"/> applies no
+    /// configuration.
     /// </param>
     /// <returns>The exposed entities and the warnings.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The sets do not fit the EF model, a descriptor does not match it, or a key property is refused.
+    /// The sets do not fit the EF model, a descriptor does not match it, or a key property is refused or hidden.
     /// </exception>
     internal static ExposedModel<TProperty, TNavigation> Build<TProperty, TNavigation>(
         IModel model,
@@ -75,7 +76,7 @@ internal static class ExposedModelBuilder
                 continue;
             }
 
-            entities.Add(BuildEntity(set, entityType, key, configured?.IsNestedOnly(set.ClrType) == true, rules, warnings));
+            entities.Add(BuildEntity(set, entityType, key, configured?.IsNestedOnly(set.ClrType) == true, omissions, rules, warnings));
         }
 
         var byClrType = entities.ToDictionary(e => e.Set.ClrType);
@@ -141,6 +142,7 @@ internal static class ExposedModelBuilder
         IEntityType entityType,
         IKey key,
         bool nestedOnly,
+        ConfiguredOmissions omissions,
         ExposureRules<TProperty, TNavigation> rules,
         List<string> warnings)
         where TProperty : class, IPropertyDescriptor
@@ -154,6 +156,19 @@ internal static class ExposedModelBuilder
             // The discriminator is EF's bookkeeping for inheritance, which neither protocol exposes.
             if (property == discriminator)
             {
+                continue;
+            }
+
+            // Hidden by the configuration: left out as configured, before its descriptor is looked up. A key cannot be
+            // left out; the startup validation refuses hiding one, but this model may be built before it runs.
+            if (omissions.HidesProperty(entityType.ClrType, property.Name))
+            {
+                if (property.IsPrimaryKey())
+                {
+                    throw new InvalidOperationException(
+                        $"ConfigureApi hides property '{property.Name}' of entity type {entity}, which is part of its key.");
+                }
+
                 continue;
             }
 

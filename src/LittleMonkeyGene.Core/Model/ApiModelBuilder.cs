@@ -352,15 +352,17 @@ public sealed class ApiModelBuilder
 
     /// <summary>
     /// Produces the model, with the API configuration applied: hidden entity types are left out with every navigation
-    /// to or from them, hidden navigations are left out, and nested-only entities are marked.
+    /// to or from them, hidden navigations are left out, hidden properties are recorded, and nested-only entities are
+    /// marked.
     /// </summary>
     /// <returns>The hook table.</returns>
     /// <exception cref="InvalidOperationException">
     /// A set name, entity type or caller context class for a value type is registered twice; a navigation refers
     /// to an entity that is not registered; the configuration names a set that is not registered, hides or marks
     /// nested-only part of an inheritance hierarchy, or hides a navigation through a type derived from the top-most type
-    /// that registers it; or an operation is bound to a hidden type or returns one. A hidden navigation that is not registered,
-    /// such as one to a type without a set, is accepted here; the validator checks it against the EF Core model.
+    /// that registers it; or an operation is bound to a hidden type or returns one. A hidden member that is not a registered
+    /// navigation, such as a scalar property or a navigation to a type without a set, is accepted here; the validator
+    /// checks it against the EF Core model.
     /// </exception>
     public ApiModel Build()
     {
@@ -382,7 +384,7 @@ public sealed class ApiModelBuilder
             .Select(g => $"navigation {g.Key.ParentType.Name}.{g.Key.Name} is registered more than once"));
         errors.AddRange(_callerContexts.GroupBy(c => (c.ValueType, c.ClassType)).Where(g => g.Count() > 1)
             .Select(g => $"caller context class {g.Key.ClassType.Name} is registered more than once for {g.Key.ValueType.Name}"));
-        var (hiddenTypes, droppedNavigations, namedNavigations) = ApplyConfiguration(errors);
+        var (hiddenTypes, droppedNavigations, namedMembers) = ApplyConfiguration(errors);
         types.ExceptWith(hiddenTypes);
         errors.AddRange(ValidateOperations(types, hiddenTypes));
         if (errors.Count > 0)
@@ -397,8 +399,8 @@ public sealed class ApiModelBuilder
             _operations,
             new ConfiguredOmissions(
                 hiddenTypes,
-                droppedNavigations.Select(n => (n.ParentType, n.Name)).Concat(namedNavigations),
-                Configuration.HiddenNavigations.Distinct().Select(n => (n.ParentType, n.Name))),
+                droppedNavigations.Select(n => (n.ParentType, n.Name)).Concat(namedMembers),
+                Configuration.HiddenMembers.Distinct().Select(n => (n.ParentType, n.Name))),
             _unusedHooks);
     }
 
@@ -427,14 +429,15 @@ public sealed class ApiModelBuilder
     /// Applies the API configuration to the registrations: marks the nested-only entities, and finds the hidden types
     /// and the navigations dropped with them or by name. Set names that match no registration are errors. A navigation
     /// hidden by name is dropped on the named type and on every type derived from it; it is returned apart as well,
-    /// so that the adapters leave it out silently on those types even where it is not registered.
+    /// so that the adapters leave it out silently on those types even where it is not registered. A scalar property
+    /// hidden by name matches no navigation registration and is only returned apart.
     /// </summary>
     /// <param name="errors">Where errors in the configuration are added.</param>
     /// <returns>
-    /// The hidden entity types, the navigation registrations to drop, and the navigations hidden by name, each by the
-    /// type it is named on.
+    /// The hidden entity types, the navigation registrations to drop, and the members hidden by name, each by the type
+    /// it is named on.
     /// </returns>
-    private (HashSet<Type> HiddenTypes, HashSet<NavigationBinding> DroppedNavigations, List<(Type ParentType, string Name)> NamedNavigations) ApplyConfiguration(List<string> errors)
+    private (HashSet<Type> HiddenTypes, HashSet<NavigationBinding> DroppedNavigations, List<(Type ParentType, string Name)> NamedMembers) ApplyConfiguration(List<string> errors)
     {
         var registered = _entities.Select(e => e.EntityType).ToHashSet();
         foreach (var set in Configuration.HiddenSets.Where(s => !registered.Contains(s.EntityType)).Distinct())
@@ -481,7 +484,7 @@ public sealed class ApiModelBuilder
 
         var dropped = _navigations.Where(n => hiddenTypes.Contains(n.ParentType) || hiddenTypes.Contains(n.ChildType)).ToHashSet();
         var named = new List<(Type ParentType, string Name)>();
-        foreach (var hidden in Configuration.HiddenNavigations.Distinct())
+        foreach (var hidden in Configuration.HiddenMembers.Distinct())
         {
             // Hidden only on the top-most type that registers it: hiding it through a derived type would leave it on
             // the base, and so on every sibling and on the base set, or hide it for every sibling.

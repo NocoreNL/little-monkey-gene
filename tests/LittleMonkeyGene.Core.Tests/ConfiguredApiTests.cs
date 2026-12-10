@@ -1,8 +1,11 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
 using System.Security.Claims;
+using LittleMonkeyGene.Core.Tests.Exposure;
 using LittleMonkeyGene.Core.Tests.Sales;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.Core.Tests;
 
@@ -13,9 +16,17 @@ namespace LittleMonkeyGene.Core.Tests;
 /// </summary>
 public sealed class ConfiguredApiTests : IDisposable
 {
+    // The event id of Log.HiddenPropertyWithoutInsertStep in the core, which is internal to it.
+    private const int HiddenPropertyWithoutInsertStepEventId = 7;
+
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity([new Claim("sub", "user")], "test"));
 
     private ServiceProvider? _provider;
+
+    public interface ISecured
+    {
+        int Pin { get; }
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -325,15 +336,155 @@ public sealed class ConfiguredApiTests : IDisposable
     }
 
     [Fact]
-    public void Hiding_a_property_that_is_not_a_navigation_stops_validation()
+    public void Hiding_a_member_that_is_not_in_the_model_stops_validation()
     {
-        var model = SalesModel.Build(extra: b => b.Configure(static r => ApiConfiguration.Run<NonNavigationContext>(r)));
-        using var context = Db.NewContext();
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Label));
 
+        VaultErrors(model).Should().Equal("ConfigureApi hides Vault.Label, which is not a property or navigation in the model.");
+    }
+
+    [Fact]
+    public void Hide_accepts_a_scalar_property()
+    {
+        var builder = new ApiModelBuilder().Configure(static r => new ApiConfiguration<VaultContext>(r).Hide<Vault>(v => v.Notes).Hide<Vault>(v => v.Pin));
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Notes).Hide<Vault>(v => v.Pin));
+        using var context = new VaultContext();
+
+        builder.Configuration.HiddenMembers.Should().Equal(new ConfiguredMember(typeof(Vault), "Notes"), new ConfiguredMember(typeof(Vault), "Pin"));
+        model.IsHiddenProperty(typeof(Vault), "Notes").Should().BeTrue();
+        model.IsHiddenProperty(typeof(Vault), "Pin").Should().BeTrue();
+        model.IsHiddenProperty(typeof(Vault), "Code").Should().BeFalse();
+        model.IsHiddenProperty(typeof(Keeper), "Notes").Should().BeFalse();
+        model.FindEntity(typeof(Vault)).Should().NotBeNull();
         var validate = () => ApiModelValidator.Validate(model, context.Model);
+        validate.Should().NotThrow();
+    }
 
-        validate.Should().Throw<ApiModelValidationException>().Which.Errors.Should().Equal(
-            "ConfigureApi hides Order.Status, which is not a navigation in the model.");
+    [Fact]
+    public void Hidden_property_is_not_exposed()
+    {
+        var plain = ExposeVaults(Vaults(static api => api));
+        var exposed = ExposeVaults(Vaults(static api => api.Hide<Vault>(v => v.Notes)));
+
+        plain.Find(typeof(Vault))!.Property("Notes").Should().NotBeNull();
+        var vault = exposed.Find(typeof(Vault))!;
+        vault.Property("Notes").Should().BeNull();
+        vault.Properties.Select(p => p.Property.Name).Should().NotContain("Notes").And.Contain("Code");
+        exposed.Warnings.Should().NotContain(w => w.Contains("Notes", StringComparison.Ordinal));
+        exposed.Warnings.Should().Equal(plain.Warnings);
+    }
+
+    [Fact]
+    public void Hidden_on_base_is_hidden_on_derived()
+    {
+        var model = Vaults(static api => api.Hide<Valuable>(v => v.Secret));
+        using var context = new VaultContext();
+
+        model.IsHiddenProperty(typeof(Valuable), "Secret").Should().BeTrue();
+        model.IsHiddenProperty(typeof(Jewel), "Secret").Should().BeTrue();
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+        validate.Should().NotThrow();
+        var exposed = ExposeVaults(model);
+        exposed.Find(typeof(Valuable))!.Property("Secret").Should().BeNull();
+        exposed.Find(typeof(Jewel))!.Property("Secret").Should().BeNull();
+        exposed.Find(typeof(Jewel))!.Property("Carats").Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Hiding_a_base_declared_property_through_a_derived_type_is_an_error()
+    {
+        var model = Vaults(static api => api.Hide<Jewel>(j => j.Secret));
+
+        VaultErrors(model).Should().Equal("ConfigureApi hides Jewel.Secret, which is declared on Valuable; hide it as Hide<Valuable>.");
+    }
+
+    [Fact]
+    public void Hiding_a_key_is_an_error()
+    {
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Id));
+
+        VaultErrors(model).Should().Equal("ConfigureApi hides Vault.Id, which is part of a key; a key cannot be hidden.");
+    }
+
+    [Fact]
+    public void Hiding_a_foreign_key_property_is_an_error()
+    {
+        var model = Vaults(static api => api.Hide<Vault>(v => v.KeeperId));
+
+        VaultErrors(model).Should().Equal("ConfigureApi hides Vault.KeeperId, which is part of a foreign key; a foreign key cannot be hidden.");
+    }
+
+    [Fact]
+    public void Hiding_a_concurrency_token_is_an_error()
+    {
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Version));
+
+        VaultErrors(model).Should().Equal("ConfigureApi hides Vault.Version, which is a concurrency token; a concurrency token cannot be hidden.");
+    }
+
+    [Fact]
+    public void Hiding_an_owned_member_is_an_error()
+    {
+        var model = Vaults(static api => api.Hide<Lock>(l => l.Combination));
+
+        VaultErrors(model).Should().Equal(
+            "ConfigureApi hides Lock.Combination, which is a member of an owned type; hide the owning navigation Vault.Lock instead.");
+    }
+
+    [Fact]
+    public void Required_hidden_property_without_insert_step_warns()
+    {
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Pin).Hide<Vault>(v => v.Code));
+
+        var warnings = HiddenPropertyWarnings(model);
+
+        warnings.Should().AllSatisfy(w => w.Level.Should().Be(LogLevel.Warning));
+        warnings.Select(w => w.Message).Should().Equal(
+            "Hidden property Vault.Code is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.",
+            "Hidden property Vault.Pin is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.");
+    }
+
+    [Theory]
+    [InlineData("before")]
+    [InlineData("around")]
+    [InlineData("base before")]
+    [InlineData("base around")]
+    public void Required_hidden_property_with_an_insert_step_does_not_warn(string step)
+    {
+        Action<EntityBuilder<Vault>> steps = step switch
+        {
+            "before" => static v => v.BeforeInsert<VaultStep>(),
+            "around" => static v => v.AroundInsert<VaultStep>(),
+            "base before" => static v => v.BaseBeforeInsert<ISecured, SecuredStep>(),
+            _ => static v => v.BaseAroundInsert<ISecured, SecuredStep>(),
+        };
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Pin), steps);
+
+        HiddenPropertyWarnings(model).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Defaulted")]
+    [InlineData("Stamped")]
+    [InlineData("Generated")]
+    public void Required_hidden_property_with_a_database_default_does_not_warn(string property)
+    {
+        Func<ApiConfiguration<VaultContext>, ApiConfiguration<VaultContext>> hide = property switch
+        {
+            "Defaulted" => static api => api.Hide<Vault>(v => v.Defaulted),
+            "Stamped" => static api => api.Hide<Vault>(v => v.Stamped),
+            _ => static api => api.Hide<Vault>(v => v.Generated),
+        };
+
+        HiddenPropertyWarnings(Vaults(hide)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Nullable_hidden_property_does_not_warn()
+    {
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Notes));
+
+        HiddenPropertyWarnings(model).Should().BeEmpty();
     }
 
     [Fact]
@@ -429,6 +580,54 @@ public sealed class ConfiguredApiTests : IDisposable
             .CollectionFunction<LargeLines, OrderLine, NoArgs, IQueryable<OrderLine>>("LargeLines")
             .Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
 
+    private static ApiModel Vaults(
+        Func<ApiConfiguration<VaultContext>, ApiConfiguration<VaultContext>> configure,
+        Action<EntityBuilder<Vault>>? vault = null)
+        => new ApiModelBuilder()
+            .Entity<Keeper>("Keepers", _ => { })
+            .Entity<Vault>("Vaults", v => vault?.Invoke(v))
+            .Entity<Valuable>("Valuables", _ => { })
+            .Entity<Jewel>("Jewels", _ => { })
+            .Reference<Vault, Keeper>("Keeper", v => v.Keeper!)
+            .Configure(r => configure(new ApiConfiguration<VaultContext>(r)))
+            .Build();
+
+    private static IReadOnlyList<string> VaultErrors(ApiModel model)
+    {
+        using var context = new VaultContext();
+        var validate = () => ApiModelValidator.Validate(model, context.Model);
+        return validate.Should().Throw<ApiModelValidationException>().Which.Errors;
+    }
+
+    private static List<RecordingLoggerProvider.LogEntry> HiddenPropertyWarnings(ApiModel model)
+    {
+        using var context = new VaultContext();
+        using var logs = new RecordingLoggerProvider();
+        ApiModelValidator.Validate(model, context.Model, logs.CreateLogger("Startup"));
+        return [.. logs.Entries.Where(e => e.EventId.Id == HiddenPropertyWithoutInsertStepEventId)];
+    }
+
+    private static ExposedModel<TestProperty, TestNavigation> ExposeVaults(ApiModel model)
+    {
+        using var context = new VaultContext();
+        TestSet[] sets =
+        [
+            new("Keepers", typeof(Keeper), [new("Id", typeof(int))], []),
+            new(
+                "Vaults",
+                typeof(Vault),
+                [
+                    new("Id", typeof(int)), new("KeeperId", typeof(int)), new("Code", typeof(string)), new("Pin", typeof(int)),
+                    new("Notes", typeof(string)), new("Defaulted", typeof(int)), new("Stamped", typeof(DateTime)),
+                    new("Generated", typeof(int)), new("Version", typeof(int)),
+                ],
+                [new("Keeper", typeof(Keeper), IsCollection: false)]),
+            new("Valuables", typeof(Valuable), [new("Id", typeof(int)), new("Secret", typeof(string))], []),
+            new("Jewels", typeof(Jewel), [new("Id", typeof(int)), new("Secret", typeof(string)), new("Carats", typeof(int))], []),
+        ];
+        return ExposedModelBuilder.Build(context.Model, sets, new TestRules([], []), model.CanNavigate, model);
+    }
+
     private static void BaseHooksOnAddresses(EntityBuilder<Address> address)
         => address.ScopedBaseFilter<ITenantOwned, TenantViaOrderCustomer>().BaseBeforeDelete<ITenantOwned, TenantDeleteStep>();
 
@@ -474,6 +673,56 @@ public sealed class ConfiguredApiTests : IDisposable
 
     public sealed record Card(string Name, Address Home);
 
+    public class Keeper
+    {
+        public int Id { get; set; }
+    }
+
+    public class Vault : ISecured
+    {
+        public int Id { get; set; }
+
+        public int KeeperId { get; set; }
+
+        public Keeper? Keeper { get; set; }
+
+        public string Code { get; set; } = string.Empty;
+
+        public int Pin { get; set; }
+
+        public string? Notes { get; set; }
+
+        public int Defaulted { get; set; }
+
+        public DateTime Stamped { get; set; }
+
+        public int Generated { get; set; }
+
+        public int Version { get; set; }
+
+        public Lock? Lock { get; set; }
+
+        [NotMapped]
+        public string Label { get; set; } = string.Empty;
+    }
+
+    public class Lock
+    {
+        public string Combination { get; set; } = string.Empty;
+    }
+
+    public class Valuable
+    {
+        public int Id { get; set; }
+
+        public string Secret { get; set; } = string.Empty;
+    }
+
+    public class Jewel : Valuable
+    {
+        public int Carats { get; set; }
+    }
+
     public class Person
     {
         public int Id { get; set; }
@@ -496,6 +745,30 @@ public sealed class ConfiguredApiTests : IDisposable
         public DbSet<Animal> Animals => Set<Animal>();
 
         public DbSet<Dog> Dogs => Set<Dog>();
+    }
+
+    // Model only: no query reaches the database, so the provider does not matter.
+    private sealed class VaultContext() : DbContext(new DbContextOptionsBuilder<VaultContext>().UseSqlite("DataSource=:memory:").Options)
+    {
+        public DbSet<Keeper> Keepers => Set<Keeper>();
+
+        public DbSet<Vault> Vaults => Set<Vault>();
+
+        public DbSet<Valuable> Valuables => Set<Valuable>();
+
+        public DbSet<Jewel> Jewels => Set<Jewel>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<Vault>(vault =>
+            {
+                vault.OwnsOne(v => v.Lock);
+                vault.Property(v => v.Version).IsConcurrencyToken();
+
+                // A database default without value generation, which only the default itself reveals.
+                vault.Property(v => v.Defaulted).HasDefaultValue(3).ValueGeneratedNever();
+                vault.Property(v => v.Stamped).HasDefaultValueSql("CURRENT_TIMESTAMP").ValueGeneratedNever();
+                vault.Property(v => v.Generated).ValueGeneratedOnAdd();
+            });
     }
 
     private sealed class HideDogsContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideDogsContext>
@@ -542,15 +815,6 @@ public sealed class ConfiguredApiTests : IDisposable
             .Hide<Order>(o => o.Customer);
     }
 
-    private sealed class NonNavigationContext(DbContextOptions<SalesContext> options)
-        : SalesContext(options), IConfigureApi<NonNavigationContext>
-    {
-        // Status is a scalar; Note is a navigation of the EF model that the API model does not register.
-        public static void ConfigureApi(ApiConfiguration<NonNavigationContext> api) => api
-            .Hide<Order>(o => o.Status)
-            .Hide<Customer>(c => c.Note);
-    }
-
     private sealed class HideNoteContext(DbContextOptions<SalesContext> options)
         : SalesContext(options), IConfigureApi<HideNoteContext>
     {
@@ -582,6 +846,20 @@ public sealed class ConfiguredApiTests : IDisposable
     private sealed class TenantDeleteStep : IBeforeDelete<ITenantOwned>
     {
         public ValueTask<HookResult> BeforeDelete(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
+    }
+
+    private sealed class VaultStep : IBeforeInsert<Vault>, IAroundInsert<Vault>
+    {
+        public ValueTask<HookResult> BeforeInsert(Vault item, WriteContext<Vault> context) => HookResult.Continue;
+
+        public ValueTask<HookResult> AroundInsert(Vault item, WriteContext<Vault> context, WriteStep next) => next();
+    }
+
+    private sealed class SecuredStep : IBeforeInsert<ISecured>, IAroundInsert<ISecured>
+    {
+        public ValueTask<HookResult> BeforeInsert(ISecured item, WriteContext<ISecured> context) => HookResult.Continue;
+
+        public ValueTask<HookResult> AroundInsert(ISecured item, WriteContext<ISecured> context, WriteStep next) => next();
     }
 
     private sealed class CountLines : IAction<NoArgs, int>

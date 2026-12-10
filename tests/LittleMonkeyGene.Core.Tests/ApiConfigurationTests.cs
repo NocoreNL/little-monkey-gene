@@ -33,9 +33,9 @@ public sealed class ApiConfigurationTests
         configuration.NestedOnlySets.Should().Equal(new ConfiguredSet("Products", typeof(Product)));
 
         // Price is a value type, so its access is wrapped in a conversion to object.
-        configuration.HiddenNavigations.Should().Equal(
-            new ConfiguredNavigation(typeof(Category), "Products"),
-            new ConfiguredNavigation(typeof(Product), "Price"));
+        configuration.HiddenMembers.Should().Equal(
+            new ConfiguredMember(typeof(Category), "Products"),
+            new ConfiguredMember(typeof(Product), "Price"));
     }
 
     [Fact]

@@ -57,19 +57,25 @@ public sealed class ApiConfiguration<TContext>
     }
 
     /// <summary>
-    /// Leaves one navigation out of the API, on the entity type and on every type derived from it.
+    /// Leaves one navigation or scalar property out of the API, on the entity type and on every type derived from it.
+    /// A hidden property is left out of every surface, the in-process API included; hooks and the database context
+    /// still see it.
     /// </summary>
     /// <typeparam name="TEntity">
-    /// The entity type that declares the navigation: the top-most one with a set. Naming a derived type of one that
-    /// has the navigation registered stops the model build.
+    /// The entity type that declares the member: for a navigation the top-most one with a set, for a property the one
+    /// the EF Core model declares it on. Naming a derived type instead stops the model build or the startup validation.
     /// </typeparam>
-    /// <param name="navigation">The navigation property, as in <c>o =&gt; o.InternalNotes</c>.</param>
+    /// <param name="member">
+    /// The navigation or property, as in <c>o =&gt; o.InternalNotes</c> or <c>p =&gt; p.CostPrice</c>. A key, a
+    /// foreign key property, a concurrency token and a member of an owned type cannot be hidden; the startup
+    /// validation refuses them.
+    /// </param>
     /// <returns>This configuration.</returns>
-    /// <exception cref="ArgumentException"><paramref name="navigation"/> is not a property of the entity.</exception>
-    public ApiConfiguration<TContext> Hide<TEntity>(Expression<Func<TEntity, object?>> navigation)
+    /// <exception cref="ArgumentException"><paramref name="member"/> is not a property of the entity.</exception>
+    public ApiConfiguration<TContext> Hide<TEntity>(Expression<Func<TEntity, object?>> member)
         where TEntity : class
     {
-        _record.HiddenNavigations.Add(new ConfiguredNavigation(typeof(TEntity), PropertyName(navigation)));
+        _record.HiddenMembers.Add(new ConfiguredMember(typeof(TEntity), PropertyName(member)));
         return this;
     }
 

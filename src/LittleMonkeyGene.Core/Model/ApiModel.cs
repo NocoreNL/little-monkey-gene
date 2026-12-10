@@ -96,6 +96,16 @@ public sealed class ApiModel
     internal bool IsNestedOnly(Type entityType) => FindEntity(entityType)?.NestedOnly == true;
 
     /// <summary>
+    /// Tells whether the API configuration hides a scalar property of an entity type: hidden on the type itself or on
+    /// one of its base types. No caller of the API, in-process callers included, may read, filter, order, select or
+    /// write such a property, though hooks and the database context may.
+    /// </summary>
+    /// <param name="entityType">The entity type the property is read on.</param>
+    /// <param name="name">The name of a scalar property of the EF Core model.</param>
+    /// <returns><see langword="true"/> when the property is hidden; otherwise <see langword="false"/>.</returns>
+    internal bool IsHiddenProperty(Type entityType, string name) => ConfiguredOmissions.HidesProperty(entityType, name);
+
+    /// <summary>
     /// Gets the caller context classes registered for a value type, in the order they run.
     /// </summary>
     /// <param name="valueType">The static type of a value passed by the caller.</param>

@@ -43,6 +43,12 @@ internal abstract class EntityBinding
     internal abstract bool HasDeleteHooks { get; }
 
     /// <summary>
+    /// Gets a value indicating whether an insert step is registered for the entity: an <see cref="IBeforeInsert{T}"/>
+    /// or an <see cref="IAroundInsert{T}"/>, for the entity or for one of its base types or interfaces.
+    /// </summary>
+    internal abstract bool HasInsertSteps { get; }
+
+    /// <summary>
     /// Gets the first registered update hook class, or <see langword="null"/> when there is none.
     /// </summary>
     internal abstract Type? FirstUpdateHookType { get; }

@@ -24,7 +24,7 @@ public sealed class ApiConfigurationRecord
     internal List<ConfiguredSet> NestedOnlySets { get; } = [];
 
     /// <summary>
-    /// Gets the navigations that are left out of the API, in declaration order.
+    /// Gets the navigations and scalar properties that are left out of the API, in declaration order.
     /// </summary>
-    internal List<ConfiguredNavigation> HiddenNavigations { get; } = [];
+    internal List<ConfiguredMember> HiddenMembers { get; } = [];
 }

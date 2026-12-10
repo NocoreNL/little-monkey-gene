@@ -63,6 +63,8 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     internal override bool HasDeleteHooks
         => BeforeDelete.Count + AroundDelete.Count + AfterDelete.Count + AfterDeleteCommitted.Count > 0;
 
+    internal override bool HasInsertSteps => BeforeInsert.Count + AroundInsert.Count > 0;
+
     internal override Type? FirstUpdateHookType
         => FirstOf(BeforeUpdate) ?? FirstOf(AroundUpdate) ?? FirstOf(AfterUpdate) ?? FirstOf(AfterUpdateCommitted);
 

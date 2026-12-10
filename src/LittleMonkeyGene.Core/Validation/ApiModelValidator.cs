@@ -10,6 +10,10 @@ namespace LittleMonkeyGene;
 /// </summary>
 public static class ApiModelValidator
 {
+    // RelationalAnnotationNames.DefaultValue and DefaultValueSql; the relational package is not referenced for two names.
+    private const string DefaultValueAnnotation = "Relational:DefaultValue";
+    private const string DefaultValueSqlAnnotation = "Relational:DefaultValueSql";
+
     /// <summary>
     /// Validates the hook table and reports every fault at once.
     /// </summary>
@@ -21,8 +25,9 @@ public static class ApiModelValidator
     /// <summary>
     /// Validates the hook table and reports every fault at once. When it passes, every operation without an
     /// <see cref="IAuthorize{T}"/> of its own is logged once, as a warning: it is allowed to every caller the bound
-    /// type allows. So is every hook class a referenced assembly lists that matches no entity of the context, as
-    /// information.
+    /// type allows. So is every hidden property that an insert through the API cannot fill: required, without a
+    /// database default or value generation, on an entity without an insert step, as a warning. So is every hook class
+    /// a referenced assembly lists that matches no entity of the context, as information.
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="efModel">The model of the database context the API is served from.</param>
@@ -102,12 +107,9 @@ public static class ApiModelValidator
             }
         }
 
-        foreach (var (parentType, name) in model.ConfiguredOmissions.NamedNavigations)
+        foreach (var (parentType, name) in model.ConfiguredOmissions.NamedMembers)
         {
-            if (Find(entityTypes.GetValueOrDefault(parentType), name) is null)
-            {
-                errors.Add($"ConfigureApi hides {parentType.Name}.{name}, which is not a navigation in the model.");
-            }
+            CheckHiddenMember(entityTypes.GetValueOrDefault(parentType), parentType, name, errors);
         }
 
         CheckCascades(model, efModel, errors);
@@ -120,6 +122,7 @@ public static class ApiModelValidator
         if (logger is not null && model.TryClaimStartupLog())
         {
             LogOperationsWithoutAuthorizer(model, logger);
+            LogHiddenPropertiesWithoutInsertStep(model, entityTypes, logger);
             foreach (var unused in model.UnusedHooks)
             {
                 Log.ReferencedHookUnused(logger, unused.Hook, unused.Assembly, unused.Context);
@@ -141,6 +144,84 @@ public static class ApiModelValidator
         foreach (var (name, binding) in unauthorized)
         {
             Log.OperationWithoutAuthorizer(logger, name, binding);
+        }
+    }
+
+    /// <summary>
+    /// Checks a member the configuration hides by name against the EF Core model. It must be a navigation or a scalar
+    /// property of the type named. A member of an owned type cannot be hidden: the owned reference is hidden as a whole,
+    /// as a navigation. A property must be hidden on the type that declares it, as a navigation is, and it must not be
+    /// part of a key or a foreign key, or be a concurrency token: the API needs those to address, relate and check rows.
+    /// </summary>
+    private static void CheckHiddenMember(IEntityType? entityType, Type parentType, string name, List<string> errors)
+    {
+        var member = $"{parentType.Name}.{name}";
+        var property = entityType?.FindProperty(name);
+        if (property is null && Find(entityType, name) is null)
+        {
+            errors.Add($"ConfigureApi hides {member}, which is not a property or navigation in the model.");
+            return;
+        }
+
+        if (entityType!.FindOwnership() is { } ownership)
+        {
+            var owner = ownership.PrincipalToDependent is { } owning
+                ? $"{ownership.PrincipalEntityType.ClrType.Name}.{owning.Name}"
+                : ownership.PrincipalEntityType.ClrType.Name;
+            errors.Add($"ConfigureApi hides {member}, which is a member of an owned type; hide the owning navigation {owner} instead.");
+            return;
+        }
+
+        if (property is null)
+        {
+            // A navigation: the hierarchy of its registrations was checked when the model was built.
+            return;
+        }
+
+        if (property.DeclaringType.ClrType != parentType)
+        {
+            var declaring = property.DeclaringType.ClrType.Name;
+            errors.Add($"ConfigureApi hides {member}, which is declared on {declaring}; hide it as Hide<{declaring}>.");
+        }
+        else if (property.IsKey())
+        {
+            errors.Add($"ConfigureApi hides {member}, which is part of a key; a key cannot be hidden.");
+        }
+        else if (property.IsForeignKey())
+        {
+            errors.Add($"ConfigureApi hides {member}, which is part of a foreign key; a foreign key cannot be hidden.");
+        }
+        else if (property.IsConcurrencyToken)
+        {
+            errors.Add($"ConfigureApi hides {member}, which is a concurrency token; a concurrency token cannot be hidden.");
+        }
+    }
+
+    /// <summary>
+    /// Logs every hidden property that an insert through the API cannot fill, once per entity that inherits it, in
+    /// set name order: it is required, the database neither has a default for it nor generates it, and the entity has
+    /// no insert step that could set it. An abstract entity type is never inserted, so it is passed over.
+    /// </summary>
+    private static void LogHiddenPropertiesWithoutInsertStep(ApiModel model, Dictionary<Type, IEntityType> entityTypes, ILogger logger)
+    {
+        foreach (var entity in model.Entities.OrderBy(e => e.SetName, StringComparer.Ordinal))
+        {
+            if (entity.HasInsertSteps || entity.EntityType.IsAbstract || entityTypes.GetValueOrDefault(entity.EntityType) is not { } entityType)
+            {
+                continue;
+            }
+
+            foreach (var property in entityType.GetProperties())
+            {
+                if (model.IsHiddenProperty(entity.EntityType, property.Name)
+                    && !property.IsNullable
+                    && property.ValueGenerated == ValueGenerated.Never
+                    && property.FindAnnotation(DefaultValueAnnotation) is null
+                    && property.FindAnnotation(DefaultValueSqlAnnotation) is null)
+                {
+                    Log.HiddenPropertyWithoutInsertStep(logger, entity.EntityType.Name, property.Name);
+                }
+            }
         }
     }
 
