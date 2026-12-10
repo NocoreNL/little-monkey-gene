@@ -221,9 +221,10 @@ public sealed class ExpandCapTests
     {
         // The parser is given more room than the endpoint's cap of 3, as a request that got past it would have. The
         // deepest level is Customer($top=1), a collection option on a single entity, which the translator refuses when
-        // it reaches it: refused for its depth
-        // first, the translator never gets that far (nor, at this depth, can it run out of stack on the way).
-        var text = string.Concat(Enumerable.Repeat("Orders($expand=Customer($expand=", 100)) + "Orders($expand=Customer($top=1))" + new string(')', 200);
+        // it reaches it: refused for its depth first, the translator never gets that far. ODataLib refuses more than
+        // 100 nested query options while parsing (since 9.1), so the clause nests 82 deep: far past the cap, and short
+        // of the parser's own limit.
+        var text = string.Concat(Enumerable.Repeat("Orders($expand=Customer($expand=", 40)) + "Orders($expand=Customer($top=1))" + new string(')', 80);
 
         var act = () => Tree($"Customers?$expand={text}", parserDepth: 500);
 
