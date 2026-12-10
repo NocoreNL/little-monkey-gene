@@ -184,9 +184,15 @@ public sealed class ApiQuery<T>
     /// the query picks rows (<c>FirstOrDefaultAsync</c>, <c>Skip</c>, <c>Take</c>) of an entity type without a primary key.
     /// </exception>
     public Task<ApiResult<IReadOnlyList<T>>> ToListAsync(CancellationToken cancellationToken = default)
-        => RunAsync<IReadOnlyList<T>>(
+        => RunShapedAsync<T, IReadOnlyList<T>>(
             first: false,
-            static async (query, ct) => await QueryOperators.ToListAsync(query, ct).ConfigureAwait(false),
+            ApplyProjection,
+            static async (query, reset, ct) =>
+            {
+                var rows = await QueryOperators.ToListAsync(query, ct).ConfigureAwait(false);
+                rows.ForEach(reset);
+                return rows;
+            },
             cancellationToken);
 
     /// <summary>
@@ -201,7 +207,16 @@ public sealed class ApiQuery<T>
     /// the query picks rows (<c>FirstOrDefaultAsync</c>, <c>Skip</c>, <c>Take</c>) of an entity type without a primary key.
     /// </exception>
     public Task<ApiResult<T?>> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
-        => RunAsync(first: true, QueryOperators.FirstOrDefaultAsync, cancellationToken);
+        => RunShapedAsync<T, T?>(
+            first: true,
+            ApplyProjection,
+            static async (query, reset, ct) =>
+            {
+                var row = await QueryOperators.FirstOrDefaultAsync(query, ct).ConfigureAwait(false);
+                reset(row);
+                return row;
+            },
+            cancellationToken);
 
     /// <summary>
     /// Runs the query as one operation and counts its rows.
@@ -280,20 +295,25 @@ public sealed class ApiQuery<T>
     /// <typeparam name="TResult">The type of the operation's value.</typeparam>
     /// <param name="first">Whether the terminal call picks the first row, which orders the rows by the entity key last.</param>
     /// <param name="shape">Shapes the rows, applying the projection when it is not <see langword="null"/>.</param>
-    /// <param name="terminal">Runs the shaped rows.</param>
+    /// <param name="terminal">
+    /// Runs the shaped rows, and hands every entity it returns to the reset it is given, which resets the entity's
+    /// hidden properties in place before the caller gets it; a projected query's reset does nothing, since a
+    /// projection carries only what its selection names, and a selection cannot name a hidden property.
+    /// </param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The value, or the problem that stopped the operation.</returns>
     internal Task<ApiResult<TResult>> RunShapedAsync<TRow, TResult>(
         bool first,
         Func<IQueryable<T>, Expression<Func<T, T>>?, OperationScope, IQueryable<TRow>> shape,
-        Func<IQueryable<TRow>, CancellationToken, Task<TResult>> terminal,
+        Func<IQueryable<TRow>, Action<T?>, CancellationToken, Task<TResult>> terminal,
         CancellationToken cancellationToken)
         => _caller.RunAsync(
             (model, session) => Analyse(model, session, first),
             async (model, scope, session, ct) =>
             {
                 var (rows, projection) = await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false);
-                return await terminal(shape(rows, projection, scope), ct).ConfigureAwait(false);
+                var reset = projection is null ? HiddenReset(model, scope) : NoReset;
+                return await terminal(shape(rows, projection, scope), reset, ct).ConfigureAwait(false);
             },
             cancellationToken);
 
@@ -372,6 +392,35 @@ public sealed class ApiQuery<T>
     private static NotSupportedException NotANavigation(LambdaExpression navigation, bool collection)
         => new($"'{navigation}' is not supported: the lambda must read one registered {(collection ? "collection" : "reference")} navigation of {typeof(T).Name} on its parameter.");
 
+    private static IQueryable<T> ApplyProjection(IQueryable<T> rows, Expression<Func<T, T>>? projection, OperationScope scope)
+        => projection is null ? rows : QueryOperators.Select(rows, projection);
+
+    private static void NoReset(T? row)
+    {
+    }
+
+    // Resets the hidden properties of a row in place, by its runtime type; a type none of whose hierarchy hides a
+    // property is left alone without looking at its rows. The rows are read after every filter, so no hook sees the reset.
+    private static Action<T?> HiddenReset(ApiModel model, OperationScope scope)
+    {
+        var db = scope.DbContext;
+        var type = EntityModelIndex.For(db.Model).FindEntityType(typeof(T))
+            ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}, so its hidden properties cannot be reset.");
+        if (!model.HiddenValues.MayHide(type))
+        {
+            return NoReset;
+        }
+
+        var hidden = model.HiddenValues;
+        return row =>
+        {
+            if (row is not null)
+            {
+                hidden.Reset(db, row, type);
+            }
+        };
+    }
+
     private ApiQuery<TChild> Hop<TChild>(LambdaExpression navigation, bool collection, string method)
         where TChild : class
     {
@@ -445,14 +494,18 @@ public sealed class ApiQuery<T>
         }
     }
 
+    // Counts and existence checks return no entity, so no reset is built for them.
     private Task<ApiResult<TResult>> RunAsync<TResult>(
         bool first,
         Func<IQueryable<T>, CancellationToken, Task<TResult>> terminal,
         CancellationToken cancellationToken)
-        => RunShapedAsync(
-            first,
-            static (rows, projection, _) => projection is null ? rows : QueryOperators.Select(rows, projection),
-            terminal,
+        => _caller.RunAsync(
+            (model, session) => Analyse(model, session, first),
+            async (model, scope, session, ct) =>
+            {
+                var (rows, projection) = await BuildAsync(model, scope, session, first, ct).ConfigureAwait(false);
+                return await terminal(ApplyProjection(rows, projection, scope), ct).ConfigureAwait(false);
+            },
             cancellationToken);
 
     private Problem? Analyse(ApiModel model, GuardSession session, bool first)

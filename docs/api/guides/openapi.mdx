@@ -1,0 +1,176 @@
+---
+title: OpenAPI
+description: The OpenAPI document every OData endpoint serves at $openapi, how to change it with a hook, and what it does and does not describe.
+---
+
+Every [OData endpoint](/guides/odata) serves an OpenAPI document of itself at `GET {prefix}/$openapi`, which is `/odata/$openapi` in the Shop sample. The document is built from the same model as `$metadata`, by Microsoft's OData to OpenAPI converter, and the library then removes what the service refuses. Serving it runs no query and needs no caller values, so a request without the sample's `X-Tenant` header gets it too. A host that must not publish its contract sets `OpenApiEnabled = false` or adds authorization to the route group `MapOData` returns; `$metadata` is served either way.
+
+GraphQL has no OpenAPI document. Its contract is its schema, served at `GET /graphql?sdl`; see [GraphQL](/guides/graphql#the-sdl-endpoint).
+
+## Ask for a version
+
+The document is OpenAPI 3.1 JSON by default. Ask for 3.0 with `?version=3.0`; `?version=3.1` names the default.
+
+```http
+GET /odata/$openapi
+GET /odata/$openapi?version=3.0
+```
+
+The answer is `200` with `Content-Type: application/json`. The sample's documents start with `"openapi": "3.1.2"` and `"openapi": "3.0.4"`.
+
+Any other version is `400`. An empty value, `3`, or the parameter given twice counts as another version. Asking the sample for `?version=2.0` answers:
+
+```json
+{"error":{"code":"BadRequest","message":"The OpenAPI version '2.0' is not supported; use 3.1 or 3.0."}}
+```
+
+Only `GET` is served. Any other method is `405` with `Allow: GET` and the message `$openapi supports GET only.`
+
+Only the whole path is the document. `/odata/$openapi/x` and `/odata/Products/$openapi` are ordinary OData paths, which ODataLib refuses with `404` and `400`.
+
+## Options
+
+Two [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions) control the document. Set them in the third argument of `MapOData`:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `OpenApiEnabled` | `true` | `false` stops serving the document. `$openapi` then answers `404` with `Resource not found for the segment '$openapi'.`, as any unknown segment does. |
+| `ConfigureOpenApi` | `null` | An `Action<OpenApiDocument>` (Microsoft.OpenApi 3.x) that runs on the document before it is served. Use it to add a title, security schemes, headers or servers. |
+
+This line, from the library's tests (`tests/LittleMonkeyGene.OData.Tests/OpenApi/OpenApiEndpointTests.cs`), turns the document off:
+
+```csharp
+await using var host = await ODataTestHost.StartAsync(configure: o => o.OpenApiEnabled = false);
+```
+
+## The server URL
+
+The document's only server is `./`. OpenAPI resolves a relative server against the document's own URL, so `/odata/$openapi` names `/odata/`, behind any path base, proxy or forwarded prefix. The same holds for a longer prefix: `/api/v1/odata/$openapi` names `/api/v1/odata/`.
+
+Nothing of a request is kept in the document: not its `Host`, its scheme, its path base or an `X-Forwarded-Prefix` header. The first request therefore cannot fix a server for everyone else.
+
+Some tools do not resolve a relative server against the document's URL. For those, set an absolute server in your hook by replacing `document.Servers`.
+
+## When the document is built
+
+The document is built on the first `$openapi` request for each endpoint and version. The build is synchronous, so that request may take a moment, and concurrent first requests wait for the same build. Your hook runs then, once, and the result is kept for the life of the endpoint.
+
+Each endpoint and each version gets its own document. Your hook therefore runs once for 3.1 and once more for 3.0, and a change it makes to one document is not seen in another, even when two endpoints serve the same context.
+
+### When it fails
+
+- **Your hook throws.** That request answers `500` with `The server could not process the request.` The failure is logged as event 106 at Error level, with the message `The OpenAPI document of {Prefix} could not be built.` and your exception. Nothing is kept, so the next request builds the document and runs your hook again.
+- **The conversion fails.** This depends on the model alone, so the failure is logged once and kept. Every later request for that version answers `500` without building again, and your hook does not run.
+
+## The sample's hook
+
+The Shop sample describes its own headers. Its hook sets the title and version, adds an `apiKey` scheme for the `X-User` header and makes it the document's security requirement, and adds the `X-Tenant` header to every operation:
+
+```csharp Program.cs
+app.MapOData<ShopContext>(
+    "odata",
+    static (http, values) => { /* the tenant, as in the OData guide */ },
+    static options => options.ConfigureOpenApi = DescribeShop);
+
+// ...
+
+static void DescribeShop(OpenApiDocument document)
+{
+    document.Info.Title = "Shop sample";
+    document.Info.Version = "1.0";
+
+    document.AddComponent<IOpenApiSecurityScheme>(HeaderAuthenticationHandler.UserHeader, new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Name = HeaderAuthenticationHandler.UserHeader,
+        Description = "SAMPLE ONLY: the user's name, which the sample believes as sent.",
+    });
+    document.Security =
+    [
+        new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(HeaderAuthenticationHandler.UserHeader, document)] = [] },
+    ];
+
+    document.AddComponent<IOpenApiParameter>(TenantHeader, new OpenApiParameter
+    {
+        Name = TenantHeader,
+        In = ParameterLocation.Header,
+        Required = true,
+        Description = "The tenant, a positive number. SAMPLE ONLY: the client names it.",
+        Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32", Minimum = "1" },
+    });
+    foreach (var operation in document.Paths.Values.SelectMany(p => p.Operations?.Values ?? Enumerable.Empty<OpenApiOperation>()))
+    {
+        operation.Parameters ??= [];
+        operation.Parameters.Add(new OpenApiParameterReference(TenantHeader, document));
+    }
+}
+```
+
+The values callback is shortened here; [OData](/guides/odata#map-the-endpoint) shows it in full. The sample's headers are for the sample only: a real host takes the user and the tenant from something the server trusts.
+
+The document the sample serves then starts like this (an excerpt):
+
+```json
+{
+  "openapi": "3.1.2",
+  "info": {
+    "title": "Shop sample",
+    "description": "This OData service is located at ./",
+    "version": "1.0"
+  },
+  "servers": [{ "url": "./" }],
+  "security": [{ "X-User": [] }]
+}
+```
+
+## What the document describes
+
+- **Entity sets**, with their key paths and `$count`, such as `/Products`, `/Products({Id})` and `/Products/$count`.
+- **Navigation paths** the service reads, such as `/Products({Id})/Category` and `/Categories({Id})/Products/$count`.
+- **Query options** per set: `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$select`, and `$expand` where some navigation can be expanded.
+- **Writes** the service accepts: `POST` where the type can be created, `PATCH` and `DELETE`.
+- **Operations**: functions, actions and their imports, with their parameters and results. Paths call them by their unqualified names, such as `/PriceCount(minPrice={minPrice})`, `/Products({Id})/Discontinue` and `/RestockAll`. See [Operations](/guides/operations).
+- **Complex types and enums** as schemas, such as the sample's `CategoryStats`.
+- **`readOnly`** on properties the model computes (`Core.Computed`, such as a key the database generates) or that have no public setter (`Core.Permissions` Read). Every navigation property is `readOnly` too, because the service refuses nested entities in a body: a `POST` with `StockLevels` inside a product answers `400` with a message that contains `deep insert and @odata.bind are not supported`.
+- **Paging**: collection responses carry `@odata.nextLink`, and their operations carry `x-ms-pageable` with `nextLinkName` set to `@odata.nextLink`. See [Paging](/guides/odata#paging).
+- **`If-Match` on `DELETE`**, as the converter writes it. It is not on `PATCH`, and responses do not list `@odata.etag`, although the service takes `If-Match` on both; see [ETags and `If-Match`](/guides/odata#etags-and-if-match).
+
+Both versions of the sample's document validate with Microsoft.OpenApi's reader without errors or warnings. For 3.0, the library rewrites the converter's nullable references as `allOf` with `nullable: true`, so that strict 3.0 tools read them as nullable.
+
+## What it does not describe
+
+- **`$search`, `$apply`, `$compute` and `$levels`**, which the service does not serve. The converter offers `$search` even where the model says it is not supported, so the library removes it everywhere.
+- **`$ref` paths and `$batch`**, which the service does not serve.
+- **Deep insert and deep update**, which the service refuses. That is why navigation properties are `readOnly`.
+- **Top-level paths of a nested-only set.** No path starts at one, `$count` included; it appears only through its navigations, such as `/Products({Id})/StockLevels`. See [Shaping the API](/guides/shaping-the-api).
+- **Which navigations can be expanded on which path.** `$expand` is a list of strings wherever the set allows it. This version of the converter cannot list per path the navigations that `$metadata` marks as not expandable, so a value the document allows can still be `400`.
+
+### Hidden properties
+
+The document is built from the same model as `$metadata`, so a property hidden with `Hide<T>(e => e.Property)` is absent from every schema, request body and response, in both 3.1 and 3.0. See [Hidden properties](/guides/shaping-the-api#hidden-properties).
+
+## What it under-advertises
+
+Two things the service serves are missing from the document:
+
+- **Query options and `/$count` on composable functions.** The document lists only the function's own parameters, but `/odata/CheapProducts(maxPrice=15)?$filter=Price gt 5` and `/odata/CheapProducts(maxPrice=15)/$count` both work. See [Composable functions](/guides/operations#composable-functions).
+- **`PUT`**, which the service accepts wherever it accepts `PATCH`. See [Update and replace](/guides/odata#update-and-replace).
+
+## Views and SQL queries
+
+A keyed entity type that EF Core maps only to a view or a SQL query (`ToView`, `ToSqlQuery`) is advertised as insertable, updatable and deletable like any other set, in `$metadata` and here. The library does not read EF Core's relational mapping. EF Core refuses to save such a type, so such a write fails. Refuse the writes with an [authorizer](/guides/hooks#authorizers) for `Operation.Insert`, `Operation.Update` and `Operation.Delete`, or read the view through a [query source](/guides/query-sources) over a table, as the sample's suppliers do, so that writes go to the table.
+
+## Third-party notice
+
+The converter is Microsoft's [OpenAPI.NET.OData](https://github.com/microsoft/OpenAPI.NET.OData), under the MIT licence. It is compiled into `LittleMonkeyGene.OData` from a fork, rather than referenced as a package, so its licence is in `THIRD-PARTY-NOTICES.md`, which every package carries.
+
+The document types your hook sees come from the `Microsoft.OpenApi` package, which `LittleMonkeyGene.OData` depends on as an ordinary package reference. That package carries its own licence, so `THIRD-PARTY-NOTICES.md` does not cover it.
+
+In the repository the converter is a git submodule, `src/LittleMonkeyGene.OData/OpenApi/Upstream`. Clone with `--recursive`, or run `git submodule update --init` in an existing clone; without it the build stops and says so.
+
+## Where to go next
+
+- [OData](/guides/odata): the requests the document describes.
+- [Operations](/guides/operations): functions and actions.
+- [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions) in the API reference.

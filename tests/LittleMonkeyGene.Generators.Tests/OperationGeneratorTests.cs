@@ -309,7 +309,7 @@ public sealed class OperationGeneratorTests
         {
             var match = System.Text.RegularExpressions.Regex.Match(
                 text,
-                "OperationEntry<[^>]+>\\(\\n\\s+\"" + name + "\",\\n.*?\\n\\s+(true|false),\\n\\s+static v =>",
+                "OperationEntry<[^>]+>\\(\\n\\s+\"" + name + "\",\\n.*?\\n\\s+(true|false),\\n\\s+[^\\n]*?static v =>",
                 System.Text.RegularExpressions.RegexOptions.Singleline);
             return match.Success ? match.Groups[1].Value == "true" : null;
         }
@@ -326,9 +326,25 @@ public sealed class OperationGeneratorTests
     {
         var text = Run(Model, Operations).Single;
 
-        text.Should().Contain("static v => new global::Shop.CancelArgs((string)v[\"Reason\"]!)");
+        text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.CancelArgs>(static v => new global::Shop.CancelArgs((string)v[\"Reason\"]!))");
         text.Should().Contain("new global::LittleMonkeyGene.ParameterEntry(\"Reason\", typeof(string), false, false, null)");
         text.Should().Contain("static v => global::LittleMonkeyGene.NoArgs.Value");
+    }
+
+    [Fact]
+    public void Record_factories_convert_the_records_argument_exceptions_and_still_compile()
+    {
+        // The guard wraps the whole construction, initializer included; NoArgs has no record to guard.
+        var run = Run(Model, Operations);
+
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.CancelArgs>(static v => new global::Shop.CancelArgs(");
+        text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.SearchArgs>(static v => new global::Shop.SearchArgs { ");
+        text.Should().Contain("new global::LittleMonkeyGene.RecordEntry<global::Shop.Window>([");
+        text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.Window>(static v => new global::Shop.Window(");
+        text.Should().NotContain("Guard<global::LittleMonkeyGene.NoArgs>");
+        System.Text.RegularExpressions.Regex.Matches(text, "(?<!Guard<[^>]+>\\()static v => new ").Should().BeEmpty();
     }
 
     [Fact]
@@ -336,7 +352,7 @@ public sealed class OperationGeneratorTests
     {
         var text = Run(Model, Operations).Single;
 
-        text.Should().Contain("static v => new global::Shop.SearchArgs { Name = (string)v[\"Name\"]!, Limit = (v.TryGetValue(\"Limit\", out var value1) ? (int?)value1 : null)");
+        text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.SearchArgs>(static v => new global::Shop.SearchArgs { Name = (string)v[\"Name\"]!, Limit = (v.TryGetValue(\"Limit\", out var value1) ? (int?)value1 : null)");
         text.Should().Contain("Tags = [.. global::System.Linq.Enumerable.Cast<string>((global::System.Collections.IEnumerable)v[\"Tags\"]!)]");
         text.Should().Contain("Price = (v.TryGetValue(\"Price\", out var value4) ? (global::Shop.Window?)value4 : null)");
         text.Should().NotContain("Shout =");
@@ -346,7 +362,7 @@ public sealed class OperationGeneratorTests
         text.Should().Contain("new global::LittleMonkeyGene.ParameterEntry(\"Windows\", typeof(global::Shop.Window), false, true, typeof(global::Shop.Window))");
         text.Should().Contain("new global::LittleMonkeyGene.RecordEntry<global::Shop.Window>(");
         text.Should().Contain("new global::LittleMonkeyGene.RecordMember<global::Shop.Window>(\"To\", typeof(double), true, false, null, static r => r.To)");
-        text.Should().Contain("static v => new global::Shop.Window((double)v[\"From\"]!, (v.TryGetValue(\"To\", out var value1) ? (double?)value1 : null))");
+        text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.Window>(static v => new global::Shop.Window((double)v[\"From\"]!, (v.TryGetValue(\"To\", out var value1) ? (double?)value1 : null)))");
     }
 
     [Fact]
@@ -566,7 +582,7 @@ public sealed class OperationGeneratorTests
 
         run.Problems.Should().BeEmpty();
         var text = run.Single;
-        text.Should().Contain("static v => new global::Shop.Pair((int)v[\"a\"]!)");
+        text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.Pair>(static v => new global::Shop.Pair((int)v[\"a\"]!))");
         text.Should().Contain("new global::LittleMonkeyGene.RecordMember<global::Shop.Both>(\"VALUE\"");
         text.Should().Contain("builder.Function<global::Shop.First,");
         TableEntityBlock(text, "Categories").Should().Contain("(\"NAME\"");
@@ -610,6 +626,25 @@ public sealed class OperationGeneratorTests
             .And.Contain("typeof(global::GlobalOp)")
             .And.Contain($" NestedAsync(this {Context} caller,")
             .And.Contain("builder.Function<global::Shop.Ops.Nested,");
+    }
+
+    [Fact]
+    public void Colliding_typed_methods_are_both_left_out_and_the_operations_stay_registered()
+    {
+        var run = Run(Model, """
+            namespace Shop
+            {
+                public sealed class ArchiveProducts : IAction<NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }
+                public sealed class Archive : ICollectionAction<Product, NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(System.Linq.IQueryable<Product> entities, NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }
+                public sealed class Keep : IAction<NoArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(" ArchiveProductsAsync(")
+            .And.Contain("builder.Action<global::Shop.ArchiveProducts,")
+            .And.Contain("builder.CollectionAction<global::Shop.Archive,")
+            .And.Contain($" KeepAsync(this {Context} caller,");
     }
 
     [Fact]

@@ -139,3 +139,36 @@ public class BoxContext(DbContextOptions<BoxContext> options) : DbContext(option
 {
     public DbSet<Box<int>> Boxes => Set<Box<int>>();
 }
+
+public class Keeper
+{
+    public int Id { get; set; }
+
+    public List<Pet> Pets { get; set; } = [];
+}
+
+public class Pet
+{
+    public int Id { get; set; }
+
+    public int? OwnerId { get; set; }
+
+    public Keeper? Owner { get; set; }
+}
+
+public class Hound : Pet
+{
+    public bool Barks { get; set; }
+}
+
+/// <summary>
+/// <see cref="Hound"/> derives from <see cref="Pet"/> and has a set of its own, so it inherits <c>Owner</c>.
+/// </summary>
+public class KennelContext(DbContextOptions<KennelContext> options) : DbContext(options)
+{
+    public DbSet<Keeper> Keepers => Set<Keeper>();
+
+    public DbSet<Pet> Pets => Set<Pet>();
+
+    public DbSet<Hound> Hounds => Set<Hound>();
+}

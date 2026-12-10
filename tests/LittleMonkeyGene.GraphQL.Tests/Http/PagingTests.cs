@@ -191,7 +191,8 @@ public sealed class PagingTests
     [Fact]
     public async Task Cursor_from_a_products_page_is_refused_by_stock_levels()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        // On the test host: the sample's stock levels are nested-only, so it has no stockLevels root field.
+        await using var shop = await GraphQLTestHost.StartAsync();
         var client = shop.Client(tenant: "1");
         var first = await client.QueryAsync("{ products(first: 1) { pageInfo { endCursor } } }", cancellationToken: Ct);
         var cursor = first.Data.GetProperty("products").GetProperty("pageInfo").GetProperty("endCursor").GetString();

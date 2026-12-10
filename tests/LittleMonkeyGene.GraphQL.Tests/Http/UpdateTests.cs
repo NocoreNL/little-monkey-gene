@@ -295,6 +295,23 @@ public sealed class UpdateTests
     }
 
     [Fact]
+    public async Task Update_cannot_change_the_tenant()
+    {
+        await using var host = await GraphQLTestHost.StartAsync();
+
+        var product = await host.Client(tenant: "1").QueryAsync("mutation { updateProduct(input: { id: 1, tenantId: 0 }) { id } }", cancellationToken: Ct);
+        var supplier = await host.Client(tenant: "1").QueryAsync("""mutation { updateSupplier(input: { code: "A/B", tenantId: 2 }) { code } }""", cancellationToken: Ct);
+
+        product.ErrorCodes.Should().Equal("INVALID");
+        product.ErrorList[0].GetProperty("message").GetString().Should().Be("The tenant of a product cannot be changed.");
+        supplier.ErrorCodes.Should().Equal("INVALID");
+        supplier.ErrorList[0].GetProperty("message").GetString().Should().Be("The tenant of a supplier cannot be changed.");
+        (await FindProductAsync(host, 1)).TenantId.Should().Be(1);
+        await using var scope = host.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.AsNoTracking().SingleAsync(s => s.Code == "A/B", Ct)).TenantId.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Update_of_another_tenants_product_is_not_found()
     {
         await using var host = await GraphQLTestHost.StartAsync();
@@ -320,6 +337,27 @@ public sealed class UpdateTests
         response.ErrorCodes.Should().Equal("AUTH_NOT_AUTHORIZED");
         response.Data.GetProperty("updateProduct").ValueKind.Should().Be(JsonValueKind.Null);
         (await FindProductAsync(host, 1)).Price.Should().NotBe(1234);
+    }
+
+    [Fact]
+    public async Task Audit_entry_is_saved_with_the_update_and_rolled_back_with_it()
+    {
+        // The sample's ProductAudit stages its entry in an after-step; a later after-step that rejects rolls back the
+        // update and the entry together.
+        await using var committed = await GraphQLTestHost.StartAsync();
+        await using var rejected = await GraphQLTestHost.StartAsync(
+            products: p => p.AfterUpdate<RejectAfterUpdate>(order: 1),
+            services: s => s.AddScoped<RejectAfterUpdate>());
+
+        var saved = await committed.Client(tenant: "1").QueryAsync("mutation { updateProduct(input: { id: 1, price: 11 }) { id } }", cancellationToken: Ct);
+        var refused = await rejected.Client(tenant: "1").QueryAsync("mutation { updateProduct(input: { id: 1, price: 11 }) { id } }", cancellationToken: Ct);
+
+        saved.ErrorList.Should().BeEmpty();
+        (await AuditAsync(committed)).Should().Equal("1 Price alice");
+        refused.ErrorCodes.Should().Equal("CONFLICT");
+        refused.ErrorList[0].GetProperty("message").GetString().Should().Be("Rejected after the audit by the test.");
+        (await AuditAsync(rejected)).Should().BeEmpty();
+        (await FindProductAsync(rejected, 1)).Price.Should().Be(10.0);
     }
 
     private static async Task<string> AccountTokenAsync(LedgerHost host, int id)
@@ -349,6 +387,13 @@ public sealed class UpdateTests
         return await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.Id == id, Ct);
     }
 
+    private static async Task<List<string>> AuditAsync(GraphQLTestHost host)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var entries = await scope.ServiceProvider.GetRequiredService<ShopContext>().AuditEntries.AsNoTracking().OrderBy(a => a.Id).ToListAsync(Ct);
+        return [.. entries.Select(a => $"{a.ProductId} {a.Changed} {a.User}")];
+    }
+
     /// <summary>
     /// Denies every update of a product, and nothing else.
     /// </summary>
@@ -358,5 +403,14 @@ public sealed class UpdateTests
             => context.Operation == Operation.Update
                 ? HookResult.Reject(ProblemKind.Forbidden, "Updates are denied by the test.")
                 : HookResult.Continue;
+    }
+
+    /// <summary>
+    /// Rejects every update of a product after it is saved, so that the transaction rolls back.
+    /// </summary>
+    public sealed class RejectAfterUpdate : IAfterUpdate<Product>
+    {
+        public ValueTask<HookResult> AfterUpdate(Product item, WriteContext<Product> context)
+            => HookResult.Reject(ProblemKind.Conflict, "Rejected after the audit by the test.");
     }
 }

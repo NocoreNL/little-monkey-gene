@@ -23,9 +23,10 @@ public sealed class ExpandCoverageTests
         // Category.Products, then Product.Category from there.
         using var categoryProducts = await GetAsync(shop, "/odata/Categories?$expand=Products");
         using var twoLevelsDown = await GetAsync(shop, "/odata/Products?$expand=Category($expand=Products)");
-        using var stock = await GetAsync(shop, "/odata/StockLevels?$expand=Product($expand=Category)");
         using var replaced = await GetAsync(shop, "/odata/Products?$expand=ReplacedBy");
-        using var stockLevels = await GetAsync(shop, "/odata/Products?$expand=StockLevels($expand=Product)");
+
+        // Stock levels are nested-only and StockLevel.Product is hidden in the sample: reached through products only.
+        using var stockLevels = await GetAsync(shop, "/odata/Products?$expand=StockLevels");
 
         categoryProducts.RootElement.GetProperty("value").EnumerateArray().Select(c => c.GetProperty("Id").GetInt32())
             .Should().BeSubsetOf(categories);
@@ -34,10 +35,10 @@ public sealed class ExpandCoverageTests
         IdsAt(twoLevelsDown, "Category").Should().NotBeEmpty().And.BeSubsetOf(categories);
         IdsAt(twoLevelsDown, "Category", "Products").Should().NotBeEmpty().And.BeSubsetOf(products);
 
-        IdsAt(stock, "Product").Should().NotBeEmpty().And.BeSubsetOf(products);
-        IdsAt(stock, "Product", "Category").Should().NotBeEmpty().And.BeSubsetOf(categories);
-
-        IdsAt(stockLevels, "StockLevels", "Product").Should().NotBeEmpty().And.BeSubsetOf(products);
+        var stockOf = stockLevels.RootElement.GetProperty("value").EnumerateArray()
+            .SelectMany(p => p.GetProperty("StockLevels").EnumerateArray().Select(s => s.GetProperty("ProductId").GetInt32()))
+            .ToList();
+        stockOf.Should().NotBeEmpty().And.BeSubsetOf(products);
 
         // The saw's replacement is tenant 2's drill: hidden, so null.
         var rows = replaced.RootElement.GetProperty("value").EnumerateArray().ToList();
@@ -46,10 +47,9 @@ public sealed class ExpandCoverageTests
 
         // Nothing a filter hides is anywhere: the retired rake, the archive, tenant 2's drill and lantern.
         var all = IdsAt(twoLevelsDown).Concat(IdsAt(twoLevelsDown, "Category", "Products")).Concat(IdsAt(categoryProducts, "Products"))
-            .Concat(IdsAt(stock, "Product")).Concat(IdsAt(stockLevels, "StockLevels", "Product"));
+            .Concat(stockOf);
         all.Should().NotContain([3, 4, 50]);
         IdsAt(twoLevelsDown, "Category").Should().NotContain(3);
-        IdsAt(stock, "Product", "Category").Should().NotContain(3);
     }
 
     [Fact]
@@ -72,6 +72,32 @@ public sealed class ExpandCoverageTests
         var rows = json.RootElement.GetProperty("value").EnumerateArray().ToList();
         rows.Single(p => p.GetProperty("Id").GetInt32() == archived).GetProperty("Category").ValueKind.Should().Be(JsonValueKind.Null);
         IdsAt(json, "Category").Should().NotBeEmpty().And.NotContain(3);
+    }
+
+    [Fact]
+    public async Task Filtered_references_reached_from_an_unfiltered_root_stay_filtered()
+    {
+        // The sample's stock levels, an untenanted root with a reference to filtered products, are nested-only and lost
+        // their way back to the product; the sales model's order lines, with no root filter here, stand in for them.
+        await using var host = await SalesHost.StartAsync(linesAtRoot: true);
+
+        using var response = await host.Client.GetAsync("/odata/OrderLines?$expand=Item,Order($expand=Customer($expand=Addresses))&$orderby=Id", Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var json = JsonDocument.Parse(body);
+
+        var lines = json.RootElement.GetProperty("value").EnumerateArray().ToList();
+        lines.Select(l => l.GetProperty("Id").GetInt32()).Should().Equal(1, 2, 3);
+
+        // Line 1's bolt is visible, line 2's secret item is hidden by its filter, line 3 has none.
+        lines[0].GetProperty("Item").GetProperty("Name").GetString().Should().Be("Bolt");
+        lines[1].GetProperty("Item").ValueKind.Should().Be(JsonValueKind.Null);
+        lines[2].GetProperty("Item").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // Two levels below the root, the customer's addresses keep their filter: Berlin is hidden.
+        lines.Select(l => l.GetProperty("Order").GetProperty("Customer").GetProperty("Addresses").EnumerateArray()
+                .Select(a => a.GetProperty("City").GetString()).Order(StringComparer.Ordinal).ToList())
+            .Should().AllSatisfy(cities => cities.Should().Equal("Amsterdam", "Utrecht"));
     }
 
     [Fact]

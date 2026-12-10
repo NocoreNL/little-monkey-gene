@@ -1,11 +1,14 @@
 using System.Globalization;
 using LittleMonkeyGene;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
 
-// --seed <path> creates a SQLite database at <path> with the sample's data, then exits. It needs the runtime model and
-// EnsureCreated, so it runs only in a JIT build (dotnet run); a published binary is started on a seeded file.
+// --seed <path> creates a SQLite database at <path> with the sample's data and its SupplierList view, then exits. It
+// needs the runtime model and EnsureCreated, so it runs only in a JIT build (dotnet run); a published binary is started
+// on a seeded file.
 var seed = Array.IndexOf(args, "--seed");
 if (seed >= 0)
 {
@@ -38,6 +41,8 @@ builder.Services
     .AddAuthentication(HeaderAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>(HeaderAuthenticationHandler.SchemeName, null);
 
+const string TenantHeader = "X-Tenant";
+
 var app = builder.Build();
 app.UseAuthentication();
 
@@ -45,22 +50,25 @@ app.UseAuthentication();
 // a sample or a test: take the tenant from something the server trusts, such as a claim of the authenticated user.
 // Tenant numbers are positive: 0 is what the hooks read as "no tenant given", so a client may not name it. A request
 // without the header fails closed, because TenantContext is a required caller context.
-app.MapOData<ShopContext>("odata", static (http, values) =>
-{
-    if (http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
+app.MapOData<ShopContext>(
+    "odata",
+    static (http, values) =>
     {
-        values.Add(new Tenant(
-            int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
-                ? id
-                : throw new ODataBadRequestException("X-Tenant must be a positive number.")));
-    }
-});
+        if (http.Request.Headers.TryGetValue(TenantHeader, out var tenant))
+        {
+            values.Add(new Tenant(
+                int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+                    ? id
+                    : throw new ODataBadRequestException("X-Tenant must be a positive number.")));
+        }
+    },
+    static options => options.ConfigureOpenApi = DescribeShop);
 
 // The GraphQL endpoint takes its caller exactly as the OData endpoint does. A rejected value fails every field that
 // needs the caller with INVALID_ARGUMENT.
 app.MapGraphQLApi<ShopContext>("graphql", static (http, values) =>
 {
-    if (http.Request.Headers.TryGetValue("X-Tenant", out var tenant))
+    if (http.Request.Headers.TryGetValue(TenantHeader, out var tenant))
     {
         values.Add(new Tenant(
             int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
@@ -71,6 +79,41 @@ app.MapGraphQLApi<ShopContext>("graphql", static (http, values) =>
 
 await app.RunAsync();
 return 0;
+
+// The OpenAPI document at /odata/$openapi describes what the converter reads from the model; the headers are this
+// host's own, so it adds them: the X-User scheme and the X-Tenant header, on every operation. The hook runs once per
+// OpenAPI version, on a document that is not shared with any other endpoint or version.
+static void DescribeShop(OpenApiDocument document)
+{
+    document.Info.Title = "Shop sample";
+    document.Info.Version = "1.0";
+
+    document.AddComponent<IOpenApiSecurityScheme>(HeaderAuthenticationHandler.UserHeader, new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Name = HeaderAuthenticationHandler.UserHeader,
+        Description = "SAMPLE ONLY: the user's name, which the sample believes as sent.",
+    });
+    document.Security =
+    [
+        new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(HeaderAuthenticationHandler.UserHeader, document)] = [] },
+    ];
+
+    document.AddComponent<IOpenApiParameter>(TenantHeader, new OpenApiParameter
+    {
+        Name = TenantHeader,
+        In = ParameterLocation.Header,
+        Required = true,
+        Description = "The tenant, a positive number. SAMPLE ONLY: the client names it.",
+        Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32", Minimum = "1" },
+    });
+    foreach (var operation in document.Paths.Values.SelectMany(p => p.Operations?.Values ?? Enumerable.Empty<OpenApiOperation>()))
+    {
+        operation.Parameters ??= [];
+        operation.Parameters.Add(new OpenApiParameterReference(TenantHeader, document));
+    }
+}
 
 static async Task<int> SeedAsync(string? path)
 {
@@ -93,7 +136,7 @@ static async Task<int> SeedAsync(string? path)
 
     var options = new DbContextOptionsBuilder<ShopContext>().UseSqlite($"Data Source={path}").Options;
     await using var context = new ShopContext(options);
-    await context.Database.EnsureCreatedAsync();
+    await ShopDatabase.EnsureCreatedAsync(context);
     ShopSeed.Add(context, ShopSeed.SmokeBulkProducts);
     await context.SaveChangesAsync();
     Console.WriteLine($"Seeded {path}.");

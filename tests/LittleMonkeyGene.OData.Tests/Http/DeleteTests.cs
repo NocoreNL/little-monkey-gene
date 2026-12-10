@@ -300,6 +300,21 @@ public sealed class DeleteTests
         (await context.Products.AsNoTracking().AnyAsync(p => p.Id == 3, Ct)).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Delete_of_another_tenants_supplier_is_404()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        // Both seeded suppliers belong to tenant 1; the archive wrapper never runs for a row the caller cannot see.
+        var response = await shop.Client(tenant: "2").DeleteAsync("/odata/Suppliers('A%2FB')", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("There is no Suppliers with key A/B.");
+        await using var scope = shop.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<LittleMonkeyGene.Samples.Shop.ShopContext>();
+        (await context.Suppliers.AsNoTracking().SingleAsync(s => s.Code == "A/B", Ct)).Archived.Should().BeFalse();
+    }
+
     private static async Task<HttpResponseMessage> SendAsync(LedgerHost host, HttpMethod method, string url, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(method, url);

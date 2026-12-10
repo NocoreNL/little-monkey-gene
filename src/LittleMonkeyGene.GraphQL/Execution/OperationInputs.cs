@@ -81,7 +81,8 @@ internal static class OperationInputs
 
     /// <summary>
     /// Builds the arguments record of an operation from the values read for it, turning a refusal of the table's
-    /// factory (a required parameter without a value) into a bad argument.
+    /// factory (an <see cref="OperationArgumentException"/>: a required parameter without a value) into a bad argument;
+    /// any other exception of the factory is a bug in the table, answered as <c>INTERNAL</c>.
     /// </summary>
     /// <param name="op">The operation.</param>
     /// <param name="values">The values by member name, from <see cref="Read"/>.</param>
@@ -94,7 +95,7 @@ internal static class OperationInputs
         {
             return op.Entry.CreateArgs(values);
         }
-        catch (ArgumentException e)
+        catch (OperationArgumentException e)
         {
             throw new GraphQLBadRequestException(e.Message);
         }
@@ -149,7 +150,7 @@ internal static class OperationInputs
             {
                 return record.Entry.CreateRecord(values, op.Core.Name);
             }
-            catch (ArgumentException e)
+            catch (OperationArgumentException e)
             {
                 throw new GraphQLBadRequestException(e.Message);
             }

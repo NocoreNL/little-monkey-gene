@@ -221,6 +221,21 @@ public sealed class ActionTests
     }
 
     [Fact]
+    public async Task Argument_exception_of_the_generated_args_record_is_400_with_its_message()
+    {
+        // RestockArgs refuses a quantity that is not positive in its constructor; the sample's table is generated, so
+        // the refusal is a bad argument and the client reads the record's own message.
+        await using var shop = await ShopFactory.StartAsync();
+        var before = await StockAsync(shop);
+
+        var response = await PostAsync(shop.Client(), "/odata/RestockAll", """{"quantity":0}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Message(response)).Should().Be("Quantity must be positive. (Parameter 'Quantity')");
+        (await StockAsync(shop)).Should().Equal(before);
+    }
+
+    [Fact]
     public async Task GET_to_an_action_is_405_with_Allow_POST()
     {
         await using var shop = await ShopFactory.StartAsync();
@@ -558,28 +573,35 @@ public sealed class ActionTests
     /// </summary>
     /// <param name="seed">Adds rows after the ledger's own.</param>
     /// <returns>The started host.</returns>
-    internal static Task<LedgerHost> AccountHostAsync(Action<LedgerContext>? seed = null)
+    internal static Task<LedgerHost> AccountHostAsync(
+        Action<LedgerContext>? seed = null,
+        Action<IServiceCollection>? services = null,
+        Action<EntityBuilder<Branch>>? branch = null)
         => LedgerHost.StartAsync(
             seed: seed,
+            branch: branch,
             model: m => m
                 .BoundAction<RenameAccount, Account, RenameArgs, Account>("RenameAccount")
                 .BoundAction<TouchAccount, Account, NoArgs, NoResult>("TouchAccount"),
-            services: s => s
-                .AddScoped<RenameAccount>()
-                .AddScoped<TouchAccount>()
-                .AddSingleton(new OperationTable<LedgerContext>(
-                    () =>
-                    [
-                        new OperationEntry<RenameArgs>(
-                            "RenameAccount",
-                            typeof(RenameAccount),
-                            typeof(Account),
-                            [new ParameterEntry("Name", typeof(string), false, false, null)],
-                            [],
-                            true,
-                            v => new RenameArgs((string)v["Name"]!)),
-                        new OperationEntry<NoArgs>("TouchAccount", typeof(TouchAccount), typeof(Account), [], [], false, _ => NoArgs.Value),
-                    ])));
+            services: s =>
+            {
+                s.AddScoped<RenameAccount>()
+                    .AddScoped<TouchAccount>()
+                    .AddSingleton(new OperationTable<LedgerContext>(
+                        () =>
+                        [
+                            new OperationEntry<RenameArgs>(
+                                "RenameAccount",
+                                typeof(RenameAccount),
+                                typeof(Account),
+                                [new ParameterEntry("Name", typeof(string), false, false, null)],
+                                [],
+                                true,
+                                v => new RenameArgs((string)v["Name"]!)),
+                            new OperationEntry<NoArgs>("TouchAccount", typeof(TouchAccount), typeof(Account), [], [], false, _ => NoArgs.Value),
+                        ]));
+                services?.Invoke(s);
+            });
 
     private static async Task<HttpResponseMessage> PatchAsync(HttpClient client, string path, string body, string ifMatch)
     {

@@ -7,7 +7,8 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Reads the entities an operation returned again, by their keys and through the root filters, as
-/// <see cref="EntityBinding.RereadAsync"/> describes.
+/// <see cref="EntityBinding.RereadAsync"/> describes: each entity read leaves the operation for its caller, so its
+/// hidden properties are reset in place, after its token is attached, which keeps the token with the entity.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
 internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
@@ -20,6 +21,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// Reads the items again.
     /// </summary>
     /// <param name="binding">The hooks of the entity type.</param>
+    /// <param name="model">The hook table, whose configuration says which properties are hidden.</param>
     /// <param name="items">The entities the operation returned.</param>
     /// <param name="scope">The scope to read in.</param>
     /// <param name="cap">The largest number of items that may be read again.</param>
@@ -35,6 +37,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// </exception>
     internal static async Task<IReadOnlyList<object>> RunAsync(
         EntityBinding<T> binding,
+        ApiModel model,
         IReadOnlyList<object?> items,
         OperationScope scope,
         int cap,
@@ -60,6 +63,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         var key = type.FindPrimaryKey()?.Properties
             ?? throw new InvalidOperationException($"{typeof(T).Name} has no primary key, so the operation {operationName} cannot return it.");
         var tokens = ConcurrencyTokens.Of(type);
+        var hidden = model.HiddenValues.MayHide(type) ? model.HiddenValues : null;
         var keys = items.Select(item => item is null ? null : KeyOf(item, key)).ToList();
 
         var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
@@ -83,6 +87,8 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
                     TokenTable.Attach(row.Item, row.Tokens);
                 }
 
+                // A key the operation returned twice finds the same row twice; resetting it again changes nothing.
+                hidden?.Reset(db, row.Item, type);
                 result.Add(row.Item);
             }
         }

@@ -49,16 +49,17 @@ public sealed class ReadTests
     [Fact]
     public async Task Missing_composite_and_string_keys_name_the_key()
     {
+        // The composite key on the ledger's line items: the sample's stock levels are nested-only.
+        await using var ledger = await LedgerHost.StartAsync();
         await using var shop = await ShopFactory.StartAsync();
-        var client = shop.Client();
 
-        var composite = await client.GetAsync("/odata/StockLevels(ProductId=1,Warehouse='Nowhere')", Ct);
-        var reordered = await client.GetAsync("/odata/StockLevels(Warehouse='Nowhere',ProductId=1)", Ct);
-        var text = await client.GetAsync("/odata/Suppliers('Nobody')", Ct);
+        var composite = await ledger.Client.GetAsync("/odata/LineItems(OrderNo=1,LineNo=99)", Ct);
+        var reordered = await ledger.Client.GetAsync("/odata/LineItems(LineNo=99,OrderNo=1)", Ct);
+        var text = await shop.Client().GetAsync("/odata/Suppliers('Nobody')", Ct);
 
         composite.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await ErrorOf(composite)).Message.Should().Be("There is no StockLevels with key (1, Nowhere).");
-        (await ErrorOf(reordered)).Message.Should().Be("There is no StockLevels with key (1, Nowhere).");
+        (await ErrorOf(composite)).Message.Should().Be("There is no LineItems with key (1, 99).");
+        (await ErrorOf(reordered)).Message.Should().Be("There is no LineItems with key (1, 99).");
         (await ErrorOf(text)).Message.Should().Be("There is no Suppliers with key Nobody.");
     }
 
@@ -87,7 +88,8 @@ public sealed class ReadTests
     {
         await using var shop = await ShopFactory.StartAsync();
 
-        var response = await shop.Client().GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')", Ct);
+        // Stock levels are nested-only in the sample, so the composite key is addressed through the product.
+        var response = await shop.Client().GetAsync("/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await Json(response);
@@ -343,7 +345,7 @@ public sealed class ReadTests
     {
         await using var shop = await ShopFactory.StartAsync();
 
-        var response = await shop.Client().GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')?$select=Quantity", Ct);
+        var response = await shop.Client().GetAsync("/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')?$select=Quantity", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await Json(response);

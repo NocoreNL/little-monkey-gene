@@ -21,4 +21,10 @@ internal enum HookKind
     AroundDelete,
     AfterDelete,
     AfterDeleteCommitted,
+
+    /// <summary>
+    /// <c>IQuerySource</c>: registered only on the entity type itself, never through a base type, an interface or a
+    /// derived type (LMG038), and at most once per entity (LMG036).
+    /// </summary>
+    QuerySource,
 }

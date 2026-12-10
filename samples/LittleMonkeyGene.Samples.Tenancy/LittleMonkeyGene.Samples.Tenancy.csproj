@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The sample's tenancy hooks, in a project without a marked context: the generator lists them in a
+    LittleMonkeyGeneHooks assembly attribute, and the Shop sample, which references this project directly, registers
+    them for its context. See the README, "Hooks in other projects".
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene.Samples.Tenancy</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+    <!-- The generator the Core package ships as an analyzer: it writes the LittleMonkeyGeneHooks attribute. -->
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

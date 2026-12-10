@@ -85,7 +85,8 @@ internal static class OperationArguments
 
     /// <summary>
     /// Builds the arguments record of an operation from the values read for it, turning a refusal of the table's
-    /// factory into a <c>400</c>.
+    /// factory (an <see cref="OperationArgumentException"/>: a required parameter without a value) into a <c>400</c>;
+    /// any other exception of the factory is a bug in the table and is not caught.
     /// </summary>
     /// <param name="operation">The operation.</param>
     /// <param name="values">The values by member name of the arguments record.</param>
@@ -98,7 +99,7 @@ internal static class OperationArguments
         {
             return operation.Entry.CreateArgs(values);
         }
-        catch (ArgumentException e)
+        catch (OperationArgumentException e)
         {
             throw ODataRequestException.BadRequest(e.Message, e);
         }
@@ -371,7 +372,7 @@ internal static class OperationArguments
         {
             return record.CreateRecord(values, operation.Entry.Name);
         }
-        catch (ArgumentException e)
+        catch (OperationArgumentException e)
         {
             throw ODataRequestException.BadRequest(e.Message, e);
         }

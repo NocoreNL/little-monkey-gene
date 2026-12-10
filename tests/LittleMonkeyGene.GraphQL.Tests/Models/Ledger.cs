@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleMonkeyGene.GraphQL.Tests.Models;
 
 /// <summary>
-/// An account; its concurrency token <c>Version</c> is a property GraphQL exposes, as is <c>Note</c>.
+/// An account; its concurrency token <c>Version</c> is a property GraphQL exposes, as is <c>Note</c>. Tests of hidden
+/// properties hide its <c>InternalNote</c>.
 /// </summary>
 public class Account
 {
@@ -20,6 +21,8 @@ public class Account
     public Guid Version { get; set; }
 
     public int? BranchId { get; set; }
+
+    public string? InternalNote { get; set; }
 
     public List<Posting> Postings { get; set; } = [];
 }
@@ -174,6 +177,7 @@ internal static class LedgerGraphQL
                 new GraphQLProperty<Account, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
                 new GraphQLProperty<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
                 new GraphQLProperty<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new GraphQLProperty<Account, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
             ],
             [new GraphQLCollection<Account, Posting>("Postings", e => e.Postings, e => e.Postings)]),
         new GraphQLEntitySet<Posting>(
@@ -218,6 +222,7 @@ internal static class LedgerGraphQL
                 new GraphQLProperty<SavingsAccount, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
                 new GraphQLProperty<SavingsAccount, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
                 new GraphQLProperty<SavingsAccount, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new GraphQLProperty<SavingsAccount, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
                 new GraphQLProperty<SavingsAccount, int>("Rate", e => e.Rate, e => e.Rate, (e, v) => e.Rate = v),
             ],
             [new GraphQLCollection<SavingsAccount, Posting>("Postings", e => e.Postings, e => e.Postings)]),
@@ -243,8 +248,8 @@ internal static class LedgerSeed
     public static void Add(LedgerContext context)
     {
         context.Branches.Add(new Branch { Id = 1, Name = "Main" });
-        var first = new Account { Id = 1, Name = "First", Note = "n", Version = FirstVersion, Balance = 10, BranchId = 1 };
-        var hidden = new Account { Id = 2, Name = "Hidden", Version = Guid.NewGuid() };
+        var first = new Account { Id = 1, Name = "First", Note = "n", InternalNote = "Q7X9-01", Version = FirstVersion, Balance = 10, BranchId = 1 };
+        var hidden = new Account { Id = 2, Name = "Hidden", InternalNote = "Q7X9-02", Version = Guid.NewGuid() };
         context.Accounts.AddRange(first, hidden);
         var one = new Posting { Id = 1, AccountId = 1, Amount = 5 };
         var two = new Posting { Id = 2, AccountId = 1, Amount = 7 };

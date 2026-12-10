@@ -33,16 +33,21 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterCompilationStartAction(static start =>
         {
-            var required = new Lazy<ImmutableArray<INamedTypeSymbol>>(() => FindRequired(start.Compilation.Assembly.GlobalNamespace));
+            var required = new Lazy<ImmutableArray<INamedTypeSymbol>>(() => FindRequired(start.Compilation, start.CancellationToken));
             start.RegisterOperationAction(operation => AnalyzeInvocation(operation, required), OperationKind.Invocation);
         });
     }
 
-    private static ImmutableArray<INamedTypeSymbol> FindRequired(INamespaceSymbol root)
+    /// <summary>
+    /// Finds the required caller context classes the context's project registers: its own, and those referenced
+    /// assemblies list, read as the generator reads them. A class reached twice, as through a linked file or two
+    /// listings, counts once, as the local class.
+    /// </summary>
+    private static ImmutableArray<INamedTypeSymbol> FindRequired(Compilation compilation, CancellationToken cancellationToken)
     {
-        var found = ImmutableArray.CreateBuilder<INamedTypeSymbol>();
+        var found = new List<INamedTypeSymbol>();
         var pending = new Stack<INamespaceOrTypeSymbol>();
-        pending.Push(root);
+        pending.Push(compilation.Assembly.GlobalNamespace);
         while (pending.Count > 0)
         {
             foreach (var member in pending.Pop().GetMembers())
@@ -52,15 +57,26 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
                     pending.Push(container);
                 }
 
-                if (member is INamedTypeSymbol type && type.IsRegistrableCallerContext() && !type.IsOptionalCallerContext())
+                if (member is INamedTypeSymbol type && IsRequired(type))
                 {
                     found.Add(type);
                 }
             }
         }
 
-        return found.OrderBy(static t => t.ToDisplayString(), StringComparer.Ordinal).ToImmutableArray();
+        found.AddRange(ReferencedListings.Read(compilation, cancellationToken)
+            .Select(static listed => listed.Type)
+            .Where(static type => ReferencedListings.IsRegistrable(type) && IsRequired(type)));
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return found
+            .Where(t => seen.Add(t.ToDisplayString()))
+            .OrderBy(static t => t.ToDisplayString(), StringComparer.Ordinal)
+            .ToImmutableArray();
     }
+
+    private static bool IsRequired(INamedTypeSymbol type)
+        => type.IsRegistrableCallerContext() && !type.IsOptionalCallerContext();
 
     private static bool IsCore(INamedTypeSymbol? type, string name)
         => type is not null

@@ -61,7 +61,7 @@ public abstract class SmokeScenarios
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await Json(response);
         json.RootElement.GetProperty("value").EnumerateArray().Select(e => e.GetProperty("name").GetString())
-            .Should().BeEquivalentTo("Categories", "Products", "StockLevels", "Suppliers");
+            .Should().BeEquivalentTo("Categories", "Products", "Suppliers"); // stock levels are nested-only, the audit trail hidden
     }
 
     [Fact(SkipUnless = nameof(Reachable), Skip = NotReachable)]
@@ -75,7 +75,26 @@ public abstract class SmokeScenarios
         csdl.Should().Contain("<EntitySet Name=\"Products\"").And.Contain("<EnumType Name=\"ProductStatus\"")
             .And.Contain("<PropertyRef Name=\"Warehouse\"")
             .And.Contain("<Function Name=\"PriceCount\"").And.Contain("<Action Name=\"Discontinue\"")
-            .And.Contain("Org.OData.Core.V1.DefaultNamespace");
+            .And.Contain("Org.OData.Core.V1.DefaultNamespace")
+            .And.NotContain("CostPrice"); // hidden by the sample's ConfigureApi
+    }
+
+    [Fact(SkipUnless = nameof(Reachable), Skip = NotReachable)]
+    public async Task OpenApi_document()
+    {
+        // The converter, the post-processing and the sample's hook run under trimming and Native AOT too; the document
+        // reads no data, so no caller values are sent.
+        using var response = await GetAsync("/odata/$openapi", user: null, tenant: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        using var json = await Json(response);
+        json.RootElement.GetProperty("openapi").GetString().Should().StartWith("3.1.");
+        json.RootElement.GetProperty("info").GetProperty("title").GetString().Should().Be("Shop sample");
+        json.RootElement.GetProperty("servers")[0].GetProperty("url").GetString().Should().Be("./");
+        json.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name)
+            .Should().Contain("/PriceCount(minPrice={minPrice})");
+        json.RootElement.GetRawText().Should().NotContain("CostPrice"); // hidden by the sample's ConfigureApi
     }
 
     [Fact(SkipUnless = nameof(AotScenario), Skip = NotAot)]
@@ -121,10 +140,32 @@ public abstract class SmokeScenarios
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Suppliers_read_from_the_view()
+    {
+        // SupplierSource starts every read of suppliers from the SupplierList view that --seed creates; the tenant and
+        // archive filters apply on top of it. The other scenarios' smoke- suppliers come and go, so they are left out.
+        using var list = await GetAsync("/odata/Suppliers?$filter=not startswith(Code,'smoke-')&$orderby=Code&$count=true");
+        using var otherTenant = await GetAsync("/odata/Suppliers/$count", tenant: "2");
+
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var json = await Json(list))
+        {
+            Names(json).Should().Equal("Slash Supplies", "O'Brien and Sons");
+            json.RootElement.GetProperty("@odata.count").GetInt32().Should().Be(2);
+        }
+
+        otherTenant.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await otherTenant.Content.ReadAsStringAsync(Ct)).Should().Be("0");
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
     public async Task Composite_key()
     {
-        using var response = await GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')");
+        // Stock levels are nested-only in the sample: addressed through their product, never at the top level.
+        using var response = await GetAsync("/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')");
+        using var topLevel = await GetAsync("/odata/StockLevels(ProductId=1,Warehouse='North')");
 
+        topLevel.StatusCode.Should().Be(HttpStatusCode.NotFound);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await Json(response);
         json.RootElement.GetProperty("Quantity").GetInt32().Should().Be(5);
@@ -404,6 +445,35 @@ public abstract class SmokeScenarios
         }
 
         anonymous.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Hidden_cost_price()
+    {
+        // The sample's ConfigureApi hides Product.CostPrice. Reads load it and reset it before the serializer sees the
+        // entity, and a write resets it after its commit: under trimming too, where the reset uses the compiled model.
+        var name = $"Smoke{Guid.NewGuid():N}";
+        using var created = await PostAsync("/odata/Products", $$"""{"Name":"{{name}}","Price":5,"CategoryId":1}""", tenant: "3");
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        var location = created.Headers.Location!.ToString();
+        using var discontinued = await PostAsync(location + "/Discontinue", """{"reason":"smoke"}""", tenant: "3");
+        using var hammer = await GetAsync("/odata/Products(1)");
+        using var expanded = await GetAsync("/odata/Categories(1)?$expand=Products($filter=Id le 2)");
+        using var filtered = await GetAsync("/odata/Products?$filter=CostPrice gt 1");
+        using var unknown = await GetAsync("/odata/Products?$filter=NoSuchOne gt 1");
+
+        foreach (var response in new[] { created, discontinued, hammer, expanded })
+        {
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.Should().BeTrue(body);
+            body.Should().Contain("\"Price\":").And.NotContain("CostPrice").And.NotContain("6.4271").And.NotContain("13.5829");
+        }
+
+        // Refused as an unknown property is.
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        filtered.StatusCode.Should().Be(unknown.StatusCode);
+        (await filtered.Content.ReadAsStringAsync(Ct)).Replace("CostPrice", "NoSuchOne", StringComparison.Ordinal)
+            .Should().Be(await unknown.Content.ReadAsStringAsync(Ct));
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)

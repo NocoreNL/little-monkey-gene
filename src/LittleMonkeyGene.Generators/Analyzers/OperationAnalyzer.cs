@@ -26,6 +26,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.NavigationOverApiQuery,
         DiagnosticDescriptors.FunctionUsesDbSet,
         DiagnosticDescriptors.OperationWithoutContext,
+        DiagnosticDescriptors.TypedMethodsCollide,
     ];
 
     /// <inheritdoc />
@@ -131,6 +132,36 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
                     model.Name,
                     bound is null ? "without a binding" : $"bound to '{bound.Name}'"));
                 break;
+            }
+        }
+
+        AnalyzeMethod(context, type, location, known);
+    }
+
+    /// <summary>
+    /// Reports an operation whose typed in-process method collides with another operation's in a context both belong
+    /// to; the generator writes neither. A pair that LMG020 reports (the same name and binding) is left to it.
+    /// </summary>
+    private static void AnalyzeMethod(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, OperationIndex known)
+    {
+        var reported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var methods in known.Methods)
+        {
+            var own = methods.FirstOrDefault(m => SymbolEqualityComparer.Default.Equals(m.Type, type));
+            if (own.Method is null)
+            {
+                continue;
+            }
+
+            foreach (var (other, otherModel, otherMethod) in methods)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(other, type)
+                    && !(otherModel.Name == own.Model.Name && otherModel.BoundType == own.Model.BoundType)
+                    && otherMethod.CollidesWith(own.Method)
+                    && reported.Add(other))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.TypedMethodsCollide, location, type.Name, other.Name, own.Method.Name));
+                }
             }
         }
     }

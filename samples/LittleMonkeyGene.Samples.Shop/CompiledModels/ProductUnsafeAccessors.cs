@@ -16,6 +16,9 @@ public static class ProductUnsafeAccessors
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<CategoryId>k__BackingField")]
     public static extern ref int CategoryId(Product @this);
 
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<CostPrice>k__BackingField")]
+    public static extern ref decimal? CostPrice(Product @this);
+
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Discontinued>k__BackingField")]
     public static extern ref bool Discontinued(Product @this);
 

@@ -76,14 +76,15 @@ public sealed class NoRenameForBob : IAuthorize<RenameSupplier>
 }
 
 /// <summary>
-/// Refuses a negative stock, so that a restock by a negative quantity fails at the stock level that would go below
-/// zero, after the levels before it were written.
+/// Refuses a South stock above 2, so that a restock by more than 2 fails at the hammer's empty South stock, after the
+/// levels before it were written. (A restock cannot go negative: <see cref="RestockArgs"/> refuses a quantity that is
+/// not positive.)
 /// </summary>
-public sealed class NoNegativeStock : IValidate<StockLevel>
+public sealed class SouthStockCap : IValidate<StockLevel>
 {
     public ValueTask<HookResult> Validate(StockLevel item, WriteContext<StockLevel> context)
-        => item.Quantity < 0
-            ? HookResult.Reject(ProblemKind.Invalid, "A stock cannot be negative.")
+        => item.Warehouse == "South" && item.Quantity > 2
+            ? HookResult.Reject(ProblemKind.Invalid, "A South stock cannot be above 2.")
             : HookResult.Continue;
 }
 
@@ -212,6 +213,22 @@ public abstract class ActionFieldTests : HostScenarios
     }
 
     [Fact]
+    public async Task Argument_exception_of_the_generated_args_record_is_INVALID_ARGUMENT_with_its_message()
+    {
+        // RestockArgs refuses a quantity that is not positive in its constructor; the sample's table is generated, so
+        // the refusal is a bad argument and the client reads the record's own message.
+        await using var host = await StartHostAsync();
+        var before = await StockAsync(host);
+
+        var response = await host.Client().QueryAsync("mutation { restockAll(input: { quantity: 0 }) }", cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INVALID_ARGUMENT");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("Quantity must be positive. (Parameter 'Quantity')");
+        response.Data.GetProperty("restockAll").ValueKind.Should().Be(JsonValueKind.Null);
+        (await StockAsync(host)).Should().Equal(before);
+    }
+
+    [Fact]
     public async Task Stale_concurrency_token_is_PRECONDITION_FAILED()
     {
         await using var host = await StartRenameSupplierAsync();
@@ -270,16 +287,17 @@ public abstract class ActionFieldTests : HostScenarios
     [Fact]
     public async Task Aliased_actions_run_as_separate_units()
     {
-        await using var host = await StartHostAsync(stockLevels: s => s.Validate<NoNegativeStock>(), services: s => s.AddScoped<NoNegativeStock>());
+        await using var host = await StartHostAsync(stockLevels: s => s.Validate<SouthStockCap>(), services: s => s.AddScoped<SouthStockCap>());
 
-        // a fails at the hammer's empty South stock (its unit rolls back); b and c each run as a unit of their own.
+        // a fails at the hammer's empty South stock, which it would raise above 2 (its unit rolls back, the hammer's
+        // North stock included); b and c each run as a unit of their own.
         // The totals prove that no tracked change of a carries over into b or c and that b and c both committed (c
         // builds on b's committed write).
         var response = await host.Client().QueryAsync(
             """
             mutation {
-              a: restockAll(input: { quantity: -1 })
-              b: restockAll(input: { quantity: 2 })
+              a: restockAll(input: { quantity: 3 })
+              b: restockAll(input: { quantity: 1 })
               c: restockAll(input: { quantity: 1 })
             }
             """,
@@ -291,7 +309,7 @@ public abstract class ActionFieldTests : HostScenarios
         response.Data.GetProperty("b").GetBoolean().Should().BeTrue();
         response.Data.GetProperty("c").GetBoolean().Should().BeTrue();
         (await StockAsync(host)).Should().Equal(
-            ("1", "North", 8), ("1", "South", 3), ("2", "North", 6), ("3", "North", 2), ("4", "South", 8), ("50", "South", 4));
+            ("1", "North", 7), ("1", "South", 2), ("2", "North", 5), ("3", "North", 2), ("4", "South", 8), ("50", "South", 4));
     }
 
     [Fact]

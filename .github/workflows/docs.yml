@@ -6,6 +6,7 @@ on:
     paths:
       - "src/**"
       - "docs/api/**"
+      - "build/check-guides.sh"
       - "Directory.Build.props"
       - "Directory.Packages.props"
       - "global.json"
@@ -15,6 +16,7 @@ on:
     paths:
       - "src/**"
       - "docs/api/**"
+      - "build/check-guides.sh"
       - "Directory.Build.props"
       - "Directory.Packages.props"
       - "global.json"
@@ -37,6 +39,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -57,6 +61,7 @@ jobs:
           test -f docs/api/docs.json
           test -f docs/api/api-reference/LittleMonkeyGene/ApiContextAttribute.mdx
           test -f docs/api/api-reference/LittleMonkeyGene/GraphQLOptions.mdx
+          test -f docs/api/guides/getting-started.mdx
 
       - name: Remove empty navigation groups
         # DotNetDocs adds a "Getting Started" group even when there are no conceptual pages.
@@ -64,12 +69,17 @@ jobs:
           jq 'del(.. | objects | select(has("group") and ((.pages // []) | length) == 0))' docs/api/docs.json > docs/api/docs.clean.json
           mv docs/api/docs.clean.json docs/api/docs.json
 
+      - name: Check the guides
+        # Every guide is in the navigation and every page there exists; every API reference link resolves.
+        run: build/check-guides.sh docs/api
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-site
           path: |
             docs/api/docs.json
             docs/api/index.mdx
+            docs/api/guides
             docs/api/api-reference
           if-no-files-found: error
 

@@ -78,6 +78,23 @@ public sealed class TargetLocatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Query_that_addresses_two_rows_throws_and_leaves_nothing_tracked()
+    {
+        await using var context = _db.NewContext();
+        var model = new ApiModelBuilder().Entity<Account>("Accounts", _ => { }).Build();
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        var operation = new OperationScope(provider, context, new ClaimsPrincipal());
+        var binding = (EntityBinding<Account>)model.FindEntity("Accounts")!;
+
+        var call = () => TargetLocator<Account>.LocateAsync(
+            binding, context.Accounts.AsNoTracking(), new Problem(ProblemKind.NotFound, "none"), "Close", null, operation, model, Ct);
+
+        await call.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("The target of operation Close addresses more than one entity.");
+        context.ChangeTracker.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Key_of_wrong_type_throws()
     {
         await using var context = _db.NewContext();

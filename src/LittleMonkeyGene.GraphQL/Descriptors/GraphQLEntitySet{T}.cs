@@ -224,7 +224,7 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
         var read = new Dictionary<object?[], object>(KeyComparer.Instance);
         foreach (var chunk in items.Chunk(ReadAgainChunkSize))
         {
-            var rows = await caller.Query<T>()
+            var rows = await caller.ReadAgain<T>()
                 .Where(AnyKey(typedKey, chunk))
                 .Project(selection, collectionLimit)
                 .ToListAsync(cancellationToken)

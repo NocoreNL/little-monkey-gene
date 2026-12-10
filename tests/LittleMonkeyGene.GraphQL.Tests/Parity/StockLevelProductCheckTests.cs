@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -9,7 +10,9 @@ namespace LittleMonkeyGene.GraphQL.Tests.Parity;
 /// <summary>
 /// The sample's <see cref="StockLevelProductCheck"/> copies the read filters of <see cref="Product"/> by hand, since a
 /// hook gets no caller of its own; this holds the copy to the filters: for every seeded product and both tenants, the
-/// check accepts a stock level exactly for the products that tenant sees through the in-process API.
+/// check accepts a stock level exactly for the products that tenant sees through the in-process API. The sample makes
+/// stock levels nested-only, so no caller of its own can insert one; the check is asked through the test host, whose
+/// hook table has the sample's hooks with stock levels as a top-level set.
 /// </summary>
 public sealed class StockLevelProductCheckTests
 {
@@ -22,8 +25,8 @@ public sealed class StockLevelProductCheckTests
     [InlineData(2)]
     public async Task The_check_accepts_exactly_the_products_the_tenant_can_read(int tenant)
     {
-        // A few bulk products besides the seed's own, among them both tenants', a discontinued and a retired one.
-        await using var shop = await ShopFactory.StartAsync(bulkProducts: 3);
+        // The seed's products: both tenants', a discontinued and a retired one.
+        await using var shop = await GraphQLTestHost.StartAsync();
         List<int> all;
         await using (var scope = shop.Services.CreateAsyncScope())
         {

@@ -162,13 +162,7 @@ internal static class OperationHandler
         if (core.Shape == ResultShape.None)
         {
             // An action without a result: 204, with the bound entity's new ETag when its type has a concurrency token.
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-            ODataHeaders.SetVersion(http.Response);
-            if (result.Value.Token is { } token)
-            {
-                http.Response.Headers.ETag = ETags.Format(token);
-            }
-
+            await NoContentAsync(http, result.Value.Token).ConfigureAwait(false);
             return;
         }
 
@@ -266,6 +260,21 @@ internal static class OperationHandler
     }
 
     /// <summary>
+    /// Answers <c>204</c> with the OData version, and the given concurrency token as the <c>ETag</c> when there is one.
+    /// </summary>
+    private static Task NoContentAsync(HttpContext http, ConcurrencyToken? token = null)
+    {
+        http.Response.StatusCode = StatusCodes.Status204NoContent;
+        ODataHeaders.SetVersion(http.Response);
+        if (token is not null)
+        {
+            http.Response.Headers.ETag = ETags.Format(token);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// Gives a parsed key as the core takes it, with the entity type of its set closed.
     /// </summary>
     private sealed class KeyReader(ODataSchema schema, KeySegment key) : IODataSetVisitor<object>
@@ -278,8 +287,8 @@ internal static class OperationHandler
     /// <summary>
     /// Binds an operation to the end of a navigation path and runs it. The path is checked as a read checks it: the
     /// anchor first, the deepest entity before the end, so that a hidden or missing entity on the way is <c>404</c>
-    /// naming it; then, for an operation bound to one entity, that entity itself, under its parent. The call then
-    /// gets that entity's key and its place, or the walked collection, through whose filters Core finds it again.
+    /// naming it. The call then gets the walked query: the collection, or the one entity Core locates through it, the
+    /// whole path filtered again in the same query, so that a hop hidden after the anchor check still stops the call.
     /// </summary>
     private sealed class BoundPath<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         ODataRequest<TContext> request,
@@ -304,32 +313,16 @@ internal static class OperationHandler
             {
                 bound = call with { Collection = target.Query };
             }
-            else if (target.End == ODataReadEnd.Key)
-            {
-                var key = request.Schema.KeyOf(target.Set, target.Key!);
-                if (!await ExistsAsync(target.Query.AnyAsync, KeyText.NotFound(target.Set.Name, key)).ConfigureAwait(false))
-                {
-                    return;
-                }
-
-                bound = call with { Key = key, Path = target.Query.Path };
-            }
             else
             {
-                // A reference has no key in the path: the entity it leads to is read for it. A hidden or null one names
-                // the path up to the operation, as a reference in the middle of a read path does.
-                var read = await target.Query.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                // The walked query, the end's key or reference included, is the target: Core locates the entity through
+                // it, every hop filtered, in one query. A missing or hidden one answers as the read of the path does:
+                // by its key, or, for a reference, which has no key in the path, by the path up to the operation.
                 var length = request.Path.ToList().FindLastIndex(s => s is OperationSegment);
-                var problem = read.Problem ?? (read.Value is null
-                    ? new Problem(ProblemKind.NotFound, $"The path '{ODataPaths.Text(request.Path, length)}' addresses no visible entity.")
-                    : null);
-                if (problem is not null)
-                {
-                    await ODataErrors.WriteProblemAsync(request.Http, expected.Answer(problem)).ConfigureAwait(false);
-                    return;
-                }
-
-                bound = call with { Key = request.Schema.KeyOf(target.Set, read.Value!), Path = target.Query.Path };
+                var missing = target.End == ODataReadEnd.Key
+                    ? KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!))
+                    : new Problem(ProblemKind.NotFound, $"The path '{ODataPaths.Text(request.Path, length)}' addresses no visible entity.");
+                bound = call with { Target = target.Query, TargetMissing = missing };
             }
 
             await RunAsync(request, operation, bound, expected, countOnly, navigations, cancellationToken).ConfigureAwait(false);
@@ -405,13 +398,12 @@ internal static class OperationHandler
             if (single && items.Count == 0)
             {
                 // A single entity that is missing or hidden has no representation: OData answers it with 204.
-                http.Response.StatusCode = StatusCodes.Status204NoContent;
-                ODataHeaders.SetVersion(http.Response);
+                await NoContentAsync(http).ConfigureAwait(false);
                 return;
             }
 
             var end = single ? ODataReadEnd.Reference : ODataReadEnd.Collection;
-            var tree = ReadHandler.Expansion(request, new ODataReadTarget<T>(set, edmSet, request.Caller.Query<T>(), end, null, null, 0));
+            var tree = ReadHandler.Expansion(request, new ODataReadTarget<T>(set, edmSet, ((IApiCaller)request.Caller).ReadAgain<T>(), end, null, null, 0));
             if (tree is null || items.Count == 0)
             {
                 var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
@@ -424,15 +416,15 @@ internal static class OperationHandler
             var key = KeyOf(set, edmSet.EntityType);
             if (single)
             {
-                var query = request.Caller.Query<T>().Where(AnyKey(key, items));
-                await ExpandReader.WriteSingleAsync(request, tree, query, () => Missing(http)).ConfigureAwait(false);
+                var query = ((IApiCaller)request.Caller).ReadAgain<T>().Where(AnyKey(key, items));
+                await ExpandReader.WriteSingleAsync(request, tree, query, () => NoContentAsync(http)).ConfigureAwait(false);
                 return;
             }
 
             var read = new Dictionary<object?[], object>(KeyComparer.Instance);
             foreach (var chunk in items.Chunk(ChunkSize))
             {
-                var rows = await request.Caller.Query<T>().Where(AnyKey(key, chunk)).Project(tree.Selection).ToListAsync(http.RequestAborted).ConfigureAwait(false);
+                var rows = await ((IApiCaller)request.Caller).ReadAgain<T>().Where(AnyKey(key, chunk)).Project(tree.Selection).ToListAsync(http.RequestAborted).ConfigureAwait(false);
                 if (rows.Problem is { } problem)
                 {
                     await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
@@ -457,13 +449,6 @@ internal static class OperationHandler
         private static object?[] KeyValues<T>(List<ODataProperty<T>> key, T item)
             where T : class
             => [.. key.Select(p => p.Get(item))];
-
-        private static Task Missing(HttpContext http)
-        {
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-            ODataHeaders.SetVersion(http.Response);
-            return Task.CompletedTask;
-        }
     }
 
     /// <summary>

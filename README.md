@@ -7,148 +7,44 @@ Little Monkey Gene generates OData and GraphQL APIs from an Entity Framework Cor
 
 The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey gene.
 
-**API reference:** https://nocore.mintlify.site
+**Documentation:** https://nocore.mintlify.site, with usage guides and the API reference
 
-**Status:** pre-release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. Operations (functions and actions) exist in Core and the in-process API. The API will change.
+**Status:** 0.1.0 is the first release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. Operations (functions and actions) are served by Core, the in-process API, OData and GraphQL, and OData serves an OpenAPI document at `$openapi`. The API will change before 1.0.
 
 ## Install
 
 ```bash
-dotnet add package LittleMonkeyGene.Core --prerelease
+dotnet add package LittleMonkeyGene.OData
 ```
 
-The package contains the source generator; there is nothing else to install.
+The OData package brings `LittleMonkeyGene.Core` and its source generator; there is nothing else to install. For the in-process API alone, add `LittleMonkeyGene.Core`.
 
-## Writes
+`LittleMonkeyGene.GraphQL` is published to GitHub Packages only for now (`https://nuget.pkg.github.com/NocoreNL/index.json`, which needs a GitHub token with `read:packages`), because it depends on `ChilliCream.Nitro.App`, which is not MIT; see [the GraphQL adapter pulls in a non-MIT package](https://github.com/NocoreNL/little-monkey-gene#the-graphql-adapter-pulls-in-a-non-mit-package). Whether it goes to nuget.org is still to be decided.
 
-Insert, update, replace and delete run through the same hook pipeline: authorize, locate the target, before-steps, validation, wrappers, save, after-steps, commit, after-commit. In-process:
+## Guides
 
-```csharp
-var updated = await caller.UpdateAsync<Product>(key, changes => changes.Set(p => p.Price, 12.5));
-var replaced = await caller.ReplaceAsync(product, expected: token);
-var deleted = await caller.DeleteAsync<Product>(key);
-```
+The documentation site, https://nocore.mintlify.site, has a guide for each part of the library, next to the API reference:
 
-- The target is located through the read filters, so a hidden row is `NotFound`, the same as a missing one. A row of a derived type with its own registration is refused as `Invalid`.
-- Optimistic concurrency works on any EF concurrency token, shadow tokens included. Read a token with `ConcurrencyTokenOf<T>(entity)` or `WithConcurrencyTokens()` on a query, and pass it as `expected`; a changed row gives `PreconditionFailed`. A token holds the tokens of the set's type `T`, whatever the row's own type, and the token a write returns is read back from the database, so it is the one a read gives. Callers cannot set token properties.
-- Any save failure becomes `Conflict` (or `PreconditionFailed` for a concurrency failure) in Core, insert included.
-- The startup check fails when a `Cascade` relationship reaches an entity with delete hooks, or a `SetNull` one reaches an entity with update hooks, a derived entity included, because the database would change those rows without their hooks. `ClientCascade` and `ClientSetNull` act only on tracked dependents, which a write does not load, and are not reported.
-- OData: `PATCH`, `PUT` and `DELETE` by key (`/odata/Suppliers('A/B')`) go through the same pipeline. Every entity read or written carries a weak ETag (`W/"…"`, `@odata.etag` in a feed) when its type has a concurrency token, and `$metadata` marks those sets with the `OptimisticConcurrency` annotation, marks every exposed token property, generated key and property generated on insert and update or computed with `Core.Computed`, every property with a database default with `Core.ComputedDefaultValue` and `Core.Immutable`, every property generated only on update with `Core.Immutable`, and every property without a setter with `Core.Permissions` `Read`. As OData 4.01 §11.4.2 and §11.4.3 require, a `POST`, `PATCH` or `PUT` body may give the computed and read-only ones, and an update's body its key and any generated property, even a key that differs from the URL: the values are ignored, so the body of a read, `@odata.etag` and the token included, can be sent back as it is. A key the client supplies (one the database does not generate, such as `Supplier.Code`) is taken on `POST`, as is a value for a property with a database default (which applies when the body gives none) or one generated only on update. A body value equal to the CLR default (for example `Priority: 0`) also gets the database default, as in EF Core; use a nullable property or `HasSentinel` to tell them apart. Unknown properties, navigations, `@odata.bind`, `null` for a non-nullable property and malformed values stay `400`. `If-Match` takes one tag or `*`, and it is the check, not a token in the body; a stale tag is `412`, a hidden row `404` like a missing one, and with `If-Match: *` a hidden or missing row is `412` (RFC 9110: `*` needs a current row), with the same message. A key no visible row has answers `404` with the same message for a read and a write, for example `There is no StockLevels with key (1, Nowhere).` `If-Match` stays optional. `PATCH` and `PUT` answer `204` with the new ETag (and `Preference-Applied: return=minimal` when asked for it), or the entity with `Prefer: return=representation`; `PUT` resets the properties OData exposes and keeps the rest (shadow tokens included).
-- The sample's `Supplier` shows a shadow version stamped by an `IAroundInsert`/`IBeforeUpdate` hook, and a soft delete: an `IAroundDelete` that archives instead of calling `next`, with a filter that hides archived rows. `Archived` has a private setter, so no insert or update can set it past the delete hooks and authorizers: OData marks it read-only and ignores a value for it, and GraphQL has no input field for it.
-- GraphQL: every entity type with a concurrency token has a `concurrencyToken: String!` field, readable at any depth, holding the same string as the OData ETag without `W/"…"` and the in-process token. It is the token read when the entity was projected: an entity object a host field caches and serves again carries the token from that read, and one materialized outside a projection has none, which makes the field an `INTERNAL` error. `update{T}(input: Update{T}Input!)` takes the key, the fields to change and an optional `concurrencyToken: String`: a field left out keeps its value, `null` clears it (a non-nullable one is `INVALID_ARGUMENT`), and the payload holds the key and the entity as it reads back, token included, ready for the next write. `delete{T}(input: Delete{T}Input!)` takes the key and the same optional `concurrencyToken: String` and answers the key. A stale token is `PRECONDITION_FAILED`, a hidden row `NOT_FOUND` with the missing-key message whatever token is sent, and a malformed token `INVALID_ARGUMENT`. Token properties are never input fields, of `Create{T}Input` or `Update{T}Input` (the database or a host hook supplies them). As in OData, `Create{T}Input` has a field for a property with a database default (applied when the field is left out) or one generated only on update, and `Update{T}Input` has none for a generated property; there is no GraphQL replace, and an entity type with concurrency that already has a `concurrencyToken` field fails at startup.
-
-## Operations
-
-Functions and actions (bound or unbound, OData's operations and GraphQL's custom fields) are sealed classes that implement one operation interface. The generator finds them, registers them scoped, adds them to the API model and writes a typed in-process method for each; analyzers LMG020 to LMG030 check them at compile time. The in-process API, OData and GraphQL all serve them.
-
-```csharp
-public sealed record CancelArgs(string Reason);
-
-public sealed class Cancel(IClock clock) : IBoundAction<Order, CancelArgs, Order>
-{
-    public async ValueTask<ApiResult<Order>> InvokeAsync(Order order, CancelArgs args, ActionContext ctx, CancellationToken ct)
-    {
-        var result = await ctx.Api.UpdateAsync<Order>(order.Id, c => c
-            .Set(o => o.Status, OrderStatus.Cancelled)
-            .Set(o => o.CancelReason, args.Reason)
-            .Set(o => o.CancelledAt, clock.Now), cancellationToken: ct);
-        return result.IsSuccess ? result.Value.Item : result.Problem!;
-    }
-}
-
-public sealed record TopRatedArgs(int MinRating);
-
-public sealed class TopRatedProducts : IFunction<TopRatedArgs, IQueryable<Product>>
-{
-    public IQueryable<Product> Invoke(TopRatedArgs args, FunctionContext ctx)
-        => ctx.Query.Set<Product>().Where(p => p.Rating >= args.MinRating);
-}
-```
-
-```csharp
-var cancelled = await caller.CancelOrderAsync(orderId, new CancelArgs("Out of stock"));
-var page = await caller.TopRatedProducts(new TopRatedArgs(4)).OrderBy(p => p.Name).Take(10).ToListAsync();
-```
-
-- **Interfaces:** `IFunction`, `IAsyncFunction`, `IBoundFunction`, `IAsyncBoundFunction`, `ICollectionFunction` and `IAsyncCollectionFunction` for functions; `IAction`, `IBoundAction` and `ICollectionAction` for actions. Arguments are `NoArgs` or a record of supported members; an action without a result returns `NoResult`. The name is the class name, or `[OperationName("…")]`.
-- **Typed methods** are named as the GraphQL root field will be: `{Name}Async` for an unbound operation, `{Name}{EntityType}Async` for one bound to an entity (`CancelOrderAsync`), `{Name}{Set}Async` for one bound to a set unless the name already ends with it. A composable function (`IQueryable<TEntity>` result) gets `{Name}(…)` without `Async`, which starts a query the caller composes further; the core filters its result again. An entity result is `ApiResult<TEntity?>`, because a filter can hide it.
-- **Contexts:** a function gets `FunctionContext` (`Api` for guarded reads, `Query` for prefiltered sets, `User`, `Invocation`); an action gets `ActionContext`, which adds the write surface on `Api`, the raw `Db`, and `AfterCommit`. A context cannot be used after the body returns. A function returns a value, not a problem, so a read through `ctx.Api` that fails (a denial, say) fails the function with that read's problem, whether the body reads the failed result's value or goes on without it.
-- **One unit of work per action:** hooked writes through `ctx.Api` and direct writes through `ctx.Db` commit together or not at all, inside EF's execution strategy, so the body must be safe to run twice; work outside the database goes in `AfterCommit`.
-- **A collection-bound action receives its collection tracked**, as an entity-bound action receives its entity. Changing those entities in the body is a direct write, saved at the commit like a change through `ctx.Db`: no hook runs for it, so validators, write hooks and `Update` authorizers do not see it. Write through `ctx.Api.UpdateAsync` where the hooks must run, and use `ExecuteUpdateAsync` for bulk changes, which also keeps the change tracker small.
-- **Results:** a composable function returns `IQueryable<TEntity>` over an exposed entity type; an entity result is the entity, `IReadOnlyList<TEntity>`, `List<TEntity>`, `IEnumerable<TEntity>` or `TEntity[]` (re-read through the filters, in the order returned); anything else is a value: a primitive, an enum, a record of those, or a list of them. Generated code is held to what the adapters describe (LMG024: `IReadOnlyList<T>` and arrays as lists), while Core also accepts an operation registered by hand with other collection shapes for a value result, such as `List<T>`, `ICollection<T>`, `HashSet<T>` or a dictionary. A `HashSet<T>` (or any set) result has no order: OData, GraphQL and the in-process caller see its elements in whatever order the set enumerates them.
-- **Authorization:** an `IAuthorize<TOperation>` (with `Operation.Invoke`) authorizes the operation, and the bound type's own authorizers run as for a read (function) or an update (action). An operation without an authorizer of its own is allowed; `ApiModelValidator.Validate`, given a logger, logs each one as a warning (event 3), and the OData endpoint passes its own at startup.
-- **Hooks know the enclosing operation:** `HookContext.Invocation` names it, so a hook can make an action the only way to change a property. What leaves the service (the filtering of a result) runs without it.
-
-```csharp
-public sealed class StatusOnlyThroughActions : IBeforeUpdate<Order>
-{
-    public ValueTask<HookResult> BeforeUpdate(Order item, WriteContext<Order> context)
-        => context.ChangedProperties.Contains(nameof(Order.Status))
-            && context.Invocation?.Is<Approve>() != true && context.Invocation?.Is<Cancel>() != true
-            ? HookResult.Reject(ProblemKind.Forbidden, "Status changes through Approve or Cancel.")
-            : HookResult.Continue;
-}
-```
-
-The sample's `Operations.cs` has one operation of each common shape: `CheapProducts` (composable), `CategorySummary` (bound, record result), `PriceCount` (scalar), `Discontinue` (bound action with its own authorizer, and `DiscontinuedOnlyThroughAction`, which refuses a change to `Discontinued` in any other update through the pipeline; an insert and a direct write through `ctx.Db` are not covered), `ArchiveDiscontinued` (collection action deleting with `ExecuteDeleteAsync`, so no delete hook or `Delete` authorizer runs; its own authorizer admits signed-in callers only) and `RestockAll` (unbound action with an `AfterCommit` log).
-
-### Over OData
-
-A function is a `GET`, an action a `POST` with its parameters as a JSON body; parameter names are camelCase, the members of complex types keep their PascalCase. Against the sample:
-
-- Unbound function: `GET /odata/PriceCount(minPrice=10)` answers `{"@odata.context": "…$metadata#Edm.Int32", "value": 2}`; an alias works too (`/odata/PriceCount(minPrice=@p)?@p=10`), and `Namespace.PriceCount(…)` resolves as well.
-- Composable function: `GET /odata/CheapProducts(maxPrice=15)?$filter=Name ne 'Saw'&$orderby=Price&$top=1&$count=true`, and `/odata/CheapProducts(maxPrice=15)/$count`, take every query option as a set does.
-- Function bound to an entity, with a complex result: `GET /odata/Categories(1)/CategorySummary()` answers `{"Products": 250, "AveragePrice": …}`; also at the end of a path (`/odata/Products(1)/Category/CategorySummary()`).
-- Action bound to an entity: `POST /odata/Products(1)/Discontinue` with `{"reason": "old"}` answers `200` with the product (`Discontinued` true), `If-Match` is honoured, and a caller who is not signed in is refused.
-- Action bound to a collection: `POST /odata/Categories(1)/Products/ArchiveDiscontinued` answers the count it deleted.
-- Unbound action without a result: `POST /odata/RestockAll` with `{"quantity": 5}` answers `204`.
-
-A wrong method is `405` with `Allow`, a segment after an operation is `404` (but `/$count` after a composable function), and `$filter` and the like on a result that is not a set are `400`. `$metadata` lists each operation with its parameters, function and action imports for the unbound ones, and `Core.DefaultNamespace`.
-
-### Over GraphQL
-
-A function is a field of `Query`, an action a field of `Mutation`. The field is the operation's name in camelCase, followed by the entity type's name for an entity-bound operation (`categorySummaryCategory`, `discontinueProduct`) or by the set's name for a collection-bound one, unless the name already ends with it (`archiveDiscontinuedProducts`). A function takes flat arguments named after its record's members, plus the key fields of an entity-bound one, as the lookup field does; an action takes one `input: {Field}Input!` with its record's members, the key fields of an entity-bound action, and an optional `concurrencyToken: String` when the bound type has a concurrency token; an action with none of these takes no argument. A result record is an object type named after its CLR type, an argument record an input type `{ClrName}Input`, an action without a result returns `Boolean` (`true` on success), and a composable function returns the set's connection, with `where`, `order`, `first` and `after`. Every operation field is nullable, so one refusal leaves the other root fields' data in place. Against the sample:
-
-- Unbound function: `{ priceCount(minPrice: 10) }` answers `2`.
-- Composable function: `{ cheapProducts(maxPrice: 15, where: { name: { neq: "Saw" } }, order: { price: ASC }, first: 1) { totalCount nodes { name } } }` composes as `products` does.
-- Function bound to an entity, with a record result: `{ categorySummaryCategory(id: 1) { products averagePrice } }`.
-- Action bound to an entity: `mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id discontinued } }` answers the product.
-- Action bound to a collection: `mutation { archiveDiscontinuedProducts }` answers the count it deleted.
-- Unbound action without a result: `mutation { restockAll(input: { quantity: 5 }) }` answers `true`.
-
-A hidden or missing bound entity is `NOT_FOUND`, a caller who is not signed in `AUTH_NOT_AUTHENTICATED` and a denied one `AUTH_NOT_AUTHORIZED`, as for the entity fields. Two of the adapter's own root fields (an entity set's or an operation's) with the same name stop startup with a message naming both owners; a field the host adds to `Query` or `Mutation` itself is not checked against them.
-
-## OData navigation paths
-
-OData reads follow navigation paths of any length, through keys, collections and references: `/odata/Branches(1)/Accounts(1)/Postings(2)`, `/odata/Postings(1)/Account/Postings` and `/odata/Branches(1)/Accounts(1)/Postings/$count`. Each place on the path gets the filters and authorizers of its own type at that place, and `$filter`, `$orderby`, `$select`, `$top`, `$skip` and `$count` apply at the end. A missing or hidden entity anywhere on the path is `404`, the same as a missing key; a hidden or null reference at the very end is `204`. A path has at most `ODataOptions.MaxPathNavigations` navigations (default 4, each one a join in SQL); a longer one is `400`. Writes stay on an entity set (`POST`) and an entity by key (`PATCH`, `PUT`, `DELETE`).
-
-## OData `$expand`
-
-`$expand` writes related entities inline, at any depth up to `ODataOptions.MaxExpandDepth`: `/odata/Customers(1)?$expand=Orders($filter=Total gt 10;$orderby=Placed desc;$top=5;$count=true;$select=Number;$expand=Lines)`. Each expanded item takes `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$select` and a nested `$expand`, guarded like their top-level forms; the hook filters and authorizers of every expanded type apply at their place, so a row a filter hides is never written, counted or reached through a nested link, and a hidden reference is `null`. `$select` can now be given with `$expand`, and expanded entities carry their ETags.
-
-Every expanded collection is paged: at most `min(ExpandPageSize, PageSize)` related entities per parent, and a `@odata.nextLink` on the collection (`Orders@odata.nextLink`) that addresses the rest by its full path (`/odata/Customers(1)/Orders?$skip=20`) with the expansion's own options, so a client that follows it as given gets the next page with the same filters. A nested `$top` ends the paging. The top-level next link keeps `$expand`.
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `MaxExpandDepth` | 3 | most navigations one `$expand` nests; with the request path, at most `MaxPathNavigations` (4) |
-| `MaxExpandCount` | 8 | most navigations expanded in all |
-| `ExpandPageSize` | 20 | related entities per parent and expanded collection; used as `min(ExpandPageSize, PageSize)` |
-| `MaxExpandRows` | 50,000 | worst-case rows the shape of one expanded read may return, counted from its limits |
-| `MaxEntitiesPerResponse` | 10,000 | most entities one response holds, nested ones included; at least `PageSize` |
-| `LimitNestedCollectionsInDatabase` | `null` | limit expanded collections that have a navigation below them in SQL (`APPLY`/`LATERAL`) for the whole endpoint; `null` decides by `LateralJoinProviders`, `true`/`false` take precedence |
-| `LateralJoinProviders` | SQL Server, PostgreSQL | EF Core provider names (`Database.ProviderName`, case-sensitive) that translate `APPLY`/`LATERAL`; with `LimitNestedCollectionsInDatabase = null` these limit in SQL and every other provider in memory. Add yours, e.g. `options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql")` for MySQL 8.0.14+; a null or blank entry is refused at startup |
-
-The worst case is checked before the query: sibling collections multiply, as the database joins them, so a page of 101 with two nested levels of 21 rows reads up to 101 x 21 x 21 = 44,541 rows, which fits `MaxExpandRows`; a request whose worst case is more is `400`, before any query runs. A nested next link is a top-level read of its collection and is checked with the top-level page size (101 rows at its level, not 21), so a shape allowed on the first page can be refused when one of its nested links is followed; raise `MaxExpandRows` or narrow the nested `$expand` if that matters. That is rows the database returns, not rows it scans: a limited collection is filtered and ordered by the foreign key, so give every foreign key that an expanded collection follows an index, or the scan reads the child table for each parent. A top-level page whose expansions would pass `MaxEntitiesPerResponse` is cut short at the top level and gets a working `@odata.nextLink`; a single top-level entity that is more by itself is `400`.
-
-On a provider that is not in `LateralJoinProviders` (SQLite, which lacks `APPLY`, any provider you have not added, and one whose name is not known), an expanded collection that is limited and has a navigation below it is limited in memory while the response is written (event 105 says so once, naming the provider, whether it is listed and the option): the database reads all of its rows, so the response is bounded but the database work is not, and `MaxExpandRows` does not bound that read (see "Nested lists on SQLite and unlisted providers are loaded in full" under Known issues, which holds for the GraphQL adapter too). On SQL Server and PostgreSQL, listed by default, every expanded level reaches SQL as its own limit. The in-database path is tested on SQL Server and PostgreSQL (CI, job `test-provider`) and the in-memory fallback on SQLite and on a server left out of `LateralJoinProviders`; forcing `LimitNestedCollectionsInDatabase = true` on SQLite, or adding SQLite to `LateralJoinProviders`, makes such a collection fail with `500`.
-
-Refused with `400` (messages start with `$expand:`): `$levels`, `*`, `$ref` and `$count` segments and type casts in the expand path, a type without a parameterless constructor the generated code can call, a key or selected property without a setter, a navigation whose API model registration the projection cannot set (its property has no setter or cannot hold a `List<T>` such as `HashSet<T>`, or the registration is not a plain property read; those navigations can still be read through a path), `$search`, `$compute` and `$apply` inside an expand, `$it` of an outer entity in a nested `$filter` or `$orderby` (use `$this`, or a property without a prefix), more levels or expansions than the limits above, a nested `$filter` deeper than the filter limits (navigations are counted across the whole request), a worst case over `MaxExpandRows`, and `$expand` on a write response or a `$count` path. Nested `$filter` literals take the same path as top-level ones, so the non-UTC `DateTimeOffset` literal limit of [issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16) applies to them too (PostgreSQL refuses such a literal, SQLite compares text).
+- [Getting started](https://nocore.mintlify.site/guides/getting-started): install, mark a context, serve it over OData and GraphQL, and send a first request.
+- [Hooks](https://nocore.mintlify.site/guides/hooks): filters, scopes, authorizers, the write pipeline (insert, update, replace and delete), validators, their order, and caller contexts.
+- [Hooks on base types and in other projects](https://nocore.mintlify.site/guides/hooks-across-types-and-projects): one hook for every entity that shares a base class or an interface, and hook libraries that several contexts reference.
+- [Shaping the API](https://nocore.mintlify.site/guides/shaping-the-api): hide sets, navigations and properties, or make a set reachable only through its parent, with `IConfigureApi`.
+- [Query sources](https://nocore.mintlify.site/guides/query-sources): start an entity's top-level reads from a view, raw SQL or another query, with `IQuerySource<T>`.
+- [Operations](https://nocore.mintlify.site/guides/operations): functions and actions, bound or unbound, as one unit of work, over OData, GraphQL and the in-process API.
+- [OData](https://nocore.mintlify.site/guides/odata): queries, navigation paths, `$expand`, writes, ETags and `If-Match`, `$metadata` and the limits.
+- [GraphQL](https://nocore.mintlify.site/guides/graphql): the schema, connections, `where` and `order`, mutations, `concurrencyToken`, the SDL endpoint and the limits.
+- [In-process API](https://nocore.mintlify.site/guides/in-process-api): typed queries, writes and operation calls from code in the same process.
+- [OpenAPI](https://nocore.mintlify.site/guides/openapi): the document every OData endpoint serves at `$openapi`, and the hook that changes it.
+- [Analyzer rules](https://nocore.mintlify.site/guides/analyzer-rules): every `LMG` diagnostic, with its fix.
+- [Trimming, AOT and databases](https://nocore.mintlify.site/guides/trimming-aot-and-databases): trimmed and Native AOT publishing, the compiled model, and the databases the library is tested on.
+- [Moving from RESTier](https://nocore.mintlify.site/guides/moving-from-restier): RESTier's concepts mapped to this library's, and the steps to a running API.
 
 ## Build and test
 
-Requires the .NET SDK from `global.json`.
+Requires the .NET SDK from `global.json`. The OpenAPI converter is a git submodule (`src/LittleMonkeyGene.OData/OpenApi/Upstream`), so clone with `--recursive`, or run `git submodule update --init` in an existing clone; without it the build stops with that instruction.
 
 ```bash
+git clone --recursive https://github.com/NocoreNL/little-monkey-gene.git
 dotnet build
 dotnet test
 ```
@@ -203,15 +99,15 @@ The GraphQL adapter (`LittleMonkeyGene.GraphQL`) builds on Hot Chocolate's `HotC
 
 Hot Chocolate plans to make Nitro optional in version 17 ([ChilliCream/graphql-platform#9687](https://github.com/ChilliCream/graphql-platform/issues/9687)). We will move to it when it ships. The OData adapter and the core package are not affected.
 
-The licence decision is revisited before the GraphQL package's first nuget.org release; until then a release publishes it to GitHub Packages only (see [the release process](docs/release-process.md#the-graphql-package-and-nugetorg)).
+The licence decision is revisited before the GraphQL package's first nuget.org release; until then a release publishes it to GitHub Packages only (see [the release process](https://github.com/NocoreNL/little-monkey-gene/blob/main/docs/release-process.md#the-graphql-package-and-nugetorg)).
 
 ### Nested lists on SQLite and unlisted providers are loaded in full
 
-The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField` on the providers that can. A limited list of scalars only needs `ROW_NUMBER`, which SQLite has, but a limited list with a navigation below it (`stockLevels { product { ... } }`) needs `APPLY` or `LATERAL`, which SQLite lacks. Which providers limit in SQL is decided as in the OData adapter: `GraphQLOptions.LimitNestedCollectionsInDatabase` (`null` by default; `true`/`false` take precedence for the whole schema), and where it is `null`, `GraphQLOptions.LateralJoinProviders`, the EF Core provider names (`Database.ProviderName`, case-sensitive) that translate `APPLY`/`LATERAL`: SQL Server and PostgreSQL by default. On a provider that is not listed (SQLite, any provider you have not added, and one whose name is not known) nested lists are not limited: they are loaded in full and only then counted against the row caps, and the response is bounded but the database work is not (event 205 says so once at startup, naming the provider, whether it is listed and the option). In production, use a database with `APPLY` / `LATERAL` support and list its provider: add yours with, for example, `options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql")` for MySQL 8.0.14+; a null or blank entry is refused at startup. A listed provider without `APPLY` / `LATERAL` (adding SQLite, or forcing `LimitNestedCollectionsInDatabase = true` on it) makes such selections answer `INTERNAL`. Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times `MaxEntitiesPerField + 1` rows (100 × 10 001 at the defaults) before the field is refused. See `GraphQLOptions.LimitNestedCollectionsInDatabase`, `GraphQLOptions.LateralJoinProviders` and `docs/spike-2-findings.md`. The OData adapter's `$expand` has the same fallback, in memory while writing, under `ODataOptions.LimitNestedCollectionsInDatabase` and `ODataOptions.LateralJoinProviders` (see "OData `$expand`").
+The GraphQL adapter limits every nested list in SQL to one more than `MaxEntitiesPerField` on the providers that can. A limited list of scalars only needs `ROW_NUMBER`, which SQLite has, but a limited list with a navigation below it (a category's `products { category { ... } }`) needs `APPLY` or `LATERAL`, which SQLite lacks. Which providers limit in SQL is decided as in the OData adapter: `GraphQLOptions.LimitNestedCollectionsInDatabase` (`null` by default; `true`/`false` take precedence for the whole schema), and where it is `null`, `GraphQLOptions.LateralJoinProviders`, the EF Core provider names (`Database.ProviderName`, case-sensitive) that translate `APPLY`/`LATERAL`: SQL Server and PostgreSQL by default. On a provider that is not listed (SQLite, any provider you have not added, and one whose name is not known) nested lists are not limited: they are loaded in full and only then counted against the row caps, and the response is bounded but the database work is not (event 205 says so once at startup, naming the provider, whether it is listed and the option). In production, use a database with `APPLY` / `LATERAL` support and list its provider: add yours with, for example, `options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql")` for MySQL 8.0.14+; a null or blank entry is refused at startup. A listed provider without `APPLY` / `LATERAL` (adding SQLite, or forcing `LimitNestedCollectionsInDatabase = true` on it) makes such selections answer `INTERNAL`. Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times `MaxEntitiesPerField + 1` rows (100 × 10 001 at the defaults) before the field is refused. See `GraphQLOptions.LimitNestedCollectionsInDatabase`, `GraphQLOptions.LateralJoinProviders` and `docs/spike-2-findings.md`. The OData adapter's `$expand` has the same fallback, in memory while writing, under `ODataOptions.LimitNestedCollectionsInDatabase` and `ODataOptions.LateralJoinProviders` (see [Trimming, AOT and databases](https://nocore.mintlify.site/guides/trimming-aot-and-databases#limiting-nested-collections)).
 
 ## Releases
 
-Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org. See `docs/release-process.md`; what changed is in [`CHANGELOG.md`](CHANGELOG.md).
+Every merge to `main` publishes a signed preview package to the GitHub Packages feed of NocoreNL. A tag `vX.Y.Z` on `main` publishes release `X.Y.Z` to nuget.org and GitHub Packages (the GraphQL package to GitHub Packages only, see "Install"). See `docs/release-process.md`; what changed is in [`CHANGELOG.md`](https://github.com/NocoreNL/little-monkey-gene/blob/main/CHANGELOG.md).
 
 ## License
 

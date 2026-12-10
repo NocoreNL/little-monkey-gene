@@ -19,12 +19,14 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.HookCannotBeRegistered,
         DiagnosticDescriptors.SyncAndAsyncFilter,
         DiagnosticDescriptors.HookTakesDbContext,
-        DiagnosticDescriptors.StepOnBaseType,
+        DiagnosticDescriptors.HookOnDerivedType,
         DiagnosticDescriptors.HookNotAccessible,
         DiagnosticDescriptors.GenericContext,
         DiagnosticDescriptors.ContextNotAccessible,
         DiagnosticDescriptors.HookTakesServiceProvider,
         DiagnosticDescriptors.TakesHttpContextAccessor,
+        DiagnosticDescriptors.MoreThanOneQuerySource,
+        DiagnosticDescriptors.QuerySourceNotOnEntity,
     ];
 
     /// <inheritdoc />
@@ -207,6 +209,10 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        // By full name, as the generator compares the hooks referenced assemblies list.
+        var entityNames = new HashSet<string>(entities.Select(static e => e.FullName()), StringComparer.Ordinal);
+        var assembly = context.Compilation.AssemblyName ?? string.Empty;
+        var sources = new Dictionary<ITypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         foreach (var hook in hooks)
         {
             foreach (var (kind, argument) in hook.HookInterfaces())
@@ -217,21 +223,60 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
-                // A type can be an entity and the base of another entity at the same time.
-                var isBase = baseTypes.Contains(argument);
-                if (!isBase && entities.Contains(argument))
+                // A type can be an entity and the base of another entity at the same time; both are applied.
+                var isEntity = entities.Contains(argument);
+
+                // A source is registered on the entity type itself only (Emitter.Registration): one on a base type, an
+                // interface, a derived type or any other type is never applied, so LMG038 reports it in place of
+                // LMG009 or LMG001. Only the project's own sources are reported: a referenced one may be meant for
+                // another context, so the generator leaves it to the startup check's log of unused referenced hooks.
+                // A class that cannot be registered at all (abstract, generic, static) already has LMG005 and is
+                // neither reported again nor counted as a source.
+                if (kind == HookKind.QuerySource)
                 {
+                    if (!hook.IsRegistrableHook())
+                    {
+                        continue;
+                    }
+
+                    if (!isEntity)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            DiagnosticDescriptors.QuerySourceNotOnEntity,
+                            hook.Locations[0],
+                            hook.Name,
+                            argument.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                    }
+                    else
+                    {
+                        if (!sources.TryGetValue(argument, out var list))
+                        {
+                            sources[argument] = list = [];
+                        }
+
+                        list.Add(hook);
+                    }
+
                     continue;
                 }
 
-                // A filter on a type derived from an entity is wired by the generator; this mirrors
-                // Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), so change the two rule sets together.
-                if (!isBase && kind is (HookKind.Filter or HookKind.AsyncFilter) && DerivesFromEntity(argument, entities))
+                // DerivedTypeRule mirrors Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), and the
+                // generator applies it to referenced hooks, so change the rule there. A type that derives from an entity
+                // and is also the base of another entity (Mammal between the sets of Animal and Dog) gets base
+                // registrations on the derived entity's set, but a Mammal written through the base entity's set skips any
+                // kind but a filter, so that is reported too.
+                var derivesFromEntity = DerivedTypeRule.DerivesFromEntity(argument.FullName(), argument.BaseClassNames(), entityNames);
+                if (derivesFromEntity && !DerivedTypeRule.AppliesToDerivedType(kind))
                 {
-                    continue;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookOnDerivedType,
+                        hook.Locations[0],
+                        hook.Name,
+                        assembly,
+                        "I" + kind,
+                        argument.Name));
                 }
-
-                if (!isBase)
+                else if (!isEntity && !derivesFromEntity && !baseTypes.Contains(argument))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookForUnknownEntity,
@@ -239,29 +284,17 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                         hook.Name,
                         argument.Name));
                 }
-                else if (kind is not (HookKind.Filter or HookKind.AsyncFilter))
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        DiagnosticDescriptors.StepOnBaseType,
-                        hook.Locations[0],
-                        hook.Name,
-                        "I" + kind,
-                        argument.Name));
-                }
             }
         }
-    }
 
-    private static bool DerivesFromEntity(ITypeSymbol argument, HashSet<ITypeSymbol> entities)
-    {
-        for (var current = argument.BaseType; current is not null; current = current.BaseType)
+        foreach (var pair in sources.Where(static p => p.Value.Count > 1))
         {
-            if (entities.Contains(current))
+            // Namespace-qualified, as the generator names them, so that two classes of the same name are told apart.
+            var names = string.Join(", ", pair.Value.Select(static h => "'" + h.ToDisplayString() + "'").OrderBy(static n => n, StringComparer.Ordinal));
+            foreach (var hook in pair.Value)
             {
-                return true;
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.MoreThanOneQuerySource, hook.Locations[0], pair.Key.ToDisplayString(), names));
             }
         }
-
-        return false;
     }
 }

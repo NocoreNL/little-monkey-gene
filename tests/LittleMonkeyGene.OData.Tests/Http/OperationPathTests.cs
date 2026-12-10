@@ -1,8 +1,12 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using System.Linq.Expressions;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using LittleMonkeyGene.OData.Tests.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Sample = LittleMonkeyGene.Samples.Shop;
 
@@ -169,6 +173,57 @@ public sealed class OperationPathTests
         (await host.InScopeAsync(db => db.Accounts.CountAsync(a => a.Name == "Seen", Ct))).Should().Be(0);
     }
 
+    [Fact]
+    public async Task Path_bound_action_is_one_locate()
+    {
+        var commands = new CommandRecorder();
+        await using var host = await ActionTests.AccountHostAsync(
+            Wider,
+            services: s => s.ConfigureDbContext<LedgerContext>(o => o.AddInterceptors(commands)));
+        commands.Clear();
+
+        var response = await PostAsync(host.Client, "/odata/Branches(1)/Accounts(1)/RenameAccount", """{"name":"Renamed"}""");
+
+        // The walk's commands, those that reach the branch: its anchor check, then the action's one locate of the
+        // account through it; no separate check of the account under its branch.
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var walk = commands.Texts.Where(t => t.Contains("Branches", StringComparison.Ordinal)).ToList();
+        walk.Should().HaveCount(2);
+        walk[0].Should().NotContain("Accounts");
+        walk[1].Should().Contain("Accounts").And.NotContain("EXISTS");
+    }
+
+    [Fact]
+    public async Task Path_bound_action_orders_the_rows_its_locate_limits()
+    {
+        // The locate reads two rows through the walked path; a row limit without an ordering throws here.
+        await using var host = await ActionTests.AccountHostAsync(
+            Wider,
+            services: s => s.ConfigureDbContext<LedgerContext>(
+                o => o.ConfigureWarnings(w => w.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning))));
+
+        var response = await PostAsync(host.Client, "/odata/Branches(1)/Accounts(1)/RenameAccount", """{"name":"Renamed"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AccountAsync(host, 1)).Name.Should().Be("Renamed");
+    }
+
+    [Fact]
+    public async Task Middle_hop_hidden_after_the_walk_is_404()
+    {
+        // The branch passes the walk's anchor check and is hidden from then on, inside the action's locate.
+        await using var host = await ActionTests.AccountHostAsync(
+            Wider,
+            services: s => s.AddScoped<HiddenInOperationsBranchFilter>(),
+            branch: b => b.Filter<HiddenInOperationsBranchFilter>());
+
+        var response = await PostAsync(host.Client, "/odata/Branches(1)/Accounts(1)/RenameAccount", """{"name":"Renamed"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await Message(response)).Should().Be("There is no Accounts with key 1.");
+        (await AccountAsync(host, 1)).Name.Should().NotBe("Renamed");
+    }
+
     /// <summary>
     /// Adds a hidden account in branch 1 and a visible account in no branch.
     /// </summary>
@@ -230,4 +285,61 @@ public sealed class OperationPathTests
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)
         => await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);
+
+    /// <summary>
+    /// Hides every branch from a read inside an operation, as if it were hidden after the request walked its path.
+    /// </summary>
+    private sealed class HiddenInOperationsBranchFilter : IFilter<Branch>
+    {
+        public Expression<Func<Branch, bool>> Filter(ReadContext context)
+            => context.Invocation is null ? b => true : b => false;
+    }
+
+    /// <summary>
+    /// Keeps the text of every command the database runs.
+    /// </summary>
+    private sealed class CommandRecorder : DbCommandInterceptor
+    {
+        private readonly ConcurrentQueue<string> _texts = new();
+
+        public IReadOnlyList<string> Texts => [.. _texts];
+
+        public void Clear() => _texts.Clear();
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            _texts.Enqueue(command.CommandText);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            _texts.Enqueue(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            _texts.Enqueue(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            _texts.Enqueue(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
 }

@@ -205,6 +205,19 @@ public sealed class FunctionFieldTests
     }
 
     [Fact]
+    public async Task Factory_bug_is_INTERNAL_not_INVALID_ARGUMENT()
+    {
+        // Only the table's refusal of a required parameter is a bad argument; any other exception of the factory is a
+        // bug in the table, answered without detail.
+        await using var host = await StartLedgerAsync(_ => throw new ArgumentNullException("values"));
+
+        var response = await host.QueryAsync("{ echo(count: 3) }");
+
+        response.ErrorCodes.Should().Equal("INTERNAL");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be("The server could not process the request.");
+    }
+
+    [Fact]
     public async Task Function_counts_against_root_fields()
     {
         await using var host = await GraphQLTestHost.StartAsync(options: o => o.MaxRootFieldsPerRequest = 32);
@@ -334,7 +347,7 @@ public sealed class FunctionFieldTests
             model: m => m.Function<ByPrice, NoArgs, IQueryable<Product>>("ByPrice"),
             operations: [new OperationEntry<NoArgs>("ByPrice", typeof(ByPrice), null, [], [], false, _ => NoArgs.Value)]);
 
-    private static Task<LedgerHost> StartLedgerAsync()
+    private static Task<LedgerHost> StartLedgerAsync(Func<IReadOnlyDictionary<string, object?>, EchoArgs>? echoArgs = null)
     {
         var window = new RecordEntry<Interval>(
             [
@@ -359,15 +372,18 @@ public sealed class FunctionFieldTests
                     ],
                     [window],
                     false,
-                    v => new EchoArgs(
-                        (int)v["Count"]!,
-                        v.TryGetValue("Note", out var note) ? (string?)note : null,
-                        v.TryGetValue("Window", out var w) ? (Interval?)w : null)),
+                    echoArgs ?? CreateEchoArgs),
                 new OperationEntry<NoArgs>("FirstAccount", typeof(FirstAccount), null, [], [], true, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("AllAccounts", typeof(AllAccounts), null, [], [], false, _ => NoArgs.Value),
             ],
             s => s.AddScoped<Echo>().AddScoped<FirstAccount>().AddScoped<AllAccounts>());
     }
+
+    private static EchoArgs CreateEchoArgs(IReadOnlyDictionary<string, object?> v)
+        => new(
+            (int)v["Count"]!,
+            v.TryGetValue("Note", out var note) ? (string?)note : null,
+            v.TryGetValue("Window", out var w) ? (Interval?)w : null);
 
     private static IEnumerable<string?> Names(JsonElement connection)
         => connection.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("name").GetString());

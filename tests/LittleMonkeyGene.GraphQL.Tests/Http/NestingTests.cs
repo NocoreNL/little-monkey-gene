@@ -35,7 +35,8 @@ public abstract class NestingTests : HostScenarios
     [Fact]
     public async Task Hidden_references_read_as_null_at_every_level()
     {
-        await using var shop = await StartShopAsync();
+        // On the test host: the sample's stock levels are nested-only and hide their way back to the product.
+        await using var shop = await StartHostAsync();
 
         var response = await shop.Client(tenant: "2").QueryAsync(
             "{ stockLevels { nodes { productId warehouse product { name category { name } } } } }",

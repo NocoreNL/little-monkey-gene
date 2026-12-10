@@ -32,6 +32,13 @@ internal static class SourceText
             : "<c>" + System.Security.SecurityElement.Escape(type) + "</c>";
 
     /// <summary>
+    /// Writes a global-qualified type name as a person reads it, without any <c>global::</c> qualifier, also those
+    /// inside type arguments: <c>Shop.Filter&lt;Shop.Supplier&gt;</c>.
+    /// </summary>
+    internal static string WithoutGlobal(string type)
+        => type.Replace("global::", string.Empty);
+
+    /// <summary>
     /// Escapes a member name that is a C# keyword.
     /// </summary>
     internal static string Identifier(string name)

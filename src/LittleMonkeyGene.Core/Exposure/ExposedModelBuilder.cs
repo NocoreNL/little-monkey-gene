@@ -26,15 +26,21 @@ internal static class ExposedModelBuilder
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
     /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
     /// </param>
+    /// <param name="configured">
+    /// The API model whose configuration applies: its hidden sets, the navigations it omits and the properties it hides
+    /// are left out without a warning, and its nested-only sets are marked. <see langword="null"/> applies no
+    /// configuration.
+    /// </param>
     /// <returns>The exposed entities and the warnings.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The sets do not fit the EF model, a descriptor does not match it, or a key property is refused.
+    /// The sets do not fit the EF model, a descriptor does not match it, or a key property is refused or hidden.
     /// </exception>
     internal static ExposedModel<TProperty, TNavigation> Build<TProperty, TNavigation>(
         IModel model,
         IReadOnlyList<IEntitySetDescriptor<TProperty, TNavigation>> sets,
         ExposureRules<TProperty, TNavigation> rules,
-        Func<Type, string, Type, bool, bool>? canNavigate)
+        Func<Type, string, Type, bool, bool>? canNavigate,
+        ApiModel? configured = null)
         where TProperty : class, IPropertyDescriptor
         where TNavigation : class, INavigationDescriptor
     {
@@ -47,9 +53,16 @@ internal static class ExposedModelBuilder
         CheckSets(sets, entityTypes, rules);
 
         // First every entity, so that navigations can lead to any of them afterwards.
+        var omissions = configured?.ConfiguredOmissions ?? ConfiguredOmissions.None;
         var entities = new List<ExposedEntity<TProperty, TNavigation>>();
         foreach (var set in sets)
         {
+            // The configuration hides it, which is no fault to warn about.
+            if (omissions.IsHidden(set.ClrType))
+            {
+                continue;
+            }
+
             var entityType = entityTypes[set.ClrType];
             if (entityType.FindPrimaryKey() is not { } key)
             {
@@ -63,16 +76,16 @@ internal static class ExposedModelBuilder
                 continue;
             }
 
-            entities.Add(BuildEntity(set, entityType, key, rules, warnings));
+            entities.Add(BuildEntity(set, entityType, key, configured?.IsNestedOnly(set.ClrType) == true, omissions, rules, warnings));
         }
 
         var byClrType = entities.ToDictionary(e => e.Set.ClrType);
         foreach (var entity in entities)
         {
-            entity.SetNavigations(BuildNavigations(entity, byClrType, rules, canNavigate, warnings));
+            entity.SetNavigations(BuildNavigations(entity, byClrType, rules, canNavigate, omissions, warnings));
         }
 
-        WarnAboutTypesWithoutSet(model, sets, warnings);
+        WarnAboutTypesWithoutSet(model, sets, omissions, warnings);
         return new ExposedModel<TProperty, TNavigation>(entities, warnings);
     }
 
@@ -128,6 +141,8 @@ internal static class ExposedModelBuilder
         IEntitySetDescriptor<TProperty, TNavigation> set,
         IEntityType entityType,
         IKey key,
+        bool nestedOnly,
+        ConfiguredOmissions omissions,
         ExposureRules<TProperty, TNavigation> rules,
         List<string> warnings)
         where TProperty : class, IPropertyDescriptor
@@ -141,6 +156,19 @@ internal static class ExposedModelBuilder
             // The discriminator is EF's bookkeeping for inheritance, which neither protocol exposes.
             if (property == discriminator)
             {
+                continue;
+            }
+
+            // Hidden by the configuration: left out as configured, before its descriptor is looked up. A key cannot be
+            // left out; the startup validation refuses hiding one, but this model may be built before it runs.
+            if (omissions.HidesProperty(entityType.ClrType, property.Name))
+            {
+                if (property.IsPrimaryKey())
+                {
+                    throw new InvalidOperationException(
+                        $"ConfigureApi hides property '{property.Name}' of entity type {entity}, which is part of its key.");
+                }
+
                 continue;
             }
 
@@ -189,7 +217,7 @@ internal static class ExposedModelBuilder
         }
 
         var keys = key.Properties.Select(k => properties.Single(p => p.Property == k)).ToList();
-        return new ExposedEntity<TProperty, TNavigation>(set, entityType, properties, keys);
+        return new ExposedEntity<TProperty, TNavigation>(set, entityType, properties, keys) { NestedOnly = nestedOnly };
     }
 
     private static List<ExposedNavigation<TProperty, TNavigation>> BuildNavigations<TProperty, TNavigation>(
@@ -197,6 +225,7 @@ internal static class ExposedModelBuilder
         Dictionary<Type, ExposedEntity<TProperty, TNavigation>> entities,
         ExposureRules<TProperty, TNavigation> rules,
         Func<Type, string, Type, bool, bool>? canNavigate,
+        ConfiguredOmissions omissions,
         List<string> warnings)
         where TProperty : class, IPropertyDescriptor
         where TNavigation : class, INavigationDescriptor
@@ -206,6 +235,13 @@ internal static class ExposedModelBuilder
         IEnumerable<INavigationBase> navigations = entity.EntityType.GetNavigations().Where(n => !IsOwnership(n));
         foreach (var navigation in navigations.Concat(entity.EntityType.GetSkipNavigations()))
         {
+            if (omissions.OmitsNavigation(entity.EntityType.ClrType, navigation.Name, navigation.TargetEntityType.ClrType))
+            {
+                // Hidden by the configuration, or leading to or from a hidden type: left out as configured, before its
+                // descriptor is looked up, since one to a type without a set has none.
+                continue;
+            }
+
             if (entity.Set.Navigation(navigation.Name) is not { } descriptor)
             {
                 warnings.Add($"Navigation '{navigation.Name}' of entity type {name} has no descriptor; it is left out.");
@@ -248,6 +284,7 @@ internal static class ExposedModelBuilder
     private static void WarnAboutTypesWithoutSet<TProperty, TNavigation>(
         IModel model,
         IReadOnlyList<IEntitySetDescriptor<TProperty, TNavigation>> sets,
+        ConfiguredOmissions omissions,
         List<string> warnings)
         where TProperty : class, IPropertyDescriptor
         where TNavigation : class, INavigationDescriptor
@@ -256,6 +293,12 @@ internal static class ExposedModelBuilder
         foreach (var entityType in model.GetEntityTypes())
         {
             if (entityType.IsOwned() || entityType.HasSharedClrType || withSet.Contains(entityType.ClrType))
+            {
+                continue;
+            }
+
+            // A derived type of a hidden hierarchy is hidden with it.
+            if (entityType.GetAllBaseTypes().Any(b => omissions.IsHidden(b.ClrType)))
             {
                 continue;
             }

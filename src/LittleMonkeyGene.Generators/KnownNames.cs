@@ -7,8 +7,10 @@ namespace LittleMonkeyGene.Generators;
 internal static class KnownNames
 {
     internal const string Namespace = "LittleMonkeyGene";
+    internal const string CoreAssembly = "LittleMonkeyGene.Core";
     internal const string ApiContextAttribute = "LittleMonkeyGene.ApiContextAttribute";
     internal const string HookOrderAttribute = "HookOrderAttribute";
+    internal const string HooksAttribute = "LittleMonkeyGeneHooksAttribute";
     internal const string OptionalCallerContextAttribute = "OptionalCallerContextAttribute";
     internal const string OperationNameAttribute = "OperationNameAttribute";
     internal const string NoArgs = "NoArgs";
@@ -16,11 +18,15 @@ internal static class KnownNames
     internal const string CallerContext = "ICallerContext";
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
+    internal const string ConfigureApi = "IConfigureApi";
+    internal const string ApiConfiguration = "ApiConfiguration";
     internal const string DbContext = "Microsoft.EntityFrameworkCore.DbContext";
     internal const string ServiceProvider = "System.IServiceProvider";
     internal const string HttpContextAccessor = "Microsoft.AspNetCore.Http.IHttpContextAccessor";
     internal const string ClaimsPrincipal = "System.Security.Claims.ClaimsPrincipal";
     internal const string NotMappedAttribute = "System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute";
+    internal const string ComplexTypeAttribute = "System.ComponentModel.DataAnnotations.Schema.ComplexTypeAttribute";
+    internal const string OwnedAttribute = "Microsoft.EntityFrameworkCore.OwnedAttribute";
 
     internal static bool TryGetHookKind(string interfaceName, out HookKind kind)
     {
@@ -42,6 +48,7 @@ internal static class KnownNames
             case "IAroundDelete": kind = HookKind.AroundDelete; return true;
             case "IAfterDelete": kind = HookKind.AfterDelete; return true;
             case "IAfterDeleteCommitted": kind = HookKind.AfterDeleteCommitted; return true;
+            case "IQuerySource": kind = HookKind.QuerySource; return true;
             default: kind = default; return false;
         }
     }

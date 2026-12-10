@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,12 @@ public sealed class ApiModelBuilder
     private readonly List<NavigationBinding> _navigations = [];
     private readonly List<CallerContextRegistration> _callerContexts = [];
     private readonly List<OperationBinding> _operations = [];
+    private readonly List<UnusedHook> _unusedHooks = [];
+
+    /// <summary>
+    /// Gets the API configuration recorded by <see cref="Configure"/>; empty when the context does not configure its API.
+    /// </summary>
+    internal ApiConfigurationRecord Configuration { get; } = new();
 
     /// <summary>
     /// Exposes an entity set and registers the hooks of its entity type.
@@ -311,12 +318,51 @@ public sealed class ApiModelBuilder
             });
 
     /// <summary>
-    /// Produces the model.
+    /// Records the API configuration of the context, which <see cref="Build"/> applies. Generated code calls this
+    /// with the context's <see cref="IConfigureApi{TContext}.ConfigureApi"/>; the lambdas are read here, once.
+    /// </summary>
+    /// <param name="apply">Fills the record, typically through an <see cref="ApiConfiguration{TContext}"/>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentException">A lambda of the configuration is not a plain property access on its parameter.</exception>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiModelBuilder Configure(Action<ApiConfigurationRecord> apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        apply(Configuration);
+        return this;
+    }
+
+    /// <summary>
+    /// Records a hook class that a referenced assembly lists but that matches no entity of the context, so that the
+    /// startup check logs it. Generated code calls this; the hook itself is not registered.
+    /// </summary>
+    /// <param name="hook">The full name of the hook class.</param>
+    /// <param name="assembly">The name of the assembly that lists it.</param>
+    /// <param name="context">The name of the database context.</param>
+    /// <returns>This builder.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiModelBuilder UnusedReferencedHook(string hook, string assembly, string context)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        ArgumentNullException.ThrowIfNull(assembly);
+        ArgumentNullException.ThrowIfNull(context);
+        _unusedHooks.Add(new UnusedHook(hook, assembly, context));
+        return this;
+    }
+
+    /// <summary>
+    /// Produces the model, with the API configuration applied: hidden entity types are left out with every navigation
+    /// to or from them, hidden navigations are left out, hidden properties are recorded, and nested-only entities are
+    /// marked.
     /// </summary>
     /// <returns>The hook table.</returns>
     /// <exception cref="InvalidOperationException">
-    /// A set name, entity type or caller context class for a value type is registered twice, or a navigation refers
-    /// to an entity that is not registered.
+    /// A set name, entity type or caller context class for a value type is registered twice; a navigation refers
+    /// to an entity that is not registered; the configuration names a set that is not registered, hides or marks
+    /// nested-only part of an inheritance hierarchy, or hides a navigation through a type derived from the top-most type
+    /// that registers it; or an operation is bound to a hidden type or returns one. A hidden member that is not a registered
+    /// navigation, such as a scalar property or a navigation to a type without a set, is accepted here; the validator
+    /// checks it against the EF Core model.
     /// </exception>
     public ApiModel Build()
     {
@@ -338,13 +384,24 @@ public sealed class ApiModelBuilder
             .Select(g => $"navigation {g.Key.ParentType.Name}.{g.Key.Name} is registered more than once"));
         errors.AddRange(_callerContexts.GroupBy(c => (c.ValueType, c.ClassType)).Where(g => g.Count() > 1)
             .Select(g => $"caller context class {g.Key.ClassType.Name} is registered more than once for {g.Key.ValueType.Name}"));
-        errors.AddRange(ValidateOperations(types));
+        var (hiddenTypes, droppedNavigations, namedMembers) = ApplyConfiguration(errors);
+        types.ExceptWith(hiddenTypes);
+        errors.AddRange(ValidateOperations(types, hiddenTypes));
         if (errors.Count > 0)
         {
             throw new InvalidOperationException($"The API model is not valid: {string.Join("; ", errors)}.");
         }
 
-        return new ApiModel(_entities, _navigations, _callerContexts, _operations);
+        return new ApiModel(
+            _entities.Where(e => !hiddenTypes.Contains(e.EntityType)),
+            _navigations.Where(n => !droppedNavigations.Contains(n)),
+            _callerContexts,
+            _operations,
+            new ConfiguredOmissions(
+                hiddenTypes,
+                droppedNavigations.Select(n => (n.ParentType, n.Name)).Concat(namedMembers),
+                Configuration.HiddenMembers.Distinct().Select(n => (n.ParentType, n.Name))),
+            _unusedHooks);
     }
 
     private static string Describe(OperationBinding operation)
@@ -368,11 +425,128 @@ public sealed class ApiModelBuilder
         return this;
     }
 
-    private List<string> ValidateOperations(HashSet<Type> entityTypes)
+    /// <summary>
+    /// Applies the API configuration to the registrations: marks the nested-only entities, and finds the hidden types
+    /// and the navigations dropped with them or by name. Set names that match no registration are errors. A navigation
+    /// hidden by name is dropped on the named type and on every type derived from it; it is returned apart as well,
+    /// so that the adapters leave it out silently on those types even where it is not registered. A scalar property
+    /// hidden by name matches no navigation registration and is only returned apart.
+    /// </summary>
+    /// <param name="errors">Where errors in the configuration are added.</param>
+    /// <returns>
+    /// The hidden entity types, the navigation registrations to drop, and the members hidden by name, each by the type
+    /// it is named on.
+    /// </returns>
+    private (HashSet<Type> HiddenTypes, HashSet<NavigationBinding> DroppedNavigations, List<(Type ParentType, string Name)> NamedMembers) ApplyConfiguration(List<string> errors)
+    {
+        var registered = _entities.Select(e => e.EntityType).ToHashSet();
+        foreach (var set in Configuration.HiddenSets.Where(s => !registered.Contains(s.EntityType)).Distinct())
+        {
+            errors.Add($"ConfigureApi hides the entity set '{set.Name}', which is not registered");
+        }
+
+        foreach (var set in Configuration.NestedOnlySets.Where(s => !registered.Contains(s.EntityType)).Distinct())
+        {
+            errors.Add($"ConfigureApi makes the entity set '{set.Name}' nested-only, which is not registered");
+        }
+
+        var hiddenTypes = Configuration.HiddenSets.Select(s => s.EntityType).Where(registered.Contains).ToHashSet();
+        var nestedOnlyTypes = Configuration.NestedOnlySets.Select(s => s.EntityType).ToHashSet();
+        foreach (var set in Configuration.HiddenSets.Where(s => nestedOnlyTypes.Contains(s.EntityType)).Distinct())
+        {
+            errors.Add($"ConfigureApi both hides the entity set '{set.Name}' and makes it nested-only");
+        }
+
+        foreach (var hidden in hiddenTypes)
+        {
+            // Rows of the hidden type would still flow through the exposed base or derived set.
+            foreach (var exposed in registered.Where(t => t != hidden && !hiddenTypes.Contains(t)
+                && (t.IsAssignableFrom(hidden) || hidden.IsAssignableFrom(t))))
+            {
+                errors.Add($"ConfigureApi hides {hidden.Name}, which shares an inheritance hierarchy with the exposed {exposed.Name}; hide the whole hierarchy or none of it");
+            }
+        }
+
+        foreach (var nested in nestedOnlyTypes.Where(t => registered.Contains(t) && !hiddenTypes.Contains(t)))
+        {
+            // Rows of the nested-only type would still be read at the top level through the base or derived set.
+            foreach (var topLevel in registered.Where(t => t != nested && !nestedOnlyTypes.Contains(t) && !hiddenTypes.Contains(t)
+                && (t.IsAssignableFrom(nested) || nested.IsAssignableFrom(t))))
+            {
+                errors.Add($"ConfigureApi marks {nested.Name} nested-only, which shares an inheritance hierarchy with the top-level {topLevel.Name}; mark the whole hierarchy or none of it");
+            }
+        }
+
+        foreach (var entity in _entities)
+        {
+            entity.NestedOnly = nestedOnlyTypes.Contains(entity.EntityType) && !hiddenTypes.Contains(entity.EntityType);
+        }
+
+        var dropped = _navigations.Where(n => hiddenTypes.Contains(n.ParentType) || hiddenTypes.Contains(n.ChildType)).ToHashSet();
+        var named = new List<(Type ParentType, string Name)>();
+        foreach (var hidden in Configuration.HiddenMembers.Distinct())
+        {
+            // Hidden only on the top-most type that registers it: hiding it through a derived type would leave it on
+            // the base, and so on every sibling and on the base set, or hide it for every sibling.
+            if (DeclaringType(hidden.ParentType, hidden.Name) is { } declaring && declaring != hidden.ParentType)
+            {
+                errors.Add($"ConfigureApi hides {hidden.ParentType.Name}.{hidden.Name}, which is registered on {declaring.Name}; hide it as Hide<{declaring.Name}>");
+                continue;
+            }
+
+            // Dropped on the type and on every type derived from it: an inherited navigation is registered on each
+            // entity type with a set, and a query on a derived type would find the derived registration. One that is
+            // not registered at all, for example because its target has no set, is checked by the validator against
+            // the EF Core model, and the adapters leave it out without a warning.
+            dropped.UnionWith(_navigations.Where(n => n.Name == hidden.Name && hidden.ParentType.IsAssignableFrom(n.ParentType)));
+            named.Add((hidden.ParentType, hidden.Name));
+        }
+
+        return (hiddenTypes, dropped, named);
+    }
+
+    /// <summary>
+    /// Finds the top-most type that registers a navigation, among a type and its base types.
+    /// </summary>
+    /// <param name="parentType">The type the navigation is named on.</param>
+    /// <param name="name">The name of the navigation.</param>
+    /// <returns>The base-most type with a registration of that name; <see langword="null"/> when none has one.</returns>
+    private Type? DeclaringType(Type parentType, string name)
+    {
+        Type? declaring = null;
+        for (var type = parentType; type is not null; type = type.BaseType)
+        {
+            if (_navigations.Any(n => n.ParentType == type && n.Name == name))
+            {
+                declaring = type;
+            }
+        }
+
+        return declaring;
+    }
+
+    private List<string> ValidateOperations(HashSet<Type> entityTypes, HashSet<Type> hiddenTypes)
     {
         var errors = new List<string>();
+
+        // A value result must not carry a hidden entity either: nothing filters it.
+        var modelTypes = entityTypes.Union(hiddenTypes).ToHashSet();
         foreach (var operation in _operations)
         {
+            if (operation.BoundType is { } hiddenBound && hiddenTypes.Contains(hiddenBound))
+            {
+                errors.Add($"operation '{operation.Name}' is bound to {hiddenBound.Name}, which ConfigureApi hides");
+                continue;
+            }
+
+            // Classified against the hidden types first, to find a result that carries one of them.
+            operation.Classify(hiddenTypes);
+            if (operation.ResultEntityType is { } hiddenResult)
+            {
+                errors.Add($"{Describe(operation)} returns {TypeNames.Of(operation.ResultType)}, and ConfigureApi hides {hiddenResult.Name}");
+                continue;
+            }
+
             operation.Classify(entityTypes);
             if (operation.BoundType is { } bound && !entityTypes.Contains(bound))
             {
@@ -391,7 +565,7 @@ public sealed class ApiModelBuilder
                 // Only a query over an exposed entity type is filtered, authorized and composed.
                 errors.Add($"{Describe(operation)} returns {TypeNames.Of(operation.ResultType)}; a query result must be over an exposed entity type");
             }
-            else if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, entityTypes) is { } refusal)
+            else if (operation.Shape == ResultShape.Value && EntityCarriage.Check(operation, modelTypes) is { } refusal)
             {
                 // The list of errors ends with one period of its own.
                 errors.Add(refusal.TrimEnd('.'));

@@ -16,6 +16,13 @@ public sealed class ActionContext : FunctionContext
     /// <summary>
     /// Gets the reads and writes of the API, run for the caller of the action inside its unit of work.
     /// </summary>
+    /// <remarks>
+    /// The entities its reads give carry the defaults of the properties the API configuration hides; a write hands back
+    /// the tracked entity with its real values until the action has committed (see <see cref="IActionApi"/>). Never
+    /// pass a read entity to <see cref="Db"/>'s <c>Update</c>: the commit would store the defaults over the values the
+    /// database holds. Change it with <c>UpdateAsync</c> or <c>ReplaceAsync</c>, which keep them, or read it through
+    /// <see cref="Db"/> when you change it directly.
+    /// </remarks>
     public new IActionApi Api => State.Require(State.Api as IActionApi, nameof(Api));
 
     /// <summary>

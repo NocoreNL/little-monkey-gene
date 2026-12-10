@@ -47,6 +47,18 @@ public class ReadFilterTests
     }
 
     [Fact]
+    public async Task Base_scoped_filter_applies_only_at_its_places()
+    {
+        var viaCategory = Shop(p => p.ScopedBaseFilter<ITenantOwned, TenantViaCategoryFilter>());
+        (await Names(viaCategory, Products)).Should().Equal(["Drill", "Hammer", "Saw"]);
+        (await Names(viaCategory, ProductsViaCategory)).Should().Equal(["Hammer", "Saw"]);
+
+        var atRoot = Shop(p => p.ScopedBaseAsyncFilter<ITenantOwned, TenantAtRootAsyncFilter>());
+        (await Names(atRoot, Products)).Should().Equal(["Hammer", "Saw"]);
+        (await Names(atRoot, ProductsViaCategory)).Should().Equal(["Drill", "Hammer", "Saw"]);
+    }
+
+    [Fact]
     public async Task Async_filter_is_awaited()
         => (await Names(Shop(p => p.AsyncFilter<CheapAsyncFilter>()), Products)).Should().Equal(["Hammer", "Saw"]);
 
@@ -203,6 +215,8 @@ public class ReadFilterTests
             services.AddScoped<ExplicitScopeFilter>();
             services.AddScoped<PathRecordingFilter>();
             services.AddScoped<DenyProducts>();
+            services.AddScoped<TenantViaCategoryFilter>();
+            services.AddScoped<TenantAtRootAsyncFilter>();
         }
 
         services.AddSingleton(model);

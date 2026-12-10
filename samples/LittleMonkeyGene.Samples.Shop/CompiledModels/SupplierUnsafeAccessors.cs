@@ -17,4 +17,7 @@ public static class SupplierUnsafeAccessors
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Name>k__BackingField")]
     public static extern ref string Name(Supplier @this);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<TenantId>k__BackingField")]
+    public static extern ref int TenantId(Supplier @this);
 }

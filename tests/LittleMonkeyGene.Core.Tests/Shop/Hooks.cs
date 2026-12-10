@@ -22,6 +22,21 @@ public sealed class TenantFilter(ICurrentTenant tenant) : IFilter<ITenantOwned>
         => e => e.TenantId == tenant.Id;
 }
 
+public sealed class TenantViaCategoryFilter(ICurrentTenant tenant) : IFilter<ITenantOwned>, IScoped<ITenantOwned>
+{
+    public static void Scope(FilterScope<ITenantOwned> scope) => scope.Via<Category>(c => c.Products);
+
+    public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == tenant.Id;
+}
+
+public sealed class TenantAtRootAsyncFilter(ICurrentTenant tenant) : IAsyncFilter<ITenantOwned>, IScoped<ITenantOwned>
+{
+    public static void Scope(FilterScope<ITenantOwned> scope) => scope.AtRoot();
+
+    public ValueTask<Expression<Func<ITenantOwned, bool>>> FilterAsync(ReadContext context)
+        => new(e => e.TenantId == tenant.Id);
+}
+
 public sealed class ActiveOnlyFilter : IFilter<Product>, IScoped<Product>
 {
     public static void Scope(FilterScope<Product> scope) => scope.AtRoot();

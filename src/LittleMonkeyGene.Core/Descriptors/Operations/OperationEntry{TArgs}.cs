@@ -44,7 +44,7 @@ public sealed class OperationEntry<TArgs> : OperationEntry
         {
             if (!parameter.IsNullable && (!values.TryGetValue(parameter.Name, out var value) || value is null))
             {
-                throw new ArgumentException($"The parameter {parameter.Name} of {Name} is required.");
+                throw new OperationArgumentException($"The parameter {parameter.Name} of {Name} is required.");
             }
         }
 

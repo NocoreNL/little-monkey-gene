@@ -39,8 +39,12 @@ public class GraphQLGeneratorTests
     }
 
     [Fact]
-    public void Emits_nothing_without_a_marked_context()
-        => RunGraphQL(withPackage: true, diagnoseDocumentation: false, Model.Replace("[ApiContext]", string.Empty)).Generated.Should().BeEmpty();
+    public void Emits_no_registration_without_a_marked_context()
+    {
+        var run = RunGraphQL(withPackage: true, diagnoseDocumentation: false, Model.Replace("[ApiContext]", string.Empty));
+        GraphQLTrees(run).Should().BeEmpty();
+        run.Generated.Should().ContainSingle("only the hooks attribute is written").Which.Should().Contain("LittleMonkeyGeneHooks(");
+    }
 
     [Fact]
     public void Add_method_registers_the_api_first()

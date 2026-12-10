@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -164,6 +165,38 @@ public sealed class InsertTests
     }
 
     [Fact]
+    public async Task Supplier_gets_the_callers_tenant()
+    {
+        // TenantStamp is written for ITenantOwned, so it stamps a supplier as it stamps a product, and TenantFilter
+        // then shows the supplier to its own tenant only.
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "2").PostAsync("/odata/Suppliers", Body("""{"Code":"T2","Name":"Second Supplies"}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        using (var json = await Json(response))
+        {
+            json.RootElement.GetProperty("TenantId").GetInt32().Should().Be(2);
+        }
+
+        (await SingleSupplierAsync(shop, "T2"))!.TenantId.Should().Be(2);
+        (await shop.Client(tenant: "2").GetAsync("/odata/Suppliers('T2')", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await shop.Client(tenant: "1").GetAsync("/odata/Suppliers('T2')", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Supplier_for_another_tenant_is_refused()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client(tenant: "2").PostAsync("/odata/Suppliers", Body("""{"Code":"T1","Name":"x","TenantId":1}"""), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("A supplier can only be added to your own tenant.");
+        (await SingleSupplierAsync(shop, "T1")).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Duplicate_key_is_409()
     {
         await using var shop = await ShopFactory.StartAsync();
@@ -290,14 +323,15 @@ public sealed class InsertTests
     [Fact]
     public async Task Composite_key_location()
     {
-        await using var shop = await ShopFactory.StartAsync();
+        // On the ledger's line items: the sample's stock levels are nested-only, so nothing inserts one over OData.
+        await using var host = await LedgerHost.StartAsync();
 
-        var response = await shop.Client().PostAsync("/odata/StockLevels", Body("""{"ProductId":2,"Warehouse":"East","Quantity":7}"""), Ct);
+        var response = await host.Client.PostAsync("/odata/LineItems", Body("""{"OrderNo":7,"LineNo":3,"Text":"7-3"}"""), Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        response.Headers.Location!.OriginalString.Should().EndWith("/odata/StockLevels(ProductId=2,Warehouse='East')");
+        response.Headers.Location!.OriginalString.Should().EndWith("/odata/LineItems(OrderNo=7,LineNo=3)");
         using var json = await Json(response);
-        json.RootElement.GetProperty("Quantity").GetInt32().Should().Be(7);
+        json.RootElement.GetProperty("Text").GetString().Should().Be("7-3");
     }
 
     [Fact]
@@ -423,6 +457,12 @@ public sealed class InsertTests
         await using var scope = shop.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
         return await context.Products.AsNoTracking().SingleOrDefaultAsync(p => p.Name == name, Ct);
+    }
+
+    private static async Task<Supplier?> SingleSupplierAsync(ShopFactory shop, string code)
+    {
+        await using var scope = shop.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.AsNoTracking().SingleOrDefaultAsync(s => s.Code == code, Ct);
     }
 
     private static async Task<int> ProductCountAsync(ShopFactory shop)

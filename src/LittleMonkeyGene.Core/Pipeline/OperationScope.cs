@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -26,4 +27,10 @@ internal sealed record OperationScope(IServiceProvider Services, DbContext DbCon
     /// Gets the bag every hook of this operation shares through <see cref="HookContext.Items"/>.
     /// </summary>
     public IDictionary<object, object?> Items { get; init; } = new Dictionary<object, object?>();
+
+    /// <summary>
+    /// Gets the logger of the runner the call runs on, which receives what must not change a result, or
+    /// <see langword="null"/>.
+    /// </summary>
+    public ILogger? Logger { get; init; }
 }

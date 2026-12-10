@@ -101,7 +101,8 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
             typeof(TContext).Namespace,
             Model.CanNavigate,
             Model.Operations,
-            _operations?.Entries ?? []);
+            _operations?.Entries ?? [],
+            Model);
         schema.ProviderName = context.Database.ProviderName;
         schema.CheckProjections(Model);
         return schema;

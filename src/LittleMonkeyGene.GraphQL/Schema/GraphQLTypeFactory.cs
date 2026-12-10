@@ -14,8 +14,8 @@ namespace LittleMonkeyGene;
 /// connection (with <c>totalCount</c>) and an edge type (with <c>cursor</c>) per entity set, the shared
 /// <c>PageInfo</c>, an enum type per CLR enum, the filter input types of <see cref="FilterInputFactory"/>, the sort
 /// input types of <see cref="SortInputFactory"/>, and a <c>Query</c> type with a root list field (with <c>where</c>,
-/// <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per entity set, and the function fields of
-/// <see cref="OperationTypeFactory"/>.
+/// <c>order</c>, <c>first</c> and <c>after</c>) and a key lookup field per entity set that is not nested-only, and the
+/// function fields of <see cref="OperationTypeFactory"/>.
 /// </summary>
 /// <remarks>
 /// Root fields are nullable, so that a root field that fails is null on its own instead of nulling every other root
@@ -51,8 +51,13 @@ internal static class GraphQLTypeFactory
             types.Add(ObjectType.CreateUnsafe(Entity(entity, schema.Options, logger)));
             types.Add(ObjectType.CreateUnsafe(Connection(entity)));
             types.Add(ObjectType.CreateUnsafe(Edge(entity, logger)));
-            query.Fields.Add(List(schema, entity, logger));
-            query.Fields.Add(Lookup(schema, entity, logger));
+
+            // A nested-only entity type is reached through navigations alone.
+            if (!entity.NestedOnly)
+            {
+                query.Fields.Add(List(schema, entity, logger));
+                query.Fields.Add(Lookup(schema, entity, logger));
+            }
         }
 
         foreach (var field in OperationTypeFactory.QueryFields(schema, logger))
@@ -85,6 +90,25 @@ internal static class GraphQLTypeFactory
                 throw new GraphQLException(ProblemErrors.FromException(e, ctx.Path, logger));
             }
         };
+
+    /// <summary>
+    /// Adds one required argument per key property of an entity type, in key order, as the entity's lookup field and a
+    /// function bound to one entity of the type take them.
+    /// </summary>
+    /// <param name="field">The lookup field, or a bound function's field.</param>
+    /// <param name="entity">The entity type whose key the arguments give.</param>
+    internal static void AddKeyArguments(ObjectFieldConfiguration field, GraphQLSchemaModel.Entity entity)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(entity);
+        foreach (var key in entity.Keys)
+        {
+            field.Arguments.Add(new ArgumentConfiguration(
+                key.FieldName,
+                $"The {key.FieldName} of the {entity.TypeName}.",
+                TypeReference.Parse(key.TypeName + "!")));
+        }
+    }
 
     /// <summary>
     /// Adds the arguments and the cost directive of a connection field over an entity type: <c>where</c>,
@@ -145,14 +169,7 @@ internal static class GraphQLTypeFactory
             $"The {entity.TypeName} with the given key, or null when there is none the caller may see.",
             TypeReference.Parse(entity.TypeName),
             resolver: ReadResolvers.Lookup(schema, entity, logger));
-        foreach (var key in entity.Keys)
-        {
-            field.Arguments.Add(new ArgumentConfiguration(
-                key.FieldName,
-                $"The {key.FieldName} of the {entity.TypeName}.",
-                TypeReference.Parse(key.TypeName + "!")));
-        }
-
+        AddKeyArguments(field, entity);
         return field;
     }
 

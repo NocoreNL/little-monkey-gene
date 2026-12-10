@@ -70,6 +70,40 @@ internal static class SymbolExtensions
     }
 
     /// <summary>
+    /// Tells whether the generator registers a type as a hook class: a concrete, non-generic class that generated code
+    /// can name and that implements a hook interface.
+    /// </summary>
+    internal static bool IsRegistrableHook(this INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Class
+            && !type.IsAbstract
+            && !type.IsStatic
+            && !type.IsOpenGeneric()
+            && type.IsAccessibleFromAssembly()
+            && type.HookInterfaces().Any();
+
+    /// <summary>
+    /// Tells whether a project without a marked context lists a class in its <c>LittleMonkeyGeneHooks</c> attribute: a
+    /// hook or caller context class the generator registers, which the context's project can also register. The
+    /// generator lists exactly these and <c>ProjectWithoutContextAnalyzer</c> reports the others.
+    /// </summary>
+    internal static bool IsListableFromOtherProject(this INamedTypeSymbol type)
+        => (type.IsRegistrableHook() || type.IsRegistrableCallerContext())
+            && type.IsVisibleToOtherProjects()
+            && type.CallerContextValues().All(static v => v.IsPublicEverywhere());
+
+    /// <summary>
+    /// Tells whether another project can register a class: it is public, with the types it is nested in, has a public
+    /// constructor for dependency injection, and every type its hook registrations name (the hook interfaces' type
+    /// arguments, their base classes and the types it declares a scope for) is public. The value types of a caller
+    /// context are checked apart (LMG018).
+    /// </summary>
+    internal static bool IsVisibleToOtherProjects(this INamedTypeSymbol type)
+        => type.IsPublicEverywhere()
+            && type.InstanceConstructors.Any(static c => c.DeclaredAccessibility == Accessibility.Public)
+            && type.HookInterfaces().All(static h => h.Argument.IsPublicEverywhere() && BaseClassesArePublic(h.Argument))
+            && type.ScopedFor().All(static t => t.IsPublicEverywhere());
+
+    /// <summary>
     /// Tells whether the generator registers a type as a caller context class: a concrete, non-generic class that
     /// generated code can name and that implements <c>ICallerContext</c>.
     /// </summary>
@@ -101,6 +135,25 @@ internal static class SymbolExtensions
                 yield return candidate.TypeArguments[0];
             }
         }
+    }
+
+    /// <summary>
+    /// Tells whether a context implements <c>IConfigureApi</c> for itself, directly or through a base class. A base
+    /// class that implements it for another type, such as itself, does not count.
+    /// </summary>
+    internal static bool ConfiguresApi(this INamedTypeSymbol context)
+    {
+        foreach (var candidate in context.AllInterfaces)
+        {
+            if (candidate.IsCoreInterface()
+                && candidate.Name == KnownNames.ConfigureApi
+                && SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], context))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -178,6 +231,17 @@ internal static class SymbolExtensions
         return false;
     }
 
+    /// <summary>
+    /// Lists the full names of the base classes of a type, nearest first, without <see cref="object"/>.
+    /// </summary>
+    internal static IEnumerable<string> BaseClassNames(this ITypeSymbol type)
+    {
+        for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            yield return current.FullName();
+        }
+    }
+
     internal static bool DerivesFrom(this ITypeSymbol type, string metadataName)
     {
         for (var current = type.BaseType; current is not null; current = current.BaseType)
@@ -210,5 +274,18 @@ internal static class SymbolExtensions
                 }
             }
         }
+    }
+
+    private static bool BaseClassesArePublic(ITypeSymbol type)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (!current.IsPublicEverywhere())
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

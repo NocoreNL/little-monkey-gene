@@ -242,6 +242,31 @@ public sealed class OperationSchemaTests
     }
 
     [Fact]
+    public void Root_fields_a_nested_only_type_does_not_have_take_no_names()
+    {
+        // The function's field takes the name of the root list field of stock levels, which they have only at the top level.
+        var entry = Entry("StockLevels", typeof(Tally), null, []);
+        var top = Api(m => m.Function<Tally, NoArgs, int>("StockLevels"));
+        var nested = Api(m => m
+            .Function<Tally, NoArgs, int>("StockLevels")
+            .Configure(static r => new ApiConfiguration<ShopContext>(r).NestedOnly(db => db.StockLevels)));
+
+        var clash = () => Build(top, entry);
+        var schema = GraphQLSchemaModel.Build(
+            ModelOf.Build<ShopContext>(),
+            ShopGraphQL.Sets,
+            new GraphQLOptions(),
+            NullLogger.Instance,
+            operations: nested.Operations,
+            entries: [entry],
+            configured: nested);
+
+        clash.Should().Throw<InvalidOperationException>().WithMessage("The root field 'stockLevels' of *");
+        schema.Operations.Single().FieldName.Should().Be("stockLevels");
+        schema.Entities.Single(e => e.ClrType == typeof(StockLevel)).NestedOnly.Should().BeTrue();
+    }
+
+    [Fact]
     public void Model_names_the_fields_by_binding()
     {
         var schema = Build(m => m.BoundFunction<Rate, Product, NoArgs, int>("Rate"), Entry("Rate", typeof(Rate), typeof(Product), []));

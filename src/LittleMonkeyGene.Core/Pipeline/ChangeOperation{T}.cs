@@ -91,7 +91,7 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
 
         foreach (var change in changes)
         {
-            if (Unchangeable(type, change) is { } reason)
+            if (Unchangeable(Binding.Model, type, change) is { } reason)
             {
                 return Refuse(change.Path, reason);
             }
@@ -212,12 +212,14 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
             ?? throw new InvalidOperationException($"{typeof(T).Name} is not an entity type of {db.GetType().Name}.");
 
     /// <summary>
-    /// Tells why a change cannot be made.
+    /// Tells why a change cannot be made. A member the model does not map and a property the configuration hides get
+    /// the same reason, so that the refusal does not reveal that the hidden property exists.
     /// </summary>
+    /// <param name="model">The hook table, which says which properties are hidden.</param>
     /// <param name="type">The entity type.</param>
     /// <param name="change">The change, with a path that names at least one member.</param>
     /// <returns>The reason, or <see langword="null"/> when the path names a property the write may set to the value.</returns>
-    private static string? Unchangeable(IEntityType type, PropertyChange change)
+    private static string? Unchangeable(ApiModel model, IEntityType type, PropertyChange change)
     {
         var path = change.Path;
 
@@ -228,7 +230,14 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
             var navigation = current.FindNavigation(name);
             if (navigation is null)
             {
-                return current.FindSkipNavigation(name) is null ? "it is not a mapped property" : "it belongs to a related entity";
+                if (current.FindSkipNavigation(name) is not null)
+                {
+                    return "it belongs to a related entity";
+                }
+
+                return current.FindProperty(name) is null || model.IsHiddenProperty(current.ClrType, name)
+                    ? MemberRefusals.NotPartOfTheApi(current.ClrType, name)
+                    : "it is not an owned reference";
             }
 
             if (!navigation.ForeignKey.IsOwnership || navigation.IsOnDependent)
@@ -249,8 +258,13 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
         if (property is null)
         {
             return current.FindNavigation(last) is null && current.FindSkipNavigation(last) is null
-                ? "it is not a mapped property"
+                ? MemberRefusals.NotPartOfTheApi(current.ClrType, last)
                 : "it is a navigation";
+        }
+
+        if (model.IsHiddenProperty(current.ClrType, last))
+        {
+            return MemberRefusals.NotPartOfTheApi(current.ClrType, last);
         }
 
         if (property.IsKey())

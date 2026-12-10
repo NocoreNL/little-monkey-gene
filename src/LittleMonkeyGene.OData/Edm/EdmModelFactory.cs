@@ -10,7 +10,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Builds the EDM model from EF Core's <see cref="IModel"/> and the entity set descriptors. Core's
 /// <see cref="ExposedModelBuilder"/> decides what is exposed, leaving out with a warning whatever has no descriptor or,
-/// by <see cref="ODataExposureRules"/>, no EDM type; this class maps what it keeps to EDM types, sets and bindings.
+/// by <see cref="ODataExposureRules"/>, no EDM type; this class maps what it keeps to EDM types, sets and bindings, and
+/// states what each set supports (<see cref="CapabilityAnnotations"/>).
 /// </summary>
 internal sealed class EdmModelFactory
 {
@@ -28,11 +29,13 @@ internal sealed class EdmModelFactory
     private readonly EdmTypes _types;
     private readonly Dictionary<string, Type> _typeNames = new(StringComparer.Ordinal);
     private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
+    private readonly ApiModel? _configured;
 
-    private EdmModelFactory(string schemaNamespace, Func<Type, string, Type, bool, bool>? canNavigate)
+    private EdmModelFactory(string schemaNamespace, Func<Type, string, Type, bool, bool>? canNavigate, ApiModel? configured)
     {
         _namespace = schemaNamespace;
         _canNavigate = canNavigate;
+        _configured = configured;
         _types = new EdmTypes(_edm, schemaNamespace, ReserveName);
     }
 
@@ -52,6 +55,11 @@ internal sealed class EdmModelFactory
     /// operation without one, or with a type the model cannot describe, is left out with a warning.
     /// </param>
     /// <param name="entries">The entries of the operation table, which describe the operations' parameters.</param>
+    /// <param name="configured">
+    /// The API model whose configuration applies: hidden sets and navigations are left out without a warning, and a
+    /// nested-only set stays, for the navigations that lead to it, but out of the service document.
+    /// <see langword="null"/> applies no configuration.
+    /// </param>
     /// <returns>The model and the sets and operations it exposes.</returns>
     /// <exception cref="InvalidOperationException">
     /// A descriptor does not match the EF model, a key property has no descriptor or no EDM type, or a name is taken
@@ -64,13 +72,14 @@ internal sealed class EdmModelFactory
         string? schemaNamespace = null,
         Func<Type, string, Type, bool, bool>? canNavigate = null,
         IReadOnlyList<OperationBinding>? operations = null,
-        IReadOnlyList<OperationEntry>? entries = null)
+        IReadOnlyList<OperationEntry>? entries = null,
+        ApiModel? configured = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
         ArgumentNullException.ThrowIfNull(logger);
 
-        var factory = new EdmModelFactory(string.IsNullOrEmpty(schemaNamespace) ? DefaultNamespace : schemaNamespace, canNavigate);
+        var factory = new EdmModelFactory(string.IsNullOrEmpty(schemaNamespace) ? DefaultNamespace : schemaNamespace, canNavigate, configured);
         var schema = factory.Build(model, sets, operations ?? [], entries ?? []);
         foreach (var warning in schema.Warnings)
         {
@@ -96,7 +105,7 @@ internal sealed class EdmModelFactory
         // The rules get their own EdmTypes, so that the enum types they look up are not added to the EDM model yet:
         // each is added where the first property of its type is mapped below, which keeps the order of $metadata.
         var probe = new EdmTypes(new EdmModel(), _namespace, clrType => clrType.Name);
-        var exposed = ExposedModelBuilder.Build(model, sets, new ODataExposureRules(probe), _canNavigate);
+        var exposed = ExposedModelBuilder.Build(model, sets, new ODataExposureRules(probe), _canNavigate, _configured);
 
         var container = new EdmEntityContainer(_namespace, ContainerName);
         _edm.AddElement(container);
@@ -118,7 +127,9 @@ internal sealed class EdmModelFactory
             }
 
             edmType.AddKeys(entity.Keys.Select(k => structural[k.Property.Name]));
-            var edmSet = container.AddEntitySet(entity.Set.Name, edmType);
+
+            // A nested-only set stays as the target of the navigations that lead to it, but is not listed.
+            var edmSet = container.AddEntitySet(entity.Set.Name, edmType, includeInServiceDocument: !entity.NestedOnly);
             AnnotateConcurrency(edmSet, entity, structural);
             edm[entity] = (edmType, edmSet);
         }
@@ -137,6 +148,8 @@ internal sealed class EdmModelFactory
                 });
                 edmSet.AddNavigationTarget(edmNavigation, targetSet);
             }
+
+            CapabilityAnnotations.Annotate(_edm, edmSet, entity, _configured);
         }
 
         // Last, so that every type an operation's name is checked against is in the model.

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -20,7 +19,6 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.HookTakesDbContext,
         DiagnosticDescriptors.HookTakesServiceProvider,
         DiagnosticDescriptors.TakesHttpContextAccessor,
-        DiagnosticDescriptors.CallerContextNotRegistered,
     ];
 
     /// <inheritdoc />
@@ -28,41 +26,10 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
     {
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        context.RegisterCompilationStartAction(static start =>
-        {
-            var registrable = new ConcurrentBag<INamedTypeSymbol>();
-            var hasMarkedContext = false;
-            start.RegisterSymbolAction(
-                symbol =>
-                {
-                    var type = (INamedTypeSymbol)symbol.Symbol;
-                    if (!type.IsOpenGeneric()
-                        && type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute))
-                    {
-                        Volatile.Write(ref hasMarkedContext, true);
-                    }
-
-                    AnalyzeType(symbol, registrable);
-                },
-                SymbolKind.NamedType);
-
-            // Generated wiring exists only for a marked context of this project; without one nothing registers the class.
-            start.RegisterCompilationEndAction(end =>
-            {
-                if (Volatile.Read(ref hasMarkedContext))
-                {
-                    return;
-                }
-
-                foreach (var type in registrable)
-                {
-                    end.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.CallerContextNotRegistered, type.Locations[0], type.Name));
-                }
-            });
-        });
+        context.RegisterSymbolAction(AnalyzeType, SymbolKind.NamedType);
     }
 
-    private static void AnalyzeType(SymbolAnalysisContext context, ConcurrentBag<INamedTypeSymbol> registrable)
+    private static void AnalyzeType(SymbolAnalysisContext context)
     {
         var type = (INamedTypeSymbol)context.Symbol;
         if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
@@ -98,10 +65,6 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
         if (reason is not null)
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.CallerContextCannotBeRegistered, location, type.Name, reason));
-        }
-        else
-        {
-            registrable.Add(type);
         }
 
         foreach (var value in values)

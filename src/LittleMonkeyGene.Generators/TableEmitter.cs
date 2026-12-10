@@ -119,7 +119,10 @@ internal static class TableEmitter
     /// <summary>
     /// Writes the factory that builds a record from its values by member name: its constructor takes the members it
     /// has parameters for, an object initializer sets the others. The core checks the non-nullable members first, so
-    /// a missing nullable member is read as <see langword="null"/>.
+    /// a missing nullable member is read as <see langword="null"/>. The factory is wrapped in
+    /// <c>OperationArgumentException.Guard</c>, so that an <see cref="System.ArgumentException"/> the constructor or an
+    /// initialized property throws reaches the client as a bad argument with its message; reading the values only
+    /// casts, which throws no <see cref="System.ArgumentException"/>.
     /// </summary>
     private static string Factory(string type, EquatableArray<ParameterModel> members)
     {
@@ -127,7 +130,8 @@ internal static class TableEmitter
         var arguments = values.Where(static m => m.Member.InConstructor).Select(static m => m.Value).ToList();
         var initializers = values.Where(static m => !m.Member.InConstructor).Select(static m => SourceText.Identifier(m.Member.Name) + " = " + m.Value).ToList();
         var create = "new " + type + (arguments.Count > 0 || initializers.Count == 0 ? "(" + string.Join(", ", arguments) + ")" : string.Empty);
-        return "static v => " + create + (initializers.Count == 0 ? string.Empty : " { " + string.Join(", ", initializers) + " }");
+        return SourceText.Core + ".OperationArgumentException.Guard<" + type + ">(static v => " + create
+            + (initializers.Count == 0 ? string.Empty : " { " + string.Join(", ", initializers) + " }") + ")";
     }
 
     /// <summary>

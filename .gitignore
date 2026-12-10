@@ -9,4 +9,5 @@ artifacts/
 docs/api/api-reference/
 docs/api/conceptual/
 docs/api/docs.json
+docs/api/assembly-list.txt
 node_modules/

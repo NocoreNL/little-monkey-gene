@@ -34,8 +34,9 @@ internal static class ProjectionBuilder
     /// type that has none.
     /// </exception>
     /// <exception cref="NotSupportedException">
-    /// A member is not a mapped scalar property, a navigation is not registered in the API model or does not lead
-    /// to the entity type of its selection, or a reference carries options.
+    /// A member is not part of the API (not mapped, or a hidden property) or is not a scalar property, a navigation
+    /// is not registered in the API model or does not lead to the entity type of its selection, or a reference
+    /// carries options.
     /// </exception>
     /// <exception cref="ArgumentException">A filter or ordering key is not a lambda over the navigation's entity, or a filter does not return a bool.</exception>
     internal static void Analyse(EntitySelection selection, GuardSession session, IReadOnlyList<NavigationHop> basePath, ApiModel model)
@@ -56,8 +57,16 @@ internal static class ProjectionBuilder
 
         foreach (var member in selection.Members)
         {
+            // A hidden property is refused exactly as a member the model does not map, so the refusal reveals nothing.
+            var property = PropertyOf(member);
+            var kind = session.Classify(type, property);
+            if (kind == MemberKind.Unmapped || (kind == MemberKind.Property && model.IsHiddenProperty(type, property.Name)))
+            {
+                throw new NotSupportedException($"'{member}' is not supported: {MemberRefusals.NotPartOfTheApi(type, property.Name)}.");
+            }
+
             // A navigation or owned type read as a member would bring an entity into the result without its guard.
-            if (session.Classify(type, PropertyOf(member)) != MemberKind.Property)
+            if (kind != MemberKind.Property)
             {
                 throw new NotSupportedException($"'{member}' is not supported: a selected member must be a mapped scalar property of {type.Name}.");
             }

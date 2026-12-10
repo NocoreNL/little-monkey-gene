@@ -52,22 +52,38 @@ internal static class OperationEmitter
     }
 
     /// <summary>
+    /// Lists the typed in-process methods of a context's operations, leaving out every method that collides with
+    /// another (LMG031 reports both), so that the generated code compiles.
+    /// </summary>
+    /// <param name="context">The marked context.</param>
+    /// <param name="operations">The operations of the context.</param>
+    /// <returns>Each operation that gets a method, with the method.</returns>
+    internal static List<(OperationModel Operation, TypedMethod Method)> Methods(ContextModel context, EquatableArray<OperationModel> operations)
+    {
+        var exposed = Exposed(context);
+        var methods = operations.Select(o => (Operation: o, Method: Method(o, exposed))).ToList();
+        return methods
+            .Where(m => !methods.Any(other => other.Operation.Type != m.Operation.Type && other.Method.CollidesWith(m.Method)))
+            .ToList();
+    }
+
+    /// <summary>
     /// Writes the typed in-process method of an operation: <c>{Name}(…)</c> starting an <c>ApiQuery</c> for a
     /// composable function, <c>{Name}Async(…)</c> invoking it for any other operation.
     /// </summary>
-    internal static void AppendMethod(StringBuilder source, ContextModel context, OperationModel operation)
+    internal static void AppendMethod(StringBuilder source, ContextModel context, OperationModel operation, TypedMethod method)
     {
         var entities = new HashSet<string>(context.Entities.Select(static e => e.Type), StringComparer.Ordinal);
         var caller = SourceText.Core + ".ApiCaller<" + context.Type + ">";
         var access = context.IsPublic && operation.IsPublic ? "public" : "internal";
-        var name = MethodName(operation, context);
-        var hasArgs = operation.ArgsType != SourceText.Core + ".NoArgs";
+        var hasArgs = HasArgs(operation);
         var args = hasArgs ? "args" : SourceText.Core + ".NoArgs.Value";
         var boundType = operation.BoundType is null ? "null" : "typeof(" + operation.BoundType + ")";
         var key = operation.IsEntityBound ? "key" : "null";
         var literal = SymbolDisplay.FormatLiteral(operation.Name, quote: true);
+        var parameters = string.Concat(method.Parameters.Select(static p => ", " + p));
 
-        var composed = ComposedType(operation, entities);
+        var composed = method.ComposedType;
         source.Append("\n        /// <summary>\n        /// ")
             .Append(composed is not null ? "Starts a query over the result of the function " : operation.IsFunction ? "Invokes the function " : "Invokes the action ")
             .Append(SourceText.TypeReference(operation.Type)).Append(composed is not null ? ".\n" : " as one operation.\n").Append("        /// </summary>\n")
@@ -86,10 +102,8 @@ internal static class OperationEmitter
         {
             source.Append("        /// <returns>A query over the function's result; nothing runs until a terminal call.</returns>\n")
                 .Append("        ").Append(access).Append(" static ").Append(SourceText.Core).Append(".ApiQuery<").Append(composed).Append("> ")
-                .Append(SourceText.Identifier(name)).Append("(this ").Append(caller).Append(" caller");
-            AppendParameter(source, operation.IsEntityBound, "object key");
-            AppendParameter(source, hasArgs, operation.ArgsType + " args");
-            source.Append(")\n            => caller.ComposeOperation<").Append(composed).Append(">(")
+                .Append(SourceText.Identifier(method.Name)).Append("(this ").Append(caller).Append(" caller").Append(parameters)
+                .Append(")\n            => caller.ComposeOperation<").Append(composed).Append(">(")
                 .Append(literal).Append(", ").Append(boundType).Append(", ").Append(key).Append(", ").Append(args).Append(");\n");
             return;
         }
@@ -104,11 +118,7 @@ internal static class OperationEmitter
         source.Append("        /// <param name=\"cancellationToken\">Signals cancellation of the operation.</param>\n")
             .Append("        /// <returns>The result, or the problem that stopped the operation.</returns>\n")
             .Append("        ").Append(access).Append(" static global::System.Threading.Tasks.Task<").Append(SourceText.Core).Append(".ApiResult<").Append(result).Append(">> ")
-            .Append(name).Append("Async(this ").Append(caller).Append(" caller");
-        AppendParameter(source, operation.IsEntityBound, "object key");
-        AppendParameter(source, hasArgs, operation.ArgsType + " args");
-        AppendParameter(source, operation.IsCollectionBound, SourceText.Core + ".ApiQuery<" + operation.BoundType + ">? entities = null");
-        source.Append(", ").Append(CancellationToken).Append(" cancellationToken = default)\n")
+            .Append(method.Name).Append("(this ").Append(caller).Append(" caller").Append(parameters).Append(")\n")
             .Append("            => caller.InvokeOperationAsync<").Append(result).Append(">(")
             .Append(literal).Append(", ").Append(boundType).Append(", ").Append(key).Append(", ")
             .Append(operation.IsCollectionBound ? "entities" : "null").Append(", ").Append(args).Append(", cancellationToken);\n");
@@ -127,40 +137,87 @@ internal static class OperationEmitter
     {
         var own = new HashSet<string>(context.Entities.Select(static e => e.Type), StringComparer.Ordinal);
         var known = new HashSet<string>(allEntities, StringComparer.Ordinal);
-        return new EquatableArray<OperationModel>(operations
-            .Where(o => (o.BoundType is null || own.Contains(o.BoundType)) && (!known.Contains(o.ResultElementType) || own.Contains(o.ResultElementType)))
-            .ToImmutableArray());
+        return new EquatableArray<OperationModel>(operations.Where(o => BelongsTo(o, own, known)).ToImmutableArray());
     }
 
     /// <summary>
-    /// Returns the name of an operation's typed method, without the <c>Async</c> suffix, as the GraphQL root field is
-    /// named, in PascalCase: the operation's name for an unbound operation; followed by the entity type's name for one
-    /// bound to an entity; followed by the set's name for one bound to a set, unless the name already ends with it. An
-    /// operation name that is not an identifier is replaced by the class name.
+    /// Tells whether an operation belongs to a marked context, as <see cref="Of"/> decides it.
     /// </summary>
-    private static string MethodName(OperationModel operation, ContextModel context)
+    /// <param name="operation">The operation.</param>
+    /// <param name="own">The entity types of the context.</param>
+    /// <param name="known">The entity types of every marked context of the compilation.</param>
+    /// <returns><see langword="true"/> when the context gets the operation.</returns>
+    internal static bool BelongsTo(OperationModel operation, ISet<string> own, ISet<string> known)
+        => (operation.BoundType is null || own.Contains(operation.BoundType))
+            && (!known.Contains(operation.ResultElementType) || own.Contains(operation.ResultElementType));
+
+    /// <summary>
+    /// Returns the typed in-process method of an operation in a context. The emitter writes it from this, and LMG031
+    /// compares it, so the two cannot drift.
+    /// </summary>
+    /// <remarks>
+    /// The name is the GraphQL root field's, in PascalCase: the operation's name for an unbound operation; followed by
+    /// the entity type's name for one bound to an entity; followed by the set's name for one bound to a set, unless the
+    /// name already ends with it. An operation name that is not an identifier is replaced by the class name. A
+    /// composable function keeps that name and takes no cancellation token; any other operation gets <c>Async</c>.
+    /// </remarks>
+    /// <param name="operation">The operation.</param>
+    /// <param name="exposed">The context's exposed entity types, each with the name of the set it is exposed through.</param>
+    /// <returns>The method.</returns>
+    internal static TypedMethod Method(OperationModel operation, IReadOnlyDictionary<string, string> exposed)
     {
         var name = SyntaxFacts.IsValidIdentifier(operation.Name) ? operation.Name : operation.ClassName;
         if (operation.IsEntityBound)
         {
-            return name + OperationModel.SimpleName(operation.BoundType!);
+            name += OperationModel.SimpleName(operation.BoundType!);
         }
-
-        if (operation.IsCollectionBound
-            && context.Entities.FirstOrDefault(e => e.Type == operation.BoundType) is { } set
-            && !name.EndsWith(set.SetName, StringComparison.OrdinalIgnoreCase))
+        else if (operation.IsCollectionBound
+            && exposed.TryGetValue(operation.BoundType!, out var set)
+            && !name.EndsWith(set, StringComparison.OrdinalIgnoreCase))
         {
-            return name + set.SetName;
+            name += set;
         }
 
-        return name;
+        var parameters = new List<TypedParameter>();
+        if (operation.IsEntityBound)
+        {
+            parameters.Add(new TypedParameter("object", "key", null));
+        }
+
+        if (HasArgs(operation))
+        {
+            parameters.Add(new TypedParameter(operation.ArgsType, "args", null));
+        }
+
+        var composed = ComposedType(operation, exposed);
+        if (composed is not null)
+        {
+            return new TypedMethod(name, composed, new EquatableArray<TypedParameter>(parameters.ToImmutableArray()));
+        }
+
+        if (operation.IsCollectionBound)
+        {
+            parameters.Add(new TypedParameter(SourceText.Core + ".ApiQuery<" + operation.BoundType + ">?", "entities", "null"));
+        }
+
+        parameters.Add(new TypedParameter(CancellationToken, "cancellationToken", "default"));
+        return new TypedMethod(name + "Async", null, new EquatableArray<TypedParameter>(parameters.ToImmutableArray()));
     }
+
+    /// <summary>
+    /// Returns a context's exposed entity types, each with the name of the set it is exposed through.
+    /// </summary>
+    internal static Dictionary<string, string> Exposed(ContextModel context)
+        => context.Entities.ToDictionary(static e => e.Type, static e => e.SetName, StringComparer.Ordinal);
+
+    private static bool HasArgs(OperationModel operation)
+        => operation.ArgsType != SourceText.Core + ".NoArgs";
 
     /// <summary>
     /// Returns the entity type a composable function's query yields: a function whose result is
     /// <c>IQueryable&lt;T&gt;</c> of an exposed entity type; otherwise <see langword="null"/>.
     /// </summary>
-    private static string? ComposedType(OperationModel operation, HashSet<string> entities)
+    private static string? ComposedType(OperationModel operation, IReadOnlyDictionary<string, string> exposed)
     {
         if (!operation.IsFunction || !operation.ResultType.StartsWith(Queryable, StringComparison.Ordinal))
         {
@@ -168,14 +225,6 @@ internal static class OperationEmitter
         }
 
         var element = operation.ResultType.Substring(Queryable.Length, operation.ResultType.Length - Queryable.Length - 1);
-        return entities.Contains(element) ? element : null;
-    }
-
-    private static void AppendParameter(StringBuilder source, bool present, string parameter)
-    {
-        if (present)
-        {
-            source.Append(", ").Append(parameter);
-        }
+        return exposed.ContainsKey(element) ? element : null;
     }
 }

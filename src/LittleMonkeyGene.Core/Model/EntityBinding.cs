@@ -17,6 +17,12 @@ internal abstract class EntityBinding
     internal abstract Type EntityType { get; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the entity set is reachable only through navigations: the external
+    /// surfaces do not address it at the top level. Set from the API configuration when the model is built.
+    /// </summary>
+    internal bool NestedOnly { get; set; }
+
+    /// <summary>
     /// Gets or sets the model the binding belongs to; the model sets it when it is built.
     /// </summary>
     /// <exception cref="InvalidOperationException">The binding is not part of a model yet.</exception>
@@ -35,6 +41,12 @@ internal abstract class EntityBinding
     /// Gets a value indicating whether any delete hook is registered for the entity.
     /// </summary>
     internal abstract bool HasDeleteHooks { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether an insert step is registered for the entity: an <see cref="IBeforeInsert{T}"/>
+    /// or an <see cref="IAroundInsert{T}"/>, for the entity or for one of its base types or interfaces.
+    /// </summary>
+    internal abstract bool HasInsertSteps { get; }
 
     /// <summary>
     /// Gets the first registered update hook class, or <see langword="null"/> when there is none.
@@ -145,8 +157,10 @@ internal abstract class EntityBinding
     /// what an operation returns is what the database holds and the caller may see. Entities the filters hide, and
     /// <see langword="null"/> items, are dropped; the others keep their order. Each entity read carries its
     /// concurrency token in the <see cref="TokenTable"/>, as a read with <see cref="ApiQuery{T}.WithConcurrencyTokens"/>
-    /// gives it.
+    /// gives it, and has its hidden properties reset in place (<see cref="HiddenValues"/>), since it leaves the
+    /// operation for its caller.
     /// </summary>
+    /// <param name="model">The hook table, whose configuration says which properties are hidden.</param>
     /// <param name="items">The entities the operation returned; only their keys are read.</param>
     /// <param name="scope">The scope to read in; its filters see its <see cref="OperationScope.Invocation"/>.</param>
     /// <param name="cap">The largest number of items that may be read again.</param>
@@ -159,6 +173,7 @@ internal abstract class EntityBinding
     /// </returns>
     /// <exception cref="InvalidOperationException">There are more items than <paramref name="cap"/>.</exception>
     internal abstract Task<IReadOnlyList<object>> RereadAsync(
+        ApiModel model,
         IReadOnlyList<object?> items,
         OperationScope scope,
         int cap,

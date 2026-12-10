@@ -7,9 +7,11 @@ namespace LittleMonkeyGene.Generators;
 
 /// <summary>
 /// Emits, for every database context marked with <c>[ApiContext]</c>, the code that registers the project's hook
-/// classes, fills the hook table and registers the neutral entity table the adapters build their descriptors from; and,
-/// for each adapter the compilation references, the adapter's registration method. The emitted code names every type
-/// directly, so nothing is discovered at run time.
+/// classes and those its referenced assemblies list in their <c>LittleMonkeyGeneHooks</c> attribute, fills the hook
+/// table and registers the neutral entity table the adapters build their descriptors from; and, for each adapter the
+/// compilation references, the adapter's registration method. In a project without a marked context it emits the
+/// <c>LittleMonkeyGeneHooks</c> assembly attribute that lists the project's public hook and caller context classes for
+/// the context's project. The emitted code names every type directly, so nothing is discovered at run time.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ApiGenerator : IIncrementalGenerator
@@ -30,7 +32,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null },
             static (syntax, cancellationToken) =>
                 syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) is INamedTypeSymbol type
-                    ? new ClassModels(ReadHook(type), ModelReader.ReadCallerContext(type), OperationReader.Read(type, syntax.SemanticModel.Compilation))
+                    ? ReadClass(type, syntax.SemanticModel.Compilation)
                     : null)
             .Where(static models => models is { Hook: not null } or { CallerContext: not null } or { Operation: not null })
             .Select(static (models, _) => models!)
@@ -50,14 +52,131 @@ public sealed class ApiGenerator : IIncrementalGenerator
             .Select(static (all, _) => new EquatableArray<string>(
                 all.SelectMany(static entities => entities.Select(static e => e.Type)).Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
 
+        // The classes that referenced assemblies list in their LittleMonkeyGeneHooks attribute. The compilation changes
+        // with every edit, but the transform projects it to equatable models, so that the steps after it stay cached.
+        // Local classes come first, then referenced ones, each list ordered by name; a class that is both, as through
+        // a linked file, is registered once, as the local class that C# names.
+        // Only a project with wired contexts registers referenced classes, so a hook library or a test project reads
+        // nothing.
+        var hasContexts = contexts.Collect().Select(static (all, _) => !all.IsEmpty);
+        var referenced = context.CompilationProvider.Combine(hasContexts).Select(static (input, cancellationToken) =>
+            input.Right ? ReadReferenced(input.Left, cancellationToken) : default);
+        var allHooks = hooks.Combine(referenced).Select(static (input, _) => new EquatableArray<HookModel>(
+            Merge(input.Left, input.Right.Select(static r => r.Hook).OfType<HookModel>(), static h => h.Type)));
+
+        // The referenced hooks that survive the merge, for the startup log of those that match no entity.
+        var referencedHooks = hooks.Combine(referenced).Select(static (input, _) =>
+        {
+            var local = new HashSet<string>(input.Left.Select(static h => h.Type), StringComparer.Ordinal);
+            return new EquatableArray<ReferencedClass>(
+                Merge([], input.Right.Where(r => r.Hook is not null && !local.Contains(r.Type)), static r => r.Type));
+        });
+        var allCallerContexts = callerContexts.Combine(referenced).Select(static (input, _) => new EquatableArray<CallerContextModel>(
+            Merge(input.Left, input.Right.Select(static r => r.CallerContext).OfType<CallerContextModel>(), static c => c.Type)));
+
         context.RegisterSourceOutput(
-            contexts.Combine(hooks).Combine(callerContexts).Combine(operations).Combine(allEntities),
+            contexts.Combine(allHooks).Combine(allCallerContexts).Combine(operations).Combine(allEntities).Combine(referencedHooks),
             static (output, input) =>
             {
-                var (((((marked, table), hookModels), callerContextModels), operationModels), entityTypes) = input;
+                var ((((((marked, table), hookModels), callerContextModels), operationModels), entityTypes), referencedHookModels) = input;
                 output.AddSource(
                     $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
-                    Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes)));
+                    Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes), referencedHookModels));
+            });
+
+        // Referenced classes are read only where a context is wired, so only there is a stale listing reported.
+        context.RegisterSourceOutput(
+            referenced,
+            static (output, referencedClasses) =>
+            {
+                foreach (var unavailable in referencedClasses.Where(static r => !r.IsAvailable))
+                {
+                    output.ReportDiagnostic(Diagnostic.Create(
+                        Analyzers.DiagnosticDescriptors.ReferencedHookUnavailable, Location.None, unavailable.Type, unavailable.Assembly));
+                }
+            });
+
+        // HookClassAnalyzer reports LMG009 for the project's own hooks; an analyzer does not see what the generator reads
+        // from the listings, so the generator reports it for referenced hooks, by the same rule and against the entities
+        // of every marked context, as the analyzer does. The listing is in a compiled assembly, so it has no location.
+        // A referenced source gets no LMG009 or LMG038: one whose type is not an exposed entity here may be meant for
+        // another context, where it is one, so it is not registered and the startup check logs it as unused, as it does
+        // any referenced hook that matches no entity.
+        context.RegisterSourceOutput(
+            referencedHooks.Combine(allEntities),
+            static (output, input) =>
+            {
+                var entities = new HashSet<string>(input.Right, StringComparer.Ordinal);
+                foreach (var referenced in input.Left)
+                {
+                    foreach (var implementation in referenced.Hook!.Implementations)
+                    {
+                        if (implementation.Kind != HookKind.QuerySource
+                            && !DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
+                            && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entities))
+                        {
+                            output.ReportDiagnostic(Diagnostic.Create(
+                                Analyzers.DiagnosticDescriptors.HookOnDerivedType,
+                                Location.None,
+                                SourceText.WithoutGlobal(referenced.Type),
+                                referenced.Assembly,
+                                "I" + implementation.Kind,
+                                SourceText.WithoutGlobal(implementation.Argument)));
+                        }
+                    }
+                }
+            });
+
+        // HookClassAnalyzer reports LMG036 when two of the project's own classes are sources for one entity; the
+        // generator reports it when at least one of them comes from a referenced assembly, naming each with its
+        // assembly. Local classes come first, as they are registered first.
+        var assemblyName = context.CompilationProvider.Select(static (compilation, _) => compilation.AssemblyName ?? string.Empty);
+        context.RegisterSourceOutput(
+            hooks.Combine(referencedHooks).Combine(allEntities).Combine(assemblyName),
+            static (output, input) =>
+            {
+                var (((localHooks, referencedHookModels), entityTypes), assembly) = input;
+                var entities = new HashSet<string>(entityTypes, StringComparer.Ordinal);
+                var sources = localHooks.Select(h => (Hook: h, Assembly: assembly, Referenced: false))
+                    .Concat(referencedHookModels.Select(static r => (Hook: r.Hook!, r.Assembly, Referenced: true)))
+                    .SelectMany(s => s.Hook.Implementations
+                        .Where(i => i.Kind == HookKind.QuerySource && entities.Contains(i.Argument))
+                        .Select(i => (Entity: i.Argument, s.Hook.Type, s.Assembly, s.Referenced)));
+                foreach (var entity in sources.GroupBy(static s => s.Entity, StringComparer.Ordinal).OrderBy(static g => g.Key, StringComparer.Ordinal))
+                {
+                    var all = entity.ToList();
+                    if (all.Count > 1 && all.Any(static s => s.Referenced))
+                    {
+                        output.ReportDiagnostic(Diagnostic.Create(
+                            Analyzers.DiagnosticDescriptors.MoreThanOneQuerySource,
+                            Location.None,
+                            SourceText.WithoutGlobal(entity.Key),
+                            string.Join(", ", all.Select(static s => $"'{SourceText.WithoutGlobal(s.Type)}' in assembly '{s.Assembly}'"))));
+                    }
+                }
+            });
+
+        // A project without a marked context lists its hook and caller context classes in an assembly attribute, which
+        // the generator of the context's project reads. Only the listed names feed the output, so that an edit to a hook
+        // body leaves it cached. A marked context counts even when it gets no wiring; like the contexts above, and like
+        // ProjectWithoutContextAnalyzer, only a class declaration counts, not a record.
+        var hasMarkedContext = context.SyntaxProvider.ForAttributeWithMetadataName(
+            KnownNames.ApiContextAttribute,
+            static (node, _) => node is ClassDeclarationSyntax,
+            static (attributed, _) => !((INamedTypeSymbol)attributed.TargetSymbol).IsOpenGeneric())
+            .Where(static marked => marked)
+            .Collect()
+            .Select(static (all, _) => !all.IsEmpty);
+        var listed = classes.Select(static (all, _) => new EquatableArray<string>(
+            all.Select(static m => m.Listed).OfType<string>().Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
+        context.RegisterSourceOutput(
+            listed.Combine(hasMarkedContext),
+            static (output, input) =>
+            {
+                if (!input.Right && input.Left.Count > 0)
+                {
+                    output.AddSource(HooksAttributeEmitter.HintName, HooksAttributeEmitter.Emit(input.Left));
+                }
             });
 
         // The adapters' registration methods depend on the table and the adapters present only, so that an edit to a
@@ -105,21 +224,15 @@ public sealed class ApiGenerator : IIncrementalGenerator
             context.GeneratedBaseName(),
             context.FullName(),
             context.IsPublicEverywhere(),
-            new EquatableArray<EntityModel>(entities));
+            new EquatableArray<EntityModel>(entities),
+            context.ConfiguresApi());
         return (model, table);
     }
 
-    private static IEnumerable<string> BaseClasses(ITypeSymbol type)
-    {
-        for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-        {
-            yield return current.FullName();
-        }
-    }
-
+    // System.Object is included, so a hook written against object is registered on every exposed entity.
     private static IEnumerable<string> BaseTypes(INamedTypeSymbol entity)
     {
-        for (var current = entity.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        for (var current = entity.BaseType; current is not null; current = current.BaseType)
         {
             yield return current.FullName();
         }
@@ -130,15 +243,47 @@ public sealed class ApiGenerator : IIncrementalGenerator
         }
     }
 
+    /// <summary>
+    /// Reads the classes every referenced assembly built against the core library lists in its <c>LittleMonkeyGeneHooks</c> attribute, ordered by name
+    /// and then by the assembly that lists them. A listed type that does not resolve, or is no longer a hook or caller
+    /// context class the context's project can register, is kept without a model, for LMG035.
+    /// </summary>
+    private static EquatableArray<ReferencedClass> ReadReferenced(Compilation compilation, CancellationToken cancellationToken)
+        => new(ReferencedListings.Read(compilation, cancellationToken)
+            .Select(static listed => ReferencedListings.IsRegistrable(listed.Type)
+                ? new ReferencedClass(listed.Type.FullName(), listed.Assembly.Identity.Name, ReadHook(listed.Type), ModelReader.ReadCallerContext(listed.Type))
+                : new ReferencedClass(listed.Type.ToDisplayString(), listed.Assembly.Identity.Name, null, null))
+            .Distinct()
+            .OrderBy(static r => r.Type, StringComparer.Ordinal)
+            .ThenBy(static r => r.Assembly, StringComparer.Ordinal)
+            .ToImmutableArray());
+
+    /// <summary>
+    /// Appends to the local models the referenced ones whose class is not already there, so that a class reachable twice
+    /// is registered once, as the first.
+    /// </summary>
+    private static ImmutableArray<T> Merge<T>(IEnumerable<T> local, IEnumerable<T> referenced, Func<T, string> type)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return [.. local.Concat(referenced).Where(m => seen.Add(type(m)))];
+    }
+
+    private static ClassModels ReadClass(INamedTypeSymbol type, Compilation compilation)
+        => new(
+            ReadHook(type),
+            ModelReader.ReadCallerContext(type),
+            OperationReader.Read(type, compilation),
+            type.IsListableFromOtherProject() ? type.FullName() : null);
+
     private static HookModel? ReadHook(INamedTypeSymbol type)
     {
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        if (!type.IsRegistrableHook())
         {
             return null;
         }
 
         var implementations = type.HookInterfaces()
-            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(BaseClasses(h.Argument).ToImmutableArray())))
+            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(h.Argument.BaseClassNames().ToImmutableArray())))
             .Distinct()
             .OrderBy(h => h.Kind)
             .ThenBy(h => h.Argument, StringComparer.Ordinal)

@@ -69,6 +69,12 @@ internal sealed class GraphQLSchemaModel
     internal IReadOnlyList<OperationModel> Operations { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the <c>Query</c> type has a field: the root fields of an entity set that is not
+    /// nested-only, or a function.
+    /// </summary>
+    internal bool HasQueryFields => Entities.Any(e => !e.NestedOnly) || Operations.Any(o => !o.IsMutation);
+
+    /// <summary>
     /// Gets the records the operations take or return, in the order they were first met.
     /// </summary>
     internal IReadOnlyList<RecordModel> Records { get; }
@@ -100,6 +106,11 @@ internal sealed class GraphQLSchemaModel
     /// The entries of the context's operation table, which describe the operations' parameters and records;
     /// <see langword="null"/> when the context has no table, which leaves every operation out.
     /// </param>
+    /// <param name="configured">
+    /// The API model whose configuration applies: hidden sets and navigations are left out without a warning, and a
+    /// nested-only set keeps its object type, for the navigations that lead to it, but gets no root fields and no
+    /// mutations. <see langword="null"/> applies no configuration.
+    /// </param>
     /// <returns>The schema model.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="ArgumentException">An entry of <see cref="GraphQLOptions.LateralJoinProviders"/> is <see langword="null"/> or blank.</exception>
@@ -118,7 +129,8 @@ internal sealed class GraphQLSchemaModel
         string? providerName = null,
         Func<Type, string, Type, bool, bool>? canNavigate = null,
         IReadOnlyList<OperationBinding>? operations = null,
-        IReadOnlyList<OperationEntry>? entries = null)
+        IReadOnlyList<OperationEntry>? entries = null,
+        ApiModel? configured = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
@@ -126,7 +138,7 @@ internal sealed class GraphQLSchemaModel
         ArgumentNullException.ThrowIfNull(logger);
         options.Validate();
 
-        var builder = new GraphQLSchemaBuilder(model, sets, canNavigate);
+        var builder = new GraphQLSchemaBuilder(model, sets, canNavigate, configured);
         var entities = builder.Build(operations ?? [], entries);
         var limit = LimitsInDatabase(options, providerName);
         var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings, limit, builder.Operations);
@@ -355,6 +367,12 @@ internal sealed class GraphQLSchemaModel
         /// Gets the scalar properties, keys included, in the order of the EF Core model.
         /// </summary>
         internal IReadOnlyList<Scalar> Scalars { get; }
+
+        /// <summary>
+        /// Gets a value indicating whether the API configuration makes the entity type nested-only: its object type is
+        /// reached through navigations alone, so it has no root list or lookup field and no mutations.
+        /// </summary>
+        internal bool NestedOnly { get; init; }
 
         /// <summary>
         /// Gets the navigations to other entity types in the schema.
