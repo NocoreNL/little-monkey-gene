@@ -5,7 +5,7 @@
   <ItemGroup>
     <PackageVersion Include="Autofac.Extensions.DependencyInjection" Version="11.0.3" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
-    <PackageVersion Include="HotChocolate.AspNetCore" Version="16.8.1" />
+    <PackageVersion Include="HotChocolate.AspNetCore" Version="16.8.2" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
     <!--
       The generator ships inside the LittleMonkeyGene.Core package as an analyzer, so this is the oldest compiler they load in (an older one
