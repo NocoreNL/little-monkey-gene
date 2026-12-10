@@ -141,12 +141,27 @@ public sealed class HiddenPropertyTests
         await using var host = await StartAsync();
 
         var notes = await NotesAsync(host);
-        await ShouldAnswerAsUnknownAsync(host, template, variables, Identity(variables, type), before: async () =>
-        {
-            // Nothing was written: the hidden and the unknown request were refused before the insert or the update.
-            (await NotesAsync(host)).Should().Equal(notes);
-        });
+        await ShouldAnswerAsUnknownAsync(host, template, variables, Identity(variables, type), UnchangedAsync, WrittenAsync);
         notes.Should().Equal((1, "Q7X9-01"), (2, "Q7X9-02"));
+
+        // Nothing was written: the hidden and the unknown request were refused before the insert or the update.
+        async Task UnchangedAsync() => (await NotesAsync(host)).Should().Equal(notes);
+
+        // The control wrote: the new account, which the step gave its hidden note, or account 1 with its new note.
+        async Task WrittenAsync()
+        {
+            var accounts = await host.InScopeAsync(c => c.Accounts.AsNoTracking().OrderBy(a => a.Id).ToListAsync(Ct));
+            if (template.Contains("createAccount", StringComparison.Ordinal))
+            {
+                accounts.Should().ContainSingle(a => a.Name == "N")
+                    .Which.Should().Match<Account>(a => a.Note == "x" && a.InternalNote == NoteOnInsert.Note);
+            }
+            else
+            {
+                accounts[0].Note.Should().Be(template.Contains("{0}: null", StringComparison.Ordinal) ? null : "x");
+                accounts[0].InternalNote.Should().Be("Q7X9-01");
+            }
+        }
     }
 
     [Fact]
@@ -159,8 +174,15 @@ public sealed class HiddenPropertyTests
         var control = await MutateAsync(plain, $" {Hidden}");
         control.Create.Should().Contain($"\"{Hidden}\":\"{NoteOnInsert.Note}\"");
         control.Update.Should().Contain($"\"{Hidden}\":\"Q7X9-01\"");
+        control.PayloadReads.Should().HaveCount(2).And.AllSatisfy(r => r.Should().Contain(s => s.Contains("InternalNote", StringComparison.Ordinal)));
 
-        var (create, update, delete, id, notes) = await MutateAsync(host, string.Empty);
+        var (create, update, delete, id, notes, payloadReads) = await MutateAsync(host, string.Empty);
+
+        // The re-reads of the payloads select the visible columns and never the hidden one. The update's own load of
+        // the tracked entity, before the payload, may fetch it; it is never output.
+        payloadReads.Should().HaveCount(2).And.AllSatisfy(r => r.Should().NotBeEmpty("the payload re-reads the account")
+            .And.AllSatisfy(s => s.Should().NotContain("InternalNote"))
+            .And.Contain(s => Regex.IsMatch(s, SqlPatterns.IdentifierPattern("Name"))));
 
         // The step set the hidden property on insert, and the update kept the seeded value; the payloads carry the
         // visible values only.
@@ -228,12 +250,18 @@ public sealed class HiddenPropertyTests
         lookup.Data.GetProperty("accounts").GetProperty("nodes")[0].GetProperty("concurrencyToken").GetString().Should().Be(token);
 
         var updated = await host.QueryAsync(Update, new { t = token });
-        var stale = await host.QueryAsync(Update, new { t = token });
+        var stale = await host.PostAsync(Update, new { t = token });
 
         updated.ErrorList.Should().BeEmpty();
         updated.Data.GetProperty("updateAccount").GetProperty("account").GetProperty("concurrencyToken").GetString()
             .Should().NotBeNullOrEmpty().And.NotBe(token);
-        stale.ErrorCodes.Should().Equal("PRECONDITION_FAILED");
+        using (var json = JsonDocument.Parse(stale.Body))
+        {
+            json.RootElement.GetProperty("errors").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("extensions").GetProperty("code").GetString().Should().Be("PRECONDITION_FAILED", stale.Body);
+        }
+
+        stale.Body.Should().NotContain(Hidden).And.NotContain("InternalNote").And.NotContain(Value);
         (await NotesAsync(host)).Should().Contain((1, "Q7X9-01"));
     }
 
@@ -258,14 +286,21 @@ public sealed class HiddenPropertyTests
     /// Creates, updates and deletes an account, selecting in the payloads what <paramref name="extra"/> adds to the
     /// visible fields.
     /// </summary>
-    /// <returns>The three bodies, the new account's key, and the notes in the database before the delete.</returns>
-    private static async Task<(string Create, string Update, string Delete, int Id, List<(int Id, string? Note)> Notes)> MutateAsync(
+    /// <returns>
+    /// The three bodies, the new account's key, the notes in the database before the delete, and the reads of accounts
+    /// that the create's and the update's payloads ran after the write.
+    /// </returns>
+    private static async Task<(string Create, string Update, string Delete, int Id, List<(int Id, string? Note)> Notes, List<List<string>> PayloadReads)> MutateAsync(
         LedgerHost host,
         string extra)
     {
         var selection = $"id account {{ __typename id name note balance concurrencyToken{extra} postings {{ amount account {{ name note{extra} }} }} }}";
+        var before = host.Commands.Count;
         var create = await host.PostAsync($$"""mutation { createAccount(input: { name: "Created", balance: 1, note: "c" }) { {{selection}} } }""");
+        var createReads = ReadsAfterWrite(host, before, "INSERT INTO");
+        before = host.Commands.Count;
         var update = await host.PostAsync($$"""mutation { updateAccount(input: { id: 1, balance: 11, note: "u" }) { {{selection}} } }""");
+        var updateReads = ReadsAfterWrite(host, before, "UPDATE ");
         create.Status.Should().Be(HttpStatusCode.OK);
         update.Status.Should().Be(HttpStatusCode.OK);
         create.Body.Should().NotContain("\"errors\"");
@@ -274,7 +309,21 @@ public sealed class HiddenPropertyTests
         var id = created.RootElement.GetProperty("data").GetProperty("createAccount").GetProperty("id").GetInt32();
         var notes = await NotesAsync(host);
         var delete = await host.PostAsync($"mutation {{ deleteAccount(input: {{ id: {id} }}) {{ id }} }}");
-        return (create.Body, update.Body, delete.Body, id, notes);
+        return (create.Body, update.Body, delete.Body, id, notes, [createReads, updateReads]);
+    }
+
+    /// <summary>
+    /// Gives the reads of accounts a request ran after its write: those of the payload's re-read.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <param name="before">The number of commands before the request.</param>
+    /// <param name="write">The start of the write's SQL.</param>
+    private static List<string> ReadsAfterWrite(LedgerHost host, int before, string write)
+    {
+        var commands = host.Commands.Skip(before).ToList();
+        var written = commands.FindLastIndex(c => c.Contains(write, StringComparison.Ordinal));
+        written.Should().BeGreaterThanOrEqualTo(0, "the request wrote");
+        return [.. commands.Skip(written + 1).Where(c => c.Contains("SELECT", StringComparison.Ordinal) && c.Contains("Accounts", StringComparison.Ordinal))];
     }
 
     /// <summary>
@@ -309,7 +358,8 @@ public sealed class HiddenPropertyTests
         string template,
         string? variables,
         (string Key, string Value) identity,
-        Func<Task>? before = null)
+        Func<Task>? before = null,
+        Func<Task>? after = null)
     {
         var hidden = await host.PostAsync(Fill(template, Hidden), Variables(variables, Hidden));
         var unknown = await host.PostAsync(Fill(template, Unknown), Variables(variables, Unknown));
@@ -325,6 +375,11 @@ public sealed class HiddenPropertyTests
         {
             json.RootElement.TryGetProperty("errors", out _).Should().BeFalse(control.Body);
             json.RootElement.GetProperty("data").ValueKind.Should().Be(JsonValueKind.Object, control.Body);
+        }
+
+        if (after is not null)
+        {
+            await after();
         }
 
         using (var json = JsonDocument.Parse(unknown.Body))
