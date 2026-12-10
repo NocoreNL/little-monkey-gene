@@ -1,0 +1,69 @@
+---
+title: Analyzer rules
+description: Every LMG diagnostic the library's analyzers and generator report, LMG001 to LMG038, with its severity and how to fix it.
+---
+
+`LittleMonkeyGene.Core` ships analyzers and a source generator with the library. They check hook classes, caller context classes, operations, scopes, query sources and `ConfigureApi` as you build, and report what would go wrong at run time as an `LMG` diagnostic. Each rule's message names the class or member it is about.
+
+The table lists every rule of 0.1.0, with the id, severity and title the analyzers report, and the usual fix. The guides linked in the last column explain the rules in context.
+
+<Note>
+LMG009 and LMG018 had other meanings in builds before 0.1.0. The table gives their meaning as of 0.1.0.
+</Note>
+
+## The rules
+
+| Rule | Severity | Title | Fix |
+| --- | --- | --- | --- |
+| LMG001 | Warning | Hook for a type that is not an entity | Write the hook for an entity of a marked context, or for a base type or interface of one; otherwise it is never used. See [Hooks](/guides/hooks#what-a-hook-class-looks-like). |
+| LMG002 | Error | Scope lambda is not a property access | Name the navigation property directly, such as `category => category.Products`. See [Scopes](/guides/hooks#scopes). |
+| LMG003 | Error | Scope without a filter or without places | Give the scope at least one place or exception, or remove `IScoped<T>` to apply the filter everywhere. A class that is scoped for `T` must also be a filter for `T`. |
+| LMG004 | Error | Scope mixes places and exceptions | List places (`AtRoot`, `Via`) or exceptions (`ExceptRoot`, `Except`), not both. |
+| LMG005 | Error | Hook type cannot be registered | Make the hook a non-abstract, non-generic class. |
+| LMG006 | Error | Synchronous and asynchronous filter for the same entity | Split the class in two: one with `IFilter<T>`, one with `IAsyncFilter<T>`. See [Asynchronous filters](/guides/hooks#asynchronous-filters). |
+| LMG007 | Warning | Hook takes a database context in its constructor | Remove the `DbContext` parameter. A hook uses the operation's context through its hook context; an operation uses `context.Query` or an action's `context.Db`. A caller context class should not take one at all. |
+| LMG008 | Info | RESTier-style convention method | A method named like `OnFilter…`, `CanInsert…` or `OnInserting…` on a marked context is never called. Move its logic into a class that implements the matching hook interface, such as `IFilter<T>`, `IAuthorize<T>` or `IBeforeInsert<T>`. See [Hooks](/guides/hooks#the-hook-kinds). |
+| LMG009 | Warning | Step, wrapper, validator or authorizer on a derived type | The hook is written for a type derived from an entity, and is not applied to rows of that type read or written through the base entity's set. Write it for the entity whose set the rows go through. Only filters apply to derived types. See [Derived types and LMG009](/guides/hooks-across-types-and-projects#derived-types-and-lmg009). |
+| LMG010 | Error | Hook class cannot be wired | Make the class, and every type it is nested in, `internal` or `public`, and not `file`-local. |
+| LMG011 | Error | Marked context must not be generic | Put `[ApiContext]` on a non-generic class; no wiring is generated for a generic one. |
+| LMG012 | Warning | Hook takes a service provider in its constructor | Take the services the class needs as constructor parameters instead of an `IServiceProvider`. |
+| LMG013 | Error | Caller context class cannot be registered | Make the caller context class non-abstract and non-generic, and visible to generated code. See [Caller contexts](/guides/hooks#caller-contexts). |
+| LMG014 | Warning | Class takes IHttpContextAccessor in its constructor | Pass the value through `For` or a caller context instead of reading it from the ambient request. See [Passing the value](/guides/hooks#passing-the-value). |
+| LMG015 | Error | Caller context for a ClaimsPrincipal type | A value derived from `ClaimsPrincipal` is bound as the user, so the class never runs. Remove the class, and wrap any other value in a type of its own. |
+| LMG016 | Warning | Caller context for a primitive type | Wrap the value in a dedicated type, as the sample's `Tenant` wraps the tenant's number. |
+| LMG017 | Warning | Caller chain without a required value | Pass `For` a value for the required caller context class the message names. If the class can do without one, mark it `[OptionalCallerContext]`. See [Required and optional](/guides/hooks#required-and-optional). |
+| LMG018 | Warning | Caller context class for a type another project cannot name | The class is in a project without a marked context, and its value type is not public, so it is not listed. Make the value type public. See [What is listed](/guides/hooks-across-types-and-projects#what-is-listed). |
+| LMG019 | Error | Marked context cannot be named by generated code | Make the context, and every type it is nested in, `internal` or `public`, and not `file`-local. |
+| LMG020 | Error | Two operations with the same name and binding | Overloads are not supported. Rename one with `[OperationName]`. |
+| LMG021 | Error | Operation name collides with a set, a member of the bound type, or a reserved segment | Rename the operation with `[OperationName]`. |
+| LMG022 | Error | Action returns a query, or function returns NoResult | Have the action return an `IReadOnlyList<T>` instead of a query, or have the function return a value. See [Operations](/guides/operations#the-interfaces). |
+| LMG023 | Error | Entity type inside a parameter or result record | Carry keys or plain values in the record instead of entities. Only a result itself can be an entity, an `IQueryable<T>`, an `IReadOnlyList<T>` or an array of one. |
+| LMG024 | Error | Parameter or result type the adapters cannot carry | Use the types the message allows: primitives, non-flags enums, records of those with properties rather than fields, and lists or arrays of them. A record also needs a public constructor that generated code can call. See [Arguments](/guides/operations#arguments). |
+| LMG025 | Error | Bound type is not an entity of the marked context | Bind the operation to an entity set of a marked context in this project, and keep its bound type and result entity in the same context. |
+| LMG026 | Error | Operation class not sealed, without a public constructor, or with two operation interfaces | Make the operation a sealed, non-generic class with a public constructor that implements one operation interface. |
+| LMG027 | Error | Operation takes IApi, IApiCaller or IDbContextFactory | Use the operation context, which reads and writes in the operation's own unit of work. See [One unit of work per action](/guides/operations#one-unit-of-work-per-action). |
+| LMG028 | Warning | Navigation inside a lambda over ctx.Query | `ctx.Query` filters and authorizes only the root, so the related entities are read without their filters. Compute values from related entities through `ctx.Api` instead. |
+| LMG029 | Warning | Function uses a DbSet directly | Read through `ctx.Query` or `ctx.Api`, so that filters and authorizers apply. |
+| LMG030 | Warning | Operation class in a project without a marked context | Move the operation to the project with the marked context; it is not registered elsewhere. |
+| LMG031 | Error | Two operations get the same typed in-process method | Rename one with `[OperationName]`. See [Typed in-process methods](/guides/operations#typed-in-process-methods). |
+| LMG032 | Error | ConfigureApi lambda is not a property access | Write a plain property read on the lambda's parameter, such as `db => db.AuditEntries`. See [Shaping the API](/guides/shaping-the-api#analyzer-rules). |
+| LMG033 | Warning | Navigation to a type without a DbSet | Add a `DbSet` for the target type, or hide the navigation in `ConfigureApi`. See below for false alarms. |
+| LMG034 | Warning | Hook or caller context class not visible to the context's project | The class is in a project without a marked context and is not listed. Make it, and every type it names, public, and give it a public constructor. See [What is listed](/guides/hooks-across-types-and-projects#what-is-listed). |
+| LMG035 | Warning | Listed hook or caller context class cannot be registered | A referenced assembly lists a class that no longer resolves or can no longer be registered. Rebuild that assembly. See [Stale listings](/guides/hooks-across-types-and-projects#stale-listings). |
+| LMG036 | Error | More than one IQuerySource for an entity | Keep one query source per entity, counting those of referenced hook libraries. See [Query sources](/guides/query-sources#one-source-per-entity-on-the-entity-itself). |
+| LMG037 | Error | ConfigureApi implemented for another context | Implement `IConfigureApi<TContext>` for the marked context itself. Only that one is called, so what another one hides would be exposed. |
+| LMG038 | Error | Query source for a type that is not an exposed entity | Implement `IQuerySource<T>` for the exposed entity type itself, not a base class, an interface or a derived type. A source never applies through a base type. |
+
+## Notes on some rules
+
+- **LMG001, LMG009, LMG018, LMG033, LMG034, LMG036 and LMG038** look at the whole project, so they are reported when the project is analysed as a whole, such as on build, rather than while you type in one file.
+- **LMG035** comes from the generator of the context's project, and so does LMG009 for a hook that a referenced assembly lists. They name the type and its assembly, but have no source location, because the listing is in a compiled assembly.
+- **LMG023 and LMG024** cannot be lowered or turned off. A type they report would let an entity leave without its filters, or cannot be carried at all.
+- **LMG033** reads the `DbSet` properties of the context, the public properties of its entities and the `Hide` calls it can read in `ConfigureApi`. It cannot see `OnModelCreating`, so a property whose type is configured there as something other than an entity is a known false alarm: an owned type, a value object mapped through a value converter, or a spatial type. Suppress the rule in such a project. Startup checks the real model and is authoritative: it leaves out a navigation to a type without a set, with a warning.
+- **LMG003** stays silent when the scope parameter is passed on to a helper, stored or captured, because it cannot prove then that the scope lists nothing.
+
+## Where to go next
+
+- [Hooks](/guides/hooks): the hook kinds the rules check.
+- [Operations](/guides/operations): the operation rules in context.
+- [Hooks on base types and in other projects](/guides/hooks-across-types-and-projects): LMG009, LMG018, LMG034 and LMG035.
