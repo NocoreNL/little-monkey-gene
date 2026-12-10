@@ -45,7 +45,8 @@ public class Address
 }
 
 /// <summary>
-/// An order, whose concurrency token <c>Version</c> is a property OData exposes.
+/// An order, whose concurrency token <c>Version</c> is a property OData exposes, with an internal note that tests of
+/// hidden properties hide.
 /// </summary>
 public class Order
 {
@@ -58,6 +59,8 @@ public class Order
     public DateTimeOffset Placed { get; set; }
 
     public Guid Version { get; set; }
+
+    public string? InternalNote { get; set; }
 
     public Customer Customer { get; set; } = null!;
 
@@ -318,6 +321,7 @@ internal static class SalesOData
                 new ODataProperty<Order, string>("Number", e => e.Number, e => e.Number, (e, v) => e.Number = v),
                 new ODataProperty<Order, DateTimeOffset>("Placed", e => e.Placed, e => e.Placed, (e, v) => e.Placed = v),
                 new ODataProperty<Order, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new ODataProperty<Order, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
             ],
             [
                 new ODataReference<Order, Customer>("Customer", e => e.Customer),
@@ -426,6 +430,7 @@ internal static class SalesSeed
                 Id = n,
                 CustomerId = 1,
                 Number = $"A-{n:00}",
+                InternalNote = $"Q7X9-{n:00}",
                 Version = new Guid($"00000000-0000-0000-0000-0000000000{n:00}"),
                 Placed = new DateTimeOffset(2026, 1, n, 12, 0, 0, TimeSpan.Zero),
             });
@@ -436,6 +441,7 @@ internal static class SalesSeed
             Id = 26,
             CustomerId = 2,
             Number = "B-01",
+            InternalNote = "Q7X9-26",
             Version = new Guid("00000000-0000-0000-0000-000000000026"),
             Placed = new DateTimeOffset(2026, 2, 1, 12, 0, 0, TimeSpan.Zero),
         });
