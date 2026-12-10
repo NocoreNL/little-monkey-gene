@@ -38,15 +38,18 @@ public sealed class HiddenPropertyTests
         await using var plain = await SalesHost.StartAsync();
         await using var host = await StartAsync();
 
-        // The control: without the configuration both documents name the property.
+        // The control: without the configuration every document names the property.
         (await plain.Client.GetStringAsync("/odata/$metadata", Ct)).Should().Contain($"<Property Name=\"{Hidden}\"");
         (await plain.Client.GetStringAsync("/odata/$openapi", Ct)).Should().Contain(Hidden);
+        (await plain.Client.GetStringAsync("/odata/$openapi?version=3.0", Ct)).Should().Contain(Hidden);
 
         var metadata = await host.Client.GetStringAsync("/odata/$metadata", Ct);
         var openapi = await host.Client.GetStringAsync("/odata/$openapi", Ct);
+        var openapi30 = await host.Client.GetStringAsync("/odata/$openapi?version=3.0", Ct);
 
         metadata.Should().Contain("<Property Name=\"Number\"").And.NotContain(Hidden).And.NotContain(Value);
         openapi.Should().Contain("Number").And.NotContain(Hidden).And.NotContain(Value);
+        openapi30.Should().Contain("\"openapi\": \"3.0").And.Contain("Number").And.NotContain(Hidden).And.NotContain(Value);
     }
 
     [Theory]
@@ -59,7 +62,7 @@ public sealed class HiddenPropertyTests
     [InlineData("/odata/Customers(1)?$expand=Orders($select=*)")]
     [InlineData("/odata/Customers(1)?$expand=Orders($filter=Number ne 'A-02';$orderby=Number desc;$top=5;$expand=Lines)")]
     [InlineData("/odata/OrderLines(1)?$expand=Order")]
-    [InlineData("/odata/Orders(1)/Lines(1)?$expand=Order($select=Number,Version)")]
+    [InlineData("/odata/Orders(1)/Lines(1)?$expand=Order($select=*)")]
     public async Task Responses_do_not_contain_the_property(string url)
     {
         await using var plain = await SalesHost.StartAsync(linesAtRoot: true);
@@ -68,8 +71,8 @@ public sealed class HiddenPropertyTests
         var control = await BodyAsync(await plain.Client.GetAsync(url, Ct));
         var body = await BodyAsync(await host.Client.GetAsync(url, Ct));
 
-        // The control: without the configuration the same response carries the property, or at least its value.
-        (control.Contains(Hidden, StringComparison.Ordinal) || url.Contains("$select=Number", StringComparison.Ordinal)).Should().BeTrue(control);
+        // The control: without the configuration the same response carries the property and its value.
+        control.Should().Contain(Hidden).And.Contain(Value);
         body.Should().Contain("Number").And.NotContain(Hidden).And.NotContain(Value);
     }
 
@@ -133,6 +136,8 @@ public sealed class HiddenPropertyTests
     [InlineData("/odata/Customers?$filter=Orders/any(o: o/{0} eq 'Q7X9-01')")]
     [InlineData("/odata/Customers?$filter=Orders/all(o: o/{0} ne null)")]
     [InlineData("/odata/Customers(1)/Orders?$filter={0} eq 'Q7X9-01'")]
+    [InlineData("/odata/OrderLines?$filter=Order/{0} eq 'Q7X9-01'")]
+    [InlineData("/odata/OrderLines?$orderby=Order/{0}")]
     public async Task Select_filter_orderby_on_it_answer_as_unknown(string template)
     {
         await using var host = await StartAsync();
@@ -192,7 +197,8 @@ public sealed class HiddenPropertyTests
         var hidden = await host.Client.GetAsync(Url(template, Hidden), Ct);
         var unknown = await host.Client.GetAsync(Url(template, Unknown), Ct);
 
-        // The control: the path reaches the property check, which refuses an exposed property differently.
+        // The control is deliberately a 400, not a 200: property paths are unsupported, so an exposed property is
+        // refused too, but differently; the hidden one is not found, as the unknown one is.
         exposed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await exposed.Content.ReadAsStringAsync(Ct)).Should().Contain("The path segment 'Number' is not supported.");
         await ShouldAnswerAsUnknownAsync(hidden, unknown, HttpStatusCode.NotFound);
