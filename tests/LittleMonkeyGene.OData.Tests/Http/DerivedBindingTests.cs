@@ -11,8 +11,8 @@ namespace LittleMonkeyGene.OData.Tests.Http;
 
 /// <summary>
 /// Operations bound to a base type, called on an entity of a derived type's set at the end of a navigation path:
-/// <c>Feed</c> and <c>Describe</c> are bound to <see cref="Animal"/>, and <c>Owners(1)/Dogs(2)</c> leads to the
-/// <c>Dogs</c> set of <see cref="Dog"/>.
+/// <c>Feed</c> and <c>Describe</c> are bound to <see cref="Animal"/>, <c>FeedAll</c> to its collection, and
+/// <c>Owners(1)/Dogs(2)</c> leads to the <c>Dogs</c> set of <see cref="Dog"/>.
 /// </summary>
 public sealed class DerivedBindingTests
 {
@@ -37,6 +37,39 @@ public sealed class DerivedBindingTests
         response.StatusCode.Should().Be(HttpStatusCode.NotFound, body);
         body.Should().Contain("Resource not found for the segment");
         (await host.FedAsync(2)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("/odata/Dogs/FeedAll")]
+    [InlineData("/odata/Dogs/LittleMonkeyGene.OData.Tests.Http.FeedAll")]
+    [InlineData("/odata/Owners(1)/Dogs/FeedAll")]
+    [InlineData("/odata/Owners(1)/Dogs/LittleMonkeyGene.OData.Tests.Http.FeedAll")]
+    public async Task Base_collection_bound_operation_on_a_derived_set_is_a_syntax_error(string path)
+    {
+        await using var host = await PetHost.StartAsync();
+
+        using var response = await host.Client.PostAsync(path, null, Ct);
+
+        // ODataLib binds FeedAll to a collection of Animal only, which a Dogs segment is not in the flat EDM. Unlike
+        // after an entity, it answers any segment it cannot bind after a collection (Dogs/Nothing too) as malformed
+        // rather than unknown, so this is its 400, not the 404 of the entity-bound operations; the request never
+        // reaches the operation.
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("Bad Request - Error in query syntax.");
+        (await host.FedAsync(1)).Should().Be(0);
+        (await host.FedAsync(2)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Base_collection_bound_operation_runs_on_the_base_set()
+    {
+        await using var host = await PetHost.StartAsync();
+
+        using var response = await host.Client.PostAsync("/odata/Animals/FeedAll", null, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync(Ct));
+        (await host.FedAsync(1)).Should().Be(1);
     }
 
     [Fact]
@@ -80,6 +113,22 @@ public sealed class DerivedBindingTests
         {
             entity.Fed++;
             return ValueTask.FromResult<ApiResult<NoResult>>(NoResult.Value);
+        }
+    }
+
+    /// <summary>
+    /// Feeds every animal of the set.
+    /// </summary>
+    public sealed class FeedAll : ICollectionAction<Animal, NoArgs, NoResult>
+    {
+        public async ValueTask<ApiResult<NoResult>> InvokeAsync(IQueryable<Animal> entities, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            foreach (var entity in await entities.ToListAsync(cancellationToken))
+            {
+                entity.Fed++;
+            }
+
+            return NoResult.Value;
         }
     }
 
@@ -194,13 +243,15 @@ public sealed class DerivedBindingTests
                 .Reference<Dog, Owner>("Owner", d => d.Owner!)
                 .BoundAction<Feed, Animal, NoArgs, NoResult>("Feed")
                 .BoundFunction<Describe, Animal, NoArgs, string>("Describe")
+                .CollectionAction<FeedAll, Animal, NoArgs, NoResult>("FeedAll")
                 .Build());
             builder.Services.AddDbContext<PetContext>(o => db.Use(o, sharedConnection: true));
-            builder.Services.AddScoped<Feed>().AddScoped<Describe>();
+            builder.Services.AddScoped<Feed>().AddScoped<Describe>().AddScoped<FeedAll>();
             builder.Services.AddSingleton(new OperationTable<PetContext>(() =>
             [
                 new OperationEntry<NoArgs>("Feed", typeof(Feed), typeof(Animal), [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("Describe", typeof(Describe), typeof(Animal), [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("FeedAll", typeof(FeedAll), typeof(Animal), [], [], false, _ => NoArgs.Value),
             ]));
             builder.Services.AddOData<PetContext>(() => Sets);
             var app = builder.Build();
