@@ -118,7 +118,7 @@ gh api -X POST "repos/$repo/rulesets" --input - <<'JSON'
 JSON
 ```
 
-After SonarCloud has analysed the repository once, its quality gate check (`SonarCloud Code Analysis`) can be added to the `required_status_checks` of the `main` ruleset. That blocks Dependabot and fork pull requests, which are not analysed, until an admin merges them; leave it out to keep those mergeable.
+The quality gate check (`SonarCloud Code Analysis`) is one of the `required_status_checks` of the `main` ruleset. For Dependabot pull requests, which are not analysed, the `sonar-skipped` job of `ci.yml` posts a successful status with that name once the build has passed, saying the analysis was skipped; `main` is analysed after the merge. Fork pull requests get no such status (their token cannot write statuses), so they wait for an admin merge.
 
 ## Cutting a release
 
