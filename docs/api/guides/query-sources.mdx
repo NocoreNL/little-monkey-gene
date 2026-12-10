@@ -31,7 +31,7 @@ The EF Core model does not know the view; the sample's `ShopDatabase` creates it
 CREATE VIEW IF NOT EXISTS "SupplierList" AS SELECT * FROM "Suppliers";
 ```
 
-The view selects every column of `Suppliers`, `TenantId` included, and every row. So the sample's `TenantFilter` and `ArchivedSupplierFilter` restrict it just as they restrict the table.
+The view selects every column of `Suppliers`, `TenantId` included, and every row. So the sample's `ArchivedSupplierFilter` and `TenantFilter`, which lives in the tenancy library [`samples/LittleMonkeyGene.Samples.Tenancy`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Tenancy), restrict it just as they restrict the table.
 
 The query starts from `context.DbContext`, the context of the current operation. A source must always do that.
 
@@ -54,7 +54,7 @@ Everything else starts from the set, or from EF Core's navigation:
 - The entity an action is bound to is located through the set, and an action's collection is taken from the set.
 - A function bound to an entity and addressed by key, such as `/odata/Categories(1)/CategorySummary()`, finds the entity through the set. One addressed at the end of a path with navigations, such as `/odata/Products(1)/Category/CategorySummary()`, finds it through that path, whose first entity comes from its source, as any top-level read does.
 - Entities reached through a navigation come from the navigation: in OData paths, `$expand`, nested GraphQL fields and in-process hops.
-- What an operation returns is read again from the set, by key.
+- An entity, or a list of entities, that an operation returns is read again from the set, by key.
 
 ## Never restrict rows with a source
 
@@ -70,6 +70,7 @@ Use a source to choose *where* rows come from, such as a view, not *which* rows 
 
 The source's query is checked each time it is used. These are refused:
 
+- No query at all: a source that returns `null`.
 - `Include` and `ThenInclude`. Related entities are read through `$expand` or a projection, with their own filters.
 - `IgnoreQueryFilters`. The host's own EF Core query filters apply to every read.
 - A query that does not run on the operation's context, `ReadContext.DbContext`, such as one over a context the source creates itself.
@@ -79,6 +80,7 @@ The last check compares query providers. So it also refuses a query whose provid
 A refusal throws an `InvalidOperationException` that names the source:
 
 ```text
+The query source {Source} of {Entity} returned no query.
 The query source {Source} of {Entity} uses Include; related entities are read through $expand or a projection, and the host's query filters apply to every read.
 The query source {Source} of {Entity} uses IgnoreQueryFilters; related entities are read through $expand or a projection, and the host's query filters apply to every read.
 The query source {Source} of {Entity} returned a query that does not run on the operation's DbContext; start it from ReadContext.DbContext.

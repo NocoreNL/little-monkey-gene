@@ -49,7 +49,7 @@ The generated model calls `ConfigureApi` once, when the model is built, and read
 | | OData | GraphQL | In-process |
 | --- | --- | --- | --- |
 | **Hidden set** | No entity set, no entity type, and no navigation to it in `$metadata`. `/odata/AuditEntries` answers `404` with `Resource not found for the segment 'AuditEntries'.` | No object type, no field and no mutation. | `Query<T>()` and every write answer `NotFound` with `There is no entity set of AuditEntry.` |
-| **Nested-only set** | The type and its entity set stay, because a navigation needs a target set, but the service document leaves the set out. `/odata/StockLevels`, a lookup by key and `$count` at the top level answer `404`, as does every write there. It is readable through paths such as `/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')` and through `$expand`. | The object type stays. There is no root list or lookup field, and no `create`, `update` or `delete` mutation. It is readable as a nested field, and `where` can reach it through the parent. | `Query<T>()` and every write answer `NotFound` with `There is no entity set of StockLevel.` Hops such as `Query<Product>().SelectMany(p => p.StockLevels)` and lambdas through the navigation work. |
+| **Nested-only set** | The type and its entity set stay, because a navigation needs a target set, but the service document leaves the set out. `/odata/StockLevels`, a lookup by key and `$count` at the top level answer `404`, as does every write there. It is readable through paths such as `/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')` and through `$expand`. The OpenAPI document at `$openapi` leaves out every path that starts at the set. | The object type stays. There is no root list or lookup field, and no `create`, `update` or `delete` mutation. It is readable as a nested field, and `where` can reach it through the parent. | `Query<T>()` and every write answer `NotFound` with `There is no entity set of StockLevel.` Hops such as `Query<Product>().SelectMany(p => p.StockLevels)` and lambdas through the navigation work. |
 | **Hidden navigation** | Absent from `$metadata`. A path through it answers `404`; `$expand` or `$filter` through it answers `400`. | No field, and no `where` or `order` input field. | A hop or a lambda through it throws `NotSupportedException`. |
 
 Clients cannot write a nested-only set at all.
@@ -71,7 +71,7 @@ An operation is your own code, so it may do more than a client:
 
 Operations that are bound to these types, or return them, are checked when the model is built:
 
-- An operation bound to a hidden type, or one whose result contains a hidden type, stops the model build. The message names both: `operation '{Name}' is bound to {Type}, which ConfigureApi hides`.
+- An operation bound to a hidden type, or one whose result contains a hidden type, stops the model build. The message names both: `operation '{Name}' is bound to {Type}, which ConfigureApi hides`, or `operation '{Name}' … returns {Result}, and ConfigureApi hides {Type}`.
 - An operation bound to a nested-only type is allowed. OData serves it through navigation paths only. GraphQL leaves it out, with a startup warning, because its field would be a root field. The in-process caller answers `NotFound`, unless a collection-bound call is given an `entities` collection reached through a navigation.
 - A function that returns a nested-only type is allowed.
 

@@ -217,7 +217,7 @@ public sealed partial class RestockAll(ILogger<RestockAll> logger) : IAction<Res
 }
 ```
 
-Stock levels are [nested-only](/guides/shaping-the-api): clients cannot write them. An operation is your own code, so its `context.Api` may update them by key.
+Stock levels are [nested-only](/guides/shaping-the-api): clients cannot write them. An operation is your own code, so its `context.Api` may update them by key. An operation may also return nested-only entities; clients can then follow their navigations with `$expand` or with nested GraphQL fields, through the filters as usual.
 
 ## One unit of work per action
 
@@ -258,7 +258,7 @@ When the body returns a problem or throws, both changes are rolled back. A run o
     The transaction opens, the bound entity is located tracked, or the bound collection is built, both filtered for `Update`, and the body runs. Before each hooked write, the direct changes made so far are saved, so that the write's own save holds only what its hooks staged.
   </Step>
   <Step title="Commit or roll back">
-    The attempt rolls back when the body returns a problem or throws, when a hooked write failed after its hooks started (even if the body went on and returned success), or when the caller may not read the result type. Otherwise the remaining direct changes are saved and the transaction commits.
+    The attempt rolls back when the body returns a problem or throws, when a hooked write failed after its hooks started (even if the body went on and returned success), when the caller may not read an entity type the body read through `ctx.Query`, or when the caller may not read the result type. Otherwise the remaining direct changes are saved and the transaction commits.
   </Step>
   <Step title="After the commit">
     The after-commit hooks of the action's writes run, in the order of the writes, then the action's own `AfterCommit` callbacks. A failing callback is logged as an error, event id 4, `An after-commit callback of operation {Operation} failed.`, and does not change the response.
@@ -295,7 +295,7 @@ public sealed record RestockArgs(int Quantity)
 
 When an `ArgumentException` such as this one is thrown while a request's arguments are built, OData answers `400` and GraphQL `INVALID_ARGUMENT`, with the exception's message: `Quantity must be positive. (Parameter 'Quantity')`. The message, `(Parameter '…')` included, reaches the client, so write it for the client. `ArgumentNullException` and `ArgumentOutOfRangeException` count too.
 
-That holds for the operation tables the generator writes. A table you build by hand answers only an [`OperationArgumentException`](/api-reference/LittleMonkeyGene/OperationArgumentException) as a bad argument; any other exception of its factory fails the request as a bug. A required parameter without a value is a bad argument in both: `The parameter minPrice of PriceCount is required.`
+That holds for the operation tables the generator writes. A table you build by hand answers only an [`OperationArgumentException`](/api-reference/LittleMonkeyGene/OperationArgumentException) as a bad argument; any other exception of its factory fails the request as a bug. A required parameter without a value is a bad argument in both; OData answers it with `400` and, for example, `The parameter minPrice of PriceCount is required.` GraphQL refuses a missing argument earlier, through its own schema validation.
 
 In-process, you build the record yourself, so its constructor throws in your own code.
 
@@ -334,7 +334,11 @@ A function is a `GET`, with its arguments in the path. An action is a `POST`, wi
 | `ArchiveDiscontinued` | `POST /odata/Products/ArchiveDiscontinued` | `{"value": …}`, the count it deleted. |
 | `RestockAll` | `POST /odata/RestockAll` with `{"quantity": 2}` | `204`. |
 
-A parameter alias works too, as in `/odata/PriceCount(minPrice=@p)?@p=15`, and so does the namespace-qualified name. A wrong method answers `405` with an `Allow` header, such as `The action RestockAll answers POST only.` A query option on a result that is not a set answers `400`, such as `$top cannot be applied to the result of PriceCount.` `$metadata` lists each operation with its parameters. The [OData guide](/guides/odata) covers paths, ETags and limits.
+A parameter alias works too, as in `/odata/PriceCount(minPrice=@p)?@p=15`, and so does the namespace-qualified name. A wrong method answers `405` with an `Allow` header, such as `The action RestockAll answers POST only.` A query option on a result that is not a set answers `400`, such as `$top cannot be applied to the result of PriceCount.` `$metadata` lists each operation with its parameters.
+
+An operation bound to a base type cannot be called through the set of a derived type in OData, because ODataLib does not bind it to that path. `/odata/Dogs(2)/Feed`, for an action bound to `Animal`, answers `404`; `/odata/Dogs/FeedAll`, for one bound to the `Animal` collection, answers `400`. Call it through the base type's set, or bind an operation to the derived type as well. These examples come from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/DerivedBindingTests.cs`).
+
+The [OData guide](/guides/odata) covers paths, ETags and limits.
 
 ## Over GraphQL
 
