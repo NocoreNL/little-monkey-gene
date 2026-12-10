@@ -32,6 +32,8 @@ app.MapGraphQLApi<ShopContext>("graphql", static (http, values) =>
 });
 ```
 
+The `X-Tenant` header is for the sample only: any client can name any tenant. Take the tenant from something the server trusts, such as a claim of the signed-in user.
+
 - `Add{Context}GraphQL` takes an optional callback that sets the [`GraphQLOptions`](/api-reference/LittleMonkeyGene/GraphQLOptions), and returns Hot Chocolate's schema builder, for your own types and settings. Hot Chocolate turns introspection off outside the Development environment; the sample keeps it on with `DisableIntrospection(false)`.
 - `MapGraphQLApi` takes a literal path and an optional values callback, as `MapOData` does; [Hooks](/guides/hooks#caller-contexts) explains caller values. The user is always `HttpContext.User`.
 - `MapGraphQLApi` serves the schema with the Nitro IDE off, and returns the endpoint's convention builder, for authorization, rate limiting or CORS. Its `WithOptions` can turn the IDE on.
@@ -329,7 +331,7 @@ mutation { discontinueProduct(input: { id: 1 }) { id } }
 
 ## The SDL endpoint
 
-Clients fetch the schema as SDL at `GET {path}?sdl`, such as `GET /graphql?sdl`. It is served in every environment, also where Hot Chocolate has turned introspection off. The sample's answers with `Content-Type: application/graphql; charset=utf-8` and `Content-Disposition: attachment; filename="ShopContext.schema.graphql"`.
+Clients fetch the schema as SDL at `GET {path}?sdl`, such as `GET /graphql?sdl`. It is served in every environment, also where Hot Chocolate has turned introspection off. A host that must not publish its schema has to refuse `?sdl` requests itself. The sample's answers with `Content-Type: application/graphql; charset=utf-8` and `Content-Disposition: attachment; filename="ShopContext.schema.graphql"`.
 
 ## Limits
 

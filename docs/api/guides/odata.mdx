@@ -27,6 +27,8 @@ app.MapOData<ShopContext>(
     static options => options.ConfigureOpenApi = DescribeShop);
 ```
 
+The `X-Tenant` header is for the sample only: any client can name any tenant. Take the tenant from something the server trusts, such as a claim of the signed-in user.
+
 - The prefix must be literal: `MapOData` throws for a route parameter such as `{tenant}`.
 - The second argument passes per-request values to the caller context classes; [Hooks](/guides/hooks#caller-contexts) explains them. The user is always `HttpContext.User`.
 - The third argument changes the endpoint's [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions). They are checked when `MapOData` runs: a limit of zero or less, a `PageSize` above 10,000, a `MaxEntitiesPerResponse` below `PageSize`, or a blank entry in `LateralJoinProviders` throws.
@@ -144,7 +146,7 @@ Any other system query option is refused with `400`, before anything runs:
 
 ### Paging
 
-A collection holds at most `PageSize` entities, or `$top` when that is smaller. When more remain, the response ends with an `@odata.nextLink` that repeats the request's `$filter`, `$orderby`, `$select`, `$expand` and `$count` with the next `$skip`. Follow it as it is.
+A collection holds at most `PageSize` entities, or `$top` when that is smaller. When more remain, the response ends with an `@odata.nextLink` that repeats the request's `$filter`, `$orderby`, `$select`, `$expand` and `$count` and its `@` parameter aliases, with the next `$skip` and, when the request had `$top`, the `$top` that remains. Follow it as it is.
 
 ### `$count`
 
@@ -247,7 +249,7 @@ GET /odata/Categories(1)?$select=Name&$expand=Products($select=Name;$orderby=Nam
 }
 ```
 
-A nested `$top` ends the paging of its collection. The top-level next link keeps `$expand`.
+A nested `$top` caps its collection. When it is no larger than the page, the collection has no next link; when it is larger, the next link carries the `$top` that remains. The top-level next link keeps `$expand`.
 
 ### Limits
 
@@ -476,7 +478,7 @@ A hidden row answers as a missing one, whatever ETag is sent. `If-Match` is the 
 
 ## `$metadata`
 
-`GET /odata/$metadata` is the CSDL of the model. It has `Core.DefaultNamespace`, and each operation with its parameters. It also tells clients what the service allows.
+`GET /odata/$metadata` is the CSDL of the model. It lists each operation with its parameters, and has `Core.DefaultNamespace`, which tells clients that operations resolve by their unqualified name, such as `/odata/PriceCount(minPrice=10)`, as well as by their namespace-qualified one. It also tells clients what the service allows.
 
 On properties:
 
@@ -508,7 +510,7 @@ On entity sets:
 | `SearchRestrictions` | `Searchable` false |
 | `FilterRestrictions`, `SortRestrictions`, `CountRestrictions` | `Filterable`, `Sortable`, `Countable` true |
 | `TopSupported`, `SkipSupported`, `SelectSupport` | true |
-| `ExpandRestrictions` | `Expandable`, with `NonExpandableProperties` for navigations `$expand` refuses |
+| `ExpandRestrictions` | `Expandable`, with `NonExpandableProperties` for navigations `$expand` refuses, or `Expandable` false when no navigation can be expanded |
 | `InsertRestrictions`, `UpdateRestrictions`, `DeleteRestrictions` | true, or false for a nested-only set; `Insertable` is also false when the type cannot be created |
 | `NavigationRestrictions` | every navigation with `Insertable`, `Updatable` and `Deletable` false |
 | `ReadRestrictions` | `Readable` false, on a nested-only set only |

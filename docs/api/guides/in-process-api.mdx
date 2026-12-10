@@ -23,7 +23,7 @@ As with the endpoints, you register the `DbContext` (or an `IDbContextFactory`) 
 
 ### Check the model at startup
 
-The OData and GraphQL adapters check the hook table against the EF Core model when the host starts. A host that uses only the in-process API runs that check itself, with the generated `Validate{Context}Api()` on the service provider. A mismatch throws an [`ApiModelValidationException`](/api-reference/LittleMonkeyGene/ApiModelValidationException) that lists every fault. When logging is registered, the check also logs warnings worth knowing, such as an operation without an authorizer of its own (event 3). From `tests/LittleMonkeyGene.EndToEnd.Tests/EndToEndTests.cs`:
+The OData and GraphQL adapters check the hook table against the EF Core model when the host starts. A host that uses only the in-process API runs that check itself, with the generated `Validate{Context}Api()` on the service provider. A mismatch throws an [`ApiModelValidationException`](/api-reference/LittleMonkeyGene/ApiModelValidationException) that lists every fault. When logging is registered, the check also logs what is worth knowing: event 3, a warning, for an operation without an authorizer of its own, and event 6, at information level, for a hook a referenced assembly lists that matches no entity of the context. From `tests/LittleMonkeyGene.EndToEnd.Tests/EndToEndTests.cs`:
 
 ```csharp
 _provider.ValidateShopContextApi();
@@ -37,7 +37,7 @@ Every call runs for a caller: a user and the values your caller context classes 
 var tenantOne = scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1));
 ```
 
-`Alice` is a `ClaimsPrincipal`. The generator writes a `For` overload on [`ApiCaller<TContext>`](/api-reference/LittleMonkeyGene/ApiCaller) for each type a caller context class of the context takes, such as `Tenant` in the sample. Each overload calls `With<TValue>`, which you can also call directly.
+`Alice` is a `ClaimsPrincipal`. The generator writes a `For` extension method on [`ApiCaller<TContext>`](/api-reference/LittleMonkeyGene/ApiCaller), internal when the value type or the context is not public, for each type a caller context class of the context takes, such as `Tenant` in the sample. Each overload calls `With<TValue>`, which you can also call directly.
 
 - A caller is immutable: `For` and `With` return a new one. Keep one and use it for as many calls as you like.
 - The user is passed to `IApi.For` only. Passing a `ClaimsPrincipal` as a value throws `The user is passed with For, not with With.`
