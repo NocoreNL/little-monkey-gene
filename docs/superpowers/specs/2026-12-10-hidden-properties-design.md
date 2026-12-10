@@ -1,0 +1,120 @@
+# Hidden Properties — Design
+
+**Status:** approved by the owner on 2026-12-10, after the builder check. For 0.1.0, on `docs/v1-plans` (PR #23).
+
+## Intent
+A host must be able to keep a scalar property of an exposed entity out of the API without removing it from the EF Core model. Typical cases are `PasswordHash`, `InternalNotes` and `CostPrice`. Today `IConfigureApi` can hide sets and navigations but not properties, so such a column is readable, filterable and writable by every client. That is a security gap. The vault left property hiding to the DTO design ("Hide covers sets and navigations. Hiding ordinary properties belongs with the DTO design"). The owner decided on 2026-12-10 to build it now, apart from DTOs.
+
+## Decisions by the owner
+- Property hiding ships in 0.1.0.
+- **Hidden means hidden on every surface, including the in-process API** (option b). Operations' `ctx.Api` and `ctx.Query` are in-process callers, so they don't see the property either. Code that needs the value uses `ctx.Db`, or a hook.
+
+## Goals
+- `api.Hide<Product>(p => p.CostPrice)` in `ConfigureApi` hides one scalar property.
+- No surface reveals that a hidden property exists:
+  - `$metadata`
+  - `$openapi`
+  - the GraphQL schema and SDL
+  - responses of every kind
+  - refusal messages: a hidden property is refused exactly as an unknown property is
+- No caller can read, filter, order, select or write a hidden property through OData, GraphQL or the in-process API.
+- Hooks and direct database access are unaffected. Filters, scopes, steps, validators, wrappers, authorizers and `ctx.Db` see and may use the property.
+
+## Non-goals
+- DTOs, renaming or reshaping. These stay in the deferred domain-model design.
+- Property-level authorization (visible to some callers only) and masking.
+- Hiding members of operation parameter or result records, or of complex types that are not EF properties.
+
+## Anti-goals
+- A hidden value leaking through any path:
+  - an error message
+  - a refusal that differs from the one for an unknown name
+  - an ETag
+  - a `$count` with a `$filter` on the property
+  - a GraphQL `where` or `order`
+  - an `$expand` projection
+  - an OpenAPI schema
+  - the value a write returns
+- A hidden property silently making every insert fail.
+
+## Approach
+Use one rule, held by the exposed model that every surface already reads. The adapters build their schemas from `ExposedModelBuilder`, and the in-process caller's guard decides what a lambda may touch. Each consults the same omission set. **(controller's call)**
+
+Rejected alternatives:
+- **Per-adapter attribute or option.** Rejected: it is three lists to keep in step, and the in-process API would have none.
+- **EF `Ignore`.** Rejected: it removes the property from the host's own code.
+
+## The design
+
+### Configuration
+- `ApiConfiguration<TContext>.Hide<TEntity>(Expression<Func<TEntity, object?>> member)` already hides a navigation. It now accepts a scalar property as well, with the same plain-property-read rule and analyzer LMG032. **(controller's call: one method, no new overload)**
+- A hidden property declared on a base type is hidden on every derived registration, as navigations are.
+
+### Refused at startup
+Each refusal is an error that names the property:
+- a key property;
+- a property that is part of a foreign key;
+- a concurrency token;
+- a property of an owned type, reached through the owner. The owned reference as a whole is a navigation, and is hidden as one.
+
+### Warned at startup
+- A hidden property that is required has no database default or value generation, and has no insert step on its entity type, gets a warning. The warning says that an insert through the API stores the default, or fails for a non-nullable reference type, unless a step sets it. **(controller's call after the builder check: this covers every required hidden property, worded as "stored as the default")**
+- The sample's hidden `CostPrice` is `decimal?`, so it gets no warning.
+
+### Reading
+- OData: `$metadata` and `$openapi` leave the property out. Responses never contain it. `$select`, `$filter`, `$orderby` and nested options naming it get the same answer as an unknown property.
+- GraphQL: the object type has no field for it, and the `where`, `order` and input types leave it out.
+- The projection never reads its column for clients.
+- In-process:
+  - `Query<T>()` results carry the CLR default in the hidden property. The column isn't read where the projection allows it. **(left to the builder: how to guarantee the default without reading the column, with the guarantee pinned by a test that spies on the SQL)**
+  - A lambda that touches the property (`Where`, `OrderBy`, `Select`) is refused like a hidden navigation, with a message that doesn't name it as hidden: "is not part of the API".
+
+### Writing
+- OData `POST` and `PATCH`, and GraphQL inputs: naming the property is refused like an unknown property.
+- OData `PUT` keeps the database value of a hidden property. It doesn't reset it.
+- In-process:
+  - `InsertAsync`: the caller's value is replaced by the CLR default before the steps run, so a step can set it.
+  - `UpdateAsync`: a change to it is refused as `Invalid`.
+  - `ReplaceAsync`: keeps the database value.
+- Results returned from writes carry the CLR default.
+
+### Instances: who sees what
+**(controller's call after the builder check)** For an entity type with hidden properties, the pipeline never works on, or hands back, an object the caller holds:
+- **Insert.** The pipeline copies the caller's instance and resets the hidden properties on the copy. That copy is what is tracked, what the steps change, and what the hooks see, including the after-insert and committed hooks, with the real value.
+- **Results.** What a write or read returns to a caller is a fresh copy with the hidden properties at their CLR default.
+- **The caller's own object** is never changed.
+- **Types without hidden properties** keep today's behaviour, with no copies.
+
+### Operations (owner's decision after the builder check: hide here too)
+For in-process callers, hiding also covers what operations pass in and hand back:
+- **Results.** An operation's entity results are returned as copies with hidden properties at their CLR default. That covers an entity, a list of entities, entities inside result records or collections, and composable queries, whose rows go through the read projection.
+- **Parameters.** An entity passed as an operation parameter gets the insert-style reset on a copy.
+- **Code inside the operation.** It still sees real values through `ctx.Db` and hooks.
+- **Query-source rows.** They go through the same read projection as `Query<T>()`, so the column is never read for callers.
+
+### ETags and tokens
+- Concurrency tokens can't be hidden.
+- ETag values are computed from tokens only, so nothing changes there. **(builder to confirm)**
+
+### Hooks
+- Hooks receive the full entity. For writes it is the tracked entity, so a step sees the database value on update and can set the value on insert.
+- Hook-supplied filter and scope predicates may use hidden properties. Only caller lambdas are refused.
+
+### Analyzer
+- LMG032 already checks the lambda.
+- No new rule. **(controller's call)**
+
+## Testing
+- **Parity across OData, GraphQL and in-process:** for each read and write path in the lists above, the answer for a hidden property is the same as for an unknown property.
+- **No-leak tests:**
+  - SQL spy: the column is never selected for client reads, `$expand` included.
+  - `$metadata`, `$openapi` and SDL don't contain the name.
+  - Responses don't contain the value.
+- **Startup:** the errors and the warning.
+- **Hooks:** a filter on a hidden property applies. A step sets a hidden required property on insert. `ctx.Db` reads it.
+- **Sample:** `Product.CostPrice` (new, decimal, seeded) is hidden. A step or the seed sets it. The guide "Shaping the API" gets a section on it.
+
+## Left to the builder
+- Exactly how in-process reads guarantee the default (projection versus materialise-then-reset), within the SQL-spy test.
+- The exact text of the startup errors and the warning.
+- Whether `$select=*` and the default select need any change beyond the exposed model.
