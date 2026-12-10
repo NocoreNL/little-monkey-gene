@@ -9,7 +9,7 @@ The name comes from Dutch: "API gen" sounds like "aapie gen", my little monkey g
 
 **Documentation:** https://nocore.mintlify.site, with usage guides and the API reference
 
-**Status:** 0.1.0 is the first release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. Operations (functions and actions) exist in Core and the in-process API. The API will change before 1.0.
+**Status:** 0.1.0 is the first release. The core pipeline, the generators, the in-process API and the OData and GraphQL endpoints exist. Update, replace and delete exist in Core and the in-process API; the OData endpoint offers all three and the GraphQL endpoint offers update and delete. Operations (functions and actions) are served by Core, the in-process API, OData and GraphQL, and OData serves an OpenAPI document at `$openapi`. The API will change before 1.0.
 
 ## Install
 
