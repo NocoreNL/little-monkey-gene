@@ -22,7 +22,7 @@ Your publish log still has trim and AOT warnings: they come from the libraries u
 
 - EF Core (`Microsoft.EntityFrameworkCore`), with the helpers it shares in `System.Reflection.*`, `System.SharedTypeExtensions` and its service-collection extensions;
 - `Microsoft.Data.Sqlite` and `SQLitePCL`;
-- ODataLib (`Microsoft.OData`): `InterfaceValidator` and `PlatformHelper` in the EDM library, and `UriParserHelper.TryRemoveQuotes`;
+- ODataLib (`Microsoft.OData`), in general; today the warnings are about members such as `InterfaceValidator` and `PlatformHelper` in the EDM library, and `UriParserHelper.TryRemoveQuotes`;
 - `Microsoft.Spatial` and `Microsoft.Extensions.DependencyModel`;
 - Hot Chocolate (`HotChocolate`, `GreenDonut`), and `ChilliCream.Nitro` and `Yarp`, which come with it.
 
@@ -89,13 +89,13 @@ Hot Chocolate creates two internal type interceptors in a way the trimmer cannot
 
 ### Native AOT and EF Core queries
 
-Under Native AOT, EF Core runs only queries that were precompiled at build time. The library composes its queries for each request, from the URL or the GraphQL selection, so no precompiled query can cover them, and the sample precompiles none. Every data request therefore fails in EF with:
+Under Native AOT, EF Core runs only queries that were precompiled at build time. The library composes its queries for each request, from the URL or the GraphQL selection, so no precompiled query can cover them, and the sample precompiles none. Every query therefore fails in EF with:
 
 ```text
 System.InvalidOperationException: Query wasn't precompiled and dynamic code isn't supported with NativeAOT.
 ```
 
-OData answers such a request with `500`, and GraphQL with `INTERNAL`; the exception is logged, not sent. The CI job for the Native AOT publish checks that the sample's log holds this message, so that the failure is known to come from EF and not from startup.
+That fails every read, and every update, delete and operation, since each of them queries first. OData answers such a request with `500`, and GraphQL with `INTERNAL`; the exception is logged, not sent. An insert can be the exception: it may commit, and then the read-back of the new entity fails, so OData answers `201` without a body and GraphQL reports an error on the payload's entity field. The CI job for the Native AOT publish checks that the sample's log holds this message, so that the failure is known to come from EF and not from startup.
 
 For a service that reads or writes data, publish trimmed rather than as Native AOT.
 

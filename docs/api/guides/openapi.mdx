@@ -159,7 +159,9 @@ A keyed entity type that EF Core maps only to a view or a SQL query (`ToView`, `
 
 ## Third-party notice
 
-The converter is Microsoft's [OpenAPI.NET.OData](https://github.com/microsoft/OpenAPI.NET.OData), under the MIT licence. It is compiled into `LittleMonkeyGene.OData` from a fork, rather than referenced as a package. The document types your hook sees come from the `Microsoft.OpenApi` package, which `LittleMonkeyGene.OData` depends on. Its licence is in `THIRD-PARTY-NOTICES.md`, which every package carries.
+The converter is Microsoft's [OpenAPI.NET.OData](https://github.com/microsoft/OpenAPI.NET.OData), under the MIT licence. It is compiled into `LittleMonkeyGene.OData` from a fork, rather than referenced as a package, so its licence is in `THIRD-PARTY-NOTICES.md`, which every package carries.
+
+The document types your hook sees come from the `Microsoft.OpenApi` package, which `LittleMonkeyGene.OData` depends on as an ordinary package reference. That package carries its own licence, so `THIRD-PARTY-NOTICES.md` does not cover it.
 
 In the repository the converter is a git submodule, `src/LittleMonkeyGene.OData/OpenApi/Upstream`. Clone with `--recursive`, or run `git submodule update --init` in an existing clone; without it the build stops and says so.
 

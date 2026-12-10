@@ -7,10 +7,6 @@ description: Every LMG diagnostic the library's analyzers and generator report, 
 
 The table lists every rule of 0.1.0, with the id, severity and title the analyzers report, and the usual fix. The guides linked in the last column explain the rules in context.
 
-<Note>
-LMG009 and LMG018 had other meanings in builds before 0.1.0. The table gives their meaning as of 0.1.0.
-</Note>
-
 ## The rules
 
 | Rule | Severity | Title | Fix |
@@ -22,7 +18,7 @@ LMG009 and LMG018 had other meanings in builds before 0.1.0. The table gives the
 | LMG005 | Error | Hook type cannot be registered | Make the hook a non-abstract, non-generic class. |
 | LMG006 | Error | Synchronous and asynchronous filter for the same entity | Split the class in two: one with `IFilter<T>`, one with `IAsyncFilter<T>`. See [Asynchronous filters](/guides/hooks#asynchronous-filters). |
 | LMG007 | Warning | Hook takes a database context in its constructor | Remove the `DbContext` parameter. A hook uses the operation's context through its hook context; an operation uses `context.Query` or an action's `context.Db`. A caller context class should not take one at all. |
-| LMG008 | Info | RESTier-style convention method | A method named like `OnFilter…`, `CanInsert…` or `OnInserting…` on a marked context is never called. Move its logic into a class that implements the matching hook interface, such as `IFilter<T>`, `IAuthorize<T>` or `IBeforeInsert<T>`. See [Hooks](/guides/hooks#the-hook-kinds). |
+| LMG008 | Info | RESTier-style convention method | A method named like `OnFilter…`, `CanInsert…` or `OnInserting…` on a marked context is never called. Move its logic into a class that implements the matching hook interface, such as `IFilter<T>`, `IAuthorize<T>` or `IBeforeInsert<T>`. See [Hooks](/guides/hooks#the-hook-kinds) and [Moving from RESTier](/guides/moving-from-restier#lmg008-points-out-convention-methods). |
 | LMG009 | Warning | Step, wrapper, validator or authorizer on a derived type | The hook is written for a type derived from an entity, and is not applied to rows of that type read or written through the base entity's set. Write it for the entity whose set the rows go through. Only filters apply to derived types. See [Derived types and LMG009](/guides/hooks-across-types-and-projects#derived-types-and-lmg009). |
 | LMG010 | Error | Hook class cannot be wired | Make the class, and every type it is nested in, `internal` or `public`, and not `file`-local. |
 | LMG011 | Error | Marked context must not be generic | Put `[ApiContext]` on a non-generic class; no wiring is generated for a generic one. |

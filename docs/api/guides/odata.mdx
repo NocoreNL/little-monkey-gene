@@ -285,7 +285,7 @@ These answer `400`, with a message that starts with `$expand:`:
 | `$expand=Lines/$ref` | `$expand: 'Lines/$ref' is not supported; expand the navigation itself.` |
 | `$expand=Lines/$count` | `$expand: 'Lines/$count' is not supported; use $count inside the expansion's options.` |
 
-The last two come from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/ExpandRefusalTests.cs`). Also refused: type casts in the expand path; `$search`, `$compute` and `$apply` inside an expansion; `$it` in a nested `$filter` or `$orderby` (use `$this`, or a property name without a prefix); more depth or expansions than the limits; and `$expand` on a write or on `/$count`. So is an expansion the generated projection cannot build: a type without a parameterless constructor, a key or selected property without a setter, or a navigation property the projection cannot set (it has no setter, or cannot hold a `List<T>`). `$metadata` lists such navigations as not expandable.
+The last two come from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/ExpandRefusalTests.cs`). Also refused: type casts in the expand path; `$search`, `$compute` and `$apply` inside an expansion; `$it` in a nested `$filter` or `$orderby` (use `$this`, or a property name without a prefix); more depth or expansions than the limits; and `$expand` on a write or on `/$count`. So is an expansion the generated projection cannot build: a type without a parameterless constructor, a key or selected property without a setter, or a navigation the projection cannot set (its property has no setter or cannot hold a `List<T>`, or its registration is not a plain property read). Such a navigation can still be read through a path. `$metadata` lists such navigations as not expandable.
 
 ### Expanded collections and the database
 
@@ -367,8 +367,9 @@ That mapping holds for a write on its own. A failed save inside an action works 
 
 ### What a body may hold
 
-- A property the database computes, a property that has no setter, and on an update the key and every generated property, may be in the body. Their values are ignored, so you can send the body of a read back, `@odata.etag` included.
-- A key the client supplies, such as `Supplier.Code`, is taken on `POST`.
+- A property the database computes, a property that has no setter, and on an update the key and every generated property, may be in the body. Their values are ignored, as OData 4.01 requires, so you can send the body of a read back, `@odata.etag` included. On an update that holds for a key that differs from the URL too: the URL names the entity.
+- A key the client supplies, such as `Supplier.Code`, is taken on `POST`. So is a value for a property with a database default, which applies when the body gives none, and for a property the database generates only on update.
+- A value equal to the CLR default, such as `"Priority": 0`, also gets the database default, as in EF Core. Use a nullable property or EF Core's `HasSentinel` to tell the two apart.
 - A property the type does not have is `400`. So is `null` for a property that cannot be null (`The property 'Name' cannot be null.`), and a value of the wrong type.
 - A navigation, a nested entity and `@odata.bind` are `400`: set the foreign key instead.
 
@@ -390,7 +391,7 @@ Content-Type: application/json
 { "error": { "code": "BadRequest", "message": "The tenant of a supplier cannot be changed." } }
 ```
 
-Both answer `204`, with the new `ETag` header when the type has a concurrency token. With `Prefer: return=representation` they answer `200` with the entity read back, and `Preference-Applied: return=representation`:
+Both answer `204`, with the new `ETag` header when the type has a concurrency token, and with `Preference-Applied: return=minimal` when the request asked for `Prefer: return=minimal`. With `Prefer: return=representation` they answer `200` with the entity read back, and `Preference-Applied: return=representation`:
 
 ```http
 PATCH /odata/Products(1)

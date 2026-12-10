@@ -41,7 +41,7 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 
 Each HTTP request gets one caller, built when the request arrives, and every field of the request runs for it. A `GraphQLBadRequestException` from the values callback fails every field that needs the caller with `INVALID_ARGUMENT` and the exception's message. Any other exception there is logged (event 201) and fails them with `INTERNAL`. Batched requests are off: a JSON array of requests answers `Invalid GraphQL Request.` with Hot Chocolate's code `HC0009`.
 
-When the host starts, the schema is built and checked against the EF Core model. A problem, such as two root fields with the same name, stops the host.
+When the host starts, the schema is built and checked against the EF Core model. A problem stops the host. Two of the adapter's own root fields with the same name, such as an entity set's and an operation's, stop it with a message that names both owners; a field you add to `Query` or `Mutation` yourself is not checked against them. An entity type with a concurrency token and a member whose field name is `concurrencyToken` stops it too, since the token field takes that name.
 
 ## The schema
 
@@ -221,7 +221,7 @@ mutation { createSupplier(input: { code: "ACME", name: "Acme Tools" }) { code su
 
 The input leaves out `tenantId`; the sample's `TenantStamp` hook fills it in.
 
-- In `Create{T}Input` every field is optional. A field left out keeps the property's default, so a property with a database default gets it.
+- In `Create{T}Input` every field is optional. A field left out keeps the property's default, so a property with a database default gets it. It also has a field for a property the database generates only on update.
 - In `Update{T}Input` a field left out keeps its value. `null` clears a nullable one; for one that cannot be null it is `INVALID_ARGUMENT`, such as `The property 'name' of Supplier cannot be null.`
 - Neither input has a field for a concurrency token or a property without a setter. `Update{T}Input` has none for a generated property either.
 - A missing key field is refused by the schema, before anything runs.

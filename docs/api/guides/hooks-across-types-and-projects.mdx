@@ -85,6 +85,8 @@ public sealed class TenantCheck(CurrentTenant tenant) : IValidate<ITenantOwned>
 
 An insert of a product for tenant 2 by a caller of tenant 1 answers `400` with `A product can only be added to your own tenant.`
 
+Filters hide rows; they do not make keys private. A supplier's `Code` is its key across all tenants, so inserting a code another tenant already uses answers `Conflict`, which tells the caller that the code exists. A real tenant-owned key would include the tenant.
+
 ### Derived types and LMG009
 
 A type *derived* from an entity, without a set of its own, is different. Take `Dog : Animal`, where only `Animals` is a set. Rows of type `Dog` are written through `Animals`, so the hooks of `Animal` run for them. A step, wrapper, validator or authorizer written for `Dog` is not applied to them, and the analyzer warns about it with **LMG009**.
@@ -152,7 +154,7 @@ A class is listed only when the context's project can name and construct it. It 
 
 ### Order
 
-The generator registers the library's hooks after the project's own. Steps, wrappers, validators and after-commit steps still run by `[HookOrder]` and full class name, wherever they come from. Authorizers run in registration order, so a context's own authorizers run before those of a library. A class that is reached twice, through a library and a linked source file, or through two listings, is registered once.
+The generator registers the project's own hook classes first, by full class name, and then the library's, sorted by full class name and then by assembly name. `[HookOrder]` plays no part in that registration order. Steps, wrappers, validators and after-commit steps still run by `[HookOrder]` and full class name, wherever they come from. Authorizers run in registration order, so a context's own authorizers run before those of a library. A class that is reached twice, through a library and a linked source file, or through two listings, is registered once.
 
 ### Shared libraries and startup event 6
 

@@ -154,7 +154,7 @@ public sealed partial class Discontinue(ILogger<Discontinue> logger) : IBoundAct
 }
 ```
 
-The update goes through `context.Api`, so the product's update hooks run, and they see `Discontinue` as their `Invocation`. The sample's `DiscontinuedOnlyThroughAction` hook uses that to make this action the only update that can change `Discontinued`; see [Hooks](/guides/hooks#invocation). The reason is logged only once the change has committed.
+The update goes through `context.Api`, so the product's update hooks run, and they see `Discontinue` as their `Invocation`. The sample's `DiscontinuedOnlyThroughAction` hook uses that to make this action the only update that can change `Discontinued`; see [Hooks](/guides/hooks#invocation). It covers updates through the pipeline only: an insert, and a direct write through `ctx.Db`, are not checked. The reason is logged only once the change has committed.
 
 An entity result, like the product here, is read again through the filters after the commit, without the invocation. So a filter that relaxes inside the action does not relax what the caller gets back.
 
@@ -277,6 +277,12 @@ Inside an action, a save that fails in the database is not turned into a result 
 
 An operation takes [`NoArgs`](/api-reference/LittleMonkeyGene/NoArgs), or a non-generic record class of supported members: primitives, non-flags enums, records of those, and `IReadOnlyList<T>` or arrays of them. A record may not contain an entity type (LMG023), so that no entity enters or leaves without its filters. Results follow the same rules, except that a result may also be an entity, a list or array of entities, or a query over an exposed entity type.
 
+### Results
+
+- **Entities.** An entity result is the entity, `IReadOnlyList<TEntity>`, `List<TEntity>`, `IEnumerable<TEntity>` or `TEntity[]`. It is read again through the filters, by key, and keeps the order the body returned.
+- **Values.** Anything else is a value: a primitive, an enum, a record of those, or a list of them. Generated code is held to what the adapters describe, `IReadOnlyList<T>` and arrays as lists (LMG024). An operation registered by hand on a [hand-built table](/guides/hooks#hand-built-tables) may also return other collection shapes as a value, such as `List<T>`, `ICollection<T>`, `HashSet<T>` or a dictionary.
+- **Order.** A set, such as a `HashSet<T>`, has no order: OData, GraphQL and the in-process caller see its elements in whatever order the set enumerates them.
+
 ### Validation in the constructor
 
 An argument record can validate itself in its constructor, or in a property it initializes. The sample's `RestockArgs` refuses a quantity that is not positive:
@@ -331,10 +337,10 @@ A function is a `GET`, with its arguments in the path. An action is a `POST`, wi
 | `CheapProducts` | `GET /odata/CheapProducts(maxPrice=100)?$filter=Discontinued eq false&$orderby=Name&$count=true` | The products, with every query option a set takes; `/$count` works too. |
 | `CategorySummary` | `GET /odata/Categories(1)/CategorySummary()` | A `CategoryStats` object, `{"Products": …, "AveragePrice": …}`; also at the end of a path, `/odata/Products(1)/Category/CategorySummary()`. |
 | `Discontinue` | `POST /odata/Products(1)/Discontinue` with `{"reason": "old"}` | `200` with the product. |
-| `ArchiveDiscontinued` | `POST /odata/Products/ArchiveDiscontinued` | `{"value": …}`, the count it deleted. |
+| `ArchiveDiscontinued` | `POST /odata/Products/ArchiveDiscontinued`, or at the end of a path such as `/odata/Categories(1)/Products/ArchiveDiscontinued` | `{"value": …}`, the count it deleted. |
 | `RestockAll` | `POST /odata/RestockAll` with `{"quantity": 2}` | `204`. |
 
-A parameter alias works too, as in `/odata/PriceCount(minPrice=@p)?@p=15`, and so does the namespace-qualified name. A wrong method answers `405` with an `Allow` header, such as `The action RestockAll answers POST only.` A query option on a result that is not a set answers `400`, such as `$top cannot be applied to the result of PriceCount.` `$metadata` lists each operation with its parameters.
+A parameter alias works too, as in `/odata/PriceCount(minPrice=@p)?@p=15`, and so does the namespace-qualified name. A wrong method answers `405` with an `Allow` header, such as `The action RestockAll answers POST only.` A segment after an operation answers `404`, except `/$count` after a composable function. A query option on a result that is not a set answers `400`, such as `$top cannot be applied to the result of PriceCount.` `$metadata` lists each operation with its parameters.
 
 An operation bound to a base type cannot be called through the set of a derived type in OData, because ODataLib does not bind it to that path. `/odata/Dogs(2)/Feed`, for an action bound to `Animal`, answers `404`; `/odata/Dogs/FeedAll`, for one bound to the `Animal` collection, answers `400`. Call it through the base type's set, or bind an operation to the derived type as well. These examples come from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/DerivedBindingTests.cs`).
 

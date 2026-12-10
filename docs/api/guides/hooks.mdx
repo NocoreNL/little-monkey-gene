@@ -177,6 +177,8 @@ Insert, update, replace and delete run through one pipeline. Each write goes thr
 
 A replace (OData `PUT`, in-process `ReplaceAsync`) is an update: it runs the update hooks.
 
+A write by key through the set of a base type runs that type's hooks only. So when the row found is of a derived type that has a set of its own, or derives from one that has, the write is refused as `Invalid` with `The entity with key {Key} is a {Type}; change it through the set of {Set}.` Write it through that set, whose hooks then run.
+
 A rejection at any stage before the commit rolls the whole write back, including what earlier steps saved. So does an exception. Outside an action, a save that fails in the database becomes `Conflict` (`409`), or `PreconditionFailed` (`412`) when a concurrency token changed. Inside an action, the failed save poisons the action's unit of work, and the exception is rethrown to the action's body. No later write of that action can run. Unless the body catches the exception and returns a failure of its own, the action answers with the same problem once its transaction is rolled back. See [Operations](/guides/operations).
 
 <Note>
@@ -285,7 +287,7 @@ public sealed class RecCommitted(Recorder recorder) : IAfterInsertCommitted<Prod
 A failing after-commit step does not change the response: the write has committed. The failure is logged as an error, event id 1, `After-commit hook {Hook} failed for {Entity}. The write has committed and the response is unchanged.` The remaining after-commit steps still run. A write made inside an action runs its after-commit steps once the action's unit of work commits.
 
 <Warning>
-Hooks run for writes through the API: OData, GraphQL, the in-process API, and `ctx.Api` inside an operation. A write through a `DbContext` directly, in your own code or through an action's `ctx.Db`, runs no hooks. Database cascades run none either. The startup check stops the host when a `Cascade` relationship reaches an entity with delete hooks, or a `SetNull` one reaches an entity with update hooks.
+Hooks run for writes through the API: OData, GraphQL, the in-process API, and `ctx.Api` inside an operation. A write through a `DbContext` directly, in your own code or through an action's `ctx.Db`, runs no hooks. Database cascades run none either. The startup check stops the host when a `Cascade` relationship reaches an entity with delete hooks, or a `SetNull` one reaches an entity with update hooks, a derived entity's own hooks included. `ClientCascade` and `ClientSetNull` act only on tracked dependents, which a write does not load, so they are not reported.
 </Warning>
 
 ## Validators

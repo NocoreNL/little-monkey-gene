@@ -169,6 +169,8 @@ var deletedInProcess = await InProcessAsync(shop, api => api.DeleteAsync<Supplie
 - A stale token is refused as `PreconditionFailed`, with `The entity was changed by someone else since it was read.`, before any hook runs.
 - `ConcurrencyTokenOf<T>(entity)` gives the token from an entity you hold, without the database. It throws for a token that is a shadow property, such as `Supplier`'s; read with `WithConcurrencyTokens()` instead.
 - Passing a token for a type without concurrency tokens throws `ArgumentException`.
+- A token holds the tokens of the set's type `T`, whatever the row's own type. The token a write returns is read back from the database inside the write's transaction, so it is the one a later read gives.
+- A write cannot set a token itself: `Set` on a token property is refused as `Invalid`, with `'{Property}' of '{Set}' cannot be changed: it is a concurrency token.`, and a replace keeps the token the database holds.
 
 A save that fails in the database is `Conflict`, or `PreconditionFailed` when a concurrency token changed in between. Inside an action that works differently; see [Operations](/guides/operations#when-a-save-fails).
 
