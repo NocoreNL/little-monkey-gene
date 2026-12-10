@@ -7,7 +7,7 @@ A host must be able to keep a scalar property of an exposed entity out of the AP
 
 ## Decisions by the owner
 - Property hiding ships in 0.1.0.
-- **Hidden means hidden on every surface, including the in-process API** (option b). Operations' `ctx.Api` and `ctx.Query` are in-process callers, so they don't see the property either. Code that needs the value uses `ctx.Db`, or a hook.
+- **Hidden means hidden on every surface, including the in-process API** (option b). Operations' `ctx.Api` is an in-process caller, so it doesn't see the property either. `ctx.Query` hands an operation its own EF queryable, like `ctx.Db`: lambdas written on it are host code and are not guarded. What an operation hands back to its caller is reset (see "Operations"). **(controller's call after task 4)**
 
 ## Goals
 - `api.Hide<Product>(p => p.CostPrice)` in `ConfigureApi` hides one scalar property.
