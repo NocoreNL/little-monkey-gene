@@ -157,10 +157,7 @@ public sealed class ScalarTests
         Ids(response.Data).Should().Equal(expected);
     }
 
-    [Fact(
-        Skip = SkipReasons.NonUtcOffsetLiteralBug,
-        SkipUnless = nameof(TestProviders.IsSqlServer),
-        SkipType = typeof(TestProviders))]
+    [Fact]
     public async Task Where_on_when_accepts_a_non_utc_offset()
     {
         // The same instant as row 3's when, written at +01:00.
