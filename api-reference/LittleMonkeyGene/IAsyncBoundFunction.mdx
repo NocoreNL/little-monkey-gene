@@ -1,0 +1,55 @@
+---
+title: IAsyncBoundFunction
+description: "A function bound to one entity, asynchronous."
+icon: plug
+keywords: ['IAsyncBoundFunction', 'LittleMonkeyGene.IAsyncBoundFunction<TEntity, TArgs, TResult>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IAsyncBoundFunction<TEntity, TArgs, TResult>
+```
+
+## Summary
+
+A function bound to one entity, asynchronous.
+
+## Type Parameters
+
+- `TEntity` - The bound entity type.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> InvokeAsync <Badge color="orange">Abstract</Badge>
+
+Runs the function.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<TResult> InvokeAsync(TEntity entity, TArgs args, LittleMonkeyGene.FunctionContext context, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `entity` | `TEntity` | The entity the function is bound to. |
+| `args` | `TArgs` | The arguments. |
+| `context` | `LittleMonkeyGene.FunctionContext` | The context of the invocation. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the invocation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<TResult>`
+The result.
+

@@ -1,0 +1,51 @@
+---
+title: IApi
+description: "The typed entry point for code in the same process: operations on the entities of *TContext* that run through the same hooks as the protocol adapters, with f..."
+icon: plug
+keywords: ['IApi', 'LittleMonkeyGene.IApi<TContext>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IApi<TContext>
+```
+
+## Summary
+
+The typed entry point for code in the same process: operations on the entities of *TContext*
+that run through the same hooks as the protocol adapters, with filters placed inside every lambda.
+
+## Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> For <Badge color="orange">Abstract</Badge>
+
+Starts describing operations on behalf of a caller.
+
+#### Syntax
+
+```csharp
+LittleMonkeyGene.ApiCaller<TContext> For(System.Security.Claims.ClaimsPrincipal user)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `user` | `System.Security.Claims.ClaimsPrincipal` | The caller, which hook contexts carry as their user. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiCaller<TContext>`
+The caller, to which further values can be added.
+

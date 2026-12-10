@@ -1,0 +1,379 @@
+---
+title: RecordEntry
+description: "A record type used by an operation, as an argument (built through [RecordEntry`1.Create](/api-reference/LittleMonkeyGene/RecordEntry#create)) or as a result ..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['RecordEntry', 'LittleMonkeyGene.RecordEntry<TRecord>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.RecordEntry']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.RecordEntry
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.RecordEntry<TRecord>
+```
+
+## Summary
+
+A record type used by an operation, as an argument (built through [RecordEntry`1.Create](/api-reference/LittleMonkeyGene/RecordEntry#create)) or as a result (read
+through the getters of its members).
+
+## Type Parameters
+
+- `TRecord` - The record type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+Initializes a new instance of the `RecordEntry`1` class.
+
+#### Syntax
+
+```csharp
+public RecordEntry(System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember<TRecord>> members, System.Func<System.Collections.Generic.IReadOnlyDictionary<string, object>, TRecord> create)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `members` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember<TRecord>>` | The members of the record. |
+| `create` | `System.Func<System.Collections.Generic.IReadOnlyDictionary<string, object?>, TRecord>?` | Builds the record from its values by member name, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for a result-only record. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordEntry`</Note>
+
+Initializes a new instance of the [RecordEntry](/api-reference/LittleMonkeyGene/RecordEntry) class.
+
+#### Syntax
+
+```csharp
+private protected RecordEntry()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordEntry`</Note>
+
+Gets the CLR type of the record.
+
+#### Syntax
+
+```csharp
+public abstract System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Create
+
+Gets the factory building the record from its values by member name, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for a
+result-only record.
+
+#### Syntax
+
+```csharp
+public System.Func<System.Collections.Generic.IReadOnlyDictionary<string, object>, TRecord> Create { get; }
+```
+
+#### Property Value
+
+Type: `System.Func<System.Collections.Generic.IReadOnlyDictionary<string, object?>, TRecord>?`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Members <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember> Members { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Members <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordEntry`</Note>
+
+Gets the members of the record.
+
+#### Syntax
+
+```csharp
+public abstract System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember> Members { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> TypedMembers
+
+Gets the members of the record with their getters.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember<TRecord>> TypedMembers { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordMember<TRecord>>`
+
+## Methods
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CreateRecord <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override object CreateRecord(System.Collections.Generic.IReadOnlyDictionary<string, object> values, string operationName)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `values` | `System.Collections.Generic.IReadOnlyDictionary<string, object?>` | - |
+| `operationName` | `string` | - |
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CreateRecord <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordEntry`</Note>
+
+Builds the record from its values by member name, after checking that every non-nullable member has a value.
+
+#### Syntax
+
+```csharp
+public abstract object CreateRecord(System.Collections.Generic.IReadOnlyDictionary<string, object> values, string operationName)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `values` | `System.Collections.Generic.IReadOnlyDictionary<string, object?>` | The values by member name. |
+| `operationName` | `string` | The name of the operation the record is an argument of, for the message. |
+
+#### Returns
+
+Type: `object`
+The record.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `OperationArgumentException` | A non-nullable member has no value, or the record of a generated table refuses one with an [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception). |
+| `InvalidOperationException` | The record is used only as a result and cannot be built. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Read <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordEntry`</Note>
+
+Reads one member of a record through its getter, for an adapter that writes a result record without knowing its
+type.
+
+#### Syntax
+
+```csharp
+internal abstract object Read(object record, int member)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `record` | `object` | The record, of [RecordEntry.ClrType](/api-reference/LittleMonkeyGene/RecordEntry#clrtype). |
+| `member` | `int` | The index of the member in [RecordEntry.Members](/api-reference/LittleMonkeyGene/RecordEntry#members). |
+
+#### Returns
+
+Type: `object?`
+The member's value.
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> RequireMembers <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordEntry`</Note>
+
+Checks that every non-nullable member has a value.
+
+#### Syntax
+
+```csharp
+private protected void RequireMembers(System.Collections.Generic.IReadOnlyDictionary<string, object> values, string operationName)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `values` | `System.Collections.Generic.IReadOnlyDictionary<string, object?>` | The values by member name. |
+| `operationName` | `string` | The name of the operation, for the message. |
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `OperationArgumentException` | A non-nullable member has no value. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

@@ -1,0 +1,78 @@
+---
+title: ApiModelValidator
+description: "Checks the hook table against the real Entity Framework Core model. Generated wiring is derived from source code, which cannot see configuration done in `OnM..."
+icon: bolt
+tag: "STATIC"
+keywords: ['ApiModelValidator', 'LittleMonkeyGene.ApiModelValidator', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ApiModelValidator
+```
+
+## Summary
+
+Checks the hook table against the real Entity Framework Core model. Generated wiring is derived from source
+code, which cannot see configuration done in `OnModelCreating`; this check closes that gap at startup.
+
+## Methods
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Validate
+
+Validates the hook table and reports every fault at once.
+
+#### Syntax
+
+```csharp
+public static void Validate(LittleMonkeyGene.ApiModel model, Microsoft.EntityFrameworkCore.Metadata.IModel efModel)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `model` | `LittleMonkeyGene.ApiModel` | The hook table. |
+| `efModel` | `Microsoft.EntityFrameworkCore.Metadata.IModel` | The model of the database context the API is served from. |
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ApiModelValidationException` | The hook table does not match the model. |
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Validate
+
+Validates the hook table and reports every fault at once. When it passes, every operation without an
+`IAuthorize`1` of its own is logged once, as a warning: it is allowed to every caller the bound
+type allows. So is every hidden property that an insert through the API cannot fill: required, without a
+database default or value generation, on an entity without an insert step, as a warning. So is every hook class
+a referenced assembly lists that matches no entity of the context, as information.
+
+#### Syntax
+
+```csharp
+public static void Validate(LittleMonkeyGene.ApiModel model, Microsoft.EntityFrameworkCore.Metadata.IModel efModel, Microsoft.Extensions.Logging.ILogger logger)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `model` | `LittleMonkeyGene.ApiModel` | The hook table. |
+| `efModel` | `Microsoft.EntityFrameworkCore.Metadata.IModel` | The model of the database context the API is served from. |
+| `logger` | `Microsoft.Extensions.Logging.ILogger?` | The logger of the host's startup, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) to log nothing. |
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ApiModelValidationException` | The hook table does not match the model. |
+

@@ -1,0 +1,52 @@
+---
+title: IFunction
+description: "An operation without a bound entity that reads and computes synchronously, and never writes."
+icon: plug
+keywords: ['IFunction', 'LittleMonkeyGene.IFunction<TArgs, TResult>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IFunction<TArgs, TResult>
+```
+
+## Summary
+
+An operation without a bound entity that reads and computes synchronously, and never writes.
+
+## Type Parameters
+
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Invoke <Badge color="orange">Abstract</Badge>
+
+Runs the function.
+
+#### Syntax
+
+```csharp
+TResult Invoke(TArgs args, LittleMonkeyGene.FunctionContext context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `args` | `TArgs` | The arguments. |
+| `context` | `LittleMonkeyGene.FunctionContext` | The context of the invocation. |
+
+#### Returns
+
+Type: `TResult`
+The result.
+

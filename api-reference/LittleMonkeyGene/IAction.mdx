@@ -1,0 +1,53 @@
+---
+title: IAction
+description: "An operation without a bound entity that may write, in one unit of work."
+icon: plug
+keywords: ['IAction', 'LittleMonkeyGene.IAction<TArgs, TResult>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IAction<TArgs, TResult>
+```
+
+## Summary
+
+An operation without a bound entity that may write, in one unit of work.
+
+## Type Parameters
+
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> InvokeAsync <Badge color="orange">Abstract</Badge>
+
+Runs the action.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<LittleMonkeyGene.ApiResult<TResult>> InvokeAsync(TArgs args, LittleMonkeyGene.ActionContext context, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `args` | `TArgs` | The arguments. |
+| `context` | `LittleMonkeyGene.ActionContext` | The context of the invocation. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the invocation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<LittleMonkeyGene.ApiResult<TResult>>`
+The result, or the problem that stopped the action.
+

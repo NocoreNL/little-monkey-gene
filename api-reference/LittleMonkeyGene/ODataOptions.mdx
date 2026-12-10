@@ -1,0 +1,506 @@
+---
+title: ODataOptions
+description: "Limits and defaults of one OData endpoint, set with the `configure` callback of [ODataEndpointRouteBuilderExtensions.MapOData](/api-reference/Microsoft/AspNe..."
+icon: lock
+tag: "SEALED"
+keywords: ['ODataOptions', 'LittleMonkeyGene.ODataOptions', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.OData.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ODataOptions
+```
+
+## Summary
+
+Limits and defaults of one OData endpoint, set with the `configure` callback of
+[ODataEndpointRouteBuilderExtensions.MapOData](/api-reference/Microsoft/AspNetCore/Routing/IEndpointRouteBuilder#mapodata).
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+#### Syntax
+
+```csharp
+public ODataOptions()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ConfigureOpenApi
+
+Gets or sets the host's hook on the OpenAPI document, such as to add a title, security schemes or headers. It
+runs once per OpenAPI version of this endpoint, on the document as it will be served, the first time that version
+is asked for. The default, [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null), changes nothing.
+
+#### Syntax
+
+```csharp
+public System.Action<Microsoft.OpenApi.OpenApiDocument> ConfigureOpenApi { get; set; }
+```
+
+#### Property Value
+
+Type: `System.Action<Microsoft.OpenApi.OpenApiDocument>?`
+
+#### Remarks
+
+The document is built and the hook run on a request, and the result is kept; the first request of a version waits
+for the build, and concurrent first requests wait for the same build. When the hook throws, the request is
+answered with `500` and logged, nothing is kept, and the next request runs it again. When the conversion
+itself fails, which depends on the model alone, that is logged once and kept: every request of that version is
+answered with `500`, and the hook does not run.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ExpandPageSize
+
+Gets or sets the most related entities one expanded collection writes per parent, at most [ODataOptions.PageSize](/api-reference/LittleMonkeyGene/ODataOptions#pagesize);
+a collection with more gets its own next link. The default is 20.
+
+#### Syntax
+
+```csharp
+public int ExpandPageSize { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> LateralJoinProviders
+
+Gets the EF Core providers, by their name as `DbContext.Database.ProviderName` gives it and compared
+case-sensitively, known to translate a limited collection with a navigation below it, with `APPLY` or
+`LATERAL`. Where [ODataOptions.LimitNestedCollectionsInDatabase](/api-reference/LittleMonkeyGene/ODataOptions#limitnestedcollectionsindatabase) is [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null), the default,
+such collections are limited in the database on these providers and in memory on every other. The default
+holds `Microsoft.EntityFrameworkCore.SqlServer` and `Npgsql.EntityFrameworkCore.PostgreSQL`.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.ISet<string> LateralJoinProviders { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.ISet<string>`
+
+#### Remarks
+
+Add a provider that translates them, such as `options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql")`
+for MySQL 8.0.14 or later, or remove one to have it limited in memory. An entry must not be
+[`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) or blank.
+
+A provider that is not listed, SQLite among them, is limited in memory: correct on every provider, but the read
+of such a collection is unbounded, as [ODataOptions.LimitNestedCollectionsInDatabase](/api-reference/LittleMonkeyGene/ODataOptions#limitnestedcollectionsindatabase) describes. A listed
+provider that cannot translate them fails with `500` on such a collection.
+[ODataOptions.LimitNestedCollectionsInDatabase](/api-reference/LittleMonkeyGene/ODataOptions#limitnestedcollectionsindatabase), when set, takes precedence over this set.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> LimitNestedCollectionsInDatabase
+
+Gets or sets whether an expanded collection that is limited (`$top`, `$skip` or a page) and has a
+navigation below it is limited in the database, with `APPLY` or `LATERAL`, rather than in memory
+while writing, for the whole endpoint. The default, [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null), decides by provider: in the
+database when the EF Core provider's name is one of [ODataOptions.LateralJoinProviders](/api-reference/LittleMonkeyGene/ODataOptions#lateraljoinproviders) (SQL Server and
+PostgreSQL by default), in memory otherwise, which includes SQLite, any provider not listed there and a
+provider whose name is not known.
+
+#### Syntax
+
+```csharp
+public bool? LimitNestedCollectionsInDatabase { get; set; }
+```
+
+#### Property Value
+
+Type: `bool?`
+
+#### Remarks
+
+[`true`](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool) or [`false`](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool) takes precedence over [ODataOptions.LateralJoinProviders](/api-reference/LittleMonkeyGene/ODataOptions#lateraljoinproviders). A
+          limited collection with no navigation below it is always limited in the database. Forcing
+          [`true`](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool) on a provider without `APPLY` or `LATERAL`, such as SQLite, makes a limited
+          collection with a navigation below it fail with `500`.
+
+In memory, as on SQLite or an unlisted provider by default, the read of such a collection is unbounded: every
+related row of every parent is read, and [ODataOptions.MaxExpandRows](/api-reference/LittleMonkeyGene/ODataOptions#maxexpandrows) does not bound it. In the database, the
+limit bounds the rows returned, not the rows scanned: index the foreign key of every collection that is
+expanded.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxBodySize
+
+Gets or sets the largest request body, in bytes; a larger one is refused with `413`. The default is 1 MiB.
+
+#### Syntax
+
+```csharp
+public long MaxBodySize { get; set; }
+```
+
+#### Property Value
+
+Type: `long`
+
+#### Remarks
+
+The limit is also set on the server's own request body limit where the server allows that, and enforced while
+the body is read, so a body without a `Content-Length` is held to it as well.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxEntitiesPerResponse
+
+Gets or sets the most entities one response holds in all, nested ones included; a larger result is cut short
+at the top level and gets a next link, and one top-level entity that is more with its expansions is refused with
+`400`. The extra row read to learn whether a next page follows is not counted. It must be at least
+[ODataOptions.PageSize](/api-reference/LittleMonkeyGene/ODataOptions#pagesize). The default is 10,000.
+
+#### Syntax
+
+```csharp
+public int MaxEntitiesPerResponse { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxExpandCount
+
+Gets or sets the most navigations one `$expand` may expand in all, nested ones included, so
+`Orders($expand=Lines),Addresses` is three; an expansion with more is refused with `400`. The default is 8.
+
+#### Syntax
+
+```csharp
+public int MaxExpandCount { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxExpandDepth
+
+Gets or sets the most navigations one `$expand` may nest, so `Orders($expand=Lines)` is two deep; a
+deeper expansion is refused with `400` naming its path. The default is 3.
+
+#### Syntax
+
+```csharp
+public int MaxExpandDepth { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+The request's own path counts too: its navigations and the expansion's depth together may not exceed
+[ODataOptions.MaxPathNavigations](/api-reference/LittleMonkeyGene/ODataOptions#maxpathnavigations), because the next links of a nested expansion address paths that long.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxExpandRows
+
+Gets or sets the most rows the shape of one expanded read may return, all levels together, counted from its
+limits: the page, each expanded page size and each nested `$top`. Sibling collections multiply, as the
+database joins them, so a request whose worst case is more is refused with `400` before anything is read.
+The default is 50,000, which holds 101 x 21 x 21 = 44,541 rows: a page of the default size with two collections
+of the default expanded page size, side by side or one inside the other.
+
+#### Syntax
+
+```csharp
+public int MaxExpandRows { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+The bound is on the rows returned, not on the rows the database scans to find them: limiting each parent's
+collection ranks all of that parent's related rows, so index the foreign key of every collection that is
+expanded. Where a collection is limited in memory rather than in the database (on SQLite by default, see
+[ODataOptions.LimitNestedCollectionsInDatabase](/api-reference/LittleMonkeyGene/ODataOptions#limitnestedcollectionsindatabase)), its read is not bounded at all: every related row is read and
+the collection is trimmed while writing.
+
+A nested next link is a top-level read of its collection, checked with the top-level page size
+([ODataOptions.PageSize](/api-reference/LittleMonkeyGene/ODataOptions#pagesize) + 1 rows at its level rather than [ODataOptions.ExpandPageSize](/api-reference/LittleMonkeyGene/ODataOptions#expandpagesize) + 1), so a shape that is
+allowed on the first page can be refused when its nested link is followed. Raise this limit, or narrow the
+nested `$expand`, where that matters.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxFilterDepth
+
+Gets or sets the deepest `$filter` expression the parser accepts, in nesting levels of parentheses,
+function calls and lambdas; a deeper one is refused with `400`. The default is 32.
+
+#### Syntax
+
+```csharp
+public int MaxFilterDepth { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+The limit is enforced through the URI parser's recursion limit, at about eight recursion steps per level.
+Values above about 99 are capped by ODataLib's own internal limit of 800 steps. Unary chains such as
+`not not ...` cost only part of a level each (measured: about a third), so long chains are bounded by
+[ODataOptions.MaxFilterNodeCount](/api-reference/LittleMonkeyGene/ODataOptions#maxfilternodecount) rather than by this limit.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxFilterNavigationCount
+
+Gets or sets the most navigations a `$filter` expression may have, counting each single-valued navigation
+and each `any` or `all` over a collection; a filter with more is refused with `400`. The default
+is 16.
+
+#### Syntax
+
+```csharp
+public int MaxFilterNavigationCount { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+Every navigation becomes a join or a subquery in SQL, and providers limit those (SQLite to 64 tables in a join),
+so a chain that stays under [ODataOptions.MaxFilterNodeCount](/api-reference/LittleMonkeyGene/ODataOptions#maxfilternodecount) could still fail in the database.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxFilterNodeCount
+
+Gets or sets the most nodes a `$filter` expression may have; a larger one is refused with `400`.
+The default is 200.
+
+#### Syntax
+
+```csharp
+public int MaxFilterNodeCount { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxPathNavigations
+
+Gets or sets the most navigation segments a request path may have, each reference and each collection
+navigation counted, so `/Branches(1)/Accounts(1)/Postings(2)/Account` has three; a path with more is
+refused with `400`. The default is 4.
+
+#### Syntax
+
+```csharp
+public int MaxPathNavigations { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+Each navigation of a path is a join in SQL. The next links of a nested `$expand` address paths as long as
+the request's path and its expand depth together, so the limit bounds those too.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MaxUrlLength
+
+Gets or sets the longest request URL, path and query, in characters; a longer one is refused with `400`.
+The default is 4096.
+
+#### Syntax
+
+```csharp
+public int MaxUrlLength { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+#### Remarks
+
+The next links of expanded collections are held to it too, so that each can be followed: a request whose
+nested next link would be longer is refused with `400`.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> OpenApiEnabled
+
+Gets or sets a value indicating whether the endpoint serves its OpenAPI document at `$openapi`. The default is
+[`true`](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool).
+
+#### Syntax
+
+```csharp
+public bool OpenApiEnabled { get; set; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+#### Remarks
+
+The document is OpenAPI 3.1 JSON, or 3.0 with `?version=3.0`. Its server URL is `./`, which OpenAPI
+resolves against the document's own URL, so `/odata/$openapi` names `/odata/` behind any path base or
+forwarded prefix, and nothing of a request (its host, scheme, path base or headers) is kept in it. A tool that
+does not resolve a relative server against the document's URL needs an absolute server, set in
+[ODataOptions.ConfigureOpenApi](/api-reference/LittleMonkeyGene/ODataOptions#configureopenapi). Serving it needs no caller values, as no operation runs. When disabled,
+`$openapi` is `404`, as any unknown segment.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> PageSize
+
+Gets or sets the most entities one response holds; a larger result gets a next link. The default is 100, the
+largest accepted value [ODataOptions.MaxPageSize](/api-reference/LittleMonkeyGene/ODataOptions#maxpagesize).
+
+#### Syntax
+
+```csharp
+public int PageSize { get; set; }
+```
+
+#### Property Value
+
+Type: `int`
+
+## Methods
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

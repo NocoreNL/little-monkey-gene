@@ -1,0 +1,51 @@
+---
+title: IBeforeDelete
+description: "A step that runs inside the transaction before an existing entity is deleted. It may change the entity or reject the request."
+icon: plug
+keywords: ['IBeforeDelete', 'LittleMonkeyGene.IBeforeDelete<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IBeforeDelete<T>
+```
+
+## Summary
+
+A step that runs inside the transaction before an existing entity is deleted. It may change the entity or reject the request.
+
+## Type Parameters
+
+- `T` - The entity type, or a base type or interface of the entities, the hook applies to.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BeforeDelete <Badge color="orange">Abstract</Badge>
+
+Runs before the delete is saved.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult> BeforeDelete(T item, LittleMonkeyGene.WriteContext<T> context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The entity being written. |
+| `context` | `LittleMonkeyGene.WriteContext<T>` | The context of the write. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult>`
+[HookResult.Continue](/api-reference/LittleMonkeyGene/HookResult#continue) to proceed, or a rejection.
+

@@ -1,0 +1,47 @@
+---
+title: IConfigureApi
+description: "Shapes the API surface of a database context: which entity sets are hidden, which are reachable only through navigations, and which navigations are hidden. E..."
+icon: plug
+keywords: ['IConfigureApi', 'LittleMonkeyGene.IConfigureApi<TContext>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IConfigureApi<TContext>
+```
+
+## Summary
+
+Shapes the API surface of a database context: which entity sets are hidden, which are reachable only through
+navigations, and which navigations are hidden. Every entity set the context declares is exposed unless this says
+otherwise. The generated model calls [IConfigureApi`1.ConfigureApi](/api-reference/LittleMonkeyGene/IConfigureApi#configureapi) once, when the model is built.
+
+## Type Parameters
+
+- `TContext` - The database context itself.
+
+## Methods
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ConfigureApi <Badge color="orange">Abstract</Badge>
+
+Declares the exclusions from the API surface.
+
+#### Syntax
+
+```csharp
+void ConfigureApi(LittleMonkeyGene.ApiConfiguration<TContext> api)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `api` | `LittleMonkeyGene.ApiConfiguration<TContext>` | The configuration to declare them on. |
+

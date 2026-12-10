@@ -1,0 +1,129 @@
+---
+title: Overview
+description: "Summary of the LittleMonkeyGene Namespace"
+icon: folder-tree
+mode: wide
+keywords: ['LittleMonkeyGene', 'namespace', 'GraphQLBadRequestException', 'GraphQLOptions', 'ApiContextAttribute', 'ApiConfiguration', 'ApiConfigurationRecord', 'IConfigureApi', 'AuthorizeContext', 'HookContext', 'Invocation']
+---
+
+## Types
+
+### <Icon icon="file-brackets-curly" iconType="duotone" color="#0D9373" size={24} style={{ paddingRight: '8px' }} /> Classes
+
+| Name | Summary |
+| ---- | ------- |
+| [GraphQLBadRequestException](/api-reference/LittleMonkeyGene/GraphQLBadRequestException) | Refuses a GraphQL request, or one field of it, as a bad request: an argument the adapter cannot accept, such as a value that does not fit the property it is compared with, or a caller value the host's callback rejects. Throw it from the `values` callback of `MapGraphQLApi`, for example when a header that carries a caller value is malformed. The message is returned to the client, so it must not contain server detail; the adapter answers it as an error with the code `INVALID_ARGUMENT`. |
+| [GraphQLOptions](/api-reference/LittleMonkeyGene/GraphQLOptions) | Limits and defaults of the GraphQL schema of one database context, set with the `configure` callback of the generated `Add{Context}GraphQL` registration. |
+| [ApiContextAttribute](/api-reference/LittleMonkeyGene/ApiContextAttribute) | Marks a database context whose entity sets are exposed through the API and for which hook wiring is generated. |
+| [ApiConfiguration](/api-reference/LittleMonkeyGene/ApiConfiguration) | Runs a context's API configuration for generated code. |
+| [ApiConfiguration](/api-reference/LittleMonkeyGene/ApiConfiguration) | Declares the exclusions from the API surface of a database context, in [IConfigureApi`1.ConfigureApi](/api-reference/LittleMonkeyGene/IConfigureApi#configureapi). Each lambda must be a plain property access on its parameter; it is read once, when the model is built. |
+| [ApiConfigurationRecord](/api-reference/LittleMonkeyGene/ApiConfigurationRecord) | The parsed form of a context's API configuration, filled by `ApiConfiguration`1` and read by [ApiModelBuilder](/api-reference/LittleMonkeyGene/ApiModelBuilder). Generated code passes it along; it is not meant to be used directly. |
+| [AuthorizeContext](/api-reference/LittleMonkeyGene/AuthorizeContext) | The context of an authorization decision for an entity type. |
+| [HookContext](/api-reference/LittleMonkeyGene/HookContext) | The information every hook receives about the operation it takes part in. |
+| [Invocation](/api-reference/LittleMonkeyGene/Invocation) | The operation (function or action) that encloses a hook: what the caller invoked, as opposed to the plain read or write the hook sees. |
+| [NavigationHop](/api-reference/LittleMonkeyGene/NavigationHop) | One step from a parent entity to a related entity through a navigation. |
+| [ReadContext](/api-reference/LittleMonkeyGene/ReadContext) | The context of one occurrence of an entity in a read, or in locating the target of a write. |
+| [WriteContext](/api-reference/LittleMonkeyGene/WriteContext) | The context of a write to one entity. |
+| [CollectionEntry](/api-reference/LittleMonkeyGene/CollectionEntry) | A collection navigation in the neutral descriptor table. |
+| [EntitySetEntry](/api-reference/LittleMonkeyGene/EntitySetEntry) | One entity set of the neutral descriptor table, seen without its entity type. The adapters turn it into their own descriptors through an `IEntitySetEntryVisitor`1`, which closes the entity type without reflection. |
+| [EntitySetEntry](/api-reference/LittleMonkeyGene/EntitySetEntry) | An entity set of the neutral descriptor table, with its properties and navigations. |
+| [EntityTable](/api-reference/LittleMonkeyGene/EntityTable) | The neutral descriptor table of one context: its entity sets with their properties and navigations. The Core generator emits it; each adapter builds its own descriptors from it. Generic in the context so that the tables of two contexts do not collide. |
+| [NavigationEntry](/api-reference/LittleMonkeyGene/NavigationEntry) | A navigation of an entity in the neutral descriptor table, seen without its child type. |
+| [PropertyEntry](/api-reference/LittleMonkeyGene/PropertyEntry) | A property of an entity in the neutral descriptor table. |
+| [PropertyEntry](/api-reference/LittleMonkeyGene/PropertyEntry) | A property of an entity in the neutral descriptor table, seen without its value type. |
+| [ReferenceEntry](/api-reference/LittleMonkeyGene/ReferenceEntry) | A reference navigation in the neutral descriptor table. |
+| [OperationArgumentException](/api-reference/LittleMonkeyGene/OperationArgumentException) | Thrown by [OperationEntry.CreateArgs](/api-reference/LittleMonkeyGene/OperationEntry#createargs) and [RecordEntry.CreateRecord](/api-reference/LittleMonkeyGene/RecordEntry#createrecord) when a non-nullable parameter or record member has no value, and by a generated factory when the record's constructor or an initialized property throws an [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception): the refusal a protocol adapter answers as a bad argument, with its message, unlike any other exception of the table's factories, which is a bug in the table. |
+| [OperationEntry](/api-reference/LittleMonkeyGene/OperationEntry) | One operation of the neutral descriptor table, seen without its arguments type. |
+| [OperationEntry](/api-reference/LittleMonkeyGene/OperationEntry) | One operation of the neutral descriptor table, with a typed factory for its arguments. |
+| [OperationTable](/api-reference/LittleMonkeyGene/OperationTable) | The neutral descriptor table of the operations of one context: per operation its parameters and a typed factory for its arguments. The Core generator emits it; the adapters read it. Generic in the context so that the tables of two contexts do not collide. |
+| [ParameterEntry](/api-reference/LittleMonkeyGene/ParameterEntry) | A parameter of an operation: one member of its arguments record. |
+| [RecordEntry](/api-reference/LittleMonkeyGene/RecordEntry) | A record type used by an operation, seen without its type. |
+| [RecordEntry](/api-reference/LittleMonkeyGene/RecordEntry) | A record type used by an operation, as an argument (built through [RecordEntry`1.Create](/api-reference/LittleMonkeyGene/RecordEntry#create)) or as a result (read through the getters of its members). |
+| [RecordMember](/api-reference/LittleMonkeyGene/RecordMember) | A member of a record type used by an operation, seen without its record type. |
+| [RecordMember](/api-reference/LittleMonkeyGene/RecordMember) | A member of a record type used by an operation. It serves argument records, which are built through the record's factory, and result records, which are read through *Get*. |
+| [HookOrderAttribute](/api-reference/LittleMonkeyGene/HookOrderAttribute) | Sets the position of a step or wrapper among the hooks of the same stage. Lower values run earlier; the default is zero. |
+| [ApiCaller](/api-reference/LittleMonkeyGene/ApiCaller) | A caller of the in-process API: the user and the values passed with [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with). It is immutable; [ApiCaller`1.With](/api-reference/LittleMonkeyGene/ApiCaller#with) returns a new caller. Every terminal call of an operation started from it runs in a new scope, which the caller context classes registered for these values fill. |
+| [ApiQuery](/api-reference/LittleMonkeyGene/ApiQuery) | An immutable description of a read: every method returns a new description, and nothing touches the database until a terminal call, each of which is one operation. Filters and read authorization apply at the source and inside every lambda; filters always apply before paging. |
+| [CallerValues](/api-reference/LittleMonkeyGene/CallerValues) | Collects, for one request, the values the caller context classes turn into scoped state, such as the current tenant. The adapters hand it to the host's `values` callback; the user is always the request's user and cannot be passed here. Like `ApiCaller`1`, the type is generic in the context so that the generated overloads of two contexts do not collide. |
+| [OptionalCallerContextAttribute](/api-reference/LittleMonkeyGene/OptionalCallerContextAttribute) | Marks a caller context class as optional: when the caller passes no value of its type, the class is skipped instead of failing the operation. Without this attribute a class is required. |
+| [VersionedQuery](/api-reference/LittleMonkeyGene/VersionedQuery) | A read whose rows each come with their concurrency token, made by [ApiQuery`1.WithConcurrencyTokens](/api-reference/LittleMonkeyGene/ApiQuery#withconcurrencytokens). The token values are read in the database beside each row, shadow tokens included, so that a later update, replace or delete can expect them. Nothing touches the database until a terminal call, each of which is one operation. |
+| [LittleMonkeyGeneHooksAttribute](/api-reference/LittleMonkeyGene/LittleMonkeyGeneHooksAttribute) | Lists the hook classes and caller context classes of a project without a context marked `[ApiContext]`, so that the generator of the context's project can register them. The generator writes this attribute; it is not meant to be applied by hand. |
+| [ApiModel](/api-reference/LittleMonkeyGene/ApiModel) | The hook table: which entities are exposed, how they are related, and which hooks run for each of them. It is filled by generated code, or by hand through [ApiModelBuilder](/api-reference/LittleMonkeyGene/ApiModelBuilder). |
+| [ApiModelBuilder](/api-reference/LittleMonkeyGene/ApiModelBuilder) | Builds an [ApiModel](/api-reference/LittleMonkeyGene/ApiModel). Generated code calls this with closed type arguments; tests and applications without the generator can call it by hand. |
+| [EntityBuilder](/api-reference/LittleMonkeyGene/EntityBuilder) | Registers the hooks of one entity type. Every hook class is resolved from the request's services as itself. |
+| [ActionContext](/api-reference/LittleMonkeyGene/ActionContext) | What an action can reach while it runs: the reads and writes of the API inside the action's unit of work, the database context, and callbacks to run after the commit. It can be used only until the action returns. |
+| [OperationBuilder](/api-reference/LittleMonkeyGene/OperationBuilder) | Registers the hooks of one operation. Every hook class is resolved from the request's services as itself. |
+| [FunctionContext](/api-reference/LittleMonkeyGene/FunctionContext) | What a function can reach while it runs: the reads of the API, the caller and the invocation. It can be used only until the function returns. |
+| [NoArgs](/api-reference/LittleMonkeyGene/NoArgs) | The arguments of an operation that takes none. |
+| [NoResult](/api-reference/LittleMonkeyGene/NoResult) | The result of an action that returns nothing. |
+| [OperationNameAttribute](/api-reference/LittleMonkeyGene/OperationNameAttribute) | Names an operation class when the name it is exposed under is not the name of the class. |
+| [Problem](/api-reference/LittleMonkeyGene/Problem) | Describes why a request was stopped. Each protocol adapter maps it to its own error format. |
+| [FilterScope](/api-reference/LittleMonkeyGene/FilterScope) | Declares where a filter applies: either by listing places ([FilterScope`1.AtRoot](/api-reference/LittleMonkeyGene/FilterScope#atroot), `Via`) or by listing exceptions ([FilterScope`1.ExceptRoot](/api-reference/LittleMonkeyGene/FilterScope#exceptroot), `Except`), in which case it applies everywhere else. |
+| [ScopeDefinition](/api-reference/LittleMonkeyGene/ScopeDefinition) | The places in a request where a filter applies. A place is the root, or the navigation by which the entity is reached. |
+| [ApiModelValidationException](/api-reference/LittleMonkeyGene/ApiModelValidationException) | Thrown at startup when the hook table does not match the Entity Framework Core model. |
+| [ApiModelValidator](/api-reference/LittleMonkeyGene/ApiModelValidator) | Checks the hook table against the real Entity Framework Core model. Generated wiring is derived from source code, which cannot see configuration done in `OnModelCreating`; this check closes that gap at startup. |
+| [Changes](/api-reference/LittleMonkeyGene/Changes) | The properties an update sets, each with its new value. Properties that are not set keep the value the database holds. |
+| [ConcurrencyToken](/api-reference/LittleMonkeyGene/ConcurrencyToken) | The values of an entity's concurrency tokens as they were read, in an opaque string form a client can keep and send back with a change, so that the change is refused when someone else changed the entity in between. |
+| [Versioned](/api-reference/LittleMonkeyGene/Versioned) | An entity together with the concurrency token it was read with. |
+| [ODataBadRequestException](/api-reference/LittleMonkeyGene/ODataBadRequestException) | Refuses a request with `400 Bad Request`. Throw it from the `values` callback of [ODataEndpointRouteBuilderExtensions.MapOData](/api-reference/Microsoft/AspNetCore/Routing/IEndpointRouteBuilder#mapodata), for example when a header that carries a caller value is malformed; the message is returned to the client, so it must not contain server detail. |
+| [ODataOptions](/api-reference/LittleMonkeyGene/ODataOptions) | Limits and defaults of one OData endpoint, set with the `configure` callback of [ODataEndpointRouteBuilderExtensions.MapOData](/api-reference/Microsoft/AspNetCore/Routing/IEndpointRouteBuilder#mapodata). |
+
+### <Icon icon="plug" iconType="duotone" color="#0D9373" size={24} style={{ paddingRight: '8px' }} /> Interfaces
+
+| Name | Summary |
+| ---- | ------- |
+| [IConfigureApi](/api-reference/LittleMonkeyGene/IConfigureApi) | Shapes the API surface of a database context: which entity sets are hidden, which are reachable only through navigations, and which navigations are hidden. Every entity set the context declares is exposed unless this says otherwise. The generated model calls [IConfigureApi`1.ConfigureApi](/api-reference/LittleMonkeyGene/IConfigureApi#configureapi) once, when the model is built. |
+| [IAfterDelete](/api-reference/LittleMonkeyGene/IAfterDelete) | A step that runs after a delete is saved, still inside the transaction. A rejection rolls the transaction back. It must be safe to run twice. |
+| [IAfterDeleteCommitted](/api-reference/LittleMonkeyGene/IAfterDeleteCommitted) | A side effect that runs once the delete has committed. A failure is logged and does not change the response. |
+| [IAfterInsert](/api-reference/LittleMonkeyGene/IAfterInsert) | A step that runs after a new entity is saved, still inside the transaction. A rejection rolls the transaction back. It must be safe to run twice. |
+| [IAfterInsertCommitted](/api-reference/LittleMonkeyGene/IAfterInsertCommitted) | A side effect that runs once the insert has committed. A failure is logged and does not change the response. |
+| [IAfterUpdate](/api-reference/LittleMonkeyGene/IAfterUpdate) | A step that runs after an update is saved, still inside the transaction. A rejection rolls the transaction back. It must be safe to run twice. |
+| [IAfterUpdateCommitted](/api-reference/LittleMonkeyGene/IAfterUpdateCommitted) | A side effect that runs once the update has committed. A failure is logged and does not change the response. |
+| [IAroundDelete](/api-reference/LittleMonkeyGene/IAroundDelete) | A wrapper around the staging of a delete. It may replace how the change is staged, but saving and the transaction stay with the pipeline. |
+| [IAroundInsert](/api-reference/LittleMonkeyGene/IAroundInsert) | A wrapper around the staging of a new entity. It may replace how the change is staged, but saving and the transaction stay with the pipeline. |
+| [IAroundUpdate](/api-reference/LittleMonkeyGene/IAroundUpdate) | A wrapper around the staging of an update. It may replace how the change is staged, but saving and the transaction stay with the pipeline. |
+| [IAsyncFilter](/api-reference/LittleMonkeyGene/IAsyncFilter) | A filter that must await something, such as a cache lookup, before it can build its predicate. |
+| [IAuthorize](/api-reference/LittleMonkeyGene/IAuthorize) | A policy that decides whether the caller may perform an operation on an entity type at all. Every authorizer must let the request continue. |
+| [IBeforeDelete](/api-reference/LittleMonkeyGene/IBeforeDelete) | A step that runs inside the transaction before an existing entity is deleted. It may change the entity or reject the request. |
+| [IBeforeInsert](/api-reference/LittleMonkeyGene/IBeforeInsert) | A step that runs inside the transaction before a new entity is saved. It may change the entity or reject the request. |
+| [IBeforeUpdate](/api-reference/LittleMonkeyGene/IBeforeUpdate) | A step that runs inside the transaction before an existing entity is updated. It may change the entity or reject the request. |
+| [IFilter](/api-reference/LittleMonkeyGene/IFilter) | A policy that restricts which rows the caller may see. All filters that apply to an occurrence of an entity are combined with AND. |
+| [IQuerySource](/api-reference/LittleMonkeyGene/IQuerySource) | Supplies the starting query of an entity's top-level reads, such as a view, raw SQL or another set, in place of the entity set. The filters of the entity are applied on top of it, and its read is authorized, as for the set. An entity has at most one source. |
+| [IScoped](/api-reference/LittleMonkeyGene/IScoped) | Limits a filter on the same class to certain places in a request. A filter without this interface applies everywhere. |
+| [IValidate](/api-reference/LittleMonkeyGene/IValidate) | A step that checks an entity after all before-steps have run, so it sees the final values. |
+| [IApi](/api-reference/LittleMonkeyGene/IApi) | The typed entry point for code in the same process: operations on the entities of *TContext* that run through the same hooks as the protocol adapters, with filters placed inside every lambda. |
+| [ICallerContext](/api-reference/LittleMonkeyGene/ICallerContext) | Turns a value the caller passed with `For` or `With` into scoped state that hooks read, such as the current tenant. The class is resolved from the operation's own scope, so its constructor receives the scoped services it fills. It is registered with [ApiModelBuilder.CallerContext](/api-reference/LittleMonkeyGene/ApiModelBuilder#callercontext). |
+| [IAction](/api-reference/LittleMonkeyGene/IAction) | An operation without a bound entity that may write, in one unit of work. |
+| [IBoundAction](/api-reference/LittleMonkeyGene/IBoundAction) | An action bound to one entity. |
+| [ICollectionAction](/api-reference/LittleMonkeyGene/ICollectionAction) | An action bound to an entity set. |
+| [IActionApi](/api-reference/LittleMonkeyGene/IActionApi) | The reads and writes of the API that an action may call, inside the action's unit of work. |
+| [IApiQuery](/api-reference/LittleMonkeyGene/IApiQuery) | Entity sets inside an operation, with the filters and read authorization of the API applied. |
+| [IFunction](/api-reference/LittleMonkeyGene/IFunction) | An operation without a bound entity that reads and computes synchronously, and never writes. |
+| [IAsyncFunction](/api-reference/LittleMonkeyGene/IAsyncFunction) | An operation without a bound entity that reads and computes asynchronously, and never writes. |
+| [IBoundFunction](/api-reference/LittleMonkeyGene/IBoundFunction) | A function bound to one entity, synchronous. |
+| [IAsyncBoundFunction](/api-reference/LittleMonkeyGene/IAsyncBoundFunction) | A function bound to one entity, asynchronous. |
+| [ICollectionFunction](/api-reference/LittleMonkeyGene/ICollectionFunction) | A function bound to an entity set, synchronous. |
+| [IAsyncCollectionFunction](/api-reference/LittleMonkeyGene/IAsyncCollectionFunction) | A function bound to an entity set, asynchronous. |
+| [IFunctionApi](/api-reference/LittleMonkeyGene/IFunctionApi) | The reads of the API that a function may call. |
+
+### <Icon icon="cubes" iconType="duotone" color="#0D9373" size={24} style={{ paddingRight: '8px' }} /> Structs
+
+| Name | Summary |
+| ---- | ------- |
+| [ApiResult](/api-reference/LittleMonkeyGene/ApiResult) | The outcome of one in-process operation: either a value, or the [Problem](/api-reference/LittleMonkeyGene/Problem) that stopped the operation, such as a denial. An uninitialised result is not a success. |
+| [ApiResult](/api-reference/LittleMonkeyGene/ApiResult) | The outcome of one in-process operation that has no value, such as a delete: either a success, or the [Problem](/api-reference/LittleMonkeyGene/Problem) that stopped the operation. An uninitialised result is not a success. |
+| [HookResult](/api-reference/LittleMonkeyGene/HookResult) | The outcome of a hook: either the pipeline continues, or the request is rejected with a [Problem](/api-reference/LittleMonkeyGene/Problem). |
+
+### <Icon icon="list-ol" iconType="duotone" color="#0D9373" size={24} style={{ paddingRight: '8px' }} /> Enums
+
+| Name | Summary |
+| ---- | ------- |
+| [Operation](/api-reference/LittleMonkeyGene/Operation) | The kind of operation the pipeline is performing on an entity. |
+| [ProblemKind](/api-reference/LittleMonkeyGene/ProblemKind) | Classifies why a hook stopped a request, independent of the wire protocol. |
+
+### <Icon icon="arrow-right-arrow-left" iconType="duotone" color="#0D9373" size={24} style={{ paddingRight: '8px' }} /> Delegates
+
+| Name | Summary |
+| ---- | ------- |
+| [WriteStep](/api-reference/LittleMonkeyGene/WriteStep) | The remainder of a wrapped write: the next wrapper, or the staging of the change itself. |
+

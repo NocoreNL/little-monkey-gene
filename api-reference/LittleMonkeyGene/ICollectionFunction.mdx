@@ -1,0 +1,54 @@
+---
+title: ICollectionFunction
+description: "A function bound to an entity set, synchronous."
+icon: plug
+keywords: ['ICollectionFunction', 'LittleMonkeyGene.ICollectionFunction<TEntity, TArgs, TResult>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ICollectionFunction<TEntity, TArgs, TResult>
+```
+
+## Summary
+
+A function bound to an entity set, synchronous.
+
+## Type Parameters
+
+- `TEntity` - The entity type of the set.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Invoke <Badge color="orange">Abstract</Badge>
+
+Runs the function.
+
+#### Syntax
+
+```csharp
+TResult Invoke(System.Linq.IQueryable<TEntity> entities, TArgs args, LittleMonkeyGene.FunctionContext context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `entities` | `System.Linq.IQueryable<TEntity>` | The entities of the set that the caller may read. |
+| `args` | `TArgs` | The arguments. |
+| `context` | `LittleMonkeyGene.FunctionContext` | The context of the invocation. |
+
+#### Returns
+
+Type: `TResult`
+The result.
+

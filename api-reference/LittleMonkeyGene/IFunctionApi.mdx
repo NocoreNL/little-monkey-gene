@@ -1,0 +1,44 @@
+---
+title: IFunctionApi
+description: "The reads of the API that a function may call."
+icon: plug
+keywords: ['IFunctionApi', 'LittleMonkeyGene.IFunctionApi', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IFunctionApi
+```
+
+## Summary
+
+The reads of the API that a function may call.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Query <Badge color="orange">Abstract</Badge>
+
+Starts a query at the entity set of *T*.
+
+#### Syntax
+
+```csharp
+LittleMonkeyGene.ApiQuery<T> Query<T>() where T : class
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiQuery<T>`
+An empty query description.
+
+#### Type Parameters
+
+- `T` - The entity type.
+

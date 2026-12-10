@@ -1,0 +1,355 @@
+---
+title: OperationEntry
+description: "One operation of the neutral descriptor table, with a typed factory for its arguments."
+icon: code-branch
+tag: "SEALED"
+keywords: ['OperationEntry', 'LittleMonkeyGene.OperationEntry<TArgs>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.OperationEntry']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.OperationEntry
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.OperationEntry<TArgs>
+```
+
+## Summary
+
+One operation of the neutral descriptor table, with a typed factory for its arguments.
+
+## Type Parameters
+
+- `TArgs` - The arguments record type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+Initializes a new instance of the `OperationEntry`1` class.
+
+#### Syntax
+
+```csharp
+public OperationEntry(string name, System.Type operationType, System.Type boundType, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ParameterEntry> parameters, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordEntry> records, bool resultIsNullable, System.Func<System.Collections.Generic.IReadOnlyDictionary<string, object>, TArgs> createArgs)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The operation name. |
+| `operationType` | `System.Type` | The operation class. |
+| `boundType` | `System.Type?` | The entity type the operation is bound to, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if it is unbound. |
+| `parameters` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ParameterEntry>` | The parameters of the operation. |
+| `records` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordEntry>` | The record types the parameters and the result refer to. |
+| `resultIsNullable` | `bool` | Whether the result may be null (see [OperationEntry.ResultIsNullable](/api-reference/LittleMonkeyGene/OperationEntry#resultisnullable)). |
+| `createArgs` | `System.Func<System.Collections.Generic.IReadOnlyDictionary<string, object?>, TArgs>` | Builds the arguments record from the values by parameter name. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Initializes a new instance of the [OperationEntry](/api-reference/LittleMonkeyGene/OperationEntry) class.
+
+#### Syntax
+
+```csharp
+private protected OperationEntry(string name, System.Type operationType, System.Type boundType, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ParameterEntry> parameters, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordEntry> records, bool resultIsNullable)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The operation name. |
+| `operationType` | `System.Type` | The operation class. |
+| `boundType` | `System.Type?` | The entity type the operation is bound to, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if it is unbound. |
+| `parameters` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ParameterEntry>` | The parameters of the operation. |
+| `records` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordEntry>` | The record types the parameters and the result refer to. |
+| `resultIsNullable` | `bool` | Whether the result may be null. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BoundType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Gets the entity type the operation is bound to, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if it is unbound.
+
+#### Syntax
+
+```csharp
+public System.Type BoundType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type?`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Name <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Gets the operation name.
+
+#### Syntax
+
+```csharp
+public string Name { get; }
+```
+
+#### Property Value
+
+Type: `string`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> OperationType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Gets the operation class.
+
+#### Syntax
+
+```csharp
+public System.Type OperationType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Parameters <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Gets the parameters of the operation.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ParameterEntry> Parameters { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.ParameterEntry>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Records <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Gets the record types the parameters and the result refer to.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordEntry> Records { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.RecordEntry>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ResultIsNullable <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Gets a value indicating whether the result may be null: [`true`](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool) for a [Nullable`1](https://learn.microsoft.com/dotnet/api/system.nullable-1)
+value type and for a reference type annotated as nullable (`string?`, `Stats?`); for a collection,
+whether the collection itself may be null. The adapters declare an entity result nullable whatever this says,
+since the entity's filters can hide it.
+
+#### Syntax
+
+```csharp
+public bool ResultIsNullable { get; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+## Methods
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CreateArgs <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override object CreateArgs(System.Collections.Generic.IReadOnlyDictionary<string, object> values)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `values` | `System.Collections.Generic.IReadOnlyDictionary<string, object?>` | - |
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CreateArgs <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.OperationEntry`</Note>
+
+Builds the arguments record from the values by parameter name.
+
+#### Syntax
+
+```csharp
+public abstract object CreateArgs(System.Collections.Generic.IReadOnlyDictionary<string, object> values)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `values` | `System.Collections.Generic.IReadOnlyDictionary<string, object?>` | The values by parameter name. |
+
+#### Returns
+
+Type: `object`
+The arguments record.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `OperationArgumentException` | A non-nullable parameter has no value, or the record of a generated table refuses one with an [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception). |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

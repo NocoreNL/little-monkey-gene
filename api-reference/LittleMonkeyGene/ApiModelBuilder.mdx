@@ -1,0 +1,611 @@
+---
+title: ApiModelBuilder
+description: "Builds an [ApiModel](/api-reference/LittleMonkeyGene/ApiModel). Generated code calls this with closed type arguments; tests and applications without the gene..."
+icon: lock
+tag: "SEALED"
+keywords: ['ApiModelBuilder', 'LittleMonkeyGene.ApiModelBuilder', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ApiModelBuilder
+```
+
+## Summary
+
+Builds an [ApiModel](/api-reference/LittleMonkeyGene/ApiModel). Generated code calls this with closed type arguments; tests and applications
+without the generator can call it by hand.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+#### Syntax
+
+```csharp
+public ApiModelBuilder()
+```
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Action
+
+Registers an action.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Action<TOp, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.IAction<TArgs, TResult>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AsyncBoundFunction
+
+Registers an asynchronous function bound to one entity.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder AsyncBoundFunction<TOp, TEntity, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.IAsyncBoundFunction<TEntity, TArgs, TResult> where TEntity : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TEntity` - The entity type the operation is bound to.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AsyncCollectionFunction
+
+Registers an asynchronous function bound to an entity set.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder AsyncCollectionFunction<TOp, TEntity, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.IAsyncCollectionFunction<TEntity, TArgs, TResult> where TEntity : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TEntity` - The entity type the operation is bound to.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AsyncFunction
+
+Registers an asynchronous function.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder AsyncFunction<TOp, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.IAsyncFunction<TArgs, TResult>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BoundAction
+
+Registers an action bound to one entity.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder BoundAction<TOp, TEntity, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.IBoundAction<TEntity, TArgs, TResult> where TEntity : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TEntity` - The entity type the operation is bound to.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> BoundFunction
+
+Registers a function bound to one entity.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder BoundFunction<TOp, TEntity, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.IBoundFunction<TEntity, TArgs, TResult> where TEntity : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TEntity` - The entity type the operation is bound to.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Build
+
+Produces the model, with the API configuration applied: hidden entity types are left out with every navigation
+to or from them, hidden navigations are left out, hidden properties are recorded, and nested-only entities are
+marked.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModel Build()
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModel`
+The hook table.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | A set name, entity type or caller context class for a value type is registered twice; a navigation refers
+to an entity that is not registered; the configuration names a set that is not registered, hides or marks
+nested-only part of an inheritance hierarchy, or hides a navigation through a type derived from the top-most type
+that registers it; or an operation is bound to a hidden type or returns one. A hidden member that is not a registered
+navigation, such as a scalar property or a navigation to a type without a set, is accepted here; the validator
+checks it against the EF Core model. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CallerContext
+
+Registers a caller context class, which turns values of *TValue* passed by an in-process
+caller into scoped state. The class is resolved from the operation's services as itself. A class that is not
+optional must be applied in every operation, through any value type it is registered for.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder CallerContext<TValue, TClass>(bool optional = false) where TValue : notnull where TClass : class, LittleMonkeyGene.ICallerContext<TValue>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `optional` | `bool` | Whether an operation may run without the class being applied. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TValue` - The static type of the values the class applies; [ClaimsPrincipal](https://learn.microsoft.com/dotnet/api/system.security.claims.claimsprincipal) for the caller itself.
+- `TClass` - The caller context class.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Collection
+
+Registers a collection navigation between two exposed entity types.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Collection<TParent, TChild>(string name, System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<TChild>>> navigation) where TParent : class where TChild : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the navigation, as used in requests. |
+| `navigation` | `System.Linq.Expressions.Expression<System.Func<TParent, System.Collections.Generic.IEnumerable<TChild>>>` | The navigation property. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+- `TChild` - The entity type of the related entities.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CollectionAction
+
+Registers an action bound to an entity set.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder CollectionAction<TOp, TEntity, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.ICollectionAction<TEntity, TArgs, TResult> where TEntity : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TEntity` - The entity type the operation is bound to.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CollectionFunction
+
+Registers a function bound to an entity set.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder CollectionFunction<TOp, TEntity, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.ICollectionFunction<TEntity, TArgs, TResult> where TEntity : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TEntity` - The entity type the operation is bound to.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Configure
+
+Records the API configuration of the context, which [ApiModelBuilder.Build](/api-reference/LittleMonkeyGene/ApiModelBuilder#build) applies. Generated code calls this
+with the context's [IConfigureApi`1.ConfigureApi](/api-reference/LittleMonkeyGene/IConfigureApi#configureapi); the lambdas are read here, once.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Configure(System.Action<LittleMonkeyGene.ApiConfigurationRecord> apply)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `apply` | `System.Action<LittleMonkeyGene.ApiConfigurationRecord>` | Fills the record, typically through an `ApiConfiguration`1`. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentException` | A lambda of the configuration is not a plain property access on its parameter. |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Entity
+
+Exposes an entity set and registers the hooks of its entity type.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Entity<T>(string setName, System.Action<LittleMonkeyGene.EntityBuilder<T>> configure) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `setName` | `string` | The name of the entity set, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.EntityBuilder<T>>` | Registers the hooks of the entity. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Function
+
+Registers a function.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Function<TOp, TArgs, TResult>(string name, System.Action<LittleMonkeyGene.OperationBuilder<TOp>> configure = null) where TOp : class, LittleMonkeyGene.IFunction<TArgs, TResult>
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the operation, as used in requests. |
+| `configure` | `System.Action<LittleMonkeyGene.OperationBuilder<TOp>>?` | Registers the hooks of the operation. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TOp` - The operation class, resolved from the request's services as itself.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Reference
+
+Registers a reference navigation between two exposed entity types.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder Reference<TParent, TChild>(string name, System.Linq.Expressions.Expression<System.Func<TParent, TChild>> navigation) where TParent : class where TChild : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the navigation, as used in requests. |
+| `navigation` | `System.Linq.Expressions.Expression<System.Func<TParent, TChild>>` | The navigation property. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+
+#### Type Parameters
+
+- `TParent` - The entity type that declares the navigation.
+- `TChild` - The entity type of the related entity.
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> UnusedReferencedHook
+
+Records a hook class that a referenced assembly lists but that matches no entity of the context, so that the
+startup check logs it. Generated code calls this; the hook itself is not registered.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.ApiModelBuilder UnusedReferencedHook(string hook, string assembly, string context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `hook` | `string` | The full name of the hook class. |
+| `assembly` | `string` | The name of the assembly that lists it. |
+| `context` | `string` | The name of the database context. |
+
+#### Returns
+
+Type: `LittleMonkeyGene.ApiModelBuilder`
+This builder.
+

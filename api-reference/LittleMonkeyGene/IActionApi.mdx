@@ -1,0 +1,143 @@
+---
+title: IActionApi
+description: "The reads and writes of the API that an action may call, inside the action's unit of work."
+icon: plug
+keywords: ['IActionApi', 'LittleMonkeyGene.IActionApi', 'LittleMonkeyGene', 'interface', 'LittleMonkeyGene.IFunctionApi']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IActionApi
+```
+
+## Summary
+
+The reads and writes of the API that an action may call, inside the action's unit of work.
+
+## Remarks
+
+A write hands back the entity the action's context tracks, with its real values, which the action's body, its
+later writes and every hook see. Once the unit has committed and its after-commit work is done, the properties the
+API configuration hides get their defaults on that entity, in place, and the context stops tracking it.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> DeleteAsync <Badge color="orange">Abstract</Badge>
+
+Deletes the entity of *T* with the given key, running the delete hooks of its entity type.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult> DeleteAsync<T>(object key, LittleMonkeyGene.ConcurrencyToken expected = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `object` | The key value; for a composite key an [Object](https://learn.microsoft.com/dotnet/api/system.object) array in key order. |
+| `expected` | `LittleMonkeyGene.ConcurrencyToken?` | The concurrency token the entity was read with, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null). |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult>`
+A success; or the problem that stopped the delete.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> InsertAsync <Badge color="orange">Abstract</Badge>
+
+Inserts one item into the entity set of *T*, running the insert hooks of its entity type.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T>> InsertAsync<T>(T item, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The item to insert. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<T>>`
+The inserted item; or the problem that stopped the insert.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReplaceAsync <Badge color="orange">Abstract</Badge>
+
+Replaces the entity of *T* that has the item's key, running the update hooks of its entity type.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>> ReplaceAsync<T>(T item, LittleMonkeyGene.ConcurrencyToken expected = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The item that holds the key and the new values. |
+| `expected` | `LittleMonkeyGene.ConcurrencyToken?` | The concurrency token the entity was read with, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null). |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>>`
+The replaced entity with its concurrency token; or the problem that stopped the replace.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> UpdateAsync <Badge color="orange">Abstract</Badge>
+
+Updates the entity of *T* with the given key, running the update hooks of its entity type.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>> UpdateAsync<T>(object key, System.Action<LittleMonkeyGene.Changes<T>> changes, LittleMonkeyGene.ConcurrencyToken expected = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `key` | `object` | The key value; for a composite key an [Object](https://learn.microsoft.com/dotnet/api/system.object) array in key order. |
+| `changes` | `System.Action<LittleMonkeyGene.Changes<T>>` | Sets the properties to change. |
+| `expected` | `LittleMonkeyGene.ConcurrencyToken?` | The concurrency token the entity was read with, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null). |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>>`
+The updated entity with its concurrency token; or the problem that stopped the update.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+## Related APIs
+
+- LittleMonkeyGene.IFunctionApi
+

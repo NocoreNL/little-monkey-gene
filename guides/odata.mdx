@@ -1,0 +1,549 @@
+---
+title: OData
+description: What the OData endpoint serves, the query options it takes and refuses, navigation paths, $expand, writes with ETags, and its limits.
+---
+
+`MapOData` serves a marked context as an OData 4 service. One route under the prefix answers the service document, `$metadata`, an OpenAPI document at `$openapi`, the entity sets and the [operations](/guides/operations). Every request runs through the same hooks as GraphQL and the in-process API.
+
+The examples on this page are real requests to the Shop sample, run as [Getting started](/guides/getting-started#send-a-first-request) shows. Each sends `X-Tenant: 1`, and those that touch products also send `X-User: alice`. JSON bodies are indented here for reading. The seeded database gives tenant 1 the hammer, the saw and 248 bulk products, so counts of products are 250.
+
+## Map the endpoint
+
+The sample maps its context under `odata`:
+
+```csharp Program.cs
+app.MapOData<ShopContext>(
+    "odata",
+    static (http, values) =>
+    {
+        if (http.Request.Headers.TryGetValue(TenantHeader, out var tenant))
+        {
+            values.Add(new Tenant(
+                int.TryParse(tenant, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+                    ? id
+                    : throw new ODataBadRequestException("X-Tenant must be a positive number.")));
+        }
+    },
+    static options => options.ConfigureOpenApi = DescribeShop);
+```
+
+The `X-Tenant` header is for the sample only: any client can name any tenant. Take the tenant from something the server trusts, such as a claim of the signed-in user.
+
+- The prefix must be literal: `MapOData` throws for a route parameter such as `{tenant}`.
+- The second argument passes per-request values to the caller context classes; [Hooks](/guides/hooks#caller-contexts) explains them. The user is always `HttpContext.User`.
+- The third argument changes the endpoint's [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions). They are checked when `MapOData` runs: a limit of zero or less, a `PageSize` above 10,000, a `MaxEntitiesPerResponse` below `PageSize`, or a blank entry in `LateralJoinProviders` throws.
+- `MapOData` returns the route group, so you can add authorization, rate limiting or CORS to the whole service.
+
+`MapOData` needs `Add{Context}OData()` (or `AddOData<TContext>()` after `Add{Context}Api()`) on the services first; otherwise it throws.
+
+### Options
+
+| Option | Default | What it limits |
+| --- | --- | --- |
+| `PageSize` | 100 | Entities per page of a collection; a larger result gets a next link. At most 10,000. |
+| `MaxUrlLength` | 4096 | Characters of the path and query. |
+| `MaxBodySize` | 1 MiB | Bytes of a request body; a larger one is `413`. |
+| `MaxFilterDepth` | 32 | Nesting levels of a `$filter`. |
+| `MaxFilterNodeCount` | 200 | Nodes of a `$filter`. |
+| `MaxFilterNavigationCount` | 16 | Navigations across all the request's filters, each `any` or `all` counted. |
+| `MaxPathNavigations` | 4 | Navigations in a request path; with `$expand`, the path and the expansion together. |
+| `MaxExpandDepth` | 3 | How deep one `$expand` nests. |
+| `MaxExpandCount` | 8 | Navigations one `$expand` expands in all. |
+| `ExpandPageSize` | 20 | Related entities per parent in an expanded collection; used as `min(ExpandPageSize, PageSize)`. |
+| `MaxExpandRows` | 50,000 | The most rows one expanded read could return, worked out before it runs. |
+| `MaxEntitiesPerResponse` | 10,000 | Entities in one response, nested ones included. At least `PageSize`. |
+| `LimitNestedCollectionsInDatabase` | `null` | See [Expanded collections and the database](#expanded-collections-and-the-database). |
+| `LateralJoinProviders` | SQL Server, PostgreSQL | The same. |
+| `OpenApiEnabled` | `true` | Whether `$openapi` is served; see [OpenAPI](/guides/openapi). |
+| `ConfigureOpenApi` | `null` | Your hook on the OpenAPI document. |
+
+A host that must not publish its contract sets `OpenApiEnabled = false` or adds authorization to the route group `MapOData` returns; `$metadata` is served either way.
+
+A request over a limit is refused with `400` and a message that names what was over, unless the table says otherwise.
+
+## Read
+
+`GET /odata/` is the service document, which lists the entity sets. A set hidden by [`ConfigureApi`](/guides/shaping-the-api), and a nested-only one, are not in it:
+
+```json
+{
+  "@odata.context": "http://localhost:5000/odata/$metadata",
+  "value": [
+    { "name": "Categories", "kind": "EntitySet", "url": "Categories" },
+    { "name": "Products", "kind": "EntitySet", "url": "Products" },
+    { "name": "Suppliers", "kind": "EntitySet", "url": "Suppliers" }
+  ]
+}
+```
+
+A set takes `$filter`, `$orderby`, `$select`, `$expand`, `$top`, `$skip` and `$count`:
+
+```http
+GET /odata/Products?$filter=Price gt 5&$orderby=Price desc&$select=Name,Price&$count=true
+```
+
+```json
+{
+  "@odata.context": "http://localhost:5000/odata/$metadata#Products(Name,Price)",
+  "@odata.count": 2,
+  "value": [
+    { "Id": 2, "Name": "Saw", "Price": 20.0 },
+    { "Id": 1, "Name": "Hammer", "Price": 10.0 }
+  ]
+}
+```
+
+The key is always written, whatever `$select` asks for. Option names match without regard to case, so `$FILTER` works. An option given twice is `400`.
+
+A key lookup is `/odata/Products(1)`; a string key is quoted, `/odata/Suppliers('A%2FB')`, and a composite key is named, `(ProductId=1,Warehouse='North')`. A key that no visible row has is `404`. A row a filter hides answers the same as a missing one, so a caller cannot tell them apart:
+
+```http
+GET /odata/Products(3)
+```
+
+```json
+{ "error": { "code": "NotFound", "message": "There is no Products with key 3." } }
+```
+
+Product 3 exists, but belongs to tenant 2.
+
+### What `$filter` and `$orderby` take
+
+`$filter` takes:
+
+- the comparisons `eq`, `ne`, `gt`, `ge`, `lt` and `le`, and `and`, `or` and `not`;
+- `null` and enum members as values;
+- the functions `contains`, `startswith`, `endswith`, `tolower`, `toupper` and `length`, on strings;
+- properties of single-valued navigations, such as `Category/Name eq 'Tools'`;
+- `any` and `all` over collection navigations, such as `Products/any(p: p/Name eq 'Hammer')`.
+
+The filters of every entity a `$filter` reaches through a navigation apply there, so a condition cannot match a row the caller may not see.
+
+Everything else is `400`, with a message that starts with `$filter:` and names what was refused:
+
+| Request | Message |
+| --- | --- |
+| `$filter=Id in (1,2)` | `$filter: In is not supported.` |
+| `$filter=Price add 1 gt 5` | `$filter: the operator Add is not supported.` |
+
+Comparisons of booleans and GUIDs with `gt`, `ge`, `lt` and `le` are refused too.
+
+`$orderby` takes properties and properties of single-valued navigations, each with `asc` or `desc`. A function is refused: `$orderby=length(Name)` answers `$orderby: only a property, or a property of a single-valued navigation, is supported.`
+
+`$select` takes properties only. `$select=Category` answers `$select: 'Category' is not supported; only properties can be selected.`; use `$expand` for a navigation.
+
+### Refused query options
+
+Any other system query option is refused with `400`, before anything runs:
+
+| Request | Message |
+| --- | --- |
+| `GET /odata/Products?$search=bolt` | `The query option '$search' is not supported.` |
+| `GET /odata/Products?$apply=aggregate(Price with sum as Total)` | `The query option '$apply' is not supported.` |
+| `GET /odata/Products?$format=json` | `The query option '$format' is not supported.` |
+| `GET /odata/Products(1)?$top=1` | `The query option '$top' applies to collections only.` |
+| `GET /odata/Products/$count?$top=1` | `The query option '$top' does not apply to $count.` |
+
+`$compute`, `$skiptoken` and `$levels` are refused the same way. `$format` is accepted only on the result of an operation. A query option on a write is refused as well, such as `The query option '$select' is not supported on PATCH.`
+
+### Paging
+
+A collection holds at most `PageSize` entities, or `$top` when that is smaller. When more remain, the response ends with an `@odata.nextLink` that repeats the request's `$filter`, `$orderby`, `$select`, `$expand` and `$count` and its `@` parameter aliases, with the next `$skip` and, when the request had `$top`, the `$top` that remains. Follow it as it is.
+
+### `$count`
+
+There are two forms:
+
+- `$count=true` adds `@odata.count` to a collection, as in the example above. It counts every row the filters and `$filter` let through, not just the page.
+- `/$count` at the end of a path answers the number alone, as `text/plain`. It takes `$filter`, and refuses `$select`, `$expand`, `$orderby`, `$top` and `$skip`.
+
+```http
+GET /odata/Products/$count?$filter=Price gt 5
+```
+
+```text
+2
+```
+
+`/$count` after a single entity, such as `/odata/Products(1)/$count`, is `404`.
+
+## Navigation paths
+
+Reads follow navigation paths through keys, collections and references:
+
+```http
+GET /odata/Categories(1)/Products(1)/StockLevels
+```
+
+```json
+{
+  "@odata.context": "http://localhost:5000/odata/$metadata#StockLevels",
+  "value": [
+    { "ProductId": 1, "Warehouse": "North", "Quantity": 5 },
+    { "ProductId": 1, "Warehouse": "South", "Quantity": 0 }
+  ]
+}
+```
+
+Each step of the path gets the filters and authorizers of its own type. `$filter`, `$orderby`, `$select`, `$top`, `$skip` and `$count` apply at the end, and so does `/$count`: `/odata/Products(1)/Category/Products/$count` answers `250`.
+
+- A missing or hidden entity anywhere on the path is `404`, naming that entity. `/odata/Products(3)/Category` answers `There is no Products with key 3.`
+- A reference at the end of the path that is missing or hidden answers `204` without a body. In the sample, `/odata/Products(1)/ReplacedBy` (the hammer has none) and `/odata/Products(2)/ReplacedBy` (the saw's is the drill of tenant 2) both answer `204`.
+- A nested-only set cannot start a path. `/odata/StockLevels` answers `404` with `Resource not found for the segment 'StockLevels'.`, the same as a set that does not exist.
+- A property segment, such as `/odata/Products(1)/Name`, is refused with `400`.
+
+A path has at most `MaxPathNavigations` navigations, each counted, because each is a join in SQL:
+
+```http
+GET /odata/Categories(1)/Products(1)/Category/Products(1)/Category/Products
+```
+
+```json
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "The path has 5 navigations; at most 4 are allowed (ODataOptions.MaxPathNavigations)."
+  }
+}
+```
+
+## `$expand`
+
+`$expand` writes related entities inline. Each expanded navigation takes `$filter`, `$orderby`, `$select`, `$top`, `$skip`, `$count` and a nested `$expand`, separated by `;`:
+
+```http
+GET /odata/Products(1)?$select=Name&$expand=StockLevels($filter=Quantity gt 0;$count=true),Category
+```
+
+```json
+{
+  "@odata.context": "http://localhost:5000/odata/$metadata#Products(Name,StockLevels(),Category())/$entity",
+  "Id": 1,
+  "Name": "Hammer",
+  "StockLevels@odata.count": 1,
+  "StockLevels": [
+    { "ProductId": 1, "Warehouse": "North", "Quantity": 5 }
+  ],
+  "Category": { "Id": 1, "Name": "Tools" }
+}
+```
+
+The filters and authorizers of each expanded type apply at its place. A row a filter hides is never written, counted or reached through a nested expansion, and a hidden reference is `null`. Expanded entities carry their ETags.
+
+### Paging of expanded collections
+
+Every expanded collection is paged: at most `min(ExpandPageSize, PageSize)` related entities per parent, 20 by default. When more remain, the collection gets its own next link, which addresses the rest by its full path with the expansion's options. The Tools category has 250 visible products; this response is cut after two of its twenty:
+
+```http
+GET /odata/Categories(1)?$select=Name&$expand=Products($select=Name;$orderby=Name)
+```
+
+```json
+{
+  "@odata.context": "http://localhost:5000/odata/$metadata#Categories(Name,Products(Name))/$entity",
+  "Id": 1,
+  "Name": "Tools",
+  "Products@odata.nextLink": "http://localhost:5000/odata/Categories(1)/Products?$select=Name&$orderby=Name&$skip=20",
+  "Products": [
+    { "Id": 101, "Name": "Bulk001" },
+    { "Id": 102, "Name": "Bulk002" }
+  ]
+}
+```
+
+A nested `$top` caps its collection. When it is no larger than the page, the collection has no next link; when it is larger, the next link carries the `$top` that remains. The top-level next link keeps `$expand`.
+
+### Limits
+
+Before the query runs, the adapter works out the most rows the shape of the request could return. Sibling collections multiply, as the database joins them. A shape over `MaxExpandRows` is refused:
+
+```http
+GET /odata/Products?$expand=StockLevels,Category($expand=Products($expand=StockLevels))
+```
+
+```json
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "$expand: this request could read up to 935361 rows, more than MaxExpandRows (50000); use a smaller $top or a narrower $expand."
+  }
+}
+```
+
+That counts rows returned, not rows scanned: a limited collection is filtered and ordered by its foreign key, so index every foreign key that an expanded collection follows. A nested next link is a top-level read of its collection, checked with the top-level page size, so a shape allowed on the first page can be refused when one of its nested links is followed.
+
+The request path and the expansion share `MaxPathNavigations`, because nested next links address paths that long. `/odata/Products(1)/Category/Products?$expand=Category($expand=Products($expand=StockLevels))` answers `$expand: the path has 2 navigations and the expansion 3 more; at most 4 are allowed together (ODataOptions.MaxPathNavigations).`
+
+A page whose expansions would pass `MaxEntitiesPerResponse` is cut short at the top level and gets a next link. A single top-level entity that is over the limit by itself is `400`.
+
+### What `$expand` refuses
+
+These answer `400`, with a message that starts with `$expand:`:
+
+| Request | Message |
+| --- | --- |
+| `$expand=*` | `$expand: '$expand=*' is not supported; name each navigation to expand.` |
+| `$expand=Products($levels=2)` | `$expand: $levels is not supported; name each navigation to expand.` |
+| `$expand=Lines/$ref` | `$expand: 'Lines/$ref' is not supported; expand the navigation itself.` |
+| `$expand=Lines/$count` | `$expand: 'Lines/$count' is not supported; use $count inside the expansion's options.` |
+
+The last two come from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/ExpandRefusalTests.cs`). Also refused: type casts in the expand path; `$search`, `$compute` and `$apply` inside an expansion; `$it` in a nested `$filter` or `$orderby` (use `$this`, or a property name without a prefix); more depth or expansions than the limits; and `$expand` on a write or on `/$count`. So is an expansion the generated projection cannot build: a type without a parameterless constructor, a key or selected property without a setter, or a navigation the projection cannot set (its property has no setter or cannot hold a `List<T>`, or its registration is not a plain property read). Such a navigation can still be read through a path. `$metadata` lists such navigations as not expandable.
+
+### Expanded collections and the database
+
+An expanded collection that is limited (by `$top`, `$skip` or its page) and has a navigation below it needs `APPLY` or `LATERAL` to be limited in SQL. Two options decide where it is limited:
+
+- `LateralJoinProviders` names the EF Core providers that translate those, by `Database.ProviderName`, compared case-sensitively. The default holds `Microsoft.EntityFrameworkCore.SqlServer` and `Npgsql.EntityFrameworkCore.PostgreSQL`. A null or blank entry is refused.
+- `LimitNestedCollectionsInDatabase`, `true` or `false`, overrides the list for the whole endpoint. The default, `null`, follows the list.
+
+On a provider that is not listed, SQLite among them, such a collection is limited in memory while the response is written. The response stays bounded, but the database reads all of the collection's rows, and `MaxExpandRows` does not bound that read. Forcing `true` on SQLite makes such a request fail with `500`. To add a provider that does translate them, such as MySQL 8.0.14 or later, add its name. This line is from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/ExpandProviderTests.cs`):
+
+```csharp
+options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql");
+```
+
+On the first request, the endpoint logs which way it went, as event 105. The sample on SQLite logs:
+
+```text
+info: LittleMonkeyGene.OData[105]
+      OData: expanded collections limited in the database: False (provider Microsoft.EntityFrameworkCore.Sqlite is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)
+```
+
+[Trimming, AOT and databases](/guides/trimming-aot-and-databases) covers providers further.
+
+## Write
+
+Writes go through the same pipeline as every other caller: authorization, then a transaction with the before-steps, validators, wrappers, the save, the after-steps and the commit, then the after-commit steps. See [Hooks](/guides/hooks#write-steps).
+
+| Method | Path | Answer |
+| --- | --- | --- |
+| `POST` | `/odata/{Set}` | `201` with the new entity, `Location` and `OData-EntityId`. |
+| `PATCH` | `/odata/{Set}({key})` | `204` with the new ETag. Only the properties in the body change. |
+| `PUT` | `/odata/{Set}({key})` | `204` with the new ETag. Properties the body leaves out are reset. |
+| `DELETE` | `/odata/{Set}({key})` | `204`. |
+
+The body must be `application/json`; any other type is `415`. Writes address an entity set or an entity by key only. Another method on those paths is `405` with an `Allow` header, such as `The entity set 'Products' supports GET, POST only.`
+
+### Insert
+
+```http
+POST /odata/Suppliers
+Content-Type: application/json
+
+{"Code":"ACME","Name":"Acme Tools"}
+```
+
+```http
+HTTP/1.1 201 Created
+ETag: W/"WyI1NjQ4YjY0YS1kNGZhLTQ2MjgtYjU3Ny1lNTg0OGFlYWRiMDciXQ"
+Location: http://localhost:5000/odata/Suppliers('ACME')
+OData-EntityId: http://localhost:5000/odata/Suppliers('ACME')
+OData-Version: 4.0
+```
+
+```json
+{
+  "@odata.context": "http://localhost:5000/odata/$metadata#Suppliers/$entity",
+  "@odata.etag": "W/\"WyI1NjQ4YjY0YS1kNGZhLTQ2MjgtYjU3Ny1lNTg0OGFlYWRiMDciXQ\"",
+  "Code": "ACME",
+  "Name": "Acme Tools",
+  "TenantId": 1,
+  "Archived": false
+}
+```
+
+The body leaves out `TenantId`; the sample's `TenantStamp` hook fills it in. The new entity is read back through the filters, so the response holds what the caller may see. When the caller cannot see it, or reading it back fails, the answer is `201` with `Location` and no body. With `Prefer: return=minimal` the answer is `204` with `Location`, `OData-EntityId` and `Preference-Applied: return=minimal`.
+
+A save that fails in the database answers `409`, or `412` when a concurrency token changed in between. Posting `ACME` a second time gives:
+
+```json
+{
+  "error": {
+    "code": "Conflict",
+    "message": "The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one."
+  }
+}
+```
+
+That mapping holds for a write on its own. A failed save inside an action works differently; see [Operations](/guides/operations#when-a-save-fails).
+
+### What a body may hold
+
+- A property the database computes, a property that has no setter, and on an update the key and every generated property, may be in the body. Their values are ignored, as OData 4.01 requires, so you can send the body of a read back, `@odata.etag` included. On an update that holds for a key that differs from the URL too: the URL names the entity.
+- A key the client supplies, such as `Supplier.Code`, is taken on `POST`. So is a value for a property with a database default, which applies when the body gives none, and for a property the database generates only on update.
+- A value equal to the CLR default, such as `"Priority": 0`, also gets the database default, as in EF Core. Use a nullable property or EF Core's `HasSentinel` to tell the two apart.
+- A property the type does not have is `400`. So is `null` for a property that cannot be null (`The property 'Name' cannot be null.`), and a value of the wrong type.
+- A navigation, a nested entity and `@odata.bind` are `400`: set the foreign key instead.
+
+### Update and replace
+
+`PATCH` changes the properties the body gives. `PUT` changes them too, and resets every other property OData exposes: a nullable one to `null`, a value type to its default. A non-nullable reference type, such as a string, has no default, so leaving it out of a `PUT` is `400`. Keys, concurrency tokens, generated properties and properties without a setter keep their values, as do properties OData does not expose.
+
+The reset shows in the sample. This `PUT` leaves `TenantId` out, so it would become `0`, and the sample's `TenantCheck` validator refuses the change:
+
+```http
+PUT /odata/Suppliers('ACME')
+If-Match: W/"WyIxNmE5Y2EyNi03YWZjLTRlMGEtOTM1NS1lNWFmNTQyZjc1OWEiXQ"
+Content-Type: application/json
+
+{"Code":"ACME","Name":"Acme"}
+```
+
+```json
+{ "error": { "code": "BadRequest", "message": "The tenant of a supplier cannot be changed." } }
+```
+
+Both answer `204`, with the new `ETag` header when the type has a concurrency token, and with `Preference-Applied: return=minimal` when the request asked for `Prefer: return=minimal`. With `Prefer: return=representation` they answer `200` with the entity read back, and `Preference-Applied: return=representation`:
+
+```http
+PATCH /odata/Products(1)
+Prefer: return=representation
+Content-Type: application/json
+
+{"Price":12.5}
+```
+
+```json
+{
+  "@odata.context": "http://localhost:5000/odata/$metadata#Products/$entity",
+  "Id": 1,
+  "Name": "Hammer",
+  "Price": 12.5,
+  "Discontinued": false,
+  "Status": "Active",
+  "TenantId": 1,
+  "CategoryId": 1,
+  "ReplacedById": null
+}
+```
+
+A hook's refusal answers as its `ProblemKind` says, with the hook's message. In the sample, `{"Price":-1}` answers `400` with `The price cannot be negative.`
+
+### Delete
+
+`DELETE` answers `204`. The entity to delete is found through the filters, as a read finds it. The sample's suppliers are deleted softly: `SupplierArchive` archives the row instead of removing it, and a filter hides archived rows, so a read after the delete answers `404`.
+
+### No writes through navigations
+
+`PATCH`, `PUT` and `DELETE` on a path past the key are refused, and so is `POST` to a navigation:
+
+| Request | Answer |
+| --- | --- |
+| `PATCH /odata/Products(1)/Category` | `400`: `Writes through a navigation are not supported; address the entity through its own entity set.` |
+| `POST /odata/Categories(1)/Products` | `405` with `Allow: GET`: `The path 'Products' supports GET only.` |
+
+Write the related entity through its own set, and set foreign keys to link entities. `$metadata` says the same: every navigation is listed with `Insertable`, `Updatable` and `Deletable` false.
+
+## ETags and `If-Match`
+
+Every entity of a type with a concurrency token carries a weak ETag: in the `ETag` header of a single entity, and as `@odata.etag` in the body and in a feed. Any EF Core concurrency token works, shadow properties included. The sample's `Supplier` has a shadow `Version` that the `SupplierVersionStamp` hook renews on every insert and update.
+
+`If-Match` is optional. Send the ETag you read to make the write conditional:
+
+```http
+PATCH /odata/Suppliers('ACME')
+If-Match: W/"WyI1NjQ4YjY0YS1kNGZhLTQ2MjgtYjU3Ny1lNTg0OGFlYWRiMDciXQ"
+Content-Type: application/json
+
+{"Name":"Acme Tools Ltd"}
+```
+
+```http
+HTTP/1.1 204 No Content
+ETag: W/"WyIxNmE5Y2EyNi03YWZjLTRlMGEtOTM1NS1lNWFmNTQyZjc1OWEiXQ"
+OData-Version: 4.0
+```
+
+The same `If-Match` a second time is stale, and answers `412`:
+
+```json
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "The entity was changed by someone else since it was read."
+  }
+}
+```
+
+The rules, each as the sample answers it:
+
+| Case | Answer |
+| --- | --- |
+| A stale ETag | `412`, `The entity was changed by someone else since it was read.` |
+| A key no visible row has, without `If-Match` | `404`, `There is no Suppliers with key ACME.` |
+| The same, with `If-Match: *` | `412`, with the same message: `*` needs a current row. |
+| `If-Match` with two tags | `400`, `The If-Match header must hold one ETag or *.` |
+| A tag this service did not issue | `400`, `The If-Match header is not an ETag this service issued.` |
+| A tag on a set without concurrency tokens | `400`, `The entity set 'Products' has no ETags; If-Match must be * or left out.` |
+| `If-None-Match` on a write | `400`, `If-None-Match is not supported.` |
+
+A hidden row answers as a missing one, whatever ETag is sent. `If-Match` is the check: an `@odata.etag` in the body is ignored. Actions bound to an entity honour `If-Match` too; see [Operations](/guides/operations).
+
+## `$metadata`
+
+`GET /odata/$metadata` is the CSDL of the model. It lists each operation with its parameters, and has `Core.DefaultNamespace`, which tells clients that operations resolve by their unqualified name, such as `/odata/PriceCount(minPrice=10)`, as well as by their namespace-qualified one. It also tells clients what the service allows.
+
+On properties:
+
+- a concurrency token, a key the database generates, and a property generated on insert and update or computed, has `Core.Computed`;
+- a property with a database default has `Core.ComputedDefaultValue` and `Core.Immutable`, and one generated only on update has `Core.Immutable`;
+- a property without a setter has `Core.Permissions` `Read`. The sample's `Supplier.Archived` has a private setter:
+
+```xml
+<EntityType Name="Supplier">
+  <Key><PropertyRef Name="Code" /></Key>
+  <Property Name="Code" Type="Edm.String" Nullable="false" />
+  <Property Name="Archived" Type="Edm.Boolean" Nullable="false">
+    <Annotation Term="Org.OData.Core.V1.Permissions">
+      <EnumMember>Org.OData.Core.V1.Permission/Read</EnumMember>
+    </Annotation>
+  </Property>
+  <Property Name="Name" Type="Edm.String" Nullable="false" />
+  <Property Name="TenantId" Type="Edm.Int32" Nullable="false" />
+</EntityType>
+```
+
+On entity sets:
+
+- a set whose type has a concurrency token has `Core.OptimisticConcurrency`. It lists the token properties, or none when a token is not exposed, as with the sample's shadow `Version`;
+- every set has Capabilities annotations that match what the service does:
+
+| Annotation | Value |
+| --- | --- |
+| `SearchRestrictions` | `Searchable` false |
+| `FilterRestrictions`, `SortRestrictions`, `CountRestrictions` | `Filterable`, `Sortable`, `Countable` true |
+| `TopSupported`, `SkipSupported`, `SelectSupport` | true |
+| `ExpandRestrictions` | `Expandable`, with `NonExpandableProperties` for navigations `$expand` refuses, or `Expandable` false when no navigation can be expanded |
+| `InsertRestrictions`, `UpdateRestrictions`, `DeleteRestrictions` | true, or false for a nested-only set; `Insertable` is also false when the type cannot be created |
+| `NavigationRestrictions` | every navigation with `Insertable`, `Updatable` and `Deletable` false |
+| `ReadRestrictions` | `Readable` false, on a nested-only set only |
+
+## Hidden properties
+
+A property hidden with `Hide<T>(e => e.Property)` in `ConfigureApi` is left out of `$metadata` and `$openapi`, and never appears in a response, write responses included. Naming it in `$select`, `$filter`, `$orderby`, a nested `$expand` option, a path through a navigation such as `Product/CostPrice`, or a `POST` or `PATCH` body gets exactly the answer an unknown property gets. A `PUT` keeps its database value. Reads with `$expand` never fetch its column. Plain reads may fetch it, but the response never contains it. See [Hidden properties](/guides/shaping-the-api#hidden-properties).
+
+## Errors
+
+Errors use the OData JSON error format: `{"error": {"code", "message"}}`, with `details` when a hook rejects with messages per property. The code follows the status:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `BadRequest` | A refused option, path or body; a limit; an `Invalid` rejection by a hook; an `ODataBadRequestException` from the values callback. |
+| `401` | none | A `Forbidden` rejection of a user who is not signed in, when the host has a default authentication scheme: the scheme's challenge. In the sample, `GET /odata/Products` without `X-User`. |
+| `403` | `Forbidden` | A `Forbidden` rejection of a signed-in user. |
+| `404` | `NotFound` | A missing or hidden entity, an unknown or nested-only set, an unknown segment. |
+| `405` | `MethodNotAllowed` | A method the path does not take, with `Allow`. |
+| `409` | `Conflict` | A save that fails in the database, outside an action. |
+| `412` | `PreconditionFailed` | A stale ETag, or `If-Match: *` without a current row. |
+| `413` | `PayloadTooLarge` | A body over `MaxBodySize`, such as `The request body is larger than 1048576 bytes.` |
+| `415` | `UnsupportedMediaType` | A body that is not `application/json`. |
+| `500` | `InternalServerError` | Anything else, such as an exception in a hook or a missing required caller value. The message is `The server could not process the request.`; the exception is logged as event 101, not sent. |
+
+Messages are written to be shown to callers. A hook's message is passed on as it is, so keep it safe to show.
+
+## Where to go next
+
+- [Operations](/guides/operations): functions and actions over OData.
+- [OpenAPI](/guides/openapi): the document at `$openapi`.
+- [GraphQL](/guides/graphql): the same model as a GraphQL schema.
+- [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions) in the API reference.

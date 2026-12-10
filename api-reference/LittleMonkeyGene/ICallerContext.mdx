@@ -1,0 +1,54 @@
+---
+title: ICallerContext
+description: "Turns a value the caller passed with `For` or `With` into scoped state that hooks read, such as the current tenant. The class is resolved from the operation'..."
+icon: plug
+keywords: ['ICallerContext', 'LittleMonkeyGene.ICallerContext<TValue>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ICallerContext<TValue>
+```
+
+## Summary
+
+Turns a value the caller passed with `For` or `With` into scoped state that hooks read, such as the
+current tenant. The class is resolved from the operation's own scope, so its constructor receives the scoped
+services it fills. It is registered with [ApiModelBuilder.CallerContext](/api-reference/LittleMonkeyGene/ApiModelBuilder#callercontext).
+
+## Type Parameters
+
+- `TValue` - The type of the value, as the caller passed it.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Apply <Badge color="orange">Abstract</Badge>
+
+Fills the operation's scoped state from the value. Throws when it cannot do its job, for example when a
+claim it derives state from is missing, so that a required class is never satisfied by doing nothing.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask Apply(TValue value, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `value` | `TValue` | The value passed by the caller. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask`
+A task that completes when the state is filled.
+
