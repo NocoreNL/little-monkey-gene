@@ -499,6 +499,30 @@ jobs:
       - name: Start the Aikido CLI
         run: build/aikido/node_modules/.bin/aikido-api-client help scan-release
 
+  sonar-skipped:
+    # "SonarCloud Code Analysis" is a required check on main, but Dependabot pull requests get no OIDC token, so the
+    # build job skips the analysis for them (SONAR_ENABLED) and the check would never appear. This job posts it as a
+    # successful status that says so, once the build has passed. main is analysed on the push after the merge, so a
+    # dependency update that fails the quality gate still shows up there.
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Report the skipped analysis
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: >
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${SHA}"
+          -f state=success
+          -f context="SonarCloud Code Analysis"
+          -f description="Skipped: Dependabot pull requests are not analysed; main is analysed after the merge."
+
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
     # The trimmed and Native AOT smoke jobs gate a release like the tests do.
