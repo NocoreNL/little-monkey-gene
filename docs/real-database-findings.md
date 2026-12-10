@@ -208,3 +208,5 @@ Reasons:
 ## Library fixes
 
 Only one: guarded ordering's null rank (commit 80e1dd9, see the Core section), with its entry in `CHANGELOG.md`. No other library bug was fixed on this branch.
+
+After the branch was merged, two of its issues were fixed, each with its entry in `CHANGELOG.md`: non-UTC `DateTimeOffset` literals reach the provider at offset zero ([issue 16](https://github.com/NocoreNL/little-monkey-gene/issues/16)), and a `Min`, `Max` or `Average` over a collection in an ordering key gets the null rank ([issue 18](https://github.com/NocoreNL/little-monkey-gene/issues/18), `GuardOrderingTests.Aggregate_over_an_empty_collection_sorts_as_null`).

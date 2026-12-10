@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
+using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Sales;
 using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -189,6 +190,9 @@ public class GuardOrderingTests
             (Expression<Func<Customer, int>>)(c => c.Id),
             (Expression<Func<OrderLine, OrderStatus>>)(l => l.Order.Status),
             (Expression<Func<OrderLine, int>>)(l => l.Order.Id),
+            (Expression<Func<Order, int>>)(o => o.Lines.Count()),
+            (Expression<Func<Order, int>>)(o => o.Lines.Sum(l => l.Quantity)),
+            (Expression<Func<Order, bool>>)(o => o.Lines.Any(l => l.Quantity > Math.Max(1, 2))),
         ];
         LambdaExpression[] nullable =
         [
@@ -199,6 +203,10 @@ public class GuardOrderingTests
             (Expression<Func<OrderLine, int?>>)(l => l.Order.CustomerId),
             (Expression<Func<Customer, string>>)(c => c.Contact!.Phone),
             (Expression<Func<Customer, string>>)(c => c.Name + "!"),
+            (Expression<Func<Order, int>>)(o => o.Lines.Max(l => l.Quantity)),
+            (Expression<Func<Order, int>>)(o => o.Lines.Min(l => l.Quantity)),
+            (Expression<Func<Order, double>>)(o => o.Lines.Average(l => l.Quantity)),
+            (Expression<Func<Order, int>>)(o => o.Lines.Select(l => l.Quantity).Max()),
         ];
         foreach (var key in required.Concat(nullable))
         {
@@ -216,6 +224,33 @@ public class GuardOrderingTests
         {
             fixture.Session.GuardKey(key, []).NullRank.Should().NotBeNull("{0} can be null in the database", key);
         }
+    }
+
+    [Fact]
+    public async Task Aggregate_over_an_empty_collection_sorts_as_null()
+    {
+        // The largest visible quantity: O1 1, O3 2 (Secret hidden); O2 (Drill hidden) and O4 have no visible line, so
+        // MAX is NULL there. PostgreSQL alone would sort those last ascending without the null rank.
+        (await Ordered(o => o.Lines.Max(l => l.Quantity))).Should().Equal(2, 4, 1, 3);
+        (await Ordered(o => o.Lines.Max(l => l.Quantity), descending: true)).Should().Equal(3, 1, 2, 4);
+    }
+
+    [Fact]
+    public async Task Cast_to_a_derived_type_is_refused()
+    {
+        // Pinned because a cast would need a null rank: Rate is NULL in the rows of plain accounts. Allowing casts of
+        // entities means teaching MissableReferenceFinder about them first.
+        using var ledger = LedgerDb.CreateSeeded();
+        var services = new ServiceCollection();
+        services.AddScoped(_ => ledger.NewContext());
+        services.AddSingleton(new ApiModelBuilder().Entity<Account>("Accounts", _ => { }).Build());
+        services.AddInProcessApi<LedgerContext>();
+        await using var provider = services.BuildServiceProvider();
+        var accounts = provider.GetRequiredService<IApi<LedgerContext>>().For(new ClaimsPrincipal()).Query<Account>();
+
+        var ordering = () => accounts.OrderBy(a => ((SavingsAccount)a).Rate).ToListAsync(TestContext.Current.CancellationToken);
+
+        (await ordering.Should().ThrowAsync<NotSupportedException>()).WithMessage("'Convert(a, SavingsAccount)' is not supported*");
     }
 
     [Fact]

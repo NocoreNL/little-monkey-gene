@@ -22,8 +22,6 @@ internal sealed record NavigationSelection(string Name, EntitySelection Child)
 
     /// <summary>
     /// Gets the ordering of the elements. The key names of the related entity always end it.
-    /// A key can read a value that is NULL in SQL but not in the model, which is not ranked yet;
-    /// see <see href="https://github.com/NocoreNL/little-monkey-gene/issues/18">issue 18</see>.
     /// </summary>
     internal IReadOnlyList<NavigationOrdering> Ordering { get; init; } = [];
 

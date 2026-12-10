@@ -188,8 +188,9 @@ internal static partial class GuardRewriter
 
         /// <summary>
         /// Decides from the Entity Framework Core model whether the caller's key body can be null in the database for
-        /// a row whose references are visible. A value type other than <see cref="Nullable{T}"/> is null only when a
-        /// reference it reads outside nested lambdas can be missing. Any other value cannot be null only when it is
+        /// a row whose references are visible. A value type other than <see cref="Nullable{T}"/> is null only when it
+        /// reads, outside nested lambdas, a reference that can be missing or a
+        /// <c>Min</c>, <c>Max</c> or <c>Average</c> of a sequence that can be empty. Any other value cannot be null only when it is
         /// a property the model requires, read on the key's entity or through references that are never missing.
         /// </summary>
         private bool MayBeNull(Expression body)
@@ -313,15 +314,18 @@ internal static partial class GuardRewriter
     }
 
     /// <summary>
-    /// Looks for a reference, a registered navigation or an owned reference, that a key reads outside nested lambdas
-    /// and that can be missing: any but a dependent's required principal.
+    /// Looks for what makes a value-type key NULL in SQL although its CLR type cannot be null, outside nested lambdas:
+    /// a reference that can be missing (a registered navigation other than a dependent's required principal, or an
+    /// owned reference), and <c>Min</c>, <c>Max</c> or <c>Average</c> over a sequence, which is NULL when the
+    /// sequence is empty. A cast to a derived entity type, whose columns are NULL in rows of other types, would be
+    /// one too, but the grammar refuses casts of entities.
     /// </summary>
     private sealed class MissableReferenceFinder(Analyser analysis) : ExpressionVisitor
     {
         private bool _found;
 
         /// <summary>
-        /// Decides whether an analysed key body reads a reference that can be missing.
+        /// Decides whether an analysed key body can be NULL in SQL for a row whose references are visible.
         /// </summary>
         internal static bool Finds(Analyser analysis, Expression body)
         {
@@ -343,6 +347,18 @@ internal static partial class GuardRewriter
             }
 
             return base.VisitMember(node);
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            // Sum is translated with COALESCE to zero and Count cannot be null; these give NULL for an empty sequence.
+            if ((node.Method.DeclaringType == typeof(Enumerable) || node.Method.DeclaringType == typeof(Queryable))
+                && node.Method.Name is nameof(Enumerable.Min) or nameof(Enumerable.Max) or nameof(Enumerable.Average))
+            {
+                _found = true;
+            }
+
+            return base.VisitMethodCall(node);
         }
     }
 }
