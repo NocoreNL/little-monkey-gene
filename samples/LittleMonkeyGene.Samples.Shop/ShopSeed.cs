@@ -28,11 +28,14 @@ public static class ShopSeed
         var garden = new Category { Id = 2, Name = "Garden" };
         var archive = new Category { Id = 3, Name = ArchivedCategoryFilter.ArchiveName };
         context.Categories.AddRange(tools, garden, archive);
-        var hammer = new Product { Id = 1, Name = "Hammer", Price = 10.0, TenantId = 1, Category = tools };
-        var saw = new Product { Id = 2, Name = "Saw", Price = 20.0, Discontinued = true, TenantId = 1, Category = tools };
-        var drill = new Product { Id = 3, Name = "Drill", Price = 30.0, TenantId = 2, Category = tools };
-        var lantern = new Product { Id = 4, Name = "Lantern", Price = 15.0, TenantId = 2, Category = archive };
-        var rake = new Product { Id = 50, Name = "Rake", Price = 8.0, Status = ProductStatus.Retired, TenantId = 1, Category = garden };
+
+        // The cost prices are hidden from the API (ShopContext.ConfigureApi), and distinctive, so that a test can search
+        // a response for them; the bulk products have none.
+        var hammer = new Product { Id = 1, Name = "Hammer", Price = 10.0, CostPrice = 6.4271m, TenantId = 1, Category = tools };
+        var saw = new Product { Id = 2, Name = "Saw", Price = 20.0, CostPrice = 13.5829m, Discontinued = true, TenantId = 1, Category = tools };
+        var drill = new Product { Id = 3, Name = "Drill", Price = 30.0, CostPrice = 21.7163m, TenantId = 2, Category = tools };
+        var lantern = new Product { Id = 4, Name = "Lantern", Price = 15.0, CostPrice = 9.3517m, TenantId = 2, Category = archive };
+        var rake = new Product { Id = 50, Name = "Rake", Price = 8.0, CostPrice = 4.8293m, Status = ProductStatus.Retired, TenantId = 1, Category = garden };
 
         // ReplacedBy, an optional reference: the hammer has none (missing); the saw's is the drill, which tenant 1
         // cannot see (hidden); the lantern's is the drill, which tenant 2 can see.

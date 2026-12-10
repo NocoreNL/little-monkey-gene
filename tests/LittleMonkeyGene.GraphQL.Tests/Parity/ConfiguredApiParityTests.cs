@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -13,12 +15,29 @@ namespace LittleMonkeyGene.GraphQL.Tests.Parity;
 /// <summary>
 /// The sample's <see cref="ShopContext.ConfigureApi"/> asked of its <c>Program</c> as tenant 1 through OData, GraphQL
 /// and the in-process API: the hidden audit trail is absent from all three, the nested-only stock levels have no
-/// top-level set or writes on any of them and are read alike through <see cref="Product.StockLevels"/>, and the hidden
-/// <see cref="StockLevel.Product"/> is refused by all three. The database is read past the API to show what is left.
+/// top-level set or writes on any of them and are read alike through <see cref="Product.StockLevels"/>, the hidden
+/// <see cref="StockLevel.Product"/> is refused by all three, and the hidden <see cref="Product.CostPrice"/> is in no
+/// document or response of any of them. The database is read past the API, as an operation's <c>ctx.Db</c> reads it, to
+/// show what is left.
 /// </summary>
 public sealed class ConfiguredApiParityTests
 {
     private const int Hammer = 1;
+
+    /// <summary>
+    /// The hidden property's name over OData and in-process; GraphQL camel-cases it.
+    /// </summary>
+    private const string CostPrice = "CostPrice";
+
+    /// <summary>
+    /// An unknown property's name of the same length as <see cref="CostPrice"/>, so that GraphQL locations match.
+    /// </summary>
+    private const string NoSuchOne = "NoSuchOne";
+
+    /// <summary>
+    /// The seeded cost prices of tenant 1's products and of tenant 2's, as they appear in a response if they leak.
+    /// </summary>
+    private static readonly string[] CostPrices = ["6.4271", "13.5829", "21.7163", "9.3517", "4.8293"];
 
     private static readonly ClaimsPrincipal Alice = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice")], "test"));
 
@@ -206,6 +225,191 @@ public sealed class ConfiguredApiParityTests
         await where.Should().ThrowAsync<NotSupportedException>().WithMessage("*the navigation StockLevel.Product is not registered in the API model*");
     }
 
+    [Fact]
+    public async Task Hidden_cost_price_is_in_no_document_or_response()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        var documents = new[]
+        {
+            await client.GetStringAsync("/odata/$metadata", Ct),
+            await client.GetStringAsync("/odata/$openapi", Ct),
+            await client.GetStringAsync("/graphql?sdl", Ct),
+        };
+        var odata = new List<string>();
+        foreach (var path in new[]
+        {
+            "/odata/Products",
+            $"/odata/Products({Hammer})",
+            "/odata/Products?$select=*&$filter=Price gt 5&$orderby=Price desc",
+            "/odata/Categories(1)?$expand=Products($expand=ReplacedBy)",
+            "/odata/CheapProducts(maxPrice=25)",
+        })
+        {
+            using var response = await client.GetAsync(path, Ct);
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            odata.Add(body);
+        }
+
+        var graphQL = await GraphQLBodyAsync(
+            client,
+            "{ products { nodes { id name price replacedBy { id price } } } product(id: 1) { id price } cheapProducts(maxPrice: 25) { nodes { id price } } }");
+        var read = await InProcessAsync(shop, caller => caller.Query<Product>().ToListAsync(Ct));
+        var cheap = await InProcessAsync(shop, caller => caller.CheapProducts(new CheapProductsArgs(25)).ToListAsync(Ct));
+        var one = await InProcessAsync(shop, caller => caller.Query<Product>().Where(p => p.Id == Hammer).FirstOrDefaultAsync(Ct));
+
+        // The control: the database, read as an operation's ctx.Db reads it, holds the seeded cost prices.
+        (await CostPricesAsync(shop)).Should().Contain((Hammer, 6.4271m)).And.Contain((2, 13.5829m));
+        documents[0].Should().Contain("<Property Name=\"Price\"");
+        documents[1].Should().Contain("\"Price\"");
+        documents[2].Should().Contain("price: Float!");
+        graphQL.Should().Contain("\"price\":10");
+        odata.Should().AllSatisfy(body => body.Should().Contain("\"Price\":"));
+        foreach (var text in documents.Concat(odata).Append(graphQL))
+        {
+            text.Should().NotContainAny(["CostPrice", "costPrice"]).And.NotContainAny(CostPrices);
+        }
+
+        read.Value.Should().NotBeEmpty().And.AllSatisfy(p => p.CostPrice.Should().BeNull());
+        cheap.Value.Should().NotBeEmpty().And.AllSatisfy(p => p.CostPrice.Should().BeNull());
+        one.Value!.CostPrice.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Hidden_cost_price_is_refused_as_an_unknown_name()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        // The control: each request succeeds without the name.
+        (await client.GetAsync("/odata/Products?$select=Name&$filter=Price gt 1&$orderby=Price", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var patched = await SendAsync(client, HttpMethod.Patch, $"/odata/Products({Hammer})", """{"Price":12}"""))
+        {
+            patched.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        (await client.QueryAsync("{ products(where: { price: { gt: 1 } }, order: { price: ASC }) { nodes { name } } }", cancellationToken: Ct)).ErrorList.Should().BeEmpty();
+
+        foreach (var template in new[] { "/odata/Products?$select={0}", "/odata/Products?$filter={0} gt 1", "/odata/Products?$orderby={0}" })
+        {
+            using var hidden = await client.GetAsync(string.Format(CultureInfo.InvariantCulture, template, CostPrice), Ct);
+            using var unknown = await client.GetAsync(string.Format(CultureInfo.InvariantCulture, template, NoSuchOne), Ct);
+            await ShouldAnswerAlikeAsync(hidden, unknown);
+        }
+
+        using (var hidden = await SendAsync(client, HttpMethod.Patch, $"/odata/Products({Hammer})", $$"""{"{{CostPrice}}":1}"""))
+        using (var unknown = await SendAsync(client, HttpMethod.Patch, $"/odata/Products({Hammer})", $$"""{"{{NoSuchOne}}":1}"""))
+        {
+            await ShouldAnswerAlikeAsync(hidden, unknown);
+        }
+
+        foreach (var template in new[]
+        {
+            "{ products { nodes { name {0} } } }",
+            "{ products(where: { {0}: { gt: 1 } }) { nodes { name } } }",
+            "{ products(order: { {0}: ASC }) { nodes { name } } }",
+            "mutation { updateProduct(input: { id: 1, {0}: 1 }) { product { name } } }",
+        })
+        {
+            var hidden = await GraphQLBodyAsync(client, template.Replace("{0}", "costPrice", StringComparison.Ordinal));
+            var unknown = await GraphQLBodyAsync(client, template.Replace("{0}", "noSuchOne", StringComparison.Ordinal));
+            unknown.Should().Contain("noSuchOne");
+            hidden.Replace("costPrice", "noSuchOne", StringComparison.Ordinal).Should().Be(unknown);
+        }
+
+        var lambdas = new Func<Task>[]
+        {
+            () => InProcessAsync(shop, caller => caller.Query<Product>().Where(p => p.CostPrice > 1).ToListAsync(Ct)),
+            () => InProcessAsync(shop, caller => caller.Query<Product>().OrderBy(p => p.CostPrice).ToListAsync(Ct)),
+            () => InProcessAsync(shop, caller => caller.Query<Product>().Where(p => p.ReplacedBy!.CostPrice > 1).CountAsync(Ct)),
+        };
+        foreach (var lambda in lambdas)
+        {
+            (await lambda.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().EndWith(": Product.CostPrice is not part of the API.");
+        }
+
+        var changed = await InProcessAsync(shop, caller => caller.UpdateAsync<Product>(Hammer, c => c.Set(p => p.CostPrice, 1m), cancellationToken: Ct));
+        changed.Problem!.Kind.Should().Be(ProblemKind.Invalid);
+        (await CostPricesAsync(shop)).Should().Contain((Hammer, 6.4271m));
+    }
+
+    [Fact]
+    public async Task Writes_keep_the_hidden_cost_price_and_return_none()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        var client = shop.Client();
+
+        using var patch = await SendAsync(client, HttpMethod.Patch, $"/odata/Products({Hammer})", """{"Price":11}""", representation: true);
+        using var put = await SendAsync(
+            client,
+            HttpMethod.Put,
+            "/odata/Products(2)",
+            """{"Id":2,"Name":"Saw","Price":21,"Discontinued":true,"TenantId":1,"CategoryId":1}""",
+            representation: true);
+        using var post = await SendAsync(client, HttpMethod.Post, "/odata/Products", """{"Name":"Chisel","Price":7,"TenantId":1,"CategoryId":1}""", representation: true);
+        using var action = await SendAsync(client, HttpMethod.Post, $"/odata/Products({Hammer})/Discontinue", """{"reason":"old"}""");
+        var bodies = new List<string>();
+        foreach (var response in new[] { patch, put, post, action })
+        {
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.Should().BeTrue(body);
+            bodies.Add(body);
+        }
+
+        bodies.Add(await GraphQLBodyAsync(client, "mutation { updateProduct(input: { id: 2, price: 22 }) { product { id name price } } }"));
+        var updated = await InProcessAsync(shop, caller => caller.UpdateAsync<Product>(2, c => c.Set(p => p.Price, 23.0), cancellationToken: Ct));
+        var inserted = new Product { Name = "Plane", Price = 9, CostPrice = 1.2345m, TenantId = 1, CategoryId = 1 };
+        var insert = await InProcessAsync(shop, caller => caller.InsertAsync(inserted, Ct));
+        var discontinued = await InProcessAsync(shop, caller => caller.DiscontinueProductAsync(2, new DiscontinueArgs("old"), Ct));
+
+        using (var chisel = JsonDocument.Parse(bodies[2]))
+        {
+            (await CostPricesAsync(shop)).Should().Contain((chisel.RootElement.GetProperty("Id").GetInt32(), null));
+        }
+
+        foreach (var body in bodies)
+        {
+            body.Should().Contain("rice").And.NotContainAny(["CostPrice", "costPrice"]).And.NotContainAny(CostPrices);
+        }
+
+        updated.Value.Item.Price.Should().Be(23.0);
+        updated.Value.Item.CostPrice.Should().BeNull();
+        insert.Value.Should().BeSameAs(inserted);
+        inserted.Id.Should().BePositive();
+        inserted.CostPrice.Should().BeNull();
+        discontinued.Value!.Discontinued.Should().BeTrue();
+        discontinued.Value.CostPrice.Should().BeNull();
+
+        // The updates kept the stored cost prices, the PUT included; the inserts stored none, since no step sets one and
+        // the in-process caller's value was reset before the steps ran.
+        (await CostPricesAsync(shop)).Should().Contain([(Hammer, 6.4271m), (2, 13.5829m), (inserted.Id, null)]);
+    }
+
+    private static async Task ShouldAnswerAlikeAsync(HttpResponseMessage hidden, HttpResponseMessage unknown)
+    {
+        var unknownBody = await unknown.Content.ReadAsStringAsync(Ct);
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest, unknownBody);
+        unknownBody.Should().Contain(NoSuchOne);
+        hidden.StatusCode.Should().Be(unknown.StatusCode);
+        (await hidden.Content.ReadAsStringAsync(Ct)).Replace(CostPrice, NoSuchOne, StringComparison.Ordinal).Should().Be(unknownBody);
+    }
+
+    private static async Task<List<(int Id, decimal? CostPrice)>> CostPricesAsync(ShopFactory shop)
+    {
+        await using var scope = shop.Services.CreateAsyncScope();
+        var products = await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.AsNoTracking()
+            .Select(p => new { p.Id, p.CostPrice }).ToListAsync(Ct);
+        return [.. products.Select(p => (p.Id, p.CostPrice))];
+    }
+
+    private static async Task<string> GraphQLBodyAsync(HttpClient client, string query)
+    {
+        using var response = await client.PostAsJsonAsync(GraphQLClient.Path, new { query }, Ct);
+        return await response.Content.ReadAsStringAsync(Ct);
+    }
+
     private static string ODataLevel(JsonElement s)
         => $"{s.GetProperty("ProductId").GetInt32()} {s.GetProperty("Warehouse").GetString()} {s.GetProperty("Quantity").GetInt32()}";
 
@@ -268,12 +472,17 @@ public sealed class ConfiguredApiParityTests
         return await client.PostAsync(path, content, Ct);
     }
 
-    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, string? body)
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path, string? body, bool representation = false)
     {
         using var request = new HttpRequestMessage(method, path)
         {
             Content = body is null ? null : new StringContent(body, Encoding.UTF8, "application/json"),
         };
+        if (representation)
+        {
+            request.Headers.Add("Prefer", "return=representation");
+        }
+
         return await client.SendAsync(request, Ct);
     }
 

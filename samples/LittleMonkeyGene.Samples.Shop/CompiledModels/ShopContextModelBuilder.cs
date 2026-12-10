@@ -16,7 +16,7 @@ namespace LittleMonkeyGene.Samples.Shop.CompiledModels;
 public partial class ShopContextModel
 {
     private ShopContextModel()
-        : base(skipDetectChanges: false, modelId: new Guid("5da94f7c-62c1-4fda-9cc7-5d2c1a472119"), entityTypeCount: 5)
+        : base(skipDetectChanges: false, modelId: new Guid("2dbf5ba7-318d-4d7d-987f-183c3b662fbe"), entityTypeCount: 5)
     {
     }
 
@@ -144,6 +144,11 @@ public partial class ShopContextModel
         var littleMonkeyGeneSamplesShopProductTableBase = new TableBase("LittleMonkeyGene.Samples.Shop.Product", null, relationalModel);
         var categoryIdColumnBase = new ColumnBase<ColumnMappingBase>("CategoryId", "INTEGER", littleMonkeyGeneSamplesShopProductTableBase);
         littleMonkeyGeneSamplesShopProductTableBase.Columns.Add("CategoryId", categoryIdColumnBase);
+        var costPriceColumnBase = new ColumnBase<ColumnMappingBase>("CostPrice", "TEXT", littleMonkeyGeneSamplesShopProductTableBase)
+        {
+            IsNullable = true
+        };
+        littleMonkeyGeneSamplesShopProductTableBase.Columns.Add("CostPrice", costPriceColumnBase);
         var discontinuedColumnBase = new ColumnBase<ColumnMappingBase>("Discontinued", "INTEGER", littleMonkeyGeneSamplesShopProductTableBase);
         littleMonkeyGeneSamplesShopProductTableBase.Columns.Add("Discontinued", discontinuedColumnBase);
         var idColumnBase1 = new ColumnBase<ColumnMappingBase>("Id", "INTEGER", littleMonkeyGeneSamplesShopProductTableBase);
@@ -167,6 +172,7 @@ public partial class ShopContextModel
         defaultTableMappings1.Add(littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)idColumnBase1, product.FindProperty("Id")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)categoryIdColumnBase, product.FindProperty("CategoryId")!, littleMonkeyGeneSamplesShopProductMappingBase);
+        RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)costPriceColumnBase, product.FindProperty("CostPrice")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)discontinuedColumnBase, product.FindProperty("Discontinued")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)nameColumnBase0, product.FindProperty("Name")!, littleMonkeyGeneSamplesShopProductMappingBase);
         RelationalModel.CreateColumnMapping((ColumnBase<ColumnMappingBase>)priceColumnBase, product.FindProperty("Price")!, littleMonkeyGeneSamplesShopProductMappingBase);
@@ -183,6 +189,12 @@ public partial class ShopContextModel
         var categoryIdColumn = new Column("CategoryId", "INTEGER", productsTable);
         productsTable.Columns.Add("CategoryId", categoryIdColumn);
         categoryIdColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<int>(categoryIdColumn);
+        var costPriceColumn = new Column("CostPrice", "TEXT", productsTable)
+        {
+            IsNullable = true
+        };
+        productsTable.Columns.Add("CostPrice", costPriceColumn);
+        costPriceColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<decimal>(costPriceColumn);
         var discontinuedColumn = new Column("Discontinued", "INTEGER", productsTable);
         productsTable.Columns.Add("Discontinued", discontinuedColumn);
         discontinuedColumn.Accessors = ColumnAccessorsFactory.CreateGeneric<bool>(discontinuedColumn);
@@ -210,6 +222,7 @@ public partial class ShopContextModel
         tableMappings1.Add(productsTableMapping);
         RelationalModel.CreateColumnMapping(idColumn1, product.FindProperty("Id")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(categoryIdColumn, product.FindProperty("CategoryId")!, productsTableMapping);
+        RelationalModel.CreateColumnMapping(costPriceColumn, product.FindProperty("CostPrice")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(discontinuedColumn, product.FindProperty("Discontinued")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(nameColumn0, product.FindProperty("Name")!, productsTableMapping);
         RelationalModel.CreateColumnMapping(priceColumn, product.FindProperty("Price")!, productsTableMapping);

@@ -64,6 +64,7 @@ public abstract class SmokeScenarios
               __schema { queryType { name } mutationType { name } }
               queryFields: __type(name: "Query") { fields { name } }
               status: __type(name: "ProductStatus") { enumValues { name } }
+              product: __type(name: "Product") { fields { name } }
             }
             """);
 
@@ -78,6 +79,9 @@ public abstract class SmokeScenarios
             ["categories", "category", "products", "product", "suppliers", "supplier"])
             .And.NotContain(["stockLevels", "stockLevel", "auditEntries", "auditEntry"]);
         Names(response.Data.GetProperty("status").GetProperty("enumValues")).Should().Equal("ACTIVE", "RETIRED");
+
+        // It hides Product.CostPrice too.
+        Names(response.Data.GetProperty("product").GetProperty("fields")).Should().Contain("price").And.NotContain("costPrice");
     }
 
     [Fact(SkipUnless = nameof(AotScenario), Skip = NotAot)]
@@ -136,6 +140,32 @@ public abstract class SmokeScenarios
         hammer.GetProperty("price").GetDouble().Should().Be(10.0);
         hammer.GetProperty("status").GetString().Should().Be("ACTIVE");
         response.Data.GetProperty("otherTenant").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Hidden_cost_price()
+    {
+        // The sample's ConfigureApi hides Product.CostPrice: no field selects it, and an update returns none, under
+        // trimming too, where the reset after the commit uses the compiled model.
+        var name = $"Smoke{Guid.NewGuid():N}";
+        var created = await QueryAsync(
+            "mutation ($name: String!) { createProduct(input: { name: $name, price: 5, categoryId: 1 }) { id } }",
+            new { name },
+            tenant: "3");
+        created.ErrorList.Should().BeEmpty();
+        var id = created.Data.GetProperty("createProduct").GetProperty("id").GetInt32();
+        var updated = await QueryAsync(
+            "mutation ($id: Int!) { updateProduct(input: { id: $id, price: 6 }) { product { price } } }",
+            new { id },
+            tenant: "3");
+        var hidden = await QueryAsync("{ product(id: 1) { costPrice } }");
+        var unknown = await QueryAsync("{ product(id: 1) { noSuchOne } }");
+
+        updated.ErrorList.Should().BeEmpty();
+        updated.Data.GetProperty("updateProduct").GetProperty("product").GetProperty("price").GetDouble().Should().Be(6);
+        unknown.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString().Should().Contain("noSuchOne");
+        hidden.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString()
+            .Should().Be(unknown.ErrorList[0].GetProperty("message").GetString()!.Replace("noSuchOne", "costPrice", StringComparison.Ordinal));
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]

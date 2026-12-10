@@ -62,6 +62,12 @@ public class Product : ITenantOwned
     public double Price { get; set; }
 
     /// <summary>
+    /// Gets or sets what the product costs the shop, if known. The API hides it (<see cref="ShopContext.ConfigureApi"/>):
+    /// no client reads, filters or writes it, while hooks and the host read it through EF Core.
+    /// </summary>
+    public decimal? CostPrice { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the product is no longer made.
     /// </summary>
     public bool Discontinued { get; set; }
@@ -242,7 +248,7 @@ public partial class ShopContext : DbContext, IConfigureApi<ShopContext>
 
     /// <summary>
     /// Shapes the API: the audit trail is hidden from every client (<see cref="ProductAudit"/> writes it, the host
-    /// reads it through EF Core); stock levels have no top-level set and are reached through
+    /// reads it through EF Core); so is a product's <see cref="Product.CostPrice"/>; stock levels have no top-level set and are reached through
     /// <see cref="Product.StockLevels"/> only, where the product's filters decide which stock a caller sees, and they
     /// are written by <see cref="RestockAll"/>; and since a stock level is reached through its product, the way back,
     /// <see cref="StockLevel.Product"/>, is hidden.
@@ -253,6 +259,7 @@ public partial class ShopContext : DbContext, IConfigureApi<ShopContext>
         ArgumentNullException.ThrowIfNull(api);
         api
             .Hide(db => db.AuditEntries)
+            .Hide<Product>(p => p.CostPrice)
             .NestedOnly(db => db.StockLevels)
             .Hide<StockLevel>(s => s.Product);
     }
@@ -261,6 +268,9 @@ public partial class ShopContext : DbContext, IConfigureApi<ShopContext>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Supplier>().HasKey(s => s.Code);
+
+        // An explicit precision, so that SQL Server and PostgreSQL store the cost price exactly.
+        modelBuilder.Entity<Product>().Property(p => p.CostPrice).HasPrecision(18, 4);
 
         // A shadow version, so that the class stays free of it: SupplierVersionStamp gives it a new value on every
         // insert and update, and the OData adapter sends it as the supplier's ETag.
