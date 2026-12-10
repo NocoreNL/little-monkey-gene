@@ -109,7 +109,7 @@ public static class ApiModelValidator
 
         foreach (var (parentType, name) in model.ConfiguredOmissions.NamedMembers)
         {
-            CheckHiddenMember(entityTypes.GetValueOrDefault(parentType), parentType, name, errors);
+            CheckHiddenMember(efModel, entityTypes.GetValueOrDefault(parentType), parentType, name, errors);
         }
 
         CheckCascades(model, efModel, errors);
@@ -153,7 +153,7 @@ public static class ApiModelValidator
     /// as a navigation. A property must be hidden on the type that declares it, as a navigation is, and it must not be
     /// part of a key or a foreign key, or be a concurrency token: the API needs those to address, relate and check rows.
     /// </summary>
-    private static void CheckHiddenMember(IEntityType? entityType, Type parentType, string name, List<string> errors)
+    private static void CheckHiddenMember(IModel efModel, IEntityType? entityType, Type parentType, string name, List<string> errors)
     {
         var member = $"{parentType.Name}.{name}";
         var property = entityType?.FindProperty(name);
@@ -163,12 +163,22 @@ public static class ApiModelValidator
             return;
         }
 
-        if (entityType!.FindOwnership() is { } ownership)
+        if (entityType!.IsOwned())
         {
-            var owner = ownership.PrincipalToDependent is { } owning
-                ? $"{ownership.PrincipalEntityType.ClrType.Name}.{owning.Name}"
-                : ownership.PrincipalEntityType.ClrType.Name;
-            errors.Add($"ConfigureApi hides {member}, which is a member of an owned type; hide the owning navigation {owner} instead.");
+            // An owned CLR type can be owned by several owners, each with an entity type of its own; all are named.
+            var owners = efModel.GetEntityTypes()
+                .Where(e => e.ClrType == parentType && e.FindOwnership() is not null)
+                .Select(e => e.FindOwnership()!)
+                .Select(o => o.PrincipalToDependent is { } owning
+                    ? $"{o.PrincipalEntityType.ClrType.Name}.{owning.Name}"
+                    : o.PrincipalEntityType.ClrType.Name)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+            var hint = owners.Count == 1
+                ? $"the owning navigation {owners[0]}"
+                : $"the owning navigations {string.Join(", ", owners)}";
+            errors.Add($"ConfigureApi hides {member}, which is a member of an owned type; hide {hint} instead.");
             return;
         }
 
@@ -199,8 +209,8 @@ public static class ApiModelValidator
 
     /// <summary>
     /// Logs every hidden property that an insert through the API cannot fill, once per entity that inherits it, in
-    /// set name order: it is required, the database neither has a default for it nor generates it, and the entity has
-    /// no insert step that could set it. An abstract entity type is never inserted, so it is passed over.
+    /// set name order: it is required, the database neither has a default for it nor generates it on insert (a value
+    /// generated only on update does not count), and the entity has no insert step that could set it. An abstract entity type is never inserted, so it is passed over.
     /// </summary>
     private static void LogHiddenPropertiesWithoutInsertStep(ApiModel model, Dictionary<Type, IEntityType> entityTypes, ILogger logger)
     {
@@ -215,7 +225,7 @@ public static class ApiModelValidator
             {
                 if (model.IsHiddenProperty(entity.EntityType, property.Name)
                     && !property.IsNullable
-                    && property.ValueGenerated == ValueGenerated.Never
+                    && (property.ValueGenerated & ValueGenerated.OnAdd) == 0
                     && property.FindAnnotation(DefaultValueAnnotation) is null
                     && property.FindAnnotation(DefaultValueSqlAnnotation) is null)
                 {

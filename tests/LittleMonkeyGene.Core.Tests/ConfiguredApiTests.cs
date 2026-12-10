@@ -428,7 +428,7 @@ public sealed class ConfiguredApiTests : IDisposable
         var model = Vaults(static api => api.Hide<Lock>(l => l.Combination));
 
         VaultErrors(model).Should().Equal(
-            "ConfigureApi hides Lock.Combination, which is a member of an owned type; hide the owning navigation Vault.Lock instead.");
+            "ConfigureApi hides Lock.Combination, which is a member of an owned type; hide the owning navigations Keeper.Locker, Vault.Lock instead.");
     }
 
     [Fact]
@@ -477,6 +477,48 @@ public sealed class ConfiguredApiTests : IDisposable
         };
 
         HiddenPropertyWarnings(Vaults(hide)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Required_hidden_property_generated_only_on_update_warns()
+    {
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Touched));
+
+        HiddenPropertyWarnings(model).Select(w => w.Message).Should().Equal(
+            "Hidden property Vault.Touched is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.");
+    }
+
+    [Fact]
+    public void Required_hidden_property_on_a_base_type_warns_for_each_entity_that_inherits_it()
+    {
+        var model = Vaults(static api => api.Hide<Valuable>(v => v.Secret));
+
+        HiddenPropertyWarnings(model).Select(w => w.Message).Should().Equal(
+            "Hidden property Jewel.Secret is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Jewel sets it.",
+            "Hidden property Valuable.Secret is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Valuable sets it.");
+    }
+
+    [Fact]
+    public void Hidden_property_warning_is_logged_once_per_model()
+    {
+        var model = Vaults(static api => api.Hide<Vault>(v => v.Pin));
+        using var context = new VaultContext();
+        using var logs = new RecordingLoggerProvider();
+        var logger = logs.CreateLogger("Startup");
+
+        ApiModelValidator.Validate(model, context.Model, logger);
+        ApiModelValidator.Validate(model, context.Model, logger);
+
+        logs.Entries.Should().ContainSingle(e => e.EventId.Id == HiddenPropertyWithoutInsertStepEventId);
+    }
+
+    [Fact]
+    public void Hidden_primary_key_stops_the_exposed_model()
+    {
+        var expose = () => ExposeVaults(Vaults(static api => api.Hide<Vault>(v => v.Id)));
+
+        expose.Should().Throw<InvalidOperationException>()
+            .WithMessage("ConfigureApi hides property 'Id' of entity type Vault, which is part of its key.");
     }
 
     [Fact]
@@ -619,7 +661,7 @@ public sealed class ConfiguredApiTests : IDisposable
                 [
                     new("Id", typeof(int)), new("KeeperId", typeof(int)), new("Code", typeof(string)), new("Pin", typeof(int)),
                     new("Notes", typeof(string)), new("Defaulted", typeof(int)), new("Stamped", typeof(DateTime)),
-                    new("Generated", typeof(int)), new("Version", typeof(int)),
+                    new("Generated", typeof(int)), new("Touched", typeof(int)), new("Version", typeof(int)),
                 ],
                 [new("Keeper", typeof(Keeper), IsCollection: false)]),
             new("Valuables", typeof(Valuable), [new("Id", typeof(int)), new("Secret", typeof(string))], []),
@@ -676,6 +718,8 @@ public sealed class ConfiguredApiTests : IDisposable
     public class Keeper
     {
         public int Id { get; set; }
+
+        public Lock? Locker { get; set; }
     }
 
     public class Vault : ISecured
@@ -697,6 +741,8 @@ public sealed class ConfiguredApiTests : IDisposable
         public DateTime Stamped { get; set; }
 
         public int Generated { get; set; }
+
+        public int Touched { get; set; }
 
         public int Version { get; set; }
 
@@ -759,7 +805,10 @@ public sealed class ConfiguredApiTests : IDisposable
         public DbSet<Jewel> Jewels => Set<Jewel>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
-            => modelBuilder.Entity<Vault>(vault =>
+        {
+            // Lock is owned by both a keeper and a vault: one CLR type, two owned entity types.
+            modelBuilder.Entity<Keeper>().OwnsOne(k => k.Locker);
+            modelBuilder.Entity<Vault>(vault =>
             {
                 vault.OwnsOne(v => v.Lock);
                 vault.Property(v => v.Version).IsConcurrencyToken();
@@ -768,7 +817,9 @@ public sealed class ConfiguredApiTests : IDisposable
                 vault.Property(v => v.Defaulted).HasDefaultValue(3).ValueGeneratedNever();
                 vault.Property(v => v.Stamped).HasDefaultValueSql("CURRENT_TIMESTAMP").ValueGeneratedNever();
                 vault.Property(v => v.Generated).ValueGeneratedOnAdd();
+                vault.Property(v => v.Touched).ValueGeneratedOnUpdate();
             });
+        }
     }
 
     private sealed class HideDogsContext(DbContextOptions options) : HierarchyContext(options), IConfigureApi<HideDogsContext>
