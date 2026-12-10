@@ -18,7 +18,9 @@ public sealed class EndToEndTests : IAsyncLifetime
     {
         _db = await TestDatabase.CreateAsync();
         var services = new ServiceCollection();
-        services.AddDbContext<ShopContext>(options => _db.Use(options, sharedConnection: true));
+
+        // The seed leaves every key to the database, so SQL Server keeps its IDENTITY keys.
+        services.AddDbContext<ShopContext>(options => _db.Use(options, sharedConnection: true, keySequences: false));
         services.AddScoped<CurrentTenant>();
         services.AddShopContextApi();
         _provider = services.BuildServiceProvider();
@@ -63,6 +65,25 @@ public sealed class EndToEndTests : IAsyncLifetime
         var result = await Insert(new Product { Name = "  Nail ", Price = 1, TenantId = 1, CategoryId = _toolsId });
         result.Problem.Should().BeNull();
         (await Names(caller => caller.Query<Product>())).Should().Contain("Nail");
+    }
+
+    [Fact]
+    public async Task Inserts_get_keys_from_identity_columns()
+    {
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            (await _db.IsIdentityKeyAsync(context, typeof(Product), TestContext.Current.CancellationToken))
+                .Should().Be(TestProviders.IsSqlServer, "SQL Server keeps IDENTITY keys without key sequences");
+        }
+
+        var first = await Insert(new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = _toolsId });
+        var second = await Insert(new Product { Name = "Screw", Price = 1, TenantId = 1, CategoryId = _toolsId });
+
+        first.Problem.Should().BeNull();
+        second.Problem.Should().BeNull();
+        first.Value.Id.Should().BePositive();
+        second.Value.Id.Should().BeGreaterThan(first.Value.Id);
     }
 
     [Fact]

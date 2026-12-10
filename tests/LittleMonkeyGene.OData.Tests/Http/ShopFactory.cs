@@ -18,7 +18,16 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
 {
     private readonly TestDatabase _db;
 
-    private ShopFactory(TestDatabase db) => _db = db;
+    private readonly bool _identityKeys;
+
+    private ShopFactory(TestDatabase db, bool identityKeys = false)
+    {
+        _db = db;
+        _identityKeys = identityKeys;
+    }
+
+    /// <summary>Gets the database the sample runs on.</summary>
+    public TestDatabase Database => _db;
 
     /// <summary>
     /// Starts the sample on a new seeded database.
@@ -40,6 +49,31 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
             await context.SaveChangesAsync();
             await factory._db.ResetKeySequencesAsync(context);
             return factory;
+        }
+        catch
+        {
+            await factory.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Starts the sample on a new database whose integer keys are the provider's own, IDENTITY columns on SQL Server,
+    /// seeded with one category, <c>Tools</c>, whose key the database chooses. No other row is seeded.
+    /// </summary>
+    /// <returns>The factory and the key of the category.</returns>
+    public static async Task<(ShopFactory Factory, int ToolsId)> StartWithIdentityKeysAsync()
+    {
+        var factory = new ShopFactory(await TestDatabase.CreateAsync(), identityKeys: true);
+        try
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+            await ShopDatabase.EnsureCreatedAsync(context);
+            var tools = new Category { Name = "Tools" };
+            context.Categories.Add(tools);
+            await context.SaveChangesAsync();
+            return (factory, tools.Id);
         }
         catch
         {
@@ -84,6 +118,6 @@ public sealed class ShopFactory : WebApplicationFactory<Program>
             {
                 services.RemoveAll<IDbContextOptionsConfiguration<ShopContext>>();
                 services.RemoveAll<DbContextOptions<ShopContext>>();
-                services.AddDbContext<ShopContext>(o => _db.Use(o));
+                services.AddDbContext<ShopContext>(o => _db.Use(o, keySequences: !_identityKeys));
             });
 }

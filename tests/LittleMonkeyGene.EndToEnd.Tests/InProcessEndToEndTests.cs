@@ -17,7 +17,9 @@ public sealed class InProcessEndToEndTests : IAsyncLifetime
     {
         _db = await TestDatabase.CreateAsync();
         var services = new ServiceCollection();
-        services.AddDbContext<ShopContext>(options => _db.Use(options, sharedConnection: true));
+
+        // The seed leaves every key to the database, so SQL Server keeps its IDENTITY keys.
+        services.AddDbContext<ShopContext>(options => _db.Use(options, sharedConnection: true, keySequences: false));
         services.AddScoped<CurrentTenant>();
         services.AddShopContextApi();
         _provider = services.BuildServiceProvider();

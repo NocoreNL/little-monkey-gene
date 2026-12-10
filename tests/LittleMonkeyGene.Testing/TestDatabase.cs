@@ -102,26 +102,36 @@ public sealed class TestDatabase : IDisposable, IAsyncDisposable
     /// <param name="builder">The options builder.</param>
     /// <param name="sharedConnection">Whether to use <see cref="Connection"/> rather than <see cref="ConnectionString"/>.</param>
     /// <param name="executionStrategy">The execution strategy to set, if any.</param>
+    /// <param name="keySequences">
+    /// Whether integer keys get sequence defaults on SQL Server, so that seeds can insert explicit keys; when false they
+    /// stay IDENTITY columns, as most applications have them, and a seed must leave every key to the database.
+    /// </param>
     /// <returns>The builder.</returns>
     public DbContextOptionsBuilder<TContext> Use<TContext>(
         DbContextOptionsBuilder<TContext> builder,
         bool sharedConnection = false,
-        Func<ExecutionStrategyDependencies, IExecutionStrategy>? executionStrategy = null)
+        Func<ExecutionStrategyDependencies, IExecutionStrategy>? executionStrategy = null,
+        bool keySequences = true)
         where TContext : DbContext
     {
-        Use((DbContextOptionsBuilder)builder, sharedConnection, executionStrategy);
+        Use((DbContextOptionsBuilder)builder, sharedConnection, executionStrategy, keySequences);
         return builder;
     }
 
-    /// <summary>Configures a context to use this database; on SQL Server, integer keys get sequence defaults.</summary>
+    /// <summary>Configures a context to use this database; on SQL Server, integer keys get sequence defaults unless told otherwise.</summary>
     /// <param name="builder">The options builder.</param>
     /// <param name="sharedConnection">Whether to use <see cref="Connection"/> rather than <see cref="ConnectionString"/>.</param>
     /// <param name="executionStrategy">The execution strategy to set, if any.</param>
+    /// <param name="keySequences">
+    /// Whether integer keys get sequence defaults on SQL Server, so that seeds can insert explicit keys; when false they
+    /// stay IDENTITY columns, as most applications have them, and a seed must leave every key to the database.
+    /// </param>
     /// <returns>The builder.</returns>
     public DbContextOptionsBuilder Use(
         DbContextOptionsBuilder builder,
         bool sharedConnection = false,
-        Func<ExecutionStrategyDependencies, IExecutionStrategy>? executionStrategy = null)
+        Func<ExecutionStrategyDependencies, IExecutionStrategy>? executionStrategy = null,
+        bool keySequences = true)
     {
         ArgumentNullException.ThrowIfNull(builder);
         switch (Provider)
@@ -145,7 +155,11 @@ public sealed class TestDatabase : IDisposable, IAsyncDisposable
                     }
                 };
                 _ = sharedConnection ? builder.UseSqlServer(Connection, sqlServer) : builder.UseSqlServer(ConnectionString, sqlServer);
-                builder.ReplaceService<IModelCustomizer, KeySequenceModelCustomizer>();
+                if (keySequences)
+                {
+                    builder.ReplaceService<IModelCustomizer, KeySequenceModelCustomizer>();
+                }
+
                 break;
             default:
                 Action<NpgsqlDbContextOptionsBuilder> npgsql = o =>
@@ -188,6 +202,36 @@ public sealed class TestDatabase : IDisposable, IAsyncDisposable
         {
             context.Database.ExecuteSqlRaw(sql);
         }
+    }
+
+    /// <summary>
+    /// Decides whether the key column of an entity type is an IDENTITY column in the database. Only SQL Server is asked;
+    /// on the other providers the answer is <see langword="false"/>.
+    /// </summary>
+    /// <param name="context">A context on this database, whose model maps the entity type.</param>
+    /// <param name="entityType">The CLR type of an entity type with a single-column key.</param>
+    /// <param name="ct">Cancels the query.</param>
+    /// <returns>Whether SQL Server reports the key column as IDENTITY.</returns>
+    public async Task<bool> IsIdentityKeyAsync(DbContext context, Type entityType, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entityType);
+        if (Provider != TestProvider.SqlServer)
+        {
+            return false;
+        }
+
+        var type = context.Model.FindEntityType(entityType)
+            ?? throw new ArgumentException($"{entityType.Name} is not an entity type of the context.", nameof(entityType));
+        var table = StoreObjectIdentifier.Create(type, StoreObjectType.Table)
+            ?? throw new ArgumentException($"{entityType.Name} is not mapped to a table.", nameof(entityType));
+        var column = type.FindPrimaryKey()!.Properties.Single().GetColumnName(table)!;
+        var qualified = QuoteQualified(table.Schema, table.Name);
+        var flag = await context.Database
+            .SqlQueryRaw<int?>("SELECT COLUMNPROPERTY(OBJECT_ID({0}), {1}, 'IsIdentity') AS [Value]", qualified, column)
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        return flag == 1;
     }
 
     /// <summary>Closes the connection and drops the database by force.</summary>

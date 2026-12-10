@@ -160,6 +160,15 @@ No library fix came from this suite.
 
 The first run on each provider was already green. The seed uses generated keys only, so no key sequence needs a reset. No skips, no per-provider expectations, no library fixes.
 
+### IDENTITY keys on SQL Server
+
+Every other fixture's SQL Server context replaces IDENTITY with key sequences (`TestDatabase.Use`, `KeySequenceModelCustomizer`), so that seeds can insert explicit keys. Most applications have IDENTITY keys, and SQL Server refuses an explicit value for one ("Cannot insert explicit value for identity column"), so a library bug that sent one would go unnoticed there. [Issue 19](https://github.com/NocoreNL/little-monkey-gene/issues/19) added `Use(..., keySequences: false)`, which keeps IDENTITY, and runs these fixtures with it:
+
+- The end-to-end fixtures (`EndToEndTests`, `InProcessEndToEndTests`), whose seeds already left every key to the database: in-process inserts, updates and deletes. `EndToEndTests.Inserts_get_keys_from_identity_columns` checks that the key column is IDENTITY (`TestDatabase.IsIdentityKeyAsync`, through `COLUMNPROPERTY`).
+- `ShopFactory.StartWithIdentityKeysAsync` in the OData and GraphQL tests, which seeds one category with a generated key: `IdentityKeyTests` posts and patches products through OData, and creates and updates them through GraphQL's `createProduct` and `updateProduct`. The update runs the sample's `ProductAudit` step, which inserts an audit entry, also on an IDENTITY key.
+
+They passed on every provider on the first run; no library bug was found.
+
 ## Whole suite: CI and local durations
 
 ### CI
