@@ -107,7 +107,7 @@ The startup check refuses a hidden property that the API needs, or that it canno
 | A key property | `ConfigureApi hides {Type}.{Property}, which is part of a key; a key cannot be hidden.` |
 | A foreign-key property | `ConfigureApi hides {Type}.{Property}, which is part of a foreign key; a foreign key cannot be hidden.` |
 | A concurrency token | `ConfigureApi hides {Type}.{Property}, which is a concurrency token; a concurrency token cannot be hidden.` |
-| A member of an owned type | `ConfigureApi hides {Type}.{Property}, which is a member of an owned type; hide the owning navigation {Owner}.{Navigation} instead.` |
+| A member of an owned type | `ConfigureApi hides {Type}.{Property}, which is a member of an owned type; hide the owning navigation {Owner}.{Navigation} instead.` With several owners, the hint is plural: `hide the owning navigations Keeper.Locker, Vault.Lock instead.` |
 | A property declared on a base type, through `Hide<Derived>` | `ConfigureApi hides {Derived}.{Property}, which is declared on {Base}; hide it as Hide<{Base}>.` |
 | A property of a keyless entity type | `ConfigureApi hides {Type}.{Property}, but {Type} is a keyless entity type; a property of a keyless entity type cannot be hidden.` |
 
@@ -138,6 +138,8 @@ Hiding a property changes what callers can address, not what your code can do:
 - An operation's `ctx.Db` is plain EF Core and reads and writes the property as usual.
 - `ctx.Query` hands an operation its own EF Core queryable, as `ctx.Db` does. A lambda you write on it is your code, so it may use the property, as in `ctx.Query.Set<Product>().Where(p => p.CostPrice < 5)`.
 
+A hook's rejection message reaches the client, so it must not name a hidden property or its value.
+
 If a step changes a hidden value on update, the row changes in the database. A rowversion the database maintains then changes too, and so do the ETag and the `concurrencyToken` the client gets, although no property the client can see changed.
 
 ### What a caller holds
@@ -154,7 +156,9 @@ The reset happens after the context's last commit. Inside an action, it waits un
 After the reset, the written entity is detached, so that no later `SaveChanges` stores the default. This matters when your code shares the write's context, as it does with the request's `DbContext` during an OData or GraphQL request. If your code tracked the same entity there, it finds that object detached and reset; a tracking read loads it again with its real values.
 
 <Warning>
-Detaching does not clear navigations. If you loaded a graph in the same context, such as a category with its `Products`, that graph still holds the reset object. A plain `SaveChanges` stores nothing, but re-attaching the graph, with `db.Update(category)` or `db.Attach(category)`, tracks the reset object as modified and stores the default over the real value. After an in-process write of a type with hidden properties in a shared context, do not re-attach graphs that hold the written entity; read them again instead.
+Every object the API hands you (reads, write results, operation results, `ctx.Api` reads) carries defaults for hidden properties. Never `Update` it through EF. Use `UpdateAsync`/`ReplaceAsync`, which keep hidden values, or read through `ctx.Db` when you need to change it directly. `db.Update(product)` on a host's context, or `ctx.Db.Update(row)` inside an action, followed by a save, stores the default over the real value.
+
+The same holds for a graph you loaded in the context of a write. Detaching does not clear navigations, so a category with its `Products` that you loaded there still holds the reset object. A plain `SaveChanges` stores nothing. `db.Update(category)` tracks the reset object as modified and stores the default. `db.Attach(category)` tracks it as unchanged, so it stores nothing, but the context now holds the object with the default: identity resolution hands it to later tracking reads and hooks in that context instead of a fresh row. After an in-process write of a type with hidden properties in a shared context, read such graphs again instead of re-attaching them.
 </Warning>
 
 An after-commit hook that runs an action which writes the same entity on the same context resets that entity when the action's write completes. The after-commit hooks that run after it then see the default. Nothing is stored.

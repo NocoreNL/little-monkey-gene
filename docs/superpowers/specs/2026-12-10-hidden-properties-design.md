@@ -57,8 +57,9 @@ Each refusal is an error that names the property:
 - a concurrency token;
 - a property of an owned type, reached through the owner. The owned reference as a whole is a navigation, and is hidden as one.
 - a property declared on a base type, hidden through `Hide<Derived>(...)`. A property declared on a base type is hidden on the base, as navigations are.
+- a property of a keyless entity type. The reset of a hidden value needs an entry of the context, and EF Core gives a keyless row none.
 
-These errors come from the startup validation. Hosts that use only the in-process API get them only when they call `Validate{Context}Api`.
+These errors come from the startup validation, which the adapters run when the host starts and `Validate{Context}Api` runs for in-process hosts. A host that uses only the in-process API and never calls it still gets them: the first in-process call checks the hidden members against the context's model (`OperationRunner` calls `ApiModel.ThrowIfHiddenMembersInvalid`), after the caller context classes and before any lambda is analysed or hook runs, and throws `InvalidOperationException` with every fault.
 
 ### Warned at startup
 - A hidden property that is required has no database default or value generation, and has no insert step on its entity type, gets a warning. The warning says that an insert through the API stores the default, or fails for a non-nullable reference type, unless a step sets it. **(controller's call after the builder check: this covers every required hidden property, worded as "stored as the default")**
@@ -69,17 +70,18 @@ These errors come from the startup validation. Hosts that use only the in-proces
 - GraphQL: the object type has no field for it, and the `where`, `order` and input types leave it out.
 - The projection never reads its column for clients.
 - In-process:
-  - `Query<T>()` results carry the CLR default in the hidden property. The column isn't read where the projection allows it. **(left to the builder: how to guarantee the default without reading the column, with the guarantee pinned by a test that spies on the SQL)**
+  - `Query<T>()` results carry the property's sentinel (the CLR default unless the host configures `HasSentinel`) in the hidden property. The column isn't read where the projection allows it. **(left to the builder: how to guarantee the default without reading the column, with the guarantee pinned by a test that spies on the SQL)**
   - A lambda that touches the property (`Where`, `OrderBy`, `Select`) is refused like a hidden navigation, with a message that doesn't name it as hidden: "is not part of the API".
+  - Every object the in-process API hands out (reads, write results, operation results, `ctx.Api` reads) carries the default. A host that passes one to EF's `Update` (`db.Update(obj)`, or `ctx.Db.Update(row)` in an action) and saves stores the default over the real value; before hiding existed, this pattern lost nothing. **Rule:** never `Update` such an object through EF; use `UpdateAsync`/`ReplaceAsync`, which keep hidden values, or read through `ctx.Db` to change it directly. The guide, the in-process and operations guides and the XML remarks on `ApiCaller` and the operation contexts' `Api` say so.
 
 ### Writing
 - OData `POST` and `PATCH`, and GraphQL inputs: naming the property is refused like an unknown property.
 - OData `PUT` keeps the database value of a hidden property. It doesn't reset it.
 - In-process:
-  - `InsertAsync`: the caller's value is replaced by the CLR default before the steps run, so a step can set it.
+  - `InsertAsync`: the caller's value is replaced by the property's sentinel (the CLR default unless the host configures `HasSentinel`) before the steps run, so a step can set it.
   - `UpdateAsync`: a change to it is refused as `Invalid`.
   - `ReplaceAsync`: keeps the database value.
-- Results returned from writes carry the CLR default, reset in place as described under "Instances".
+- Results returned from writes carry the property's sentinel (the CLR default unless the host configures `HasSentinel`), reset in place as described under "Instances".
 
 ### Instances: who sees what
 **(controller's call, revised after the plan review)** Nothing is copied. Each hidden property is reset in place at the point where an object leaves the pipeline for a caller. This keeps object identity, the token table used for ETags and `concurrencyToken`, the key written back on insert, and derived runtime types.
@@ -92,7 +94,8 @@ These errors come from the startup validation. Hosts that use only the in-proces
 - The hidden properties are reset only after the context's last commit. After the reset, the entity is detached, so no later `SaveChanges` can store the default.
 - Inside an action, the reset is deferred until the action has committed and its committed hooks and callbacks have run. Until then, a `ctx.Api` write result inside the action body still shows the real value. The body is host code, and the action's results reach the caller reset.
 - For entity types with hidden properties, the entity is no longer tracked after an in-process write. A host that tracked the same entity in a reused context finds its object detached and reset.
-- Detaching does not clear navigations. A graph the host loaded in the same context (`Customer.Items`) still holds the reset entity. A plain `SaveChanges` stores nothing, but re-attaching that graph (`db.Update(customer)`, `db.Attach`) tracks the entity as modified and stores the default. **Rule:** after an in-process write of a type with hidden properties in a shared context, don't re-attach graphs that hold that entity; reload them. **(controller's call after the task 7 review: document, don't redesign; task 8 puts it in the guide)**
+- Detaching does not clear navigations. A graph the host loaded in the same context (`Customer.Items`) still holds the reset entity. A plain `SaveChanges` stores nothing. `db.Update(customer)` tracks the entity as modified and stores the default. `db.Attach(customer)` tracks it as unchanged, so it stores nothing, but the tracked instance holds the default and identity resolution hands it to later `ctx.Db` and hook reads in that context. **Rule:** after an in-process write of a type with hidden properties in a shared context, don't re-attach graphs that hold that entity; reload them.
+- The same hazard holds for any object the API hands out, not only graphs: reads, write results, operation results and `ctx.Api` reads all carry the default, and `db.Update(obj)` or `ctx.Db.Update(row)` followed by a save stores it over the real value. Before hiding existed, this lost nothing. **Rule:** never `Update` such an object through EF; use `UpdateAsync`/`ReplaceAsync`, which keep hidden values, or read through `ctx.Db` to change it directly. **(final review)** **(controller's call after the task 7 review: document, don't redesign; task 8 puts it in the guide)**
 - An insert refused by the pending-changes check leaves the caller's object untouched: no step ran, and it may be the host's own pending entity.
 - The reset entity is the context's tracked instance. An after-commit hook that invokes an action writing the same entity on the same context has it reset by that action's write, so the hooks after it see the default. Nothing is stored.
 

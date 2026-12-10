@@ -67,8 +67,9 @@ public sealed class ApiConfiguration<TContext>
     /// </typeparam>
     /// <param name="member">
     /// The navigation or property, as in <c>o =&gt; o.InternalNotes</c> or <c>p =&gt; p.CostPrice</c>. A key, a
-    /// foreign key property, a concurrency token and a member of an owned type cannot be hidden; the startup
-    /// validation refuses them.
+    /// foreign key property, a concurrency token, a member of an owned type, a property of a keyless entity type and
+    /// a property declared on a base type of <typeparamref name="TEntity"/> (hide it on that base type) cannot be
+    /// hidden; the startup validation refuses them.
     /// </param>
     /// <returns>This configuration.</returns>
     /// <exception cref="ArgumentException"><paramref name="member"/> is not a property of the entity.</exception>

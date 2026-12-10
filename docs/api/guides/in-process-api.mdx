@@ -103,7 +103,7 @@ Every terminal call returns an [`ApiResult<T>`](/api-reference/LittleMonkeyGene/
 
 An exception a hook throws is not a problem: the in-process API lets it through.
 
-Entities you get back carry the default in every hidden property. The library resets them in place, so an object keeps its identity, its runtime type and its concurrency token.
+Entities you get back, from reads, writes and operations alike, carry the default in every hidden property. The library resets them in place, so an object keeps its identity, its runtime type and its concurrency token. So never pass such an object to `db.Update` and save: EF Core would store the defaults over the real values. Change it with `UpdateAsync` or `ReplaceAsync`, which keep hidden values. See [What a caller holds](/guides/shaping-the-api#what-a-caller-holds).
 
 ## Write
 
