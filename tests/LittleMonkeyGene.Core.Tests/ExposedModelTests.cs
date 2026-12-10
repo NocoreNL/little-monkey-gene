@@ -12,6 +12,8 @@ public class ExposedModelTests
         [new("Id", typeof(int)), new("CategoryId", typeof(int)), new("Name", typeof(string)), new("Price", typeof(decimal))],
         [new("Category", typeof(Category), IsCollection: false)]);
 
+    private static readonly TestSet Tags = new("Tags", typeof(Tag), [new("Id", typeof(int)), new("Name", typeof(string))], []);
+
     private static readonly TestSet Categories = new(
         "Categories",
         typeof(Category),
@@ -76,6 +78,110 @@ public class ExposedModelTests
         exposed.Find(typeof(Product))!.Navigations.Should().BeEmpty();
         exposed.Warnings.Should().Contain(
             "Navigation 'Category' of entity type Product is not registered in the API model; it is left out.");
+    }
+
+    [Fact]
+    public void Configured_omissions_are_left_out_without_a_warning()
+    {
+        var configured = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Entity<Tag>("Tags", _ => { })
+            .Reference<Product, Category>("Category", p => p.Category)
+            .Collection<Category, Product>("Products", c => c.Products)
+            .Configure(static r => new ApiConfiguration<ExposureContext>(r).Hide(db => db.Categories).NestedOnly(db => db.Products))
+            .Build();
+
+        var exposed = Build([Products, Categories, Tags], canNavigate: configured.CanNavigate, configured: configured);
+
+        exposed.Find(typeof(Category)).Should().BeNull();
+        exposed.Find(typeof(Product))!.Navigations.Should().BeEmpty();
+        exposed.Find(typeof(Product))!.NestedOnly.Should().BeTrue();
+        exposed.Find(typeof(Tag))!.NestedOnly.Should().BeFalse();
+        exposed.Warnings.Should().NotContain(w => w.Contains("Category", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_unconfigured_omission_still_warns_next_to_configured_ones()
+    {
+        // Category.Products is hidden by name and Tags as a set; Product.Category is simply not registered.
+        var configured = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Entity<Tag>("Tags", _ => { })
+            .Collection<Category, Product>("Products", c => c.Products)
+            .Configure(static r => new ApiConfiguration<ExposureContext>(r).Hide(db => db.Tags).Hide<Category>(c => c.Products))
+            .Build();
+
+        var exposed = Build([Products, Categories, Tags], canNavigate: configured.CanNavigate, configured: configured);
+
+        exposed.Find(typeof(Tag)).Should().BeNull();
+        exposed.Find(typeof(Category))!.Navigations.Should().BeEmpty();
+        exposed.Find(typeof(Product))!.Navigations.Should().BeEmpty();
+        exposed.Warnings.Should().Contain("Navigation 'Category' of entity type Product is not registered in the API model; it is left out.");
+        exposed.Warnings.Should().NotContain(w => w.Contains("Tag", StringComparison.Ordinal) || w.Contains("'Products'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_hidden_navigation_to_a_type_without_a_set_is_left_out_without_a_warning()
+    {
+        // As generated, Product has no descriptor for Category when Category has no set of its own.
+        var productsAlone = new TestSet(
+            "Products",
+            typeof(Product),
+            [new("Id", typeof(int)), new("CategoryId", typeof(int)), new("Name", typeof(string)), new("Price", typeof(decimal))],
+            []);
+        var configured = new ApiModelBuilder()
+            .Entity<Product>("Products", _ => { })
+            .Entity<Tag>("Tags", _ => { })
+            .Configure(static r => new ApiConfiguration<ExposureContext>(r).Hide<Product>(p => p.Category))
+            .Build();
+
+        var plain = Build([productsAlone, Tags]);
+        var exposed = Build([productsAlone, Tags], canNavigate: configured.CanNavigate, configured: configured);
+
+        plain.Warnings.Should().Contain("Navigation 'Category' of entity type Product has no descriptor; it is left out.");
+        exposed.Find(typeof(Product))!.Navigations.Should().BeEmpty();
+        exposed.Warnings.Should().NotContain(w => w.StartsWith("Navigation 'Category'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_derived_type_of_a_hidden_hierarchy_is_left_out_without_a_warning()
+    {
+        var configured = new ApiModelBuilder()
+            .Entity<Animal>("Animals", _ => { })
+            .Configure(static r => new ApiConfiguration<HierarchyContext>(r).Hide(db => db.Animals))
+            .Build();
+        var animals = new TestSet("Animals", typeof(Animal), [new("Id", typeof(int))], []);
+        using var context = new HierarchyContext();
+
+        var plain = ExposedModelBuilder.Build(context.Model, [animals], new TestRules([], []), null);
+        var exposed = ExposedModelBuilder.Build(context.Model, [animals], new TestRules([], []), null, configured);
+
+        plain.Warnings.Should().ContainSingle().Which.Should().StartWith("Entity type Dog derives from Animal");
+        exposed.Entities.Should().BeEmpty();
+        exposed.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_navigation_to_a_derived_type_of_a_hidden_hierarchy_is_left_out_without_a_warning()
+    {
+        // As generated, Keeper has no descriptor for Puppies: Puppy has no set of its own, and Pets is hidden.
+        var configured = new ApiModelBuilder()
+            .Entity<Keeper>("Keepers", _ => { })
+            .Entity<Pet>("Pets", _ => { })
+            .Configure(static r => new ApiConfiguration<KennelContext>(r).Hide(db => db.Pets))
+            .Build();
+        var keepers = new TestSet("Keepers", typeof(Keeper), [new("Id", typeof(int))], []);
+        var pets = new TestSet("Pets", typeof(Pet), [new("Id", typeof(int))], []);
+        using var context = new KennelContext();
+
+        var plain = ExposedModelBuilder.Build(context.Model, [keepers, pets], new TestRules([], []), null);
+        var exposed = ExposedModelBuilder.Build(context.Model, [keepers, pets], new TestRules([], []), configured.CanNavigate, configured);
+
+        plain.Warnings.Should().Contain("Navigation 'Puppies' of entity type Keeper has no descriptor; it is left out.");
+        exposed.Find(typeof(Keeper))!.Navigations.Should().BeEmpty();
+        exposed.Warnings.Should().BeEmpty();
     }
 
     [Fact]
@@ -151,10 +257,11 @@ public class ExposedModelTests
     private static ExposedModel<TestProperty, TestNavigation> Build(
         IReadOnlyList<TestSet> sets,
         TestRules? rules = null,
-        Func<Type, string, Type, bool, bool>? canNavigate = null)
+        Func<Type, string, Type, bool, bool>? canNavigate = null,
+        ApiModel? configured = null)
     {
         using var context = new ExposureContext();
-        return ExposedModelBuilder.Build(context.Model, sets, rules ?? new TestRules([typeof(decimal)], []), canNavigate);
+        return ExposedModelBuilder.Build(context.Model, sets, rules ?? new TestRules([typeof(decimal)], []), canNavigate, configured);
     }
 
     public class Category
@@ -193,6 +300,34 @@ public class ExposedModelTests
         public string Name { get; set; } = string.Empty;
     }
 
+    public class Animal
+    {
+        public int Id { get; set; }
+    }
+
+    public class Dog : Animal
+    {
+    }
+
+    public class Keeper
+    {
+        public int Id { get; set; }
+
+        public List<Puppy> Puppies { get; set; } = [];
+    }
+
+    public class Pet
+    {
+        public int Id { get; set; }
+    }
+
+    public class Puppy : Pet
+    {
+        public int? KeeperId { get; set; }
+
+        public Keeper? Keeper { get; set; }
+    }
+
     public class Thing
     {
         public int Id { get; set; }
@@ -226,6 +361,24 @@ public class ExposedModelTests
                 gauge.Property(g => g.Revision).ValueGeneratedOnAddOrUpdate();
                 gauge.Property(g => g.Total).HasComputedColumnSql("Plain * 2");
             });
+    }
+
+    // Model only: no query reaches the database, so the provider does not matter.
+    private sealed class HierarchyContext() : DbContext(new DbContextOptionsBuilder<HierarchyContext>().UseSqlite("DataSource=:memory:").Options)
+    {
+        public DbSet<Animal> Animals => Set<Animal>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Dog>();
+    }
+
+    // Model only: no query reaches the database, so the provider does not matter.
+    private sealed class KennelContext() : DbContext(new DbContextOptionsBuilder<KennelContext>().UseSqlite("DataSource=:memory:").Options)
+    {
+        public DbSet<Keeper> Keepers => Set<Keeper>();
+
+        public DbSet<Pet> Pets => Set<Pet>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Puppy>();
     }
 
     // Model only: no query reaches the database, so the provider does not matter.

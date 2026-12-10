@@ -66,9 +66,15 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <returns>An empty query description.</returns>
+    /// <remarks>
+    /// The entities read carry the defaults of the properties the API configuration hides. Never pass one to the
+    /// context's <c>Update</c> and save: that stores the defaults over the values the database holds. Change it with
+    /// <see cref="UpdateAsync"/> or <see cref="ReplaceAsync"/>, which keep them, or read it through the context
+    /// itself when you change it directly.
+    /// </remarks>
     public ApiQuery<T> Query<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
         where T : class
-        => new(this, new QuerySource<T>.Root());
+        => new(this, new QuerySource<T>.Root(nestedOnlyAllowed: false));
 
     /// <summary>
     /// Inserts one item into the entity set of <typeparamref name="T"/> as one operation, running the insert hooks of
@@ -82,6 +88,17 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// The inserted item with its database-generated values; or the problem that stopped the insert, such as an
     /// entity type that is not exposed, an item carrying related entities, a denial or a rejection by a hook.
     /// </returns>
+    /// <remarks>
+    /// The item is the object inserted. A property the API configuration hides cannot be written: its value is replaced
+    /// by the default before the hooks run, so that only a step sets it; the hooks, the after-commit ones included, see
+    /// the value stored. Afterwards, and also when the insert is stopped, the item carries the default again; an item
+    /// with hidden properties is then no longer tracked by the database context.
+    /// Never pass the entity returned to the context's <c>Update</c> and save: that stores the defaults over the values
+    /// the database holds. Change it with <see cref="UpdateAsync"/> or <see cref="ReplaceAsync"/>, which keep them.
+    /// A graph the host loaded in the same database context may still hold the entity, since detaching does not clear
+    /// navigations. <c>Update</c> of that graph would store the defaults; <c>Attach</c> stores nothing, but tracks the
+    /// entity with the defaults, which later tracking reads and hooks in that context then get. Reload it instead.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
     /// caller context class; or the database context has pending changes, which the insert would save without hooks.
@@ -119,6 +136,16 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// entity type that is not exposed, a key no visible entity has (<see cref="ProblemKind.NotFound"/>), a stale
     /// token, a denial or a rejection by a hook.
     /// </returns>
+    /// <remarks>
+    /// The hooks, the after-commit ones included, see every value of the entity. The entity returned carries the
+    /// defaults of the properties the API configuration hides; an entity with hidden properties is then no longer
+    /// tracked by the database context.
+    /// Never pass the entity returned to the context's <c>Update</c> and save: that stores the defaults over the values
+    /// the database holds. Change it with <see cref="UpdateAsync"/> or <see cref="ReplaceAsync"/>, which keep them.
+    /// A graph the host loaded in the same database context may still hold the entity, since detaching does not clear
+    /// navigations. <c>Update</c> of that graph would store the defaults; <c>Attach</c> stores nothing, but tracks the
+    /// entity with the defaults, which later tracking reads and hooks in that context then get. Reload it instead.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
     /// caller context class; or the database context has pending changes, which the update would save without hooks.
@@ -160,6 +187,16 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// The replaced entity with its concurrency token as committed; or the problem that stopped the replace, such as
     /// an entity type that is not exposed, a key no visible entity has, a stale token, a denial or a rejection by a hook.
     /// </returns>
+    /// <remarks>
+    /// A property the API configuration hides is not replaced: the entity keeps the value the database holds, which
+    /// the hooks see. The entity returned carries its default; an entity with hidden properties is then no longer
+    /// tracked by the database context.
+    /// Never pass the entity returned to the context's <c>Update</c> and save: that stores the defaults over the values
+    /// the database holds. Change it with <see cref="UpdateAsync"/> or <see cref="ReplaceAsync"/>, which keep them.
+    /// A graph the host loaded in the same database context may still hold the entity, since detaching does not clear
+    /// navigations. <c>Update</c> of that graph would store the defaults; <c>Attach</c> stores nothing, but tracks the
+    /// entity with the defaults, which later tracking reads and hooks in that context then get. Reload it instead.
+    /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// A required caller context class was not applied, or a value passed with <see cref="With{TValue}"/> has no
     /// caller context class; or the database context has pending changes, which the replace would save without hooks.
@@ -264,7 +301,12 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     }
 
     /// <inheritdoc/>
-    ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call) => new(this, new QuerySource<T>.Invoked(call));
+    ApiQuery<T> IApiCaller.ReadAgain<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
+        => new(this, new QuerySource<T>.Root(nestedOnlyAllowed: true));
+
+    /// <inheritdoc/>
+    ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call)
+        => new(this, new QuerySource<T>.Invoked(call, nestedOnlyAllowed: true));
 
     /// <summary>
     /// Invokes a function or an action by name as one operation. The typed methods the LittleMonkeyGene generator
@@ -283,7 +325,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// <returns>
     /// The result: an entity re-read through the filters (<see langword="null"/> when they hide it), a list of re-read
     /// entities, a value, or <see cref="NoResult.Value"/>; or the problem that stopped the operation, such as an
-    /// operation that is not registered (<see cref="ProblemKind.NotFound"/>).
+    /// operation that is not registered, or one bound to a nested-only set called by key or without
+    /// <paramref name="entities"/> (<see cref="ProblemKind.NotFound"/>).
     /// </returns>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public async Task<ApiResult<TResult>> InvokeOperationAsync<TResult>(
@@ -302,6 +345,11 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         }
 
         var call = new OperationCall(operation, args) { Key = key, Collection = entities };
+        if (call.RefuseTopLevelNestedOnly(_runner.Model) is { } refused)
+        {
+            return ApiResult<TResult>.Failure(refused);
+        }
+
         var result = await ((IApiCaller)this).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
         return result.IsSuccess
             ? ApiResult<TResult>.Success((TResult)result.Value.Value!)
@@ -317,7 +365,10 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// <param name="boundType">The entity type the function is bound to, or <see langword="null"/> for an unbound one.</param>
     /// <param name="key">The key of the bound entity, for a function bound to one entity; otherwise <see langword="null"/>.</param>
     /// <param name="args">The arguments, of the function's argument type.</param>
-    /// <returns>The query description; nothing runs until a terminal call.</returns>
+    /// <returns>
+    /// The query description; nothing runs until a terminal call. A function bound to a nested-only set answers
+    /// <see cref="ProblemKind.NotFound"/> there.
+    /// </returns>
     /// <exception cref="InvalidOperationException">No function with that name and binding is registered.</exception>
     /// <exception cref="ArgumentException">The function does not return <see cref="IQueryable{T}"/> of <typeparamref name="T"/>.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -328,7 +379,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         ArgumentNullException.ThrowIfNull(args);
         var operation = _runner.Model.FindOperation(name, boundType)
             ?? throw new InvalidOperationException(NoOperation(name, boundType));
-        return ((IApiCaller)this).Compose<T>(new OperationCall(operation, args) { Key = key });
+        return new(this, new QuerySource<T>.Invoked(new OperationCall(operation, args) { Key = key }, nestedOnlyAllowed: false));
     }
 
     /// <summary>
@@ -349,7 +400,8 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
             ? $"There is no operation {name}."
             : $"There is no operation {name} bound to {_runner.Model.FindEntity(boundType)?.SetName ?? boundType.Name}.";
 
-    // A write as one operation: an entity type that is not exposed is not found; otherwise the binding runs the write.
+    // A write as one operation: an entity type that is not exposed, or exposed only through navigations, is not found;
+    // otherwise the binding runs the write.
     // A write that the runner stops (a denial) and one its pipeline stops both come back as the result's problem.
     private async Task<WriteResult> WriteAsync<T>(
         Func<EntityBinding, OperationScope, CancellationToken, Task<WriteResult>> write,
@@ -359,7 +411,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         var result = await _runner.RunAsync(
             _user,
             _values,
-            static (model, _) => model.FindEntity(typeof(T)) is null
+            static (model, _) => model.FindEntity(typeof(T)) is not { NestedOnly: false }
                 ? new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.")
                 : null,
             (model, scope, _, ct) => write(model.FindEntity(typeof(T))!, scope, ct),

@@ -29,7 +29,7 @@ internal static class EntityCarriage
     /// be read is refused (see <see cref="Nested"/>).
     /// </summary>
     /// <param name="operation">The operation, whose value result is checked.</param>
-    /// <param name="entityTypes">The exposed entity types.</param>
+    /// <param name="entityTypes">The entity types of the model, the exposed and the hidden ones.</param>
     /// <returns>The message that refuses the result type, or <see langword="null"/> when it is accepted.</returns>
     internal static string? Check(OperationBinding operation, IReadOnlySet<Type> entityTypes)
         => TopLevel(operation.ResultType, entityTypes, deep: !operation.ResultCheckedAtCompileTime) switch
@@ -42,9 +42,9 @@ internal static class EntityCarriage
         };
 
     /// <summary>
-    /// Decides at run time whether a value is an entity, or a sequence whose first element is one, of an exposed
-    /// entity type or a type derived from one. The model refuses result types that could hold one; this catches what
-    /// slips past the declared type.
+    /// Decides at run time whether a value is an entity, or a sequence whose first element is one, of an exposed or
+    /// hidden entity type or a type derived from one. The model refuses result types that could hold one; this catches
+    /// what slips past the declared type.
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="value">The value.</param>
@@ -81,7 +81,8 @@ internal static class EntityCarriage
     {
         for (var type = value.GetType(); type is not null; type = type.BaseType)
         {
-            if (model.FindEntity(type) is not null)
+            // A hidden type has no binding, but it is an entity all the same, and the filters of none apply to it.
+            if (model.FindEntity(type) is not null || model.ConfiguredOmissions.IsHidden(type))
             {
                 return true;
             }

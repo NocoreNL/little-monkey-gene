@@ -3,6 +3,11 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// The reads and writes of the API that an action may call, inside the action's unit of work.
 /// </summary>
+/// <remarks>
+/// A write hands back the entity the action's context tracks, with its real values, which the action's body, its
+/// later writes and every hook see. Once the unit has committed and its after-commit work is done, the properties the
+/// API configuration hides get their defaults on that entity, in place, and the context stops tracking it.
+/// </remarks>
 public interface IActionApi : IFunctionApi
 {
     /// <summary>

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -78,11 +79,11 @@ public sealed class OperationParityTests
         var graphQL = await GraphQLDataAsync(shop, $"{{ categorySummaryCategory(id: {Tools}) {{ products averagePrice }} }}");
         var inProcess = await InProcessAsync(shop, caller => caller.CategorySummaryCategoryAsync(Tools, Ct));
 
-        new CategoryStats(odata.GetProperty("Products").GetInt32(), odata.GetProperty("AveragePrice").GetDouble()).Should().Be(expected);
+        ShouldMatch(new CategoryStats(odata.GetProperty("Products").GetInt32(), odata.GetProperty("AveragePrice").GetDouble()), expected);
         var stats = graphQL.GetProperty("categorySummaryCategory");
-        new CategoryStats(stats.GetProperty("products").GetInt32(), stats.GetProperty("averagePrice").GetDouble()).Should().Be(expected);
+        ShouldMatch(new CategoryStats(stats.GetProperty("products").GetInt32(), stats.GetProperty("averagePrice").GetDouble()), expected);
         inProcess.IsSuccess.Should().BeTrue();
-        inProcess.Value.Should().Be(expected);
+        ShouldMatch(inProcess.Value, expected);
     }
 
     [Fact]
@@ -259,6 +260,13 @@ public sealed class OperationParityTests
     private static List<ProductRow> FromOData(JsonElement value) => [.. value.EnumerateArray().Select(ODataRow)];
 
     private static List<ProductRow> FromGraphQL(JsonElement nodes) => [.. nodes.EnumerateArray().Select(GraphQLRow)];
+
+    // The average is computed by the database on one side and in memory on the other, so it may differ in its last bits.
+    private static void ShouldMatch(CategoryStats actual, CategoryStats expected)
+    {
+        actual.Products.Should().Be(expected.Products);
+        actual.AveragePrice.Should().BeApproximately(expected.AveragePrice, 1e-9);
+    }
 
     /// <summary>
     /// Starts the sample with five more tenant 1 parts (8, 10.5, 13, 15.5 and 18; the first and the last

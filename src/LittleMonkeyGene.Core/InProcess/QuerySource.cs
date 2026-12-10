@@ -70,9 +70,13 @@ internal abstract class QuerySource<T>
     }
 
     /// <summary>
-    /// The entity set of <typeparamref name="T"/>, filtered at the root.
+    /// The entity set of <typeparamref name="T"/>, filtered at the root. A read starts from the entity's
+    /// <see cref="IQuerySource{T}"/> when it has one; a place filtered for another operation starts from the set.
     /// </summary>
-    internal sealed class Root : QuerySource<T>
+    /// <param name="nestedOnlyAllowed">
+    /// Whether a nested-only set may be addressed: by the code of an operation, but not by an in-process caller.
+    /// </param>
+    internal sealed class Root(bool nestedOnlyAllowed) : QuerySource<T>
     {
         /// <inheritdoc/>
         internal override IReadOnlyList<NavigationHop> Path => [];
@@ -80,7 +84,7 @@ internal abstract class QuerySource<T>
         /// <inheritdoc/>
         internal override Problem? Analyse(ApiModel model, GuardSession session)
         {
-            if (model.FindEntity(typeof(T)) is null)
+            if (model.FindEntity(typeof(T)) is not { } binding || (binding.NestedOnly && !nestedOnlyAllowed))
             {
                 return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
             }
@@ -96,10 +100,13 @@ internal abstract class QuerySource<T>
             GuardSession session,
             CancellationToken cancellationToken)
         {
-            var binding = model.FindEntity(typeof(T))
+            var binding = model.FindEntity(typeof(T)) as EntityBinding<T>
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
             var filters = await binding.CollectFiltersAsync([], PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
-            return (IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters);
+
+            // A read starts from the entity's query source; an action's collection is located through the set.
+            var start = binding.StartQuery(scope, topLevelRead: PlaceOperation == Operation.Read, cancellationToken);
+            return (IQueryable<T>)binding.ApplyFilters(start, filters);
         }
     }
 
@@ -113,16 +120,21 @@ internal abstract class QuerySource<T>
     internal sealed class Invoked : QuerySource<T>
     {
         private readonly OperationCall _call;
+        private readonly bool _nestedOnlyAllowed;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="Invoked"/> class.
         /// </summary>
         /// <param name="call">The composable function, its arguments and what it is bound to.</param>
+        /// <param name="nestedOnlyAllowed">
+        /// Whether the call may address a nested-only set it is bound to at the top level: an adapter, which refuses
+        /// such paths itself, may; an in-process caller may not.
+        /// </param>
         /// <exception cref="ArgumentException">
         /// The operation does not return <see cref="IQueryable{T}"/> of <typeparamref name="T"/>, or the call does not
         /// address what the operation is bound to in the way its binding needs.
         /// </exception>
-        internal Invoked(OperationCall call)
+        internal Invoked(OperationCall call, bool nestedOnlyAllowed)
         {
             ArgumentNullException.ThrowIfNull(call);
             var operation = call.Operation;
@@ -135,6 +147,7 @@ internal abstract class QuerySource<T>
 
             call.Validate();
             _call = call;
+            _nestedOnlyAllowed = nestedOnlyAllowed;
         }
 
         /// <inheritdoc/>
@@ -146,6 +159,11 @@ internal abstract class QuerySource<T>
             if (model.FindEntity(typeof(T)) is null)
             {
                 return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
+            }
+
+            if (!_nestedOnlyAllowed && _call.RefuseTopLevelNestedOnly(model) is { } refused)
+            {
+                return refused;
             }
 
             // The operation's own authorizers run in the body's prelude, with Invoke; the session authorizes the read of T.
@@ -246,52 +264,6 @@ internal abstract class QuerySource<T>
             }
 
             return [];
-        }
-
-        /// <summary>
-        /// Finds a call a composable function's query must not make, anywhere in it: <c>Include</c> or
-        /// <c>ThenInclude</c>, which would read related entities past their filters, or <c>IgnoreQueryFilters</c>,
-        /// which would drop the host's query filters.
-        /// </summary>
-        private sealed class RefusedCallFinder : ExpressionVisitor
-        {
-            private string? _found;
-
-            /// <summary>
-            /// Finds the first refused call in a query.
-            /// </summary>
-            /// <param name="expression">The query's expression.</param>
-            /// <returns>
-            /// <c>Include</c> for <c>Include</c> or <c>ThenInclude</c>, <c>IgnoreQueryFilters</c>, or
-            /// <see langword="null"/> when the query makes no refused call.
-            /// </returns>
-            internal static string? Find(Expression expression)
-            {
-                var finder = new RefusedCallFinder();
-                finder.Visit(expression);
-                return finder._found;
-            }
-
-            /// <inheritdoc/>
-            protected override Expression VisitMethodCall(MethodCallExpression node)
-            {
-                var refused = node.Method.DeclaringType != typeof(EntityFrameworkQueryableExtensions)
-                    ? null
-                    : node.Method.Name switch
-                    {
-                        nameof(EntityFrameworkQueryableExtensions.Include)
-                            or nameof(EntityFrameworkQueryableExtensions.ThenInclude) => nameof(EntityFrameworkQueryableExtensions.Include),
-                        nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters) => nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters),
-                        _ => null,
-                    };
-                if (refused is not null)
-                {
-                    _found ??= refused;
-                    return node;
-                }
-
-                return base.VisitMethodCall(node);
-            }
         }
     }
 

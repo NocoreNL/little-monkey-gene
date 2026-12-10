@@ -73,10 +73,10 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
-    internal static readonly DiagnosticDescriptor StepOnBaseType = new(
+    internal static readonly DiagnosticDescriptor HookOnDerivedType = new(
         "LMG009",
-        "Step or wrapper on a base type",
-        "'{0}' implements {1} for '{2}', a base type or interface of an entity; only filters are applied through base types for now",
+        "Step, wrapper, validator or authorizer on a derived type",
+        "'{0}' in assembly '{1}' implements {2} for '{3}', a type derived from an entity; it is not applied to a '{3}' reached through the set of the entity it derives from, only filters are",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -146,10 +146,10 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
-    internal static readonly DiagnosticDescriptor CallerContextNotRegistered = new(
+    internal static readonly DiagnosticDescriptor CallerContextValueNotVisibleToContext = new(
         "LMG018",
-        "Caller context class in a project without a marked context",
-        "'{0}' is not registered: this project has no context marked [ApiContext]; register it by hand or move it to the project with the marked context",
+        "Caller context class for a type another project cannot name",
+        "'{0}' is in a project without a marked context but is a caller context for '{1}', which is not public; the context's project cannot register it",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -253,7 +253,95 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor TypedMethodsCollide = new(
+        "LMG031",
+        "Two operations get the same typed in-process method",
+        "'{0}' and '{1}' both get the in-process method '{2}'; rename one with [OperationName]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor ConfigureApiLambdaNotProperty = new(
+        "LMG032",
+        "ConfigureApi lambda is not a property access",
+        "'{0}' is not a property of the context or entity; ConfigureApi accepts only plain property access",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor NavigationToTypeWithoutSet = new(
+        "LMG033",
+        "Navigation to a type without a DbSet",
+        "Navigation '{0}.{1}' leads to '{2}', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: NavigationToTypeWithoutSetDescription,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    internal static readonly DiagnosticDescriptor HookNotVisibleToContext = new(
+        "LMG034",
+        "Hook or caller context class not visible to the context's project",
+        "'{0}' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    // Reported by the generator, not by an analyzer, so that only the context's project reads referenced assemblies.
+    internal static readonly DiagnosticDescriptor ReferencedHookUnavailable = new(
+        "LMG035",
+        "Listed hook or caller context class cannot be registered",
+        "'{0}' is listed by assembly '{1}' but is not a hook or caller context class that can be registered; rebuild '{1}'",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    // Reported by HookClassAnalyzer for the project's own sources, and by the generator when a referenced assembly
+    // lists one of them.
+    internal static readonly DiagnosticDescriptor MoreThanOneQuerySource = new(
+        "LMG036",
+        "More than one IQuerySource for an entity",
+        "'{0}' has more than one IQuerySource: {1}; an entity has at most one source",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    internal static readonly DiagnosticDescriptor ConfigureApiForAnotherContext = new(
+        "LMG037",
+        "ConfigureApi implemented for another context",
+        "'{0}' is marked [ApiContext] but implements IConfigureApi<{1}>; implement IConfigureApi<{0}> so its ConfigureApi applies",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: ConfigureApiForAnotherContextDescription);
+
+    // Reported by HookClassAnalyzer for the project's own sources only; a listed one may be meant for another context.
+    internal static readonly DiagnosticDescriptor QuerySourceNotOnEntity = new(
+        "LMG038",
+        "Query source for a type that is not an exposed entity",
+        "'{0}' implements IQuerySource<{1}>, which is not an exposed entity; a query source applies only to the entity type itself",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
     private const string Category = "LittleMonkeyGene";
+
+    private const string NavigationToTypeWithoutSetDescription =
+        "An entity type without a DbSet has no binding, so a navigation to it cannot be served. The check reads the "
+        + "DbSet properties of the marked context, the public properties of its entity types and the Hide calls in "
+        + "ConfigureApi whose lambdas it can read; startup checks the real model and is authoritative. It cannot see "
+        + "OnModelCreating, so a class declared in the project that is configured there as anything but an entity is a "
+        + "known false alarm, which a project can suppress: an owned type configured with OwnsOne, a value object "
+        + "mapped through a value converter, or a spatial type. A shadow navigation is missed. Classes declared in "
+        + "other assemblies are not reported.";
+
+    private const string ConfigureApiForAnotherContextDescription =
+        "The generated model calls only the ConfigureApi of IConfigureApi<TContext> for the marked context itself. One "
+        + "implemented for another type, such as a base class that implements it for itself, is never called, so what it "
+        + "hides or makes nested-only would be exposed. It is reported even when the context also implements its own.";
 
     /// <summary>
     /// Words the advice of LMG007 for a hook, a caller context class or an operation.

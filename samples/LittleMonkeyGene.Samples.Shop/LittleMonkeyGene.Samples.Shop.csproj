@@ -73,6 +73,12 @@
     <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
     <!--
+      The tenancy hooks live in their own project, which lists them in its LittleMonkeyGeneHooks attribute; the
+      generator registers them for ShopContext after the local hooks. It reads only the listings of compile-time
+      references, so the reference is direct and does not depend on transitive project references.
+    -->
+    <ProjectReference Include="..\LittleMonkeyGene.Samples.Tenancy\LittleMonkeyGene.Samples.Tenancy.csproj" />
+    <!--
       The generator the Core package ships as an analyzer: it writes AddShopContextApi, and AddShopContextOData and
       AddShopContextGraphQL because the adapters are referenced.
     -->

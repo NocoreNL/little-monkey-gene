@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
 
 namespace LittleMonkeyGene.Generators.Tests;
@@ -11,7 +13,19 @@ public partial class ApiGeneratorTests
     private const string AsyncFilter = "public ValueTask<Expression<Func<Product, bool>>> FilterAsync(ReadContext context) => new(p => true);";
     private const string Tenant = "public sealed record Tenant(int Id);";
     private const string Apply = "public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;";
+    private const string ConfigureCall = "builder.Configure(static record => global::LittleMonkeyGene.ApiConfiguration.Run<global::Shop.ShopContext>(record));";
     private const string Scope = "public static void Scope(FilterScope<Product> scope) => scope.AtRoot();";
+
+    private const string Audit = """
+        namespace Shop
+        {
+            public class AuditTrail : IBeforeInsert<ITenantOwned>, IAfterDeleteCommitted<ITenantOwned>
+            {
+                public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
+                public ValueTask AfterDeleteCommitted(ITenantOwned item, WriteContext<ITenantOwned> context) => default;
+            }
+        }
+        """;
 
     [Fact]
     public void Output_compiles()
@@ -23,8 +37,8 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
-    public void No_context_no_output()
-        => Run(Model.Replace("[ApiContext]", string.Empty)).Generated.Should().BeEmpty();
+    public void No_context_no_wiring()
+        => Run(Model.Replace("[ApiContext]", string.Empty)).Single.Should().Contain("LittleMonkeyGeneHooks(").And.NotContain("ShopContextApi");
 
     [Fact]
     public void Entities_and_navigations_are_emitted()
@@ -67,6 +81,213 @@ public partial class ApiGeneratorTests
         var text = Run(Model).Single;
         EntityBlock(text, "Products").Should().Contain(".BaseFilter<global::Shop.ITenantOwned, global::Shop.TenantFilter>()");
         EntityBlock(text, "Categories").Should().NotContain("TenantFilter");
+    }
+
+    [Fact]
+    public void Scoped_base_filter_is_emitted()
+    {
+        const string source = """
+            namespace Shop
+            {
+                public class S1 : IFilter<ITenantOwned>, IScoped<ITenantOwned>
+                {
+                    public static void Scope(FilterScope<ITenantOwned> scope) => scope.Via<Category>(c => c.Products);
+                    public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => true;
+                }
+
+                public class S2 : IAsyncFilter<ITenantOwned>, IScoped<ITenantOwned>
+                {
+                    public static void Scope(FilterScope<ITenantOwned> scope) => scope.AtRoot();
+                    public ValueTask<Expression<Func<ITenantOwned, bool>>> FilterAsync(ReadContext context) => new(e => true);
+                }
+            }
+            """;
+        var run = Run(Model, source);
+        run.Problems.Should().BeEmpty();
+        var block = EntityBlock(run.Single, "Products");
+        block.Should().Contain(".ScopedBaseFilter<global::Shop.ITenantOwned, global::Shop.S1>()");
+        block.Should().Contain(".ScopedBaseAsyncFilter<global::Shop.ITenantOwned, global::Shop.S2>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("global::Shop.S1>").And.NotContain("global::Shop.S2>");
+    }
+
+    [Fact]
+    public void Base_step_is_registered_on_each_entity()
+    {
+        var run = Run(Model, Audit);
+        run.Problems.Should().BeEmpty();
+        var block = EntityBlock(run.Single, "Products");
+        block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
+        block.Should().Contain(".BaseAfterDeleteCommitted<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("AuditTrail");
+    }
+
+    [Fact]
+    public void Base_step_order_is_passed_to_the_registration()
+    {
+        var run = Run(Model, Audit.Replace("public class AuditTrail", "[HookOrder(-5)] public class AuditTrail"));
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Products").Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.AuditTrail>(order: -5)");
+    }
+
+    [Fact]
+    public void Base_authorizer_is_registered()
+    {
+        var run = Run(Model, "namespace Shop { public class Gate : IAuthorize<ITenantOwned> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Products").Should().Contain(".BaseAuthorize<global::Shop.ITenantOwned, global::Shop.Gate>()");
+    }
+
+    [Fact]
+    public void Authorizer_and_filter_on_object_are_registered_on_every_entity()
+    {
+        const string source = """
+            namespace Shop
+            {
+                public class Everyone : IAuthorize<object> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }
+                public class Visible : IFilter<object> { public Expression<Func<object, bool>> Filter(ReadContext context) => e => true; }
+                public class Stamp : IBeforeInsert<object> { public ValueTask<HookResult> BeforeInsert(object item, WriteContext<object> context) => HookResult.Continue; }
+            }
+            """;
+        var run = Run(Model, source);
+        run.Problems.Should().BeEmpty();
+        foreach (var set in new[] { "Categories", "Products" })
+        {
+            var block = EntityBlock(run.Single, set);
+            block.Should().Contain(".BaseAuthorize<object, global::Shop.Everyone>()");
+            block.Should().Contain(".BaseFilter<object, global::Shop.Visible>()");
+            block.Should().Contain(".BaseBeforeInsert<object, global::Shop.Stamp>()");
+        }
+    }
+
+    [Fact]
+    public void Hook_on_object_is_registered_on_derived_and_base_entities()
+    {
+        var run = Run(Zoo, "namespace Zoo { public class Everyone : IAuthorize<object> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Animals").Should().Contain(".BaseAuthorize<object, global::Zoo.Everyone>()");
+        EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<object, global::Zoo.Everyone>()");
+    }
+
+    [Fact]
+    public void Authorizer_on_a_type_between_two_entities_is_registered_on_the_derived_entity()
+    {
+        var run = Run(Zoo.Replace("public class Dog : Animal", "public class Mammal : Animal { } public class Dog : Mammal"), """
+            namespace Zoo
+            {
+                public class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<global::Zoo.Mammal, global::Zoo.MammalGate>()");
+        EntityBlock(run.Single, "Animals").Should().NotContain("MammalGate");
+    }
+
+    [Fact]
+    public void Source_is_registered()
+    {
+        var run = Run(Model, "namespace Shop { public sealed class ProductView : IQuerySource<Product> { public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); } }");
+
+        run.Problems.Should().BeEmpty();
+        Regex.Count(run.Single, Regex.Escape("TryAddScoped<global::Shop.ProductView>(services);")).Should().Be(1);
+        EntityBlock(run.Single, "Products").Should().Contain(".Source<global::Shop.ProductView>()");
+        EntityBlock(run.Single, "Categories").Should().NotContain("ProductView");
+    }
+
+    [Theory]
+    [InlineData("ITenantOwned")]
+    [InlineData("object")]
+    [InlineData("Animal")]
+    [InlineData("Dog")]
+    public void Source_not_on_an_exposed_entity_is_not_registered(string argument)
+    {
+        // Animal is a base class of the exposed Dog, Dog derives from the exposed Animal: LMG038 reports each, and
+        // nothing registers them, neither directly nor through a base or derived form.
+        var model = argument switch
+        {
+            "Animal" => Zoo.Replace("public DbSet<Animal> Animals => Set<Animal>();", string.Empty, StringComparison.Ordinal),
+            "Dog" => Zoo.Replace("public DbSet<Dog> Dogs => Set<Dog>();", string.Empty, StringComparison.Ordinal),
+            _ => Model,
+        };
+        var ns = argument is "Animal" or "Dog" ? "Zoo" : "Shop";
+        var run = Run(model, $"namespace {ns} {{ public sealed class Wide : IQuerySource<{argument}> {{ public System.Linq.IQueryable<{argument}> Source(ReadContext context) => context.DbContext.Set<{argument}>(); }} }}");
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain(".Source<").And.NotContain("TryAddScoped<global::" + ns + ".Wide>");
+    }
+
+    [Fact]
+    public void Hook_with_direct_and_base_registrations_is_added_once()
+    {
+        const string source = """
+            namespace Shop
+            {
+                public class Both : IBeforeInsert<Product>, IBeforeInsert<ITenantOwned>
+                {
+                    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context) => HookResult.Continue;
+                    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue;
+                }
+            }
+            """;
+        var run = Run(Model, source);
+        run.Problems.Should().BeEmpty();
+        var text = run.Single;
+        Regex.Count(text, "TryAddScoped<global::Shop.Both>").Should().Be(1);
+        var block = EntityBlock(text, "Products");
+        block.Should().Contain(".BeforeInsert<global::Shop.Both>()");
+        block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()");
+
+        // The registrations are sorted by kind, then by the type argument's full name, not by declaration order:
+        // Product is declared first, but global::Shop.ITenantOwned sorts before global::Shop.Product.
+        block.IndexOf(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()", StringComparison.Ordinal)
+            .Should().BeLessThan(block.IndexOf(".BeforeInsert<global::Shop.Both>()", StringComparison.Ordinal));
+        EntityBlock(Run(Model, source).Single, "Products").Should().Be(block);
+    }
+
+    [Fact]
+    public async Task Output_compiles_and_runs()
+    {
+        var run = RunDiagnosingDocumentation(Model, """
+            namespace Shop
+            {
+                using System.Threading;
+                using Microsoft.Extensions.DependencyInjection;
+
+                public sealed class Stamp : IBeforeInsert<ITenantOwned>
+                {
+                    public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context)
+                    {
+                        ((Product)item).Name += "!";
+                        return HookResult.Continue;
+                    }
+                }
+
+                public static class Runtime
+                {
+                    public static async Task<string> RunAsync(Action<DbContextOptionsBuilder> database, CancellationToken cancellationToken)
+                    {
+                        var services = new ServiceCollection();
+                        services.AddDbContext<ShopContext>(database);
+                        services.AddShopContextApi();
+                        using var provider = services.BuildServiceProvider();
+                        using var scope = provider.CreateScope();
+                        scope.ServiceProvider.GetRequiredService<ShopContext>().Database.EnsureCreated();
+                        var caller = provider.GetRequiredService<IApi<ShopContext>>().For(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")));
+                        var category = await caller.InsertAsync(new Category { Id = 1, Name = "Tools" }, cancellationToken);
+                        var result = await caller.InsertAsync(new Product { Id = 1, Name = "Hammer", CategoryId = 1 }, cancellationToken);
+                        return category.IsSuccess + ":" + result.IsSuccess + ":" + result.Value.Name;
+                    }
+                }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        var runAsync = Load(run).GetType("Shop.Runtime", throwOnError: true)!.GetMethod("RunAsync")!;
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var database = new Action<DbContextOptionsBuilder>(options => options.UseSqlite(connection));
+
+        var result = await (Task<string>)runAsync.Invoke(null, [database, TestContext.Current.CancellationToken])!;
+
+        result.Should().Be("True:True:Hammer!");
     }
 
     [Fact]
@@ -877,6 +1098,108 @@ public partial class ApiGeneratorTests
         AddTargets(run).Should().Equal("Shop.ShopContextApi", "Shop.OtherContextApi");
     }
 
+    [Fact]
+    public void ConfigureApi_is_called_from_BuildModel()
+    {
+        var run = Run(Configured(
+            "IConfigureApi<ShopContext>",
+            "public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.NestedOnly(db => db.Products).Hide<Category>(c => c.Products);"));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain(ConfigureCall);
+        run.Single.IndexOf(ConfigureCall, StringComparison.Ordinal).Should().BeLessThan(run.Single.IndexOf("return builder.Build();", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Explicit_ConfigureApi_is_called_from_BuildModel()
+    {
+        var run = Run(Configured(
+            "IConfigureApi<ShopContext>",
+            "public static bool Configured; static void IConfigureApi<ShopContext>.ConfigureApi(ApiConfiguration<ShopContext> api) { Configured = true; api.NestedOnly(db => db.Products); }"));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain(ConfigureCall);
+
+        var assembly = Load(run);
+        assembly.GetType("Shop.ShopContextApi", throwOnError: true)!.GetMethod("BuildModel")!.Invoke(null, null).Should().BeOfType<ApiModel>();
+        assembly.GetType("Shop.ShopContext", throwOnError: true)!.GetField("Configured")!.GetValue(null).Should().Be(true);
+    }
+
+    // The generator registers an inherited navigation on every entity type with a set; hiding it on the declaring type
+    // must drop every one of those registrations, and hiding it on a derived type must stop the build.
+    [Theory]
+    [InlineData("Animal", null)]
+    [InlineData("Dog", "*ConfigureApi hides Dog.Owner, which is registered on Animal; hide it as Hide<Animal>*")]
+    public void Inherited_navigation_hidden_in_ConfigureApi(string hiddenOn, string? error)
+    {
+        var run = Run(Zoo
+            .Replace("public class Animal { public int Id { get; set; } }", "public class Person { public int Id { get; set; } }\n    public class Animal { public int Id { get; set; } public Person? Owner { get; set; } }", StringComparison.Ordinal)
+            .Replace("public class ZooContext : DbContext", "public class ZooContext : DbContext, IConfigureApi<ZooContext>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Dog> Dogs => Set<Dog>();",
+                "public DbSet<Dog> Dogs => Set<Dog>();\n        public DbSet<Person> People => Set<Person>();\n        public static void ConfigureApi(ApiConfiguration<ZooContext> api) => api.Hide<" + hiddenOn + ">(a => a.Owner);",
+                StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("builder.Reference<global::Zoo.Animal, global::Zoo.Person>(\"Owner\"")
+            .And.Contain("builder.Reference<global::Zoo.Dog, global::Zoo.Person>(\"Owner\"");
+
+        var assembly = Load(run);
+        var build = () => (ApiModel)assembly.GetType("Zoo.ZooContextApi", throwOnError: true)!.GetMethod("BuildModel")!.Invoke(null, null)!;
+
+        if (error is not null)
+        {
+            build.Should().Throw<System.Reflection.TargetInvocationException>()
+                .WithInnerException<InvalidOperationException>().WithMessage(error);
+            return;
+        }
+
+        var model = build();
+        var findNavigation = typeof(ApiModel).GetMethod("FindNavigation", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        foreach (var type in new[] { "Zoo.Animal", "Zoo.Dog" })
+        {
+            findNavigation.Invoke(model, [assembly.GetType(type, throwOnError: true), "Owner"]).Should().BeNull(type);
+        }
+    }
+
+    [Fact]
+    public void No_call_for_the_interface_of_another_context()
+    {
+        var run = Run(
+            Configured("IConfigureApi<OtherContext>", "public static void ConfigureApi(ApiConfiguration<OtherContext> api) { }"),
+            "namespace Shop { public class OtherContext : DbContext { } }");
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("builder.Configure(");
+    }
+
+    // A base class that implements the interface for the context counts; one that implements it for itself does not.
+    [Theory]
+    [InlineData("ShopContext", true)]
+    [InlineData("ConfiguredBase", false)]
+    public void Base_class_implementation_counts_only_for_the_context_itself(string target, bool called)
+    {
+        var run = Run(
+            Model.Replace("public class ShopContext : DbContext", "public class ShopContext : ConfiguredBase", StringComparison.Ordinal),
+            "namespace Shop { public class ConfiguredBase : DbContext, IConfigureApi<" + target + "> { public ConfiguredBase(DbContextOptions options) : base(options) { } public static void ConfigureApi(ApiConfiguration<" + target + "> api) { } } }");
+        run.Problems.Should().BeEmpty();
+        if (called)
+        {
+            run.Single.Should().Contain(ConfigureCall);
+        }
+        else
+        {
+            run.Single.Should().NotContain("builder.Configure(");
+        }
+    }
+
+    [Fact]
+    public void No_call_without_the_interface()
+    {
+        var run = Run(Model.Replace(
+            "public DbSet<Product> Products => Set<Product>();",
+            "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.NestedOnly(db => db.Products);",
+            StringComparison.Ordinal));
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("builder.Configure(");
+    }
+
     /// <summary>
     /// Lists, in source order, the classes declaring the methods that the <c>Add</c> calls in the test's own source bind to.
     /// </summary>
@@ -904,6 +1227,11 @@ public partial class ApiGeneratorTests
             .Replace(Start, "    internal static class Outer {\n    [ApiContext]\n    public class ShopContext", StringComparison.Ordinal)
             .Replace(End, End + "    }\n", StringComparison.Ordinal);
     }
+
+    private static string Configured(string configureInterface, string member)
+        => Model
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, " + configureInterface, StringComparison.Ordinal)
+            .Replace("public DbSet<Product> Products => Set<Product>();", "public DbSet<Product> Products => Set<Product>();\n        " + member, StringComparison.Ordinal);
 
     private static string Caller(string name, string value, string access = "public", bool optional = false)
         => (optional ? "[OptionalCallerContext] " : string.Empty) + access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";

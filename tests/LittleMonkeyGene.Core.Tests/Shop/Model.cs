@@ -7,12 +7,22 @@ public interface ITenantOwned
     int TenantId { get; }
 }
 
+public interface IAuditable
+{
+    string Name { get; set; }
+}
+
+public interface ISoftDeletable
+{
+    bool Discontinued { get; set; }
+}
+
 public interface ICurrentTenant
 {
     int Id { get; }
 }
 
-public class Category
+public class Category : IAuditable
 {
     public int Id { get; set; }
 
@@ -21,7 +31,7 @@ public class Category
     public List<Product> Products { get; set; } = [];
 }
 
-public class Product : ITenantOwned
+public class Product : ITenantOwned, IAuditable, ISoftDeletable
 {
     public int Id { get; set; }
 

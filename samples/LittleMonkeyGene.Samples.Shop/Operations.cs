@@ -171,10 +171,20 @@ public sealed class ArchiveDiscontinuedAuthorizer : IAuthorize<ArchiveDiscontinu
 }
 
 /// <summary>
-/// The arguments of <see cref="RestockAll"/>.
+/// The arguments of <see cref="RestockAll"/>. The constructor refuses a quantity that is not positive; since the
+/// generated operation table builds the record, OData answers that refusal <c>400</c> and GraphQL
+/// <c>INVALID_ARGUMENT</c>, with its message.
 /// </summary>
-/// <param name="Quantity">How many items to add to every stock level.</param>
-public sealed record RestockArgs(int Quantity);
+/// <param name="Quantity">How many items to add to every stock level; more than zero.</param>
+public sealed record RestockArgs(int Quantity)
+{
+    /// <summary>
+    /// Gets how many items to add to every stock level; more than zero.
+    /// </summary>
+    public int Quantity { get; } = Quantity > 0
+        ? Quantity
+        : throw new ArgumentOutOfRangeException(nameof(Quantity), "Quantity must be positive.");
+}
 
 /// <summary>
 /// Adds the same quantity to every stock level of the products the caller sees, each through
@@ -184,6 +194,9 @@ public sealed record RestockArgs(int Quantity);
 /// <remarks>
 /// Stock levels belong to no tenant, but <see cref="StockLevelProductCheck"/> refuses a write to the stock of a
 /// product the caller cannot see, so the action reads the stock levels through the products the caller sees.
+/// Stock levels are nested-only (<see cref="ShopContext.ConfigureApi"/>): clients reach them through
+/// <see cref="Product.StockLevels"/> only and cannot write them, but the action is the host's own code, so its
+/// <see cref="ActionContext.Api"/> may update them by key, through their hooks.
 /// </remarks>
 /// <param name="logger">The logger the restock goes to after the commit.</param>
 public sealed partial class RestockAll(ILogger<RestockAll> logger) : IAction<RestockArgs, NoResult>

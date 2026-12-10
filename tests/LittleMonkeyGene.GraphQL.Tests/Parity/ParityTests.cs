@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

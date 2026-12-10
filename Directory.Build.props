@@ -32,6 +32,7 @@
   <ItemGroup Condition="'$(IsSourceProject)' == 'true'">
     <PackageReference Include="MinVer" PrivateAssets="all" />
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" />
   </ItemGroup>
   <PropertyGroup Condition="'$(IsSourceProject)' != 'true'">
     <!-- Tests do not generate documentation files; SA0001 only reports that fact. -->

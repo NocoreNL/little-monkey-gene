@@ -73,6 +73,9 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
     /// <inheritdoc/>
     internal override Type ClrType => typeof(T);
 
+    /// <inheritdoc/>
+    internal override bool CanCreate => Create is not null;
+
     /// <summary>
     /// Gets the factory of new, empty entities, or <see langword="null"/> if entities cannot be created over OData.
     /// </summary>
@@ -113,6 +116,13 @@ internal sealed class ODataEntitySet<[DynamicallyAccessedMembers(Trimming.Entity
 
     /// <inheritdoc/>
     internal override INavigationDescriptor? Navigation(string name) => FindNavigation(name);
+
+    /// <inheritdoc/>
+    internal override bool CanExpand(IEnumerable<string> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        return CreateExpression is not null && keys.All(k => FindProperty(k) is { CanProject: true });
+    }
 
     /// <inheritdoc/>
     internal override ApiQuery<TRoot> Order<TRoot>(ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)

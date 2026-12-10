@@ -16,6 +16,7 @@ internal sealed class ODataSchema
     private readonly Dictionary<IEdmOperation, ODataOperation> _operations;
     private readonly Dictionary<IEdmOperationImport, ODataOperation> _imports;
     private readonly HashSet<string> _operationNames;
+    private readonly HashSet<string> _nestedOnly;
     private readonly IReadOnlyDictionary<IEdmComplexType, RecordEntry> _records;
     private readonly Lazy<byte[]> _metadata;
 
@@ -50,6 +51,7 @@ internal sealed class ODataSchema
         var sets = exposed.Entities.Select(e => (ODataEntitySet)e.Set).ToList();
         _byName = sets.ToDictionary(s => s.Name, StringComparer.Ordinal);
         _byType = sets.ToDictionary(s => s.ClrType);
+        _nestedOnly = new HashSet<string>(exposed.Entities.Where(e => e.NestedOnly).Select(e => e.Set.Name), StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -67,6 +69,11 @@ internal sealed class ODataSchema
     /// Gets what was left out of the model, and why; each was also logged as a warning.
     /// </summary>
     internal IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether any entity set is nested-only.
+    /// </summary>
+    internal bool HasNestedOnlySets => _nestedOnly.Count > 0;
 
     /// <summary>
     /// Gets the metadata document as UTF-8 CSDL XML, written on first use.
@@ -108,6 +115,18 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(set);
         return set.Container == Model.EntityContainer ? _byName.GetValueOrDefault(set.Name) : null;
+    }
+
+    /// <summary>
+    /// Tells whether an EDM entity set is nested-only: it is in the model as the target of navigations, but a path
+    /// cannot start at it.
+    /// </summary>
+    /// <param name="set">The EDM entity set.</param>
+    /// <returns>Whether the set is nested-only.</returns>
+    internal bool IsNestedOnly(IEdmEntitySet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return set.Container == Model.EntityContainer && _nestedOnly.Contains(set.Name);
     }
 
     /// <summary>

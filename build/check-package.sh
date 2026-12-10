@@ -50,6 +50,7 @@ case "$kind" in
     ;;
 esac
 require_file 'README.md'
+require_file 'THIRD-PARTY-NOTICES.md'
 
 if [[ -n "$generator" ]] && grep -Eq "^lib/.*${generator}\$" <<<"$listing"; then
   echo "generator must not be under lib/" >&2

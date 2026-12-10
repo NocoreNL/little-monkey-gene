@@ -20,7 +20,12 @@ public sealed class ApiModelValidationException : Exception
     /// </summary>
     public IReadOnlyList<string> Errors { get; }
 
-    private static string BuildMessage(IReadOnlyList<string> errors)
+    /// <summary>
+    /// Builds the message that lists every fault, one per line.
+    /// </summary>
+    /// <param name="errors">Every fault that was found.</param>
+    /// <returns>The message.</returns>
+    internal static string BuildMessage(IReadOnlyList<string> errors)
     {
         ArgumentNullException.ThrowIfNull(errors);
         return $"The API model does not match the Entity Framework Core model:{Environment.NewLine}- "

@@ -124,6 +124,34 @@ public sealed class OperationTableTests
         act.Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public void Guard_turns_the_records_argument_exception_into_a_bad_argument_with_its_message()
+    {
+        var thrown = new ArgumentOutOfRangeException("quantity", "Quantity must be positive.");
+        var create = OperationArgumentException.Guard<CancelArgs>(_ => throw thrown);
+
+        var act = () => create(new Dictionary<string, object?>());
+
+        act.Should().Throw<OperationArgumentException>()
+            .WithMessage(thrown.Message)
+            .WithInnerException<ArgumentOutOfRangeException>().Which.Should().BeSameAs(thrown);
+    }
+
+    [Fact]
+    public void Guard_passes_a_bad_argument_and_any_other_exception_as_they_are()
+    {
+        var refused = new OperationArgumentException("The parameter Reason of Cancel is required.");
+        var bug = new InvalidOperationException("A bug in the table.");
+
+        var refusedAct = () => OperationArgumentException.Guard<CancelArgs>(_ => throw refused)(new Dictionary<string, object?>());
+        var bugAct = () => OperationArgumentException.Guard<CancelArgs>(_ => throw bug)(new Dictionary<string, object?>());
+
+        refusedAct.Should().Throw<OperationArgumentException>().Which.Should().BeSameAs(refused);
+        bugAct.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(bug);
+        OperationArgumentException.Guard(static v => new CancelArgs((string?)v["Reason"]))(new Dictionary<string, object?> { ["Reason"] = "late" })
+            .Should().Be(new CancelArgs("late"));
+    }
+
     private static RecordEntry<Range> RangeEntry() => new(
         [
             new RecordMember<Range>("From", typeof(decimal), false, false, null, r => r.From),

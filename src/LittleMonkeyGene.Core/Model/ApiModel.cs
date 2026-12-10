@@ -13,13 +13,20 @@ public sealed class ApiModel
     private readonly Dictionary<(Type Parent, string Name), NavigationBinding> _navigations;
     private readonly Dictionary<Type, CallerContextRegistration[]> _callerContexts;
     private readonly Dictionary<(string Name, Type? BoundType), OperationBinding> _operations;
+    private int _startupLogged;
+    private HiddenMemberCheck? _hiddenMemberCheck;
 
     internal ApiModel(
         IEnumerable<EntityBinding> entities,
         IEnumerable<NavigationBinding> navigations,
         IEnumerable<CallerContextRegistration> callerContexts,
-        IEnumerable<OperationBinding>? operations = null)
+        IEnumerable<OperationBinding>? operations = null,
+        ConfiguredOmissions? configuredOmissions = null,
+        IEnumerable<UnusedHook>? unusedHooks = null)
     {
+        ConfiguredOmissions = configuredOmissions ?? ConfiguredOmissions.None;
+        HiddenValues = new HiddenValues(ConfiguredOmissions);
+        UnusedHooks = [.. unusedHooks ?? []];
         _bySet = entities.ToDictionary(e => e.SetName, StringComparer.Ordinal);
         _byType = _bySet.Values.ToDictionary(e => e.EntityType);
         foreach (var entity in _bySet.Values)
@@ -50,6 +57,16 @@ public sealed class ApiModel
     internal IReadOnlyCollection<NavigationBinding> Navigations => _navigations.Values;
 
     /// <summary>
+    /// Gets what the API configuration left out of the model, so that adapters can leave it out without a warning.
+    /// </summary>
+    internal ConfiguredOmissions ConfiguredOmissions { get; }
+
+    /// <summary>
+    /// Gets the reset of the hidden properties of an entity that leaves the pipeline for a caller.
+    /// </summary>
+    internal HiddenValues HiddenValues { get; }
+
+    /// <summary>
     /// Gets every caller context registration, in registration order.
     /// </summary>
     internal IReadOnlyList<CallerContextRegistration> CallerContexts { get; }
@@ -59,9 +76,67 @@ public sealed class ApiModel
     /// </summary>
     internal IReadOnlyList<OperationBinding> Operations { get; }
 
+    /// <summary>
+    /// Gets the hook classes that referenced assemblies list but that match no entity of the context, in registration
+    /// order; the startup check logs them.
+    /// </summary>
+    internal IReadOnlyList<UnusedHook> UnusedHooks { get; }
+
+    /// <summary>
+    /// Claims the right to write the startup log of the model, the operations without an authorizer and the unused
+    /// referenced hooks: <see langword="true"/> for the first caller only, so that a host serving several adapters from
+    /// this shared model logs each entry once.
+    /// </summary>
+    /// <returns><see langword="true"/> when this call is the first.</returns>
+    internal bool TryClaimStartupLog() => Interlocked.Exchange(ref _startupLogged, 1) == 0;
+
     internal EntityBinding? FindEntity(string setName) => _bySet.GetValueOrDefault(setName);
 
     internal EntityBinding? FindEntity(Type entityType) => _byType.GetValueOrDefault(entityType);
+
+    /// <summary>
+    /// Tells whether an entity type is reachable only through navigations: in-process callers, like the external
+    /// surfaces, cannot query or write it at the top level, though the code of an operation can.
+    /// </summary>
+    /// <param name="entityType">The entity type.</param>
+    /// <returns><see langword="true"/> when the type is registered as nested-only; otherwise <see langword="false"/>.</returns>
+    internal bool IsNestedOnly(Type entityType) => FindEntity(entityType)?.NestedOnly == true;
+
+    /// <summary>
+    /// Tells whether the API configuration hides a scalar property of an entity type: hidden on the type itself or on
+    /// one of its base types. No caller of the API, in-process callers included, may read, filter, order, select or
+    /// write such a property, though hooks and the database context may.
+    /// </summary>
+    /// <param name="entityType">The entity type the property is read on.</param>
+    /// <param name="name">The name of a scalar property of the EF Core model.</param>
+    /// <returns><see langword="true"/> when the property is hidden; otherwise <see langword="false"/>.</returns>
+    internal bool IsHiddenProperty(Type entityType, string name) => ConfiguredOmissions.HidesProperty(entityType, name);
+
+    /// <summary>
+    /// Refuses to serve an in-process call when the configuration hides a member the EF Core model cannot do without:
+    /// a key, a foreign key or a concurrency token, among the other faults the startup validation reports for hidden
+    /// members. A host that uses only the in-process API need not call the validation, so the check runs here, on
+    /// first use, and later calls with the same EF Core model repeat the outcome. The cache holds the outcome for the
+    /// last EF Core model only: a call with another model checks again and replaces it, which a host that serves one
+    /// context type from one model never does.
+    /// </summary>
+    /// <param name="efModel">The model of the database context of the call.</param>
+    /// <exception cref="InvalidOperationException">The configuration hides a member it cannot hide; the message lists every fault.</exception>
+    internal void ThrowIfHiddenMembersInvalid(IModel efModel)
+    {
+        var check = _hiddenMemberCheck;
+        if (check is null || !ReferenceEquals(check.EfModel, efModel))
+        {
+            // Two first calls may both check; they find the same faults, so either result may stay.
+            check = new HiddenMemberCheck(efModel, ApiModelValidator.HiddenMemberErrors(this, efModel));
+            _hiddenMemberCheck = check;
+        }
+
+        if (check.Errors.Count > 0)
+        {
+            throw new InvalidOperationException(ApiModelValidationException.BuildMessage(check.Errors));
+        }
+    }
 
     /// <summary>
     /// Gets the caller context classes registered for a value type, in the order they run.
@@ -134,4 +209,11 @@ public sealed class ApiModel
             }
         }
     }
+
+    /// <summary>
+    /// The outcome of the hidden-member check for one EF Core model.
+    /// </summary>
+    /// <param name="EfModel">The EF Core model that was checked.</param>
+    /// <param name="Errors">The faults found; empty when there are none.</param>
+    private sealed record HiddenMemberCheck(IModel EfModel, IReadOnlyList<string> Errors);
 }

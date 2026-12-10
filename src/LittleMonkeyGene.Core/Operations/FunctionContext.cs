@@ -15,6 +15,12 @@ public class FunctionContext
     /// <summary>
     /// Gets the reads of the API, run for the caller of the function.
     /// </summary>
+    /// <remarks>
+    /// The entities these reads give carry the defaults of the properties the API configuration hides. Never pass one
+    /// to the <c>Update</c> of a database context, such as an action's <c>Db</c>, and save: that stores the defaults
+    /// over the values the database holds. Change it with the API's <c>UpdateAsync</c> or <c>ReplaceAsync</c>, which
+    /// keep them, or read it through the database context when you change it directly.
+    /// </remarks>
     public IFunctionApi Api => _state.Require(_state.Api, nameof(Api));
 
     /// <summary>

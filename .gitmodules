@@ -1,0 +1,3 @@
+[submodule "src/LittleMonkeyGene.OData/OpenApi/Upstream"]
+	path = src/LittleMonkeyGene.OData/OpenApi/Upstream
+	url = https://github.com/NocoreNL/OpenAPI.NET.OData

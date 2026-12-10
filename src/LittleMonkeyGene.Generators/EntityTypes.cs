@@ -14,7 +14,7 @@ internal sealed class EntityTypes
     // The base classes (other than object) and interfaces of the entity types.
     private readonly HashSet<ITypeSymbol> _bases;
 
-    private EntityTypes(List<(HashSet<string> EntityTypes, List<string> SetNames)> contexts, HashSet<ITypeSymbol> entities)
+    private EntityTypes(List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)> contexts, HashSet<ITypeSymbol> entities)
     {
         Contexts = contexts;
         Entities = entities;
@@ -32,10 +32,11 @@ internal sealed class EntityTypes
     }
 
     /// <summary>
-    /// Gets the marked contexts that get generated code: the fully qualified names of their entity types, and their
-    /// set names.
+    /// Gets the marked contexts that get generated code: the fully qualified names of their entity types, their set
+    /// names, and the set each exposed entity type is exposed through (the first set that names it, as the generator
+    /// reads it).
     /// </summary>
-    internal List<(HashSet<string> EntityTypes, List<string> SetNames)> Contexts { get; }
+    internal List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)> Contexts { get; }
 
     /// <summary>
     /// Gets the entity types of every marked context.
@@ -77,7 +78,7 @@ internal sealed class EntityTypes
 
     private static EntityTypes Build(Compilation compilation)
     {
-        var contexts = new List<(HashSet<string> EntityTypes, List<string> SetNames)>();
+        var contexts = new List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)>();
         var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         var pending = new Stack<INamespaceOrTypeSymbol>();
         pending.Push(compilation.Assembly.GlobalNamespace);
@@ -97,7 +98,8 @@ internal sealed class EntityTypes
                     var sets = type.EntitySets().ToList();
                     contexts.Add((
                         new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
-                        sets.Select(static s => s.SetName).ToList()));
+                        sets.Select(static s => s.SetName).ToList(),
+                        ModelReader.ExposedEntities(type, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal)));
                     entities.UnionWith(sets.Select(static s => s.Entity));
                 }
             }

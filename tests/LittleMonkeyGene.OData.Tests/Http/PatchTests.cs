@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -96,6 +97,29 @@ public sealed class PatchTests
         first.StatusCode.Should().Be(HttpStatusCode.NoContent);
         again.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
         (await host.InScopeAsync(c => c.Postings.Where(p => p.Id == 1).Select(p => p.Amount).SingleAsync(Ct))).Should().Be(6);
+    }
+
+    [Fact]
+    public async Task Shadow_token_survives_the_reset_of_a_hidden_property()
+    {
+        // The write resets the hidden amount and detaches the posting; the shadow stamp lives only in the entry, so the
+        // token must be read before the detach.
+        await using var host = await LedgerHost.StartAsync(
+            model: m => m.Configure(static r => new ApiConfiguration<Models.LedgerContext>(r).Hide<Models.Posting>(p => p.Amount)));
+        var before = await ETagOfAsync(host, "/odata/Postings(1)");
+
+        var response = await PatchAsync(host, "/odata/Postings(1)", """{"AccountId":1}""", ifMatch: before);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync(Ct));
+        var etag = response.Headers.ETag!.ToString();
+        etag.Should().NotBe(before);
+        etag.Should().Be(await ETagOfAsync(host, "/odata/Postings(1)"));
+        var stored = await host.InScopeAsync(c => c.Postings.AsNoTracking()
+            .Where(p => p.Id == 1)
+            .Select(p => new { p.Amount, Stamp = EF.Property<long>(p, "Stamp") })
+            .SingleAsync(Ct));
+        stored.Amount.Should().Be(5);
+        stored.Stamp.Should().Be(2);
     }
 
     [Fact]
@@ -366,6 +390,77 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Patch_of_another_tenants_supplier_is_404()
+    {
+        // The tenant filter is written for ITenantOwned, so it hides tenant 1's supplier from tenant 2 on a write too.
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('A%2FB')") { Content = Body("""{"Name":"Taken"}""") };
+
+        var response = await shop.Client(tenant: "2").SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorOf(response)).Message.Should().Be("There is no Suppliers with key A/B.");
+        (await SupplierAsync(shop, "A/B")).Name.Should().Be("Slash Supplies");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Patch_cannot_change_the_tenant_of_a_product(int tenantId)
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Products(1)") { Content = Body($$"""{"TenantId":{{tenantId}}}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The tenant of a product cannot be changed.");
+        await using var scope = shop.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.AsNoTracking().SingleAsync(p => p.Id == 1, Ct)).TenantId.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Patch_cannot_change_the_tenant_of_a_supplier()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('A%2FB')") { Content = Body("""{"TenantId":0}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The tenant of a supplier cannot be changed.");
+        (await SupplierAsync(shop, "A/B")).TenantId.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Put_without_the_tenant_is_refused()
+    {
+        // PUT resets what the body leaves out, TenantId to 0 here, which would orphan the supplier.
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/odata/Suppliers('A%2FB')") { Content = Body("""{"Code":"A/B","Name":"Replaced"}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Be("The tenant of a supplier cannot be changed.");
+        (await SupplierAsync(shop, "A/B")).Name.Should().Be("Slash Supplies");
+    }
+
+    [Fact]
+    public async Task Patch_that_keeps_the_tenant_is_accepted()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Suppliers('A%2FB')") { Content = Body("""{"Name":"Kept","TenantId":1}""") };
+
+        var response = await shop.Client().SendAsync(request, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var supplier = await SupplierAsync(shop, "A/B");
+        supplier.Name.Should().Be("Kept");
+        supplier.TenantId.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Patch_cannot_archive_a_supplier()
     {
         await using var shop = await ShopFactory.StartAsync();
@@ -446,6 +541,12 @@ public sealed class PatchTests
         await using var scope = shop.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
         return await context.Products.AsNoTracking().Where(p => p.Id == id).Select(p => p.Price).SingleAsync(Ct);
+    }
+
+    private static async Task<Supplier> SupplierAsync(ShopFactory shop, string code)
+    {
+        await using var scope = shop.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ShopContext>().Suppliers.AsNoTracking().SingleAsync(s => s.Code == code, Ct);
     }
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)

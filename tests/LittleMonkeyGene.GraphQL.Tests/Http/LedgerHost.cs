@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using LittleMonkeyGene.GraphQL.Tests.Models;
 using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Builder;
@@ -43,6 +45,11 @@ public sealed class LedgerHost : IAsyncDisposable
     }
 
     /// <summary>
+    /// Gets the host's client, an anonymous caller.
+    /// </summary>
+    public HttpClient Client => _client;
+
+    /// <summary>
     /// Gets the host's services.
     /// </summary>
     public IServiceProvider Services => _app.Services;
@@ -53,11 +60,13 @@ public sealed class LedgerHost : IAsyncDisposable
     /// <param name="model">Changes the hook table, after the ledger's own hooks.</param>
     /// <param name="operations">The entries of an operation table to register, or <see langword="null"/> for none.</param>
     /// <param name="services">Registers the test's own services, such as its operation classes.</param>
+    /// <param name="accounts">Adds hooks to <see cref="Account"/>, such as steps, after the ledger's own.</param>
     /// <returns>The started host.</returns>
     public static async Task<LedgerHost> StartAsync(
         Action<ApiModelBuilder>? model = null,
         IReadOnlyList<OperationEntry>? operations = null,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null,
+        Action<EntityBuilder<Account>>? accounts = null)
     {
         var db = await TestDatabase.CreateAsync();
 
@@ -65,7 +74,11 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.WebHost.UseTestServer();
 
         var apiModel = new ApiModelBuilder()
-            .Entity<Account>("Accounts", a => a.BeforeUpdate<AccountVersionStamp>().Filter<HiddenAccountFilter>())
+            .Entity<Account>("Accounts", a =>
+            {
+                a.BeforeUpdate<AccountVersionStamp>().Filter<HiddenAccountFilter>();
+                accounts?.Invoke(a);
+            })
             .Entity<Posting>("Postings", p => p.BeforeUpdate<PostingStamp>())
             .Entity<LineItem>("LineItems", _ => { })
             .Entity<Memo>("Memos", _ => { })
@@ -138,6 +151,18 @@ public sealed class LedgerHost : IAsyncDisposable
     /// <returns>The status, <c>data</c> and <c>errors</c>.</returns>
     public Task<GraphQLResponse> QueryAsync(string query, object? variables = null)
         => _client.QueryAsync(query, variables, TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Posts a query to the endpoint, as an anonymous caller, and reads the answer as it was sent.
+    /// </summary>
+    /// <param name="query">The GraphQL document.</param>
+    /// <param name="variables">The variables, or <see langword="null"/> for none.</param>
+    /// <returns>The status and the raw body.</returns>
+    public async Task<(HttpStatusCode Status, string Body)> PostAsync(string query, object? variables = null)
+    {
+        using var response = await _client.PostAsJsonAsync(GraphQLClient.Path, new { query, variables }, TestContext.Current.CancellationToken);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
 
     /// <summary>
     /// Reads the database in a scope of its own, past the API, to see what a request left behind.

@@ -3,9 +3,9 @@ using System.Diagnostics.CodeAnalysis;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The <see cref="IApiQuery"/> of an operation: each set with the root filters of its entity type applied, collected
-/// on the operation's scope. Every entity type handed out is remembered, so that the runner authorizes its read
-/// before the result leaves the operation.
+/// The <see cref="IApiQuery"/> of an operation: each set, started from the entity's <see cref="IQuerySource{T}"/> when
+/// it has one, with the root filters of its entity type applied, collected on the operation's scope. Every entity type
+/// handed out is remembered, so that the runner authorizes its read before the result leaves the operation.
 /// </summary>
 /// <param name="model">The hook table of the operation.</param>
 /// <param name="scope">The scope of the operation, whose invocation the filters see.</param>
@@ -23,7 +23,7 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
         var binding = Find<T>();
         var filters = binding.CollectSyncFilters([], Operation.Read, scope);
         Touch(binding);
-        return (IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters);
+        return (IQueryable<T>)binding.ApplyFilters(binding.StartQuery(scope, topLevelRead: true), filters);
     }
 
     /// <inheritdoc/>
@@ -35,7 +35,7 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
         var binding = Find<T>();
         var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
         Touch(binding);
-        return (IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters);
+        return (IQueryable<T>)binding.ApplyFilters(binding.StartQuery(scope, topLevelRead: true, cancellationToken), filters);
     }
 
     /// <summary>

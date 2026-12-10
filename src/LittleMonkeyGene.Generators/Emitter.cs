@@ -1,5 +1,6 @@
 using System.Text;
 using LittleMonkeyGene.Generators.Tables;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace LittleMonkeyGene.Generators;
 
@@ -15,7 +16,8 @@ internal static class Emitter
         EntityTableModel table,
         EquatableArray<HookModel> hooks,
         EquatableArray<CallerContextModel> callerContexts,
-        EquatableArray<OperationModel> operations)
+        EquatableArray<OperationModel> operations,
+        EquatableArray<ReferencedClass> referencedHooks)
     {
         var registrations = new SortedSet<string>(StringComparer.Ordinal);
         var entities = new StringBuilder();
@@ -96,6 +98,17 @@ internal static class Emitter
             OperationEmitter.AppendRegistration(operationRegistrations, operation, authorizers);
         }
 
+        // A referenced hook that this context registers nothing for is not used; the startup check logs it, because a
+        // hook library may serve several contexts and LMG001 cannot tell which of them the hook is meant for.
+        var unused = new StringBuilder();
+        foreach (var referenced in referencedHooks.Where(r => !registrations.Contains(r.Type)))
+        {
+            unused.Append("            builder.UnusedReferencedHook(")
+                .Append(SymbolDisplay.FormatLiteral(SourceText.WithoutGlobal(referenced.Type), quote: true)).Append(", ")
+                .Append(SymbolDisplay.FormatLiteral(referenced.Assembly, quote: true)).Append(", nameof(")
+                .Append(context.Type).Append("));\n");
+        }
+
         var source = new StringBuilder();
 
         // Annotations only: nullability warnings in generated code are not something the developer can act on.
@@ -118,9 +131,10 @@ internal static class Emitter
                 {{access}} static partial class {{SourceText.ApiClassName(context.Name)}}
                 {
                     /// <summary>
-                    /// Registers the hook classes of this project, the hook table, the entity table and the in-process API. The
-                    /// OData and GraphQL adapters check the hook table against the real model when the host starts; a host that
-                    /// uses only the in-process API calls <c>Validate{{context.Name}}Api</c> at startup itself.
+                    /// Registers the hook classes of this project and those its references list, the hook table, the entity table
+                    /// and the in-process API. The OData and GraphQL adapters check the hook table against the real model when
+                    /// the host starts; a host that uses only the in-process API calls <c>Validate{{context.Name}}Api</c> at
+                    /// startup itself.
                     /// </summary>
                     /// <param name="services">The service collection to add to.</param>
                     /// <returns>The same service collection.</returns>
@@ -145,14 +159,16 @@ internal static class Emitter
                     /// <summary>
                     /// Checks the generated hook table against the real model of the context and fails with every fault at once.
                     /// The OData and GraphQL adapters run this check when the host starts. A host that uses only the in-process
-                    /// API calls it at startup itself.
+                    /// API calls it at startup itself. When the application registers logging, the check logs once what is worth
+                    /// knowing, such as a hook a referenced assembly lists that matches no entity of the context.
                     /// </summary>
                     /// <param name="services">The application's service provider.</param>
                     public static void Validate{{context.Name}}Api(this global::System.IServiceProvider services)
                     {
                         using var scope = {{Provider}}.CreateScope(services);
                         var context = {{Provider}}.GetRequiredService<{{context.Type}}>(scope.ServiceProvider);
-                        {{SourceText.Core}}.ApiModelValidator.Validate({{Provider}}.GetRequiredService<{{SourceText.Core}}.ApiModel>(services), context.Model);
+                        var loggers = {{Provider}}.GetService<global::Microsoft.Extensions.Logging.ILoggerFactory>(services);
+                        {{SourceText.Core}}.ApiModelValidator.Validate({{Provider}}.GetRequiredService<{{SourceText.Core}}.ApiModel>(services), context.Model, loggers?.CreateLogger("LittleMonkeyGene"));
                     }
 
                     /// <summary>
@@ -164,11 +180,18 @@ internal static class Emitter
                         var builder = new {{SourceText.Core}}.ApiModelBuilder();
 
             """.Replace("\r\n", "\n"));
-        source.Append(entities).Append(relations).Append(operationRegistrations);
-        source.Append("            return builder.Build();\n        }\n");
-        foreach (var operation in operations)
+        source.Append(entities).Append(relations).Append(operationRegistrations).Append(unused);
+        if (context.ConfiguresApi)
         {
-            OperationEmitter.AppendMethod(source, context, operation);
+            // Through the constraint of a generic method, so that an explicit implementation is called too.
+            source.Append("            builder.Configure(static record => ").Append(SourceText.Core).Append(".ApiConfiguration.Run<")
+                .Append(context.Type).Append(">(record));\n");
+        }
+
+        source.Append("            return builder.Build();\n        }\n");
+        foreach (var (operation, method) in OperationEmitter.Methods(context, operations))
+        {
+            OperationEmitter.AppendMethod(source, context, operation, method);
         }
 
         foreach (var overload in overloads)
@@ -204,7 +227,7 @@ internal static class Emitter
     private static string? Registration(EntityModel entity, HookModel hook, HookImplementation implementation)
     {
         var direct = implementation.Argument == entity.Type;
-        var scoped = direct && hook.ScopedFor.Contains(entity.Type);
+        var scoped = hook.ScopedFor.Contains(implementation.Argument);
         var order = hook.Order == 0 ? string.Empty : "order: " + hook.Order.ToString(System.Globalization.CultureInfo.InvariantCulture);
         switch (implementation.Kind)
         {
@@ -213,9 +236,9 @@ internal static class Emitter
             case HookKind.AsyncFilter when direct:
                 return $".{(scoped ? "ScopedAsyncFilter" : "AsyncFilter")}<{hook.Type}>()";
             case HookKind.Filter when entity.BaseTypes.Contains(implementation.Argument):
-                return $".BaseFilter<{implementation.Argument}, {hook.Type}>()";
+                return $".{(scoped ? "ScopedBaseFilter" : "BaseFilter")}<{implementation.Argument}, {hook.Type}>()";
             case HookKind.AsyncFilter when entity.BaseTypes.Contains(implementation.Argument):
-                return $".BaseAsyncFilter<{implementation.Argument}, {hook.Type}>()";
+                return $".{(scoped ? "ScopedBaseAsyncFilter" : "BaseAsyncFilter")}<{implementation.Argument}, {hook.Type}>()";
 
             // A filter on a type derived from an entity is wired; HookClassAnalyzer.AnalyzeEntities
             // accepts the same hooks for LMG001, so change the two rule sets together.
@@ -225,10 +248,23 @@ internal static class Emitter
                 return $".DerivedAsyncFilter<{implementation.Argument}, {hook.Type}>()";
             case HookKind.Authorize when direct:
                 return $".Authorize<{hook.Type}>()";
+
+            // A source applies to the entity type itself only; there is no base or derived form, so a source on any
+            // other type falls through to the default. LMG038 reports a local one; a referenced one may be meant for
+            // another context, so the startup check logs it as unused, as it does any referenced hook that matches nothing.
+            case HookKind.QuerySource when direct:
+                return $".Source<{hook.Type}>()";
             case HookKind.BeforeInsert or HookKind.Validate or HookKind.AroundInsert or HookKind.AfterInsert or HookKind.AfterInsertCommitted
                 or HookKind.BeforeUpdate or HookKind.AroundUpdate or HookKind.AfterUpdate or HookKind.AfterUpdateCommitted
                 or HookKind.BeforeDelete or HookKind.AroundDelete or HookKind.AfterDelete or HookKind.AfterDeleteCommitted when direct:
                 return $".{implementation.Kind}<{hook.Type}>({order})";
+            case HookKind.Authorize when entity.BaseTypes.Contains(implementation.Argument):
+                return $".BaseAuthorize<{implementation.Argument}, {hook.Type}>()";
+            case HookKind.BeforeInsert or HookKind.Validate or HookKind.AroundInsert or HookKind.AfterInsert or HookKind.AfterInsertCommitted
+                or HookKind.BeforeUpdate or HookKind.AroundUpdate or HookKind.AfterUpdate or HookKind.AfterUpdateCommitted
+                or HookKind.BeforeDelete or HookKind.AroundDelete or HookKind.AfterDelete or HookKind.AfterDeleteCommitted
+                when entity.BaseTypes.Contains(implementation.Argument):
+                return $".Base{implementation.Kind}<{implementation.Argument}, {hook.Type}>({order})";
             default:
                 return null;
         }

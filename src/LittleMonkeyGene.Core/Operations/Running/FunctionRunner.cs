@@ -98,6 +98,11 @@ internal static class FunctionRunner
         catch (Exception exception) when (state.FailedRead is not null && exception is not OperationCanceledException)
         {
             // The body read a failed result (its Value throws, say); the failed read is the function's answer.
+            if (scope.Logger is { } logger)
+            {
+                Log.FailedReadReplacedException(logger, exception, operation.Name);
+            }
+
             value = null;
         }
         finally
@@ -261,7 +266,7 @@ internal static class FunctionRunner
 
         if (operation.Shape == ResultShape.Entity)
         {
-            var read = value is null ? [] : await binding.RereadAsync([value], scope, 1, operation.Name, asArray: false, ct).ConfigureAwait(false);
+            var read = value is null ? [] : await binding.RereadAsync(model, [value], scope, 1, operation.Name, asArray: false, ct).ConfigureAwait(false);
             return ApiResult<OperationOutcome>.Success(new OperationOutcome(read.Count == 0 ? null : read[0]));
         }
 
@@ -277,7 +282,7 @@ internal static class FunctionRunner
             ? sequence.ToList()
             : [.. sequence.Take(call.ResultCap < int.MaxValue ? call.ResultCap + 1 : int.MaxValue)];
         return ApiResult<OperationOutcome>.Success(
-            new OperationOutcome(await binding.RereadAsync(items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, ct).ConfigureAwait(false)));
+            new OperationOutcome(await binding.RereadAsync(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, ct).ConfigureAwait(false)));
     }
 
     private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(
@@ -303,9 +308,11 @@ internal static class FunctionRunner
 
     /// <summary>
     /// Finds what a bound operation runs on, with the bound entity type closed. For a function: the entity, located
-    /// untracked through the root filters with <see cref="Operation.Read"/>; or the collection, from the call's query or
-    /// the whole set, filtered on the invocation's scope. For an action the same with <see cref="Operation.Update"/>,
-    /// for the entity's place or the collection's last place, and the entity and the collection are tracked.
+    /// untracked by its key through the filters of its place with <see cref="Operation.Read"/>, or through the call's
+    /// target, every place of its path filtered; or the collection, from the call's query or the whole set, started
+    /// from the entity's query source for a function, filtered on the invocation's scope. For an action the same with
+    /// <see cref="Operation.Update"/>, for the entity's place or the collection's last place, and the entity and the
+    /// collection are tracked.
     /// </summary>
     /// <param name="call">The call.</param>
     /// <param name="model">The hook table.</param>
@@ -323,6 +330,31 @@ internal static class FunctionRunner
             var action = call.Operation.Kind == OperationKind.Action;
             var kind = action ? "action" : "function";
             var place = action ? Operation.Update : Operation.Read;
+            if (call.Operation.Binding == BindingKind.Entity && call.Target is not null)
+            {
+                if (call.Target is not ApiQuery<T> addressed)
+                {
+                    throw new ArgumentException(
+                        $"The target of {kind} {name} must be an ApiQuery<{typeof(T).Name}>, not a {call.Target.GetType().Name}.",
+                        nameof(call));
+                }
+
+                // The query is rebuilt in this operation, its own place filtered for the locate's operation and every
+                // place before it read, so that the path and the entity are checked together, in one query.
+                var built = await addressed.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
+                if (!built.IsSuccess)
+                {
+                    return (built.Problem, null);
+                }
+
+                var notFound = call.TargetMissing
+                    ?? new Problem(ProblemKind.NotFound, $"The {kind} {name} addresses no visible entity of '{binding.SetName}'.");
+                var (missing, located) = await TargetLocator<T>
+                    .LocateAsync(binding, built.Value, notFound, name, call.Expected, scope, model, ct, tracked: action)
+                    .ConfigureAwait(false);
+                return (missing, located);
+            }
+
             if (call.Operation.Binding == BindingKind.Entity)
             {
                 var key = call.Key
@@ -336,8 +368,10 @@ internal static class FunctionRunner
             switch (call.Collection)
             {
                 case null:
+                    // A function reads its collection from the entity's query source; an action's is located through the set.
                     var filters = await binding.CollectFiltersAsync([], place, scope, ct).ConfigureAwait(false);
-                    return (null, Track((IQueryable<T>)binding.ApplyFilters(binding.Query(scope.DbContext), filters)));
+                    var start = binding.StartQuery(scope, topLevelRead: !action, ct);
+                    return (null, Track((IQueryable<T>)binding.ApplyFilters(start, filters)));
                 case ApiQuery<T> collection:
                     var built = await collection.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
                     return built.IsSuccess ? (null, Track(built.Value)) : (built.Problem, null);

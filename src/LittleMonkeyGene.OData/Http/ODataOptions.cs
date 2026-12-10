@@ -1,3 +1,5 @@
+using Microsoft.OpenApi;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -179,6 +181,34 @@ public sealed class ODataOptions
     /// the body is read, so a body without a <c>Content-Length</c> is held to it as well.
     /// </remarks>
     public long MaxBodySize { get; set; } = 1024 * 1024;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the endpoint serves its OpenAPI document at <c>$openapi</c>. The default is
+    /// <see langword="true"/>.
+    /// </summary>
+    /// <remarks>
+    /// The document is OpenAPI 3.1 JSON, or 3.0 with <c>?version=3.0</c>. Its server URL is <c>./</c>, which OpenAPI
+    /// resolves against the document's own URL, so <c>/odata/$openapi</c> names <c>/odata/</c> behind any path base or
+    /// forwarded prefix, and nothing of a request (its host, scheme, path base or headers) is kept in it. A tool that
+    /// does not resolve a relative server against the document's URL needs an absolute server, set in
+    /// <see cref="ConfigureOpenApi"/>. Serving it needs no caller values, as no operation runs. When disabled,
+    /// <c>$openapi</c> is <c>404</c>, as any unknown segment.
+    /// </remarks>
+    public bool OpenApiEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the host's hook on the OpenAPI document, such as to add a title, security schemes or headers. It
+    /// runs once per OpenAPI version of this endpoint, on the document as it will be served, the first time that version
+    /// is asked for. The default, <see langword="null"/>, changes nothing.
+    /// </summary>
+    /// <remarks>
+    /// The document is built and the hook run on a request, and the result is kept; the first request of a version waits
+    /// for the build, and concurrent first requests wait for the same build. When the hook throws, the request is
+    /// answered with <c>500</c> and logged, nothing is kept, and the next request runs it again. When the conversion
+    /// itself fails, which depends on the model alone, that is logged once and kept: every request of that version is
+    /// answered with <c>500</c>, and the hook does not run.
+    /// </remarks>
+    public Action<OpenApiDocument>? ConfigureOpenApi { get; set; }
 
     /// <summary>
     /// Checks that every limit is positive, the page size at most <see cref="MaxPageSize"/>, and no entry of

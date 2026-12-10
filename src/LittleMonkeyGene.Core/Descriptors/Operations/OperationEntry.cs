@@ -75,6 +75,6 @@ public abstract class OperationEntry
     /// </summary>
     /// <param name="values">The values by parameter name.</param>
     /// <returns>The arguments record.</returns>
-    /// <exception cref="ArgumentException">A non-nullable parameter has no value.</exception>
+    /// <exception cref="OperationArgumentException">A non-nullable parameter has no value, or the record of a generated table refuses one with an <see cref="ArgumentException"/>.</exception>
     public abstract object CreateArgs(IReadOnlyDictionary<string, object?> values);
 }

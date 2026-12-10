@@ -150,7 +150,11 @@ public sealed class ODataTestHost : IAsyncDisposable
         IReadOnlyList<ODataEntitySet>? sets = null,
         Action<EntityBuilder<Product>>? products = null,
         IReadOnlyList<OperationEntry>? operations = null,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null,
+        string prefix = "odata",
+        Action<WebApplication>? endpoints = null,
+        string? pathBase = null,
+        Action<WebApplication>? pipeline = null)
     {
         var db = await TestDatabase.CreateAsync();
 
@@ -190,6 +194,14 @@ public sealed class ODataTestHost : IAsyncDisposable
 
         var app = builder.Build();
         var host = new ODataTestHost(app, db, logs);
+        pipeline?.Invoke(app);
+        if (pathBase is not null)
+        {
+            // Routing has to follow the path base, or it matches the path before the base is taken off.
+            app.UsePathBase(pathBase);
+            app.UseRouting();
+        }
+
         app.Use(async (http, next) =>
         {
             await next(http);
@@ -202,7 +214,8 @@ public sealed class ODataTestHost : IAsyncDisposable
             app.UseAuthorization();
         }
 
-        var group = app.MapOData<ShopContext>("odata", values, configure);
+        var group = app.MapOData<ShopContext>(prefix, values, configure);
+        endpoints?.Invoke(app);
         if (requireAuthorization)
         {
             group.RequireAuthorization();
@@ -235,7 +248,7 @@ public sealed class ODataTestHost : IAsyncDisposable
     }
 }
 
-public sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception);
+public sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception, EventId EventId = default);
 
 public sealed class LogCollector : ILoggerProvider
 {
@@ -258,6 +271,6 @@ public sealed class LogCollector : ILoggerProvider
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => entries.Enqueue(new LogEntry(category, logLevel, formatter(state, exception), exception));
+            => entries.Enqueue(new LogEntry(category, logLevel, formatter(state, exception), exception, eventId));
     }
 }

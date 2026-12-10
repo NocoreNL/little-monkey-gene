@@ -1,0 +1,74 @@
+---
+title: Moving from RESTier
+description: How RESTier's API class, convention methods, operations, interceptors and routing map to Little Monkey Gene, and the steps to a running API.
+---
+
+This page is for readers who have an API on [RESTier](https://github.com/OData/RESTier) and want to move it to Little Monkey Gene. It maps RESTier's concepts to their counterparts here, lists what has none, and ends with the steps to a running API. The other guides explain each counterpart in full.
+
+The two libraries serve an EF Core model over OData, with your own rules in between. They differ in how they find those rules. RESTier finds convention methods on your API class by name, at run time. Here every rule is a class that implements a typed interface, and a source generator finds and registers it at compile time. A misspelt name or a wrong signature is then a compile error or an analyzer warning, not a method that silently never runs.
+
+The RESTier names on this page come from its source on GitHub ([`OData/RESTier`](https://github.com/OData/RESTier)) and its documentation. Where RESTier's documentation and source differ, the source wins.
+
+## The concepts side by side
+
+| RESTier | Little Monkey Gene | Guide |
+| --- | --- | --- |
+| An API class that derives from `ApiBase`, usually `EntityFrameworkApi<TDbContext>` | No API class. Put `[ApiContext]` on the `DbContext` itself. | [Getting started](/guides/getting-started) |
+| `OnFilter{EntitySet}`, which takes and returns an `IQueryable<T>` | A filter class, `IFilter<T>` or `IAsyncFilter<T>`, which returns a predicate. `IScoped<T>` limits it to certain places. | [Filters](/guides/hooks#filters) |
+| `CanInsert{EntityType}`, `CanUpdate{EntityType}` and `CanDelete{EntityType}`, which return `bool` | An authorizer, `IAuthorize<T>`. It sees the `Operation`, `Read` included, and refuses with a `HookResult`. | [Authorizers](/guides/hooks#authorizers) |
+| `OnInserting{EntityType}`, `OnUpdating{EntityType}` and `OnDeleting{EntityType}` | A before-step (`IBeforeInsert<T>`, `IBeforeUpdate<T>`, `IBeforeDelete<T>`), a validator (`IValidate<T>`), or a wrapper (`IAroundInsert<T>` and the like) that may replace the change. | [Write steps](/guides/hooks#write-steps) |
+| `OnInserted{EntityType}`, `OnUpdated{EntityType}` and `OnDeleted{EntityType}` | An after-step (`IAfterInsert<T>` and the like), inside the transaction, or an after-commit step (`IAfterInsertCommitted<T>` and the like), once it has committed. | [After-steps](/guides/hooks#after-steps) |
+| Methods on the API class marked `[UnboundOperation]` or `[BoundOperation]`, with `Can`, `OnExecuting` and `OnExecuted` conventions | A sealed class per operation that implements `IFunction`, `IAction` or one of their bound forms. `IAuthorize<TOperation>` authorizes it, and an action's `AfterCommit` runs work after the commit. | [Operations](/guides/operations) |
+| Query services such as `IQueryExpressionProcessor` and `IQueryExpressionAuthorizer` | Filters and `Read` authorizers. To start an entity's reads from a view or raw SQL, a query source, `IQuerySource<T>`. | [Query sources](/guides/query-sources) |
+| Submit services such as `IChangeSetItemAuthorizer`, `IChangeSetItemFilter` and `IChangeSetItemValidator` | Authorizers, steps and validators. For a rule that spans many entities, write the hook once for a base class or an interface, or for `object`. | [Hooks on base types](/guides/hooks-across-types-and-projects) |
+| `AddRestier(…)` with `AddRestierApi<TApi>` and `AddEFCoreProviderServices<TDbContext>`, then `MapRestier(…)` with `MapApiRoute<TApi>` | `AddDbContext` as usual, the generated `Add{Context}OData()`, then `MapOData<TContext>("odata")`. | [OData](/guides/odata#map-the-endpoint) |
+
+A few differences matter when you move the code over:
+
+- **A filter returns a predicate, not a query.** It cannot reorder, page or include. That keeps it composable: it applies at every place its entity is read, in lists, lookups, navigation paths, `$expand`, `$filter` conditions and nested GraphQL fields, and in-process queries.
+- **A hook refuses with a reason.** Instead of `false` or an exception, it returns `HookResult.Reject(kind, message)`. The `ProblemKind` decides the status: `Forbidden` is `403`, or the authentication challenge (usually `401`) for a caller who is not signed in, `Invalid` is `400`, and so on. See [How a hook refuses](/guides/hooks#how-a-hook-refuses).
+- **Hooks are services.** The generator registers each hook class as a scoped service, so it takes what it needs in its constructor. Per-request values, such as a tenant, reach hooks through [caller contexts](/guides/hooks#caller-contexts), not through the HTTP request.
+- **Every write runs in a transaction**, with a fixed order of stages. Several writes that must commit together belong in an [action](/guides/operations#one-unit-of-work-per-action).
+
+## LMG008 points out convention methods
+
+Convention methods left on the context are never called. The analyzer reports each one as **LMG008** (info): a method on a class marked `[ApiContext]` whose name starts with `OnFilter`, `CanInsert`, `CanUpdate`, `CanDelete`, `OnInserting`, `OnInserted`, `OnUpdating`, `OnUpdated`, `OnDeleting` or `OnDeleted`, followed by a capital letter. The message reads `'OnFilterProducts' looks like a RESTier convention method; it is not called. Implement the matching hook interface instead.`
+
+Build the project once you have added `[ApiContext]`, and work through the LMG008 list. Methods on any other class, such as the old API class, are not reported, nor are `CanExecute…`, `OnExecuting…` and `OnExecuted…` methods; search for those by hand. The [analyzer rules](/guides/analyzer-rules) list every rule.
+
+## What has no counterpart
+
+Some RESTier features have no counterpart in 0.1.0, by design or for now:
+
+- **Convention methods and the API class.** Rules are hook classes only; nothing is found by name.
+- **Validation attributes.** RESTier's default validator checks the `ValidationAttribute`s on an entity's properties. Nothing here reads them. Write an `IValidate<T>` for the rules you need; see [Validators](/guides/hooks#validators).
+- **`$batch`, `$ref` paths, deep insert and deep update.** The OData endpoint refuses nested entities and `@odata.bind` in a body: set foreign keys, and write each entity through its own set. See [Write](/guides/odata#write).
+- **Some query options.** `$search`, `$apply`, `$compute` and `$levels` answer `400`. See [Refused query options](/guides/odata#refused-query-options).
+- **Other data sources.** The library serves EF Core models only, on .NET 11 and EF Core 11. There is no EF6, in-memory or custom provider, and no classic ASP.NET Web API host.
+- **One operation calling another.** An operation cannot invoke another operation; that throws `NotSupportedException`.
+
+The same hooks also serve a [GraphQL](/guides/graphql) schema and a typed [in-process API](/guides/in-process-api), and every OData endpoint serves an [OpenAPI document](/guides/openapi) at `$openapi` without another package.
+
+## From a RESTier API to a running one
+
+<Steps>
+  <Step title="Mark the context">
+    Install `LittleMonkeyGene.OData` and put `[ApiContext]` on your `DbContext`. The API class is no longer needed; keep it until its methods have moved. Every `DbSet` becomes an entity set named after its property. To leave sets or navigations out, implement `IConfigureApi<TContext>`; see [Shaping the API](/guides/shaping-the-api).
+  </Step>
+  <Step title="Move each convention method into a hook">
+    Build, and turn each LMG008 method into a hook class: `OnFilter…` into an `IFilter<T>`, `Can…` into an `IAuthorize<T>`, `On…ing…` into a before-step or validator, and `On…ed…` into an after-step or after-commit step. Turn each operation method into an operation class. The [hooks guide](/guides/hooks) and the [operations guide](/guides/operations) show each kind. Then delete the API class.
+  </Step>
+  <Step title="Register and map">
+    Replace `AddRestier` and `MapRestier` with the generated registration and `MapOData`:
+
+    ```csharp Program.cs
+    builder.Services.AddDbContext<ShopContext>(options => options.UseSqlite(connectionString));
+    builder.Services.AddShopContextOData();
+
+    var app = builder.Build();
+    app.MapOData<ShopContext>("odata");
+    ```
+
+    When the host starts, the adapter checks the hooks against the EF Core model and stops on a mismatch. Then compare your clients' requests with the new `$metadata`, and see [OData](/guides/odata) for what the endpoint serves and refuses. [Getting started](/guides/getting-started) walks through the same steps from scratch.
+  </Step>
+</Steps>

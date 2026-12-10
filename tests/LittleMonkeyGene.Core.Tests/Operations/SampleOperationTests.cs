@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +20,9 @@ public sealed class SampleOperationTests : IDisposable
     private const int Drill = 3;
     private const int Rake = 50;
 
+    // The event id of Log.OperationWithoutAuthorizer in the core, which is internal to it.
+    private const int OperationWithoutAuthorizerEventId = 3;
+
     private static readonly ClaimsPrincipal Alice = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice")], "test"));
 
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
@@ -36,7 +40,7 @@ public sealed class SampleOperationTests : IDisposable
         _services = services.BuildServiceProvider(validateScopes: true);
         using var scope = _services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
-        context.Database.EnsureCreated();
+        ShopDatabase.EnsureCreated(context);
         ShopSeed.Add(context, bulkProducts: 0);
         context.SaveChanges();
     }
@@ -195,7 +199,7 @@ public sealed class SampleOperationTests : IDisposable
 
         ApiModelValidator.Validate(ShopContextApi.BuildModel(), context.Model, logger);
 
-        var warnings = _logs.Entries.Where(e => e.EventId.Id == 3).ToList();
+        var warnings = _logs.Entries.Where(e => e.EventId.Id == OperationWithoutAuthorizerEventId).ToList();
         warnings.Should().OnlyContain(e => e.Level == LogLevel.Warning);
         warnings.Should().ContainSingle(e => e.Message
             == "Operation CheapProducts has no IAuthorize<CheapProducts>; it is allowed to every caller the bound type allows.");
@@ -206,6 +210,22 @@ public sealed class SampleOperationTests : IDisposable
             .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
     }
 
+    [Fact]
+    public async Task Operation_without_authorizer_is_logged_once_with_both_adapters()
+    {
+        var logger = _logs.CreateLogger("Startup");
+        await using var scope = _services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        var model = ShopContextApi.BuildModel();
+
+        ApiModelValidator.Validate(model, context.Model, null);
+        ApiModelValidator.Validate(model, context.Model, logger);
+        ApiModelValidator.Validate(model, context.Model, logger);
+
+        _logs.Entries.Where(e => e.EventId.Id == OperationWithoutAuthorizerEventId).Select(e => e.Message.Split(' ')[1])
+            .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
+    }
+
     private ApiCaller<ShopContext> Caller(AsyncServiceScope scope)
         => scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1));
 
@@ -213,44 +233,5 @@ public sealed class SampleOperationTests : IDisposable
     {
         await using var scope = _services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ShopContext>().Products.AsNoTracking().SingleAsync(p => p.Id == id, Ct);
-    }
-
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        private readonly List<(EventId EventId, LogLevel Level, string Message)> _entries = [];
-
-        public IReadOnlyList<(EventId EventId, LogLevel Level, string Message)> Entries
-        {
-            get
-            {
-                lock (_entries)
-                {
-                    return [.. _entries];
-                }
-            }
-        }
-
-        public ILogger CreateLogger(string categoryName) => new Logger(this);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class Logger(RecordingLoggerProvider owner) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull
-                => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                lock (owner._entries)
-                {
-                    owner._entries.Add((eventId, logLevel, formatter(state, exception)));
-                }
-            }
-        }
     }
 }

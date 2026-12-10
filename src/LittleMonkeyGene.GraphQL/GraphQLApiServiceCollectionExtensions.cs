@@ -23,9 +23,10 @@ public static class GraphQLApiServiceCollectionExtensions
     /// context applied, so a context that reads request state when it is created must allow that state to be missing;
     /// a descriptor table that does not match the EF Core model, such as a key property without a descriptor, makes
     /// the host fail to start. When the host starts, the API model is also checked against the EF Core model, and an
-    /// <see cref="ApiModelValidationException"/> listing every fault stops the host. The <see cref="ApiModel"/>, the
-    /// database context and the hooks are registered by the application. A second call for the same context changes
-    /// nothing and returns the builder of the same schema.
+    /// <see cref="ApiModelValidationException"/> listing every fault stops the host; so does a schema without a
+    /// <c>Query</c> field, when every entity set is hidden or nested-only and there are no functions. The
+    /// <see cref="ApiModel"/>, the database context and the hooks are registered by the application. A second call for
+    /// the same context changes nothing and returns the builder of the same schema.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -64,7 +65,9 @@ public static class GraphQLApiServiceCollectionExtensions
     /// </para>
     /// <para>
     /// Without the entity table the host fails to start with an <see cref="InvalidOperationException"/> that names
-    /// the missing <c>Add{Context}Api</c>.
+    /// the missing <c>Add{Context}Api</c>. GraphQL requires at least one field of <c>Query</c>, so a schema without
+    /// any fails to start too: no entity set is exposed at the top level (every one is hidden, nested-only or left out)
+    /// and there are no functions.
     /// </para>
     /// </remarks>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>

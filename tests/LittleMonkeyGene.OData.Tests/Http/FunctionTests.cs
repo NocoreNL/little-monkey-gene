@@ -543,6 +543,24 @@ public sealed class FunctionTests
     }
 
     [Fact]
+    public async Task Factory_bug_is_500_not_400()
+    {
+        // Only the table's refusal of a required parameter is a bad request; any other exception of the factory is a
+        // bug in the table, answered without detail.
+        await using var host = await LedgerHost.StartAsync(
+            model: m => m.Function<FirstAccount, NoArgs, Account?>("FirstAccount"),
+            services: s => s
+                .AddScoped<FirstAccount>()
+                .AddSingleton(new OperationTable<LedgerContext>(
+                    () => [new OperationEntry<NoArgs>("FirstAccount", typeof(FirstAccount), null, [], [], true, _ => throw new ArgumentNullException("values"))])));
+
+        var result = await host.Client.GetAsync("/odata/FirstAccount()", Ct);
+
+        result.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        (await result.Content.ReadAsStringAsync(Ct)).Should().NotContain("values");
+    }
+
+    [Fact]
     public async Task Entity_result_carries_its_etag()
     {
         await using var host = await LedgerHost.StartAsync(

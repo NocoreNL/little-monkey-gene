@@ -52,7 +52,7 @@ This matches the feasibility study: our own code is clean, and end-to-end Native
 
 - Update and delete, `$expand` and projections, `IQuerySource<T>`, `IApiQuery`, `IConfigureApi`, changesets.
 - Hooks in other projects and the aggregated registration.
-- Base-type hooks other than filters (LMG009 warns about them).
+- Steps, wrappers and authorizers on a type derived from an entity (LMG009 warns about them).
 - Code fixes for the analyzers.
 - A `DbContext` per operation through `IDbContextFactory`; the tests pass one context per call by hand.
 - More than one marked context per application: the generated method registers `ApiModel` as a singleton.
@@ -73,7 +73,7 @@ This matches the feasibility study: our own code is clean, and end-to-end Native
 Found by the independent review of the branch and deliberately not fixed in the spike:
 
 - A second `DbSet` of the same entity type is dropped by the generator without a diagnostic.
-- A scope declared on a base-type filter (`IFilter<ITenantOwned>, IScoped<ITenantOwned>`) is ignored; the filter applies everywhere. That is the safe direction, but there is no diagnostic.
+- ~~A scope declared on a base-type filter (`IFilter<ITenantOwned>, IScoped<ITenantOwned>`) is ignored; the filter applies everywhere. That is the safe direction, but there is no diagnostic.~~ Closed 2026-12-08: the generator registers such a filter with `ScopedBaseFilter` / `ScopedBaseAsyncFilter`, and the scope is honoured on every entity it is registered on. A hop matches the navigation of the same name by which the entity is reached; startup validation fails, naming the hook, the entity and the hop, for each of those entities a hop does not lead to (or reaches only through a navigation `ConfigureApi` hides), so every hop must reach every entity the filter is registered on; a scope that differs per entity needs a filter per entity.
 - The scope analyzer reports `c => c.Products!` and `c => (c.Products)` (LMG002) although the runtime accepts them, and reports an empty scope (LMG003) when `Scope` delegates to a helper method. It does not check that the member is a navigation; the startup check does.
 - A nullable reference navigation without a filter on its target can return `null` items.
 - A `null` entity set name throws `ArgumentNullException` instead of returning a problem.

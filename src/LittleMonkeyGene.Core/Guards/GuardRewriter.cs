@@ -417,7 +417,10 @@ internal static partial class GuardRewriter
             switch (index.Classify(instance.Type, node.Member))
             {
                 case MemberKind.Property when !LambdaGrammar.ReachesEntityData(node.Type, index):
-                    return node;
+                    // A hidden property is refused exactly as a member the model does not map.
+                    return model.IsHiddenProperty(instance.Type, node.Member.Name)
+                        ? throw Unsupported(node, MemberRefusals.NotPartOfTheApi(instance.Type, node.Member.Name))
+                        : node;
                 case MemberKind.OwnedReference:
                     return VisitOwnedReference(node, instance);
                 case MemberKind.OwnedCollection:
@@ -427,7 +430,7 @@ internal static partial class GuardRewriter
                 case MemberKind.Navigation:
                     break;
                 default:
-                    throw Unsupported(node, $"{node.Member.Name} is not a mapped property or navigation of {instance.Type.Name}");
+                    throw Unsupported(node, MemberRefusals.NotPartOfTheApi(instance.Type, node.Member.Name));
             }
 
             var binding = FindBinding(instance.Type, node.Member.Name)

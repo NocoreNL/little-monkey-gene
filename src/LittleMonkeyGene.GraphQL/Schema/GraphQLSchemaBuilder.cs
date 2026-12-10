@@ -6,14 +6,16 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Builds the entity types of a <see cref="GraphQLSchemaModel"/>. Core's <see cref="ExposedModelBuilder"/> decides what
 /// is exposed, leaving out with a warning whatever has no descriptor or, by <see cref="GraphQLExposureRules"/>, no
-/// GraphQL equivalent; this class maps what it keeps to entity types, adds the operations, and checks that the GraphQL
-/// names do not collide.
+/// GraphQL equivalent, and without one what the API configuration hides; this class maps what it keeps to entity types,
+/// adds the operations, and checks that the GraphQL names do not collide. A nested-only entity type keeps its object,
+/// filter and sort types, but has no root fields and no mutations, so their names are neither reserved nor checked.
 /// </summary>
 internal sealed partial class GraphQLSchemaBuilder
 {
     private readonly IModel _model;
     private readonly IReadOnlyList<GraphQLEntitySet> _sets;
     private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
+    private readonly ApiModel? _configured;
     private readonly List<string> _warnings = [];
     private readonly Dictionary<string, TypeOwner> _typeNames = new(StringComparer.Ordinal);
     private readonly GraphQLExposureRules _rules;
@@ -27,14 +29,20 @@ internal sealed partial class GraphQLSchemaBuilder
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
     /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
     /// </param>
+    /// <param name="configured">
+    /// The API model whose configuration applies (hidden sets and navigations, nested-only sets);
+    /// <see langword="null"/> applies none.
+    /// </param>
     internal GraphQLSchemaBuilder(
         IModel model,
         IReadOnlyList<GraphQLEntitySet> sets,
-        Func<Type, string, Type, bool, bool>? canNavigate)
+        Func<Type, string, Type, bool, bool>? canNavigate,
+        ApiModel? configured)
     {
         _model = model;
         _sets = sets;
         _canNavigate = canNavigate;
+        _configured = configured;
         _rules = new GraphQLExposureRules(ReserveTypeName);
     }
 
@@ -57,7 +65,7 @@ internal sealed partial class GraphQLSchemaBuilder
     /// <exception cref="InvalidOperationException">See <see cref="GraphQLSchemaModel.Build"/>.</exception>
     internal IReadOnlyList<Entity> Build(IReadOnlyList<OperationBinding> operations, IReadOnlyList<OperationEntry>? entries)
     {
-        var exposed = ExposedModelBuilder.Build(_model, _sets, _rules, _canNavigate);
+        var exposed = ExposedModelBuilder.Build(_model, _sets, _rules, _canNavigate, _configured);
         _warnings.AddRange(exposed.Warnings);
 
         // First every entity type, so that navigations can lead to any of them afterwards. The rules reserved the enum
@@ -79,6 +87,13 @@ internal sealed partial class GraphQLSchemaBuilder
             ReserveTypeName(entity.ReferenceFilterTypeName, $"the reference filter input type of entity type {entity.TypeName}");
             ReserveTypeName(entity.ListFilterTypeName, $"the list filter input type of entity type {entity.TypeName}");
             ReserveTypeName(entity.SortTypeName, $"the sort input type of entity type {entity.TypeName}");
+
+            // A nested-only entity type has no mutations, so their types are not in the schema.
+            if (entity.NestedOnly)
+            {
+                continue;
+            }
+
             if (entity.CanInsert)
             {
                 ReserveTypeName(entity.InsertInputTypeName, $"the insert input type of entity type {entity.TypeName}");
@@ -141,13 +156,13 @@ internal sealed partial class GraphQLSchemaBuilder
         // The query fields and the mutation fields are fields of two types, so each type's are checked on their own.
         CheckFields(
             [
-                .. entities.SelectMany(e => new[] { e.ListField, e.LookupField }.Select(f => (f, Owner.Of(e)))),
+                .. entities.Where(e => !e.NestedOnly).SelectMany(e => new[] { e.ListField, e.LookupField }.Select(f => (f, Owner.Of(e)))),
                 .. operations.Where(o => !o.IsMutation).Select(o => (o.FieldName, Owner.Of(o))),
             ],
             "root field");
         CheckFields(
             [
-                .. entities.SelectMany(e => MutationFields(e).Select(f => (f, Owner.Of(e)))),
+                .. entities.Where(e => !e.NestedOnly).SelectMany(e => MutationFields(e).Select(f => (f, Owner.Of(e)))),
                 .. operations.Where(o => o.IsMutation).Select(o => (o.FieldName, Owner.Of(o))),
             ],
             "mutation field");
@@ -261,7 +276,7 @@ internal sealed partial class GraphQLSchemaBuilder
         var keys = exposed.Keys.Select(k => scalars.Single(s => s.Name == k.Property.Name)).ToList();
 
         // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
-        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts, updates, tokens);
+        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts, updates, tokens) { NestedOnly = exposed.NestedOnly };
     }
 
     private Scalar BuildScalar(ExposedProperty<IGraphQLProperty> exposed)

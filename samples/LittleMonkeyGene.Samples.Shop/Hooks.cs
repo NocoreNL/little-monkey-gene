@@ -1,49 +1,8 @@
 using System.Linq.Expressions;
+using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene.Samples.Shop;
-
-/// <summary>
-/// The tenant of a request, taken from the <c>X-Tenant</c> header.
-/// </summary>
-/// <param name="Id">The tenant's number.</param>
-public sealed record Tenant(int Id);
-
-/// <summary>
-/// The tenant of the current scope, set by <see cref="TenantContext"/>.
-/// </summary>
-public sealed class CurrentTenant
-{
-    /// <summary>
-    /// Gets or sets the tenant's number.
-    /// </summary>
-    public int Id { get; set; }
-}
-
-/// <summary>
-/// Makes the caller's tenant the scope's tenant. It only sets a value, so running it twice is harmless.
-/// </summary>
-/// <param name="current">The scope's tenant.</param>
-public sealed class TenantContext(CurrentTenant current) : ICallerContext<Tenant>
-{
-    /// <inheritdoc/>
-    public ValueTask Apply(Tenant value, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-        current.Id = value.Id;
-        return ValueTask.CompletedTask;
-    }
-}
-
-/// <summary>
-/// Shows every tenant-owned entity to its own tenant only.
-/// </summary>
-/// <param name="tenant">The scope's tenant.</param>
-public sealed class TenantFilter(CurrentTenant tenant) : IFilter<ITenantOwned>
-{
-    /// <inheritdoc/>
-    public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == tenant.Id;
-}
 
 /// <summary>
 /// Hides retired products from every read.
@@ -97,26 +56,6 @@ public sealed class PriceValidator : IValidate<Product>
 }
 
 /// <summary>
-/// Gives a new product the caller's tenant when the client left the tenant out. Read filters do not apply to writes,
-/// so tenant ownership on insert is a hook's job.
-/// </summary>
-/// <param name="tenant">The scope's tenant.</param>
-public sealed class TenantStamp(CurrentTenant tenant) : IBeforeInsert<Product>
-{
-    /// <inheritdoc/>
-    public ValueTask<HookResult> BeforeInsert(Product item, WriteContext<Product> context)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        if (item.TenantId == 0)
-        {
-            item.TenantId = tenant.Id;
-        }
-
-        return HookResult.Continue;
-    }
-}
-
-/// <summary>
 /// Makes <see cref="Discontinue"/> the only update through the pipeline that can change
 /// <see cref="Product.Discontinued"/>: any other update or replace that changes it, a plain one or one made inside
 /// another operation, is refused. The test is by operation type, so a rename of the action is a compile error here.
@@ -138,25 +77,11 @@ public sealed class DiscontinuedOnlyThroughAction : IBeforeUpdate<Product>
 }
 
 /// <summary>
-/// Refuses a product that names another tenant than the caller's, so that a client cannot insert into another tenant.
-/// </summary>
-/// <param name="tenant">The scope's tenant.</param>
-public sealed class TenantCheck(CurrentTenant tenant) : IValidate<Product>
-{
-    /// <inheritdoc/>
-    public ValueTask<HookResult> Validate(Product item, WriteContext<Product> context)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        return item.TenantId != 0 && item.TenantId != tenant.Id
-            ? HookResult.Reject(ProblemKind.Invalid, "A product can only be added to your own tenant.")
-            : HookResult.Continue;
-    }
-}
-
-/// <summary>
 /// Refuses a stock level for a product the caller cannot see. Stock levels belong to no tenant, and read filters do
-/// not apply to writes, so without this a client could add stock to another tenant's product. The product is looked
-/// up with the same conditions as the read filters on <see cref="Product"/> (<see cref="TenantFilter"/> and
+/// not apply to writes, so without this a write could add stock to another tenant's product. Clients cannot write
+/// stock levels, which are nested-only (<see cref="ShopContext.ConfigureApi"/>), but an operation can through its
+/// <see cref="ActionContext.Api"/>, as <see cref="RestockAll"/> does, and this check holds there. The product is
+/// looked up with the same conditions as the read filters on <see cref="Product"/> (<see cref="TenantFilter"/> and
 /// <see cref="RetiredHiddenFilter"/>), so a hidden product and a missing one are refused alike.
 /// </summary>
 /// <remarks>
@@ -262,4 +187,53 @@ public sealed class ArchivedSupplierFilter : IFilter<Supplier>
 {
     /// <inheritdoc/>
     public Expression<Func<Supplier, bool>> Filter(ReadContext context) => s => !s.Archived;
+}
+
+/// <summary>
+/// Starts every top-level read of suppliers (the list, its count, a lookup by code, and the suppliers an operation
+/// reads through <see cref="FunctionContext.Query"/>) from the <c>SupplierList</c> view, which
+/// <see cref="ShopDatabase"/> creates beside the tables. The view selects every column of <c>Suppliers</c>,
+/// <c>TenantId</c> included, so <see cref="TenantFilter"/> and <see cref="ArchivedSupplierFilter"/> apply on top of it as
+/// they do on the table.
+/// </summary>
+/// <remarks>
+/// A source never restricts rows: writes and their targets go through the table, so a source that left rows out would
+/// hide from reads what a <c>PATCH</c> still finds. Restrictions stay in filters. The query starts from the
+/// operation's own context, <see cref="HookContext.DbContext"/>, as a source must.
+/// </remarks>
+public sealed class SupplierSource : IQuerySource<Supplier>
+{
+    /// <inheritdoc/>
+    public IQueryable<Supplier> Source(ReadContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        // Double quotes name the view on SQLite and PostgreSQL, and on SQL Server with QUOTED_IDENTIFIER on, its default.
+        return context.DbContext.Set<Supplier>().FromSql($"""SELECT * FROM "SupplierList" """);
+    }
+}
+
+/// <summary>
+/// Records every update of a product in the audit trail, <see cref="ShopContext.AuditEntries"/>, which the API hides:
+/// clients cannot read or change it, while a hook stages entries in it through the database context as usual. It is
+/// an after-step, so the entry is saved in the update's own transaction: an update that is rolled back, by a later
+/// step or a failed save, leaves no entry, and a committed one always has its entry. Like every hook it only stages
+/// the change; the pipeline saves it.
+/// </summary>
+public sealed class ProductAudit : IAfterUpdate<Product>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> AfterUpdate(Product item, WriteContext<Product> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(context);
+        context.Set<AuditEntry>().Add(new AuditEntry
+        {
+            ProductId = item.Id,
+            Changed = string.Join(",", context.ChangedProperties.Order(StringComparer.Ordinal)),
+            User = context.User.Identity?.Name,
+            At = DateTimeOffset.UtcNow,
+        });
+        return HookResult.Continue;
+    }
 }

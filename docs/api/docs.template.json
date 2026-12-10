@@ -16,7 +16,25 @@
   },
   "navigation": {
     "pages": [
-      "index"
+      "index",
+      {
+        "group": "Guides",
+        "pages": [
+          "guides/getting-started",
+          "guides/hooks",
+          "guides/hooks-across-types-and-projects",
+          "guides/shaping-the-api",
+          "guides/query-sources",
+          "guides/operations",
+          "guides/odata",
+          "guides/graphql",
+          "guides/in-process-api",
+          "guides/openapi",
+          "guides/analyzer-rules",
+          "guides/trimming-aot-and-databases",
+          "guides/moving-from-restier"
+        ]
+      }
     ]
   },
   "footer": {

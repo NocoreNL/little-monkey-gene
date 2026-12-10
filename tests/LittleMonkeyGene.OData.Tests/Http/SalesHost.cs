@@ -53,6 +53,11 @@ public sealed class SalesHost : IAsyncDisposable
     public LogCollector Logs { get; }
 
     /// <summary>
+    /// Gets the application's services, for reading the database after a request.
+    /// </summary>
+    public IServiceProvider Services => _app.Services;
+
+    /// <summary>
     /// Gets the database, for tests that run SQL of their own on its connection.
     /// </summary>
     public TestDatabase Database { get; }
@@ -67,8 +72,21 @@ public sealed class SalesHost : IAsyncDisposable
     /// </summary>
     /// <param name="options">The OData options, given to <c>MapOData</c>.</param>
     /// <param name="model">Changes to the API model after the fixture's own entities, hooks and navigations.</param>
+    /// <param name="operations">The operation table's entries, or <see langword="null"/> for no operation table.</param>
+    /// <param name="services">Registers more services, such as the operation classes.</param>
+    /// <param name="linesAtRoot">
+    /// Whether order lines are readable at the root: <see langword="false"/> (the default) registers
+    /// <see cref="LinesOnlyThroughOrdersFilter"/>, which hides them there.
+    /// </param>
+    /// <param name="orders">Registers hooks of orders, such as steps.</param>
     /// <returns>The started host.</returns>
-    public static async Task<SalesHost> StartAsync(Action<ODataOptions>? options = null, Action<ApiModelBuilder>? model = null)
+    public static async Task<SalesHost> StartAsync(
+        Action<ODataOptions>? options = null,
+        Action<ApiModelBuilder>? model = null,
+        IReadOnlyList<OperationEntry>? operations = null,
+        Action<IServiceCollection>? services = null,
+        bool linesAtRoot = false,
+        Action<EntityBuilder<Order>>? orders = null)
     {
         var db = await TestDatabase.CreateAsync();
         var capture = new CommandCapture();
@@ -81,8 +99,14 @@ public sealed class SalesHost : IAsyncDisposable
         var apiModel = new ApiModelBuilder()
             .Entity<Customer>("Customers", _ => { })
             .Entity<Address>("Addresses", a => a.Filter<BerlinAddressFilter>())
-            .Entity<Order>("Orders", _ => { })
-            .Entity<OrderLine>("OrderLines", l => l.ScopedFilter<LinesOnlyThroughOrdersFilter>())
+            .Entity<Order>("Orders", o => orders?.Invoke(o))
+            .Entity<OrderLine>("OrderLines", l =>
+            {
+                if (!linesAtRoot)
+                {
+                    l.ScopedFilter<LinesOnlyThroughOrdersFilter>();
+                }
+            })
             .Entity<Item>("Items", i => i.Filter<HiddenItemFilter>())
             .Entity<Allocation>("Allocations", a => a.Filter<EmptyAllocationFilter>())
             .Entity<Gizmo>("Gizmos", _ => { })
@@ -112,6 +136,12 @@ public sealed class SalesHost : IAsyncDisposable
         builder.Services.AddScoped<BerlinAddressFilter>();
         builder.Services.AddScoped<EmptyAllocationFilter>();
         builder.Services.AddScoped<LinesOnlyThroughOrdersFilter>();
+        if (operations is not null)
+        {
+            builder.Services.AddSingleton(new OperationTable<SalesContext>(() => operations));
+        }
+
+        services?.Invoke(builder.Services);
         builder.Services.AddOData<SalesContext>(() => SalesOData.Sets);
 
         var app = builder.Build();
@@ -141,6 +171,18 @@ public sealed class SalesHost : IAsyncDisposable
         // The commands of interest are the requests'.
         capture.Clear();
         return new SalesHost(app, db, capture, logs, providerName) { Client = app.GetTestClient() };
+    }
+
+    /// <summary>
+    /// Reads the database in a scope of its own, past the API, to see what a request left behind.
+    /// </summary>
+    /// <typeparam name="T">The type of what is read.</typeparam>
+    /// <param name="read">The read.</param>
+    /// <returns>What was read.</returns>
+    public async Task<T> InScopeAsync<T>(Func<SalesContext, Task<T>> read)
+    {
+        await using var scope = _app.Services.CreateAsyncScope();
+        return await read(scope.ServiceProvider.GetRequiredService<SalesContext>());
     }
 
     public async ValueTask DisposeAsync()

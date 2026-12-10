@@ -34,7 +34,7 @@ public sealed class VersionedQuery<T>
         => _query.RunShapedAsync<Row, IReadOnlyList<Versioned<T>>>(
             first: false,
             WithTokens,
-            static async (rows, ct) => (await QueryOperators.ToListAsync(rows, ct).ConfigureAwait(false)).ConvertAll(r => r.ToVersioned()),
+            static async (rows, reset, ct) => (await QueryOperators.ToListAsync(rows, ct).ConfigureAwait(false)).ConvertAll(r => r.ToVersioned(reset)),
             cancellationToken);
 
     /// <summary>
@@ -53,7 +53,7 @@ public sealed class VersionedQuery<T>
         => _query.RunShapedAsync<Row, Versioned<T>?>(
             first: true,
             WithTokens,
-            static async (rows, ct) => (await QueryOperators.FirstOrDefaultAsync(rows, ct).ConfigureAwait(false))?.ToVersioned(),
+            static async (rows, reset, ct) => (await QueryOperators.FirstOrDefaultAsync(rows, ct).ConfigureAwait(false))?.ToVersioned(reset),
             cancellationToken);
 
     // Pairs each row, or its projection, with its token values: the reader reads the row itself, never the projected
@@ -84,9 +84,15 @@ public sealed class VersionedQuery<T>
     private sealed record Row(T Item, TokenValues Tokens)
     {
         /// <summary>
-        /// Gives the entity with its token.
+        /// Gives the entity with its token, its hidden properties reset in place: the token was read beside the row in
+        /// the database, so the reset leaves it as it is.
         /// </summary>
+        /// <param name="reset">Resets the entity's hidden properties.</param>
         /// <returns>The entity with its token.</returns>
-        public Versioned<T> ToVersioned() => new(Item, ConcurrencyToken.From(Tokens.ToList()));
+        public Versioned<T> ToVersioned(Action<T?> reset)
+        {
+            reset(Item);
+            return new(Item, ConcurrencyToken.From(Tokens.ToList()));
+        }
     }
 }

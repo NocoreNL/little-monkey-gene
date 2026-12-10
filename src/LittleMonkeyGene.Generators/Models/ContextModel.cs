@@ -8,9 +8,11 @@ namespace LittleMonkeyGene.Generators;
 /// <param name="Type">The fully qualified name of the context.</param>
 /// <param name="IsPublic">Whether the context and every type it is nested in are public.</param>
 /// <param name="Entities">The entity sets the context exposes.</param>
+/// <param name="ConfiguresApi">Whether the context implements <c>IConfigureApi</c> for itself, so the generated model calls its <c>ConfigureApi</c>.</param>
 internal sealed record ContextModel(
     string? Namespace,
     string Name,
     string Type,
     bool IsPublic,
-    EquatableArray<EntityModel> Entities);
+    EquatableArray<EntityModel> Entities,
+    bool ConfiguresApi);

@@ -25,6 +25,16 @@ public class AnalyzerTests
     private const string AnimalsOnly = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Dog : Animal { } "
         + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Animal> Animals => Set<Animal>(); } }";
 
+    private const string MammalBetween = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Mammal : Animal { } public class Dog : Mammal { } "
+        + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Animal> Animals => Set<Animal>(); public DbSet<Dog> Dogs => Set<Dog>(); } }";
+
+    private const string DogsOnly = "namespace Zoo { public class Animal { public int Id { get; set; } } public class Dog : Animal { } "
+        + "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Dog> Dogs => Set<Dog>(); } }";
+
+    private const string ConfigureHelpers = "namespace Shop { public static class Detached { public static DbSet<Product> Products => null!; } public class Box { public Category Value = null!; } }";
+
+    private const string SetlessTypes = "namespace Shop { public class Supplier { public int Id { get; set; } } public class Tag { public int Id { get; set; } } }";
+
     [Fact]
     public async Task Clean_shop_has_no_diagnostics()
     {
@@ -42,27 +52,19 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG001_is_silent_for_a_filter_on_a_type_derived_from_an_entity()
+    public async Task No_diagnostic_for_a_filter_on_a_type_derived_from_an_entity()
     {
         var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogFilter : IFilter<Dog> { public Expression<Func<Dog, bool>> Filter(ReadContext context) => d => true; } }");
 
-        diagnostics.Should().NotContain(d => d.StartsWith("LMG001", StringComparison.Ordinal));
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG001_is_silent_for_an_async_filter_on_a_type_derived_from_an_entity()
+    public async Task No_diagnostic_for_an_async_filter_on_a_type_derived_from_an_entity()
     {
         var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogFilter : IAsyncFilter<Dog> { public ValueTask<Expression<Func<Dog, bool>>> FilterAsync(ReadContext context) => new(d => true); } }");
 
-        diagnostics.Should().NotContain(d => d.StartsWith("LMG001", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task LMG001_reports_a_step_on_a_type_derived_from_an_entity()
-    {
-        var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
-
-        diagnostics.Should().ContainSingle(d => d.StartsWith("LMG001", StringComparison.Ordinal));
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -223,27 +225,178 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG009_step_on_a_base_type()
+    public async Task LMG009_not_reported_for_a_step_on_a_base_type()
     {
         var diagnostics = await Analyze(Model, "namespace Shop { public class Audit : IBeforeInsert<ITenantOwned> { public ValueTask<HookResult> BeforeInsert(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue; } }");
 
-        diagnostics.Should().Equal(["LMG009:Audit"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG009_reports_a_delete_step_on_a_base_type()
+    public async Task LMG009_not_reported_for_a_delete_step_on_a_base_type()
     {
         var diagnostics = await Analyze(Model, "namespace Shop { public class Audit : IBeforeDelete<ITenantOwned> { public ValueTask<HookResult> BeforeDelete(ITenantOwned item, WriteContext<ITenantOwned> context) => HookResult.Continue; } }");
 
-        diagnostics.Should().Equal(["LMG009:Audit"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG009_step_on_a_base_entity_that_has_derived_sets()
+    public async Task LMG009_not_reported_for_an_authorizer_on_a_base_entity_that_has_derived_sets()
     {
         var diagnostics = await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Animal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
 
-        diagnostics.Should().Equal(["LMG009:Guard"]);
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG009_step_on_a_type_derived_from_an_entity()
+    {
+        var diagnostics = await Analyze(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG009:DogStep"]);
+    }
+
+    [Fact]
+    public async Task LMG009_not_reported_for_a_derived_type_with_its_own_set()
+    {
+        var diagnostics = await Analyze(Zoo, "namespace Zoo { public class Guard : IAuthorize<Dog> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG009_message_names_the_set_the_hook_is_not_applied_through()
+    {
+        var all = await AnalyzeDiagnostics(AnimalsOnly, "namespace Zoo { public class DogStep : IBeforeInsert<Dog> { public ValueTask<HookResult> BeforeInsert(Dog item, WriteContext<Dog> context) => HookResult.Continue; } }");
+
+        all.Should().ContainSingle().Subject.GetMessage().Should().Be(
+            "'DogStep' in assembly 'Sample' implements IBeforeInsert for 'Dog', a type derived from an entity; it is not applied to a 'Dog' reached through the set of the entity it derives from, only filters are");
+    }
+
+    [Fact]
+    public async Task LMG009_authorizer_on_a_type_derived_from_an_entity_that_is_also_a_base()
+    {
+        var diagnostics = await Analyze(
+            MammalBetween,
+            "namespace Zoo { public class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG009:MammalGate"]);
+    }
+
+    [Fact]
+    public async Task LMG009_not_reported_for_a_filter_on_a_type_derived_from_an_entity_that_is_also_a_base()
+    {
+        var diagnostics = await Analyze(
+            MammalBetween,
+            "namespace Zoo { public class MammalFilter : IFilter<Mammal> { public Expression<Func<Mammal, bool>> Filter(ReadContext context) => m => true; } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG036_two_sources()
+    {
+        var diagnostics = await AnalyzeDiagnostics(Model, QuerySource("ProductView", "Product"), QuerySource("ProductSql", "Product"), QuerySource("CategoryView", "Category"));
+
+        diagnostics.Select(static d => d.Id + ":" + d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)).Should().BeEquivalentTo(
+            "LMG036:ProductView", "LMG036:ProductSql");
+        diagnostics.Should().OnlyContain(static d => d.Severity == DiagnosticSeverity.Error);
+        diagnostics.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Distinct().Should().Equal(
+            "'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql', 'Shop.ProductView'; an entity has at most one source");
+    }
+
+    [Fact]
+    public async Task LMG036_names_two_sources_of_the_same_name_by_namespace()
+    {
+        var all = await AnalyzeDiagnostics(Model, QuerySource("ProductView", "Product"), QuerySource("ProductView", "Shop.Product", "Legacy"));
+
+        all.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Distinct().Should().Equal(
+            "'Shop.Product' has more than one IQuerySource: 'Legacy.ProductView', 'Shop.ProductView'; an entity has at most one source");
+    }
+
+    [Fact]
+    public async Task LMG036_not_reported_for_one_source_per_entity_or_an_abstract_base_of_a_source()
+    {
+        var diagnostics = await Analyze(
+            Model,
+            QuerySource("CategoryView", "Category"),
+            "namespace Shop { public abstract class SourceBase : IQuerySource<Product> { public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); } public sealed class ProductView : SourceBase { } }");
+
+        // The abstract base gets LMG005, as any abstract hook does, but is not a second source.
+        diagnostics.Should().Equal(["LMG005:SourceBase"]);
+    }
+
+    [Fact]
+    public async Task LMG038_source_for_a_non_entity()
+    {
+        // LMG038 replaces LMG001 for a source: a source for a type unrelated to every entity is never applied either.
+        var all = await AnalyzeDiagnostics(Model, "namespace Shop { public class Other { } }", QuerySource("Stray", "Other"));
+
+        var diagnostic = all.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG038");
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Error);
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'Stray' implements IQuerySource<Other>, which is not an exposed entity; a query source applies only to the entity type itself");
+    }
+
+    [Theory]
+    [InlineData("ITenantOwned")]
+    [InlineData("object")]
+    public async Task LMG038_source_on_an_interface_or_object(string argument)
+    {
+        var diagnostics = await Analyze(Model, QuerySource("Wide", argument));
+
+        diagnostics.Should().Equal(["LMG038:Wide"]);
+    }
+
+    [Theory]
+    [InlineData("public abstract class Bad : IQuerySource<ITenantOwned> { public System.Linq.IQueryable<ITenantOwned> Source(ReadContext context) => null!; }")]
+    [InlineData("public class Bad<T> : IQuerySource<T> where T : class { public System.Linq.IQueryable<T> Source(ReadContext context) => context.DbContext.Set<T>(); }")]
+    public async Task LMG038_not_reported_for_a_source_that_cannot_be_registered(string declaration)
+    {
+        // LMG005 already says that the class is never registered, whatever it is a source of.
+        var diagnostics = await Analyze(Model, "namespace Shop { " + declaration + " }");
+
+        diagnostics.Should().Equal(["LMG005:Bad"]);
+    }
+
+    [Fact]
+    public async Task LMG038_source_on_a_base_class_of_an_entity()
+    {
+        var all = await AnalyzeDiagnostics(DogsOnly, QuerySource("AnimalSource", "Animal", "Zoo"));
+
+        all.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "'AnimalSource' implements IQuerySource<Animal>, which is not an exposed entity; a query source applies only to the entity type itself");
+    }
+
+    [Fact]
+    public async Task LMG038_and_not_LMG009_for_a_source_on_a_type_derived_from_an_entity()
+    {
+        (await Analyze(AnimalsOnly, QuerySource("DogSource", "Dog", "Zoo"))).Should().Equal(["LMG038:DogSource"]);
+        (await Analyze(MammalBetween, QuerySource("MammalSource", "Mammal", "Zoo"))).Should().Equal(["LMG038:MammalSource"]);
+    }
+
+    [Fact]
+    public async Task Source_on_an_entity_that_is_also_a_base_reports_nothing()
+    {
+        var diagnostics = await Analyze(Zoo, QuerySource("AnimalSource", "Animal", "Zoo"), QuerySource("DogSource", "Dog", "Zoo"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Hooks_on_object_are_not_reported()
+    {
+        var diagnostics = await Analyze(Zoo, """
+            namespace Zoo
+            {
+                public class Everyone : IAuthorize<object> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }
+                public class Visible : IFilter<object> { public Expression<Func<object, bool>> Filter(ReadContext context) => e => true; }
+                public class Stamp : IBeforeInsert<object> { public ValueTask<HookResult> BeforeInsert(object item, WriteContext<object> context) => HookResult.Continue; }
+            }
+            """);
+
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -670,28 +823,25 @@ public class AnalyzerTests
 
         var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), source);
 
-        diagnostics.Should().Equal(["LMG018:TenantContext"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG018_caller_context_in_a_project_without_a_marked_context()
+    public async Task LMG018_not_reported_for_a_public_caller_context_in_a_project_without_a_marked_context()
     {
-        var all = await AnalyzeDiagnostics(Model.Replace("[ApiContext]", string.Empty), Caller("public sealed class TenantContext : ICallerContext<Tenant>"));
+        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), Caller("public sealed class TenantContext : ICallerContext<Tenant>"));
 
-        var diagnostic = all.Should().ContainSingle().Subject;
-        diagnostic.Id.Should().Be("LMG018");
-        diagnostic.Severity.Should().Be(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
-        diagnostic.GetMessage().Should().Be("'TenantContext' is not registered: this project has no context marked [ApiContext]; register it by hand or move it to the project with the marked context");
+        diagnostics.Should().BeEmpty("the generator lists it in the hooks attribute");
     }
 
     [Fact]
-    public async Task LMG018_reported_for_each_registrable_class()
+    public async Task LMG034_reported_for_each_caller_context_that_is_not_public()
     {
         var diagnostics = await Analyze(
             Model.Replace("[ApiContext]", string.Empty),
-            "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } public sealed class OtherContext : ICallerContext<Tenant> { " + Apply + " } }");
+            "namespace Shop { " + TenantType + " internal sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } internal sealed class OtherContext : ICallerContext<Tenant> { " + Apply + " } }");
 
-        diagnostics.Should().BeEquivalentTo(["LMG018:TenantContext", "LMG018:OtherContext"]);
+        diagnostics.Should().Equal(["LMG034:TenantContext", "LMG034:OtherContext"]);
     }
 
     [Fact]
@@ -947,6 +1097,86 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG026:Op"]);
     }
 
+    [Fact]
+    public async Task LMG031_unbound_and_set_bound_with_the_same_method_name()
+    {
+        // ArchiveProductsAsync(ArchiveArgs args, ct) and ArchiveProductsAsync(ArchiveArgs args, entities = null, ct): a call with args alone is ambiguous.
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record ArchiveArgs(int Days);",
+            Action("ArchiveProducts", "ArchiveArgs", "int"),
+            CollectionAction("Archive", "Product", "ArchiveArgs", "int")));
+
+        diagnostics.Should().Equal(["LMG031:ArchiveProducts", "LMG031:Archive"]);
+    }
+
+    [Fact]
+    public async Task LMG031_optional_parameter_ambiguity()
+    {
+        // ArchiveProductsAsync(ct) against ArchiveProductsAsync(entities = null, ct): a call without arguments is ambiguous.
+        var diagnostics = await AnalyzeDiagnostics(Model, Operations(
+            Action("ArchiveProducts", "NoArgs", "int"),
+            CollectionAction("Archive", "Product", "NoArgs", "int")));
+
+        diagnostics.Select(static d => d.Id + ":" + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+        [
+            "LMG031:'ArchiveProducts' and 'Archive' both get the in-process method 'ArchiveProductsAsync'; rename one with [OperationName]",
+            "LMG031:'Archive' and 'ArchiveProducts' both get the in-process method 'ArchiveProductsAsync'; rename one with [OperationName]",
+        ]);
+    }
+
+    [Fact]
+    public async Task LMG031_composable_functions_with_identical_signatures()
+    {
+        // Both would be CheapProducts(CheapArgs args); the generated code compiles only because neither is written.
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record CheapArgs(double Below);",
+            Function("CheapProducts", "CheapArgs", "IQueryable<Product>"),
+            "public sealed class Cheap : ICollectionFunction<Product, CheapArgs, IQueryable<Product>> { public IQueryable<Product> Invoke(IQueryable<Product> entities, CheapArgs args, FunctionContext context) => entities; }"));
+
+        diagnostics.Should().Equal(["LMG031:CheapProducts", "LMG031:Cheap"]);
+    }
+
+    [Fact]
+    public async Task LMG031_not_reported_for_distinct_shapes()
+    {
+        // ArchiveProductAsync(ArchiveArgs args, ct) against ArchiveProductAsync(object key, ArchiveArgs args, ct); and
+        // ArchiveCategoriesAsync(ArchiveArgs args, ct) against ArchiveCategoriesAsync(OtherArgs args, entities = null, ct).
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record ArchiveArgs(int Days); public sealed record OtherArgs(int Count);",
+            Action("ArchiveProduct", "ArchiveArgs", "int"),
+            "[OperationName(\"Archive\")] public sealed class ArchiveOne : IBoundAction<Product, ArchiveArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(Product entity, ArchiveArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }",
+            Action("ArchiveCategories", "ArchiveArgs", "int"),
+            "[OperationName(\"Archive\")] " + CollectionAction("ArchiveAll", "Category", "OtherArgs", "int")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG031_not_reported_for_entity_bound_and_collection_bound_with_the_same_method_name()
+    {
+        // With the set named Product, Archive bound to the entity and ArchiveProduct bound to the set (which already ends
+        // with the set's name) are both ArchiveProductAsync, as (object key, ArchiveArgs args, ct) and (OtherArgs args, entities = null, ct).
+        var model = Model.Replace("DbSet<Product> Products =>", "DbSet<Product> Product =>", StringComparison.Ordinal);
+        var diagnostics = await Analyze(model, Operations(
+            "public sealed record ArchiveArgs(int Days); public sealed record OtherArgs(int Count);",
+            "[OperationName(\"Archive\")] public sealed class ArchiveOne : IBoundAction<Product, ArchiveArgs, int> { public ValueTask<ApiResult<int>> InvokeAsync(Product entity, ArchiveArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }",
+            "[OperationName(\"ArchiveProduct\")] " + CollectionAction("ArchiveAll", "Product", "OtherArgs", "int")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG031_not_reported_for_composable_functions_with_distinct_parameter_types()
+    {
+        // CheapProduct(object key, EntityArgs args) bound to the entity against CheapProduct(UnboundArgs args).
+        var diagnostics = await Analyze(Model, Operations(
+            "public sealed record EntityArgs(double Below); public sealed record UnboundArgs(double Above);",
+            "[OperationName(\"Cheap\")] public sealed class CheapOne : IBoundFunction<Product, EntityArgs, IQueryable<Product>> { public IQueryable<Product> Invoke(Product entity, EntityArgs args, FunctionContext context) => null!; }",
+            Function("CheapProduct", "UnboundArgs", "IQueryable<Product>")));
+
+        diagnostics.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("public sealed record Args(DateTime When);", "Args", "int")]
     [InlineData("public sealed record Args(List<int> Values);", "Args", "int")]
@@ -1187,6 +1417,278 @@ public class AnalyzerTests
         (await Analyze(Model, Zoo, source)).Should().Contain(expected);
     }
 
+    [Theory]
+    [InlineData(".Hide(db => db.Set<Product>())", "db => db.Set<Product>()")]
+    [InlineData(".NestedOnly(db => Detached.Products)", "db => Detached.Products")]
+    [InlineData(".Hide<Product>(p => p.Category.Products)", "p => p.Category.Products")]
+    [InlineData(".Hide<Product>(p => p.Name.Length)", "p => p.Name.Length")]
+    [InlineData(".Hide<Product>(p => p)", "p => p")]
+    [InlineData(".Hide(db => (DbSet<Product>)db.Products)", "db => (DbSet<Product>)db.Products")]
+    [InlineData(".Hide<Product>(p => (object)(long)p.TenantId)", "p => (object)(long)p.TenantId")]
+    [InlineData(".Hide<Box>(b => b.Value)", "b => b.Value")]
+    [InlineData(".Hide<Product>(p => ((Product)p).Name)", "p => ((Product)p).Name")]
+    public async Task LMG032_lambda_that_is_not_a_plain_property(string call, string lambda)
+    {
+        var diagnostics = await Analyze(Configured(call), ConfigureHelpers);
+
+        diagnostics.Should().Equal(["LMG032:" + lambda]);
+    }
+
+    [Fact]
+    public async Task LMG032_message_names_the_lambda()
+    {
+        var diagnostics = await AnalyzeDiagnostics(Configured(".Hide<Product>(p => p.Category.Products)"));
+
+        diagnostics.Should().ContainSingle().Subject.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'p => p.Category.Products' is not a property of the context or entity; ConfigureApi accepts only plain property access");
+    }
+
+    [Fact]
+    public async Task LMG032_not_reported_for_plain_property_access()
+    {
+        // A cast to object is the one conversion the core accepts; parentheses and '!' leave no trace in the expression.
+        var diagnostics = await Analyze(Configured(
+            ".Hide(db => db.Categories).NestedOnly(db => (db.Products)).Hide<Product>(p => p.Price)"
+            + ".Hide<Category>(c => (object)c.Products).Hide<Product>(p => p.Category!).Hide<Product>((Product p) => (object?)(p.TenantId))"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_navigation_to_a_type_without_a_set()
+    {
+        var diagnostics = await AnalyzeDiagnostics(WithSetlessNavigations(), SetlessTypes);
+
+        diagnostics.Select(static d => d.Id + ":" + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+        [
+            "LMG033:Navigation 'Product.Maker' leads to 'Supplier', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
+            "LMG033:Navigation 'Product.Tags' leads to 'Tag', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi",
+        ]);
+        (await Analyze(WithSetlessNavigations(), SetlessTypes)).Should().Equal(["LMG033:ShopContext", "LMG033:ShopContext"]);
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_a_navigation_hidden_in_ConfigureApi()
+    {
+        var diagnostics = await Navigations033(Configured(".Hide<Product>(p => p.Maker)", WithSetlessNavigations()), SetlessTypes);
+
+        diagnostics.Should().Equal(["Product.Tags"]);
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_navigations_hidden_in_an_explicit_ConfigureApi()
+    {
+        var model = WithSetlessNavigations()
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        static void IConfigureApi<ShopContext>.ConfigureApi(ApiConfiguration<ShopContext> api) { api.Hide<Product>(p => p.Maker); api.Hide<Product>(p => p.Tags); }",
+                StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, SetlessTypes);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_reads_ConfigureApi_in_a_base_class()
+    {
+        var model = WithSetlessNavigations().Replace("public class ShopContext : DbContext", "public class ShopContext : ConfiguredBase", StringComparison.Ordinal);
+        const string Base = "namespace Shop { public class ConfiguredBase : DbContext, IConfigureApi<ShopContext> { public ConfiguredBase(DbContextOptions options) : base(options) { } "
+            + "public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api.Hide<Product>(p => p.Maker).Hide<Product>(p => p.Tags); } }";
+
+        var diagnostics = await Analyze(model, SetlessTypes, Base);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_reads_local_functions_and_lambdas_in_ConfigureApi()
+    {
+        const string Configure = "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) "
+            + "{ HideMaker(); Action hideTags = () => api.Hide<Product>(p => p.Tags); hideTags(); void HideMaker() => api.Hide<Product>(p => p.Maker); }";
+        var model = WithSetlessNavigations()
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
+            .Replace("public DbSet<Product> Products => Set<Product>();", Configure, StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, SetlessTypes);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_navigation_on_a_base_entity_hidden_through_the_base_type_and_to_a_derived_type_without_a_set()
+    {
+        // Animal.Vet is hidden through Hide<Animal>, written with a cast to object, which hides Dog.Vet as well.
+        // Kennel.Resident leads to Puppy, which has no set of its own though it derives from Dog, which has one: the
+        // generator registers navigations to the exact types of the sets only, so it is reported.
+        const string Farm = """
+            namespace Farm
+            {
+                public class Vet { public int Id { get; set; } }
+                public class Animal { public int Id { get; set; } public Vet? Vet { get; set; } }
+                public class Dog : Animal { }
+                public class Puppy : Dog { }
+                public class Kennel { public int Id { get; set; } public Puppy? Resident { get; set; } }
+
+                [ApiContext]
+                public class FarmContext : DbContext, IConfigureApi<FarmContext>
+                {
+                    public FarmContext(DbContextOptions<FarmContext> options) : base(options) { }
+                    public DbSet<Animal> Animals => Set<Animal>();
+                    public DbSet<Dog> Dogs => Set<Dog>();
+                    public DbSet<Kennel> Kennels => Set<Kennel>();
+                    public static void ConfigureApi(ApiConfiguration<FarmContext> api) => api.Hide<Animal>(a => (object?)a.Vet);
+                }
+            }
+            """;
+
+        (await Navigations033(Farm)).Should().Equal(["Kennel.Resident"]);
+        (await Navigations033(Farm.Replace("=> api.Hide<Animal>(a => (object?)a.Vet);", "{ }", StringComparison.Ordinal))).Should().Equal(["Animal.Vet", "Dog.Vet", "Kennel.Resident"]);
+        (await Navigations033(Farm.Replace("Hide<Animal>", "Hide<Dog>", StringComparison.Ordinal))).Should().Equal(["Animal.Vet", "Kennel.Resident"]);
+        (await Navigations033(Farm.Replace("a => (object?)a.Vet);", "a => (object?)a.Vet).Hide<Kennel>(k => k.Resident);", StringComparison.Ordinal))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_navigations_of_a_hidden_set()
+    {
+        var diagnostics = await Analyze(Configured(".Hide(db => db.Products)", WithSetlessNavigations()), SetlessTypes);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG033_reported_when_hidden_outside_ConfigureApi()
+    {
+        // Only the calls in ConfigureApi run when the model is built.
+        var model = WithSetlessNavigations().Replace(
+            "public DbSet<Product> Products => Set<Product>();",
+            "public DbSet<Product> Products => Set<Product>();\n        public static void Elsewhere(ApiConfiguration<ShopContext> api) => api.Hide<Product>(p => p.Maker).Hide<Product>(p => p.Tags);",
+            StringComparison.Ordinal);
+
+        var diagnostics = await Navigations033(model, SetlessTypes);
+
+        diagnostics.Should().Equal(["Product.Maker", "Product.Tags"]);
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_without_a_marked_context()
+    {
+        var diagnostics = await Analyze(WithSetlessNavigations().Replace("[ApiContext]", string.Empty, StringComparison.Ordinal), SetlessTypes);
+
+        diagnostics.Should().NotContain(d => d.StartsWith("LMG033", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LMG033_not_reported_for_properties_that_are_not_navigations()
+    {
+        const string Members = "public Category Category { get; set; } = null!;\n"
+            + "        public List<string> Labels { get; set; } = new();\n"
+            + "        public Uri? Site { get; set; }\n"
+            + "        public byte[] Photo { get; set; } = [];\n"
+            + "        public List<DateTime> Dates { get; set; } = new();\n"
+            + "        public ITenantOwned? Owner { get; set; }\n"
+            + "        public Address Address { get; set; } = null!;\n"
+            + "        [System.ComponentModel.DataAnnotations.Schema.NotMapped] public Supplier Ignored { get; set; } = null!;\n"
+            + "        internal Supplier Internal { get; set; } = null!;";
+        var model = Model.Replace("public Category Category { get; set; } = null!;", Members, StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, SetlessTypes, "namespace Shop { [Owned] public class Address { public string Street { get; set; } = \"\"; } }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG037_base_class_implements_ConfigureApi_for_itself()
+    {
+        var model = Model.Replace("public class ShopContext : DbContext", "public class ShopContext : AppDb", StringComparison.Ordinal);
+
+        var diagnostics = await AnalyzeDiagnostics(model, ConfiguredFor("AppDb"));
+
+        diagnostics.Where(static d => d.Id == "LMG037").Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+            "'ShopContext' is marked [ApiContext] but implements IConfigureApi<AppDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
+        (await Analyze(model, ConfiguredFor("AppDb"))).Should().Contain("LMG037:ShopContext");
+    }
+
+    [Fact]
+    public async Task LMG037_context_implements_ConfigureApi_for_another_context()
+    {
+        var model = Model.Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<OtherDb>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<OtherDb> api) { }",
+                StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, "namespace Shop { public class OtherDb : DbContext { } }");
+
+        diagnostics.Should().Equal(["LMG037:ShopContext"]);
+    }
+
+    [Fact]
+    public async Task LMG037_reported_beside_the_context_own_implementation()
+    {
+        // The base's ConfigureApi is ignored even when the context has its own, so what it hides would be exposed.
+        var model = Configured(".Hide(db => db.Categories)")
+            .Replace("public class ShopContext : DbContext,", "public class ShopContext : AppDb,", StringComparison.Ordinal);
+
+        var diagnostics = await Analyze(model, ConfiguredFor("AppDb"));
+
+        diagnostics.Should().Equal(["LMG037:ShopContext"]);
+    }
+
+    [Fact]
+    public async Task LMG037_not_reported_for_the_context_itself_or_an_unmarked_context()
+    {
+        var own = await Analyze(Configured(".Hide(db => db.Categories)"));
+        var throughBase = await Analyze(
+            Model.Replace("public class ShopContext : DbContext", "public class ShopContext : AppDb", StringComparison.Ordinal),
+            ConfiguredFor("ShopContext"));
+        var unmarked = await Analyze(
+            Model.Replace("public class ShopContext : DbContext", "public class ShopContext : AppDb", StringComparison.Ordinal).Replace("[ApiContext]", string.Empty, StringComparison.Ordinal),
+            ConfiguredFor("AppDb"));
+
+        own.Should().BeEmpty();
+        throughBase.Should().BeEmpty();
+        unmarked.Should().NotContain(static d => d.StartsWith("LMG037", StringComparison.Ordinal));
+    }
+
+    // A query source class for an entity type, in the given namespace.
+    private static string QuerySource(string name, string entity, string ns = "Shop")
+        => $"namespace {ns} {{ public sealed class {name} : IQuerySource<{entity}> {{ public System.Linq.IQueryable<{entity}> Source(ReadContext context) => context.DbContext.Set<{entity}>(); }} }}";
+
+    /// <summary>
+    /// Returns a base context, <c>AppDb</c>, that implements <c>IConfigureApi</c> for the given type.
+    /// </summary>
+    private static string ConfiguredFor(string target)
+        => "namespace Shop { public class AppDb : DbContext, IConfigureApi<" + target + "> { public AppDb(DbContextOptions options) : base(options) { } "
+            + "public static void ConfigureApi(ApiConfiguration<" + target + "> api) { } } }";
+
+    private static string Configured(string chain, string model = Model)
+        => model
+            .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<ShopContext>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<ShopContext> api) => api" + chain + ";",
+                StringComparison.Ordinal);
+
+    /// <summary>
+    /// Returns the navigations LMG033 reports, as "Entity.Navigation", in the order reported.
+    /// </summary>
+    private static async Task<string[]> Navigations033(params string[] sources)
+        =>
+        [
+            .. (await AnalyzeDiagnostics(sources))
+                .Where(static d => d.Id == "LMG033")
+                .Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+                .Select(static m => m.Substring("Navigation '".Length, m.IndexOf('\'', "Navigation '".Length) - "Navigation '".Length)),
+        ];
+
+    private static string WithSetlessNavigations()
+        => Model.Replace(
+            "public Category Category { get; set; } = null!;",
+            "public Category Category { get; set; } = null!;\n        public Supplier Maker { get; set; } = null!;\n        public List<Tag> Tags { get; set; } = new();",
+            StringComparison.Ordinal);
+
     private static string Caller(string declaration, string body = Apply)
         => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";
 
@@ -1207,4 +1709,7 @@ public class AnalyzerTests
 
     private static string Action(string name, string args, string result)
         => $"public sealed class {name} : IAction<{args}, {result}> {{ public ValueTask<ApiResult<{result}>> InvokeAsync({args} args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }}";
+
+    private static string CollectionAction(string name, string entity, string args, string result)
+        => $"public sealed class {name} : ICollectionAction<{entity}, {args}, {result}> {{ public ValueTask<ApiResult<{result}>> InvokeAsync(System.Linq.IQueryable<{entity}> entities, {args} args, ActionContext context, System.Threading.CancellationToken cancellationToken) => default; }}";
 }

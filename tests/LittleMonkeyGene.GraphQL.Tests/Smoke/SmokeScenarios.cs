@@ -64,6 +64,7 @@ public abstract class SmokeScenarios
               __schema { queryType { name } mutationType { name } }
               queryFields: __type(name: "Query") { fields { name } }
               status: __type(name: "ProductStatus") { enumValues { name } }
+              product: __type(name: "Product") { fields { name } }
             }
             """);
 
@@ -72,9 +73,15 @@ public abstract class SmokeScenarios
         var schema = response.Data.GetProperty("__schema");
         schema.GetProperty("queryType").GetProperty("name").GetString().Should().Be("Query");
         schema.GetProperty("mutationType").GetProperty("name").GetString().Should().Be("Mutation");
+
+        // The sample's ConfigureApi hides the audit trail and makes stock levels nested-only: no root field for either.
         Names(response.Data.GetProperty("queryFields").GetProperty("fields")).Should().Contain(
-            ["categories", "category", "products", "product", "stockLevels", "stockLevel", "suppliers", "supplier"]);
+            ["categories", "category", "products", "product", "suppliers", "supplier"])
+            .And.NotContain(["stockLevels", "stockLevel", "auditEntries", "auditEntry"]);
         Names(response.Data.GetProperty("status").GetProperty("enumValues")).Should().Equal("ACTIVE", "RETIRED");
+
+        // It hides Product.CostPrice too.
+        Names(response.Data.GetProperty("product").GetProperty("fields")).Should().Contain("price").And.NotContain("costPrice");
     }
 
     [Fact(SkipUnless = nameof(AotScenario), Skip = NotAot)]
@@ -136,12 +143,43 @@ public abstract class SmokeScenarios
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
-    public async Task Composite_key()
+    public async Task Hidden_cost_price()
     {
-        var response = await QueryAsync("""{ stockLevel(productId: 1, warehouse: "North") { productId warehouse quantity } }""");
+        // The sample's ConfigureApi hides Product.CostPrice: no field selects it, and an update returns none, under
+        // trimming too, where the reset after the commit uses the compiled model.
+        var name = $"Smoke{Guid.NewGuid():N}";
+        var created = await QueryAsync(
+            "mutation ($name: String!) { createProduct(input: { name: $name, price: 5, categoryId: 1 }) { id } }",
+            new { name },
+            tenant: "3");
+        created.ErrorList.Should().BeEmpty();
+        var id = created.Data.GetProperty("createProduct").GetProperty("id").GetInt32();
+        var updated = await QueryAsync(
+            "mutation ($id: Int!) { updateProduct(input: { id: $id, price: 6 }) { product { price } } }",
+            new { id },
+            tenant: "3");
+        var hidden = await QueryAsync("{ product(id: 1) { costPrice } }");
+        var unknown = await QueryAsync("{ product(id: 1) { noSuchOne } }");
+
+        updated.ErrorList.Should().BeEmpty();
+        updated.Data.GetProperty("updateProduct").GetProperty("product").GetProperty("price").GetDouble().Should().Be(6);
+        unknown.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString().Should().Contain("noSuchOne");
+        hidden.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString()
+            .Should().Be(unknown.ErrorList[0].GetProperty("message").GetString()!.Replace("noSuchOne", "costPrice", StringComparison.Ordinal));
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Nested_only_stock_levels_through_the_product()
+    {
+        // Stock levels are nested-only in the sample: read through their product, and no root field.
+        var response = await QueryAsync("{ product(id: 1) { stockLevels { productId warehouse quantity } } }");
+        var root = await QueryAsync("""{ stockLevel(productId: 1, warehouse: "North") { quantity } }""");
 
         response.ErrorList.Should().BeEmpty();
-        response.Data.GetProperty("stockLevel").GetProperty("quantity").GetInt32().Should().Be(5);
+        response.Data.GetProperty("product").GetProperty("stockLevels").EnumerateArray()
+            .Select(l => (l.GetProperty("warehouse").GetString(), l.GetProperty("quantity").GetInt32()))
+            .Should().BeEquivalentTo([("North", 5), ("South", 0)]);
+        root.ErrorList.Should().ContainSingle().Which.GetProperty("message").GetString().Should().Contain("stockLevel");
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
@@ -151,10 +189,12 @@ public abstract class SmokeScenarios
         var collection = await QueryAsync(
             """{ products(where: { name: { eq: "Hammer" } }) { nodes { name category { name products { name } } } } }""");
 
-        // A guarded reference at level 1 (tenant and retired filters on the product) and at level 2 (the archived
-        // category), as tenant 2.
+        // As tenant 2, a guarded reference at level 1 (the lantern's archived category) and at level 2 (the category
+        // of the lantern's replacement), and the nested-only stock levels under each product, so never the stock of
+        // a product tenant 2 cannot see.
         var references = await QueryAsync(
-            "{ stockLevels { nodes { productId warehouse product { name category { name } } } } }", tenant: "2");
+            "{ products(order: { id: ASC }) { nodes { name category { name } replacedBy { name category { name } } stockLevels { productId warehouse } } } }",
+            tenant: "2");
 
         collection.ErrorList.Should().BeEmpty();
         var hammer = collection.Data.GetProperty("products").GetProperty("nodes")[0];
@@ -162,13 +202,16 @@ public abstract class SmokeScenarios
         Names(hammer.GetProperty("category").GetProperty("products")).Should().NotContain("Drill").And.Contain(["Hammer", "Saw"]);
 
         references.ErrorList.Should().BeEmpty();
-        var levels = references.Data.GetProperty("stockLevels").GetProperty("nodes").EnumerateArray()
-            .ToDictionary(l => (l.GetProperty("productId").GetInt32(), l.GetProperty("warehouse").GetString()), l => l.GetProperty("product"));
-        levels[(1, "North")].ValueKind.Should().Be(JsonValueKind.Null, "the hammer is tenant 1's");
-        levels[(50, "South")].ValueKind.Should().Be(JsonValueKind.Null, "the rake is retired");
-        levels[(4, "South")].GetProperty("name").GetString().Should().Be("Lantern");
-        levels[(4, "South")].GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null, "the archive is hidden");
-        levels[(3, "North")].GetProperty("category").GetProperty("name").GetString().Should().Be("Tools");
+        var products = references.Data.GetProperty("products").GetProperty("nodes").EnumerateArray()
+            .ToDictionary(p => p.GetProperty("name").GetString()!);
+        products.Keys.Should().Equal("Drill", "Lantern");
+        products["Drill"].GetProperty("category").GetProperty("name").GetString().Should().Be("Tools");
+        products["Drill"].GetProperty("replacedBy").ValueKind.Should().Be(JsonValueKind.Null, "the drill has no replacement");
+        products["Lantern"].GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null, "the archive is hidden");
+        products["Lantern"].GetProperty("replacedBy").GetProperty("category").GetProperty("name").GetString().Should().Be("Tools");
+        products.Values.SelectMany(p => p.GetProperty("stockLevels").EnumerateArray())
+            .Select(l => (l.GetProperty("productId").GetInt32(), l.GetProperty("warehouse").GetString()))
+            .Should().BeEquivalentTo([(3, "North"), (4, "South")], "only the stock of tenant 2's visible products");
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
@@ -187,6 +230,25 @@ public abstract class SmokeScenarios
 
         tenantTwo.ErrorList.Should().BeEmpty();
         ByName(tenantTwo.Data, "replacedBy")["Lantern"].GetProperty("name").GetString().Should().Be("Drill");
+    }
+
+    [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]
+    public async Task Suppliers_read_from_the_view()
+    {
+        // SupplierSource starts every read of suppliers from the SupplierList view that --seed creates; the tenant and
+        // archive filters apply on top of it. The other scenarios' smoke- suppliers come and go, so only they may be
+        // listed besides the seeded two.
+        var response = await QueryAsync("""{ suppliers(order: [{ code: ASC }]) { totalCount nodes { code } } supplier(code: "O'Brien") { name } }""");
+        var otherTenant = await QueryAsync("{ suppliers { totalCount } }", tenant: "2");
+
+        response.ErrorList.Should().BeEmpty();
+        var suppliers = response.Data.GetProperty("suppliers");
+        var codes = suppliers.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("code").GetString()!).ToList();
+        codes.Where(c => !c.StartsWith("smoke-", StringComparison.Ordinal)).Should().Equal("A/B", "O'Brien");
+        suppliers.GetProperty("totalCount").GetInt32().Should().Be(codes.Count);
+        response.Data.GetProperty("supplier").GetProperty("name").GetString().Should().Be("O'Brien and Sons");
+        otherTenant.ErrorList.Should().BeEmpty();
+        otherTenant.Data.GetProperty("suppliers").GetProperty("totalCount").GetInt32().Should().Be(0);
     }
 
     [Fact(SkipUnless = nameof(DataScenarios), Skip = NoData)]

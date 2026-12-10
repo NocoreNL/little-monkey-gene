@@ -265,7 +265,7 @@ public sealed class UpdatePipelineTests : IDisposable
     {
         var result = await Update(_ => { }, Hammer, [new PropertyChange(["Colour"], "red")]);
 
-        result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "'Colour' of 'Products' cannot be changed: it is not a mapped property."));
+        result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "'Colour' of 'Products' cannot be changed: Product.Colour is not part of the API."));
     }
 
     [Fact]
