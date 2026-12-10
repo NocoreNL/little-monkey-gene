@@ -189,9 +189,9 @@ internal static partial class GuardRewriter
         /// <summary>
         /// Decides from the Entity Framework Core model whether the caller's key body can be null in the database for
         /// a row whose references are visible. A value type other than <see cref="Nullable{T}"/> is null only when it
-        /// reads, outside nested lambdas, a reference that can be missing or a
-        /// <c>Min</c>, <c>Max</c> or <c>Average</c> of a sequence that can be empty. Any other value cannot be null only when it is
-        /// a property the model requires, read on the key's entity or through references that are never missing.
+        /// reads, outside nested lambdas, a reference that can be missing or a <c>Min</c>, <c>Max</c> or
+        /// <c>Average</c> of a sequence that can be empty. Any other value cannot be null only when it is a property
+        /// the model requires, read on the key's entity or through references that are never missing.
         /// </summary>
         private bool MayBeNull(Expression body)
             => body.Type.IsValueType && Nullable.GetUnderlyingType(body.Type) is null
