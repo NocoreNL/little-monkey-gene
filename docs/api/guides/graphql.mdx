@@ -39,7 +39,7 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 - `MapGraphQLApi` serves the schema with the Nitro IDE off, and returns the endpoint's convention builder, for authorization, rate limiting or CORS. Its `WithOptions` can turn the IDE on.
 - `MapGraphQLApi` throws when `Add{Context}GraphQL` was not called, or when the endpoint is already mapped.
 
-Each HTTP request gets one caller, built when the request arrives, and every field of the request runs for it. A `GraphQLBadRequestException` from the values callback fails every field that needs the caller with `INVALID_ARGUMENT` and the exception's message. Any other exception there is logged (event 201) and fails them with `INTERNAL`. Batched requests are off: a JSON array of requests answers `Invalid GraphQL Request.` with Hot Chocolate's code `HC0009`.
+Each HTTP request gets one caller, built when the request arrives, and every field of the request runs for it. A `GraphQLBadRequestException` from the values callback fails every field that needs the caller with `INVALID_ARGUMENT` and the exception's message. Any other exception there is logged (event 201) and fails them with `INTERNAL`. A required caller value that is missing is logged once per request (event 202) and fails them the same way. Batched requests are off: a JSON array of requests answers `Invalid GraphQL Request.` with Hot Chocolate's code `HC0009`.
 
 When the host starts, the schema is built and checked against the EF Core model. A problem stops the host. Two of the adapter's own root fields with the same name, such as an entity set's and an operation's, stop it with a message that names both owners; a field you add to `Query` or `Mutation` yourself is not checked against them. An entity type with a concurrency token and a member whose field name is `concurrencyToken` stops it too, since the token field takes that name.
 
@@ -406,7 +406,7 @@ Sent without `X-User`:
 | `CONFLICT` | A hook refused with `Conflict`, or a save failed in the database outside an action. |
 | `PRECONDITION_FAILED` | A stale `concurrencyToken`, or a hook refused with `PreconditionFailed`. |
 | `INVALID_ARGUMENT` | An argument, a caller value or a selection the adapter refuses, or a limit. The message names it. |
-| `INTERNAL` | A server fault, such as an exception in a hook or a missing required caller value. The message is `The server could not process the request.`; the fault is logged (event 203 for a field), not sent. |
+| `INTERNAL` | A server fault, such as an exception in a hook or a missing required caller value. The message is `The server could not process the request.`; the fault is logged (event 202 for a missing required caller value, once per request; event 203 for a field), not sent. |
 
 A hook's messages per property are in the error's `details` extension. Errors that Hot Chocolate finds while validating the document, such as an unknown field or a missing required argument, come before any field runs and have Hot Chocolate's own shape, as in the examples above.
 

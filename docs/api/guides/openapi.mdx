@@ -3,7 +3,7 @@ title: OpenAPI
 description: The OpenAPI document every OData endpoint serves at $openapi, how to change it with a hook, and what it does and does not describe.
 ---
 
-Every [OData endpoint](/guides/odata) serves an OpenAPI document of itself at `GET {prefix}/$openapi`, which is `/odata/$openapi` in the Shop sample. The document is built from the same model as `$metadata`, by Microsoft's OData to OpenAPI converter, and the library then removes what the service refuses. Serving it runs no query and needs no caller values, so a request without the sample's `X-Tenant` header gets it too.
+Every [OData endpoint](/guides/odata) serves an OpenAPI document of itself at `GET {prefix}/$openapi`, which is `/odata/$openapi` in the Shop sample. The document is built from the same model as `$metadata`, by Microsoft's OData to OpenAPI converter, and the library then removes what the service refuses. Serving it runs no query and needs no caller values, so a request without the sample's `X-Tenant` header gets it too. A host that must not publish its contract sets `OpenApiEnabled = false` or adds authorization to the route group `MapOData` returns; `$metadata` is served either way.
 
 GraphQL has no OpenAPI document. Its contract is its schema, served at `GET /graphql?sdl`; see [GraphQL](/guides/graphql#the-sdl-endpoint).
 

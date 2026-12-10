@@ -154,7 +154,7 @@ app.MapOData<ShopContext>("odata");
 app.MapGraphQLApi<ShopContext>("graphql");
 ```
 
-Both adapters can serve one context side by side. `MapGraphQLApi` serves the schema with the Nitro tool off. Hot Chocolate turns introspection off outside the Development environment; the sample keeps it on with `builder.Services.AddShopContextGraphQL().DisableIntrospection(false)`. The adapter's limits are in [`GraphQLOptions`](/api-reference/LittleMonkeyGene/GraphQLOptions).
+Both adapters can serve one context side by side. `MapGraphQLApi` serves the schema with the Nitro tool off. Hot Chocolate turns introspection off outside the Development environment; the sample keeps it on with `builder.Services.AddShopContextGraphQL().DisableIntrospection(false)`. `GET /graphql?sdl` still serves the schema; see [The SDL endpoint](/guides/graphql#the-sdl-endpoint). The adapter's limits are in [`GraphQLOptions`](/api-reference/LittleMonkeyGene/GraphQLOptions).
 
 ## Send a first request
 
@@ -170,7 +170,7 @@ dotnet run -- --urls http://localhost:5000
 `--seed` creates a SQLite database with the sample's data and exits; the second command starts the API on it.
 
 <Note>
-The sample is multi-tenant. Its tenant is a required caller context, taken from the `X-Tenant` header, so every data request without that header fails with `500`. Products also need a signed-in user, which the sample takes from the `X-User` header. Both headers are for the sample only: a real host takes the tenant and the user from something the server trusts. The [hooks guide](/guides/hooks) explains caller contexts. The minimal API built above has no caller contexts and no authorizer, and gives the same answers without headers.
+The sample is multi-tenant. Its tenant is a required caller context, taken from the `X-Tenant` header, so every data request without that header fails: OData answers `500`, GraphQL `INTERNAL`. Products also need a signed-in user, which the sample takes from the `X-User` header. Both headers are for the sample only: a real host takes the tenant and the user from something the server trusts. The [hooks guide](/guides/hooks) explains caller contexts. The minimal API built above has no caller contexts and no authorizer, and gives the same answers without headers.
 </Note>
 
 <Tabs>

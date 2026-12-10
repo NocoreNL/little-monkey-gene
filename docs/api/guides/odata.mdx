@@ -57,6 +57,8 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 | `OpenApiEnabled` | `true` | Whether `$openapi` is served; see [OpenAPI](/guides/openapi). |
 | `ConfigureOpenApi` | `null` | Your hook on the OpenAPI document. |
 
+A host that must not publish its contract sets `OpenApiEnabled = false` or adds authorization to the route group `MapOData` returns; `$metadata` is served either way.
+
 A request over a limit is refused with `400` and a message that names what was over, unless the table says otherwise.
 
 ## Read

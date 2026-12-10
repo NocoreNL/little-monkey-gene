@@ -166,7 +166,7 @@ var deletedInProcess = await InProcessAsync(shop, api => api.DeleteAsync<Supplie
 
 - `WithConcurrencyTokens()` reads each row as a `Versioned<T>`, shadow tokens included.
 - A token's string, `ToString()`, is the same as the OData ETag without `W/"…"` and the GraphQL `concurrencyToken`. `ConcurrencyToken.Parse` reads it back.
-- A stale token is refused as `PreconditionFailed`, with `The entity was changed by someone else since it was read.`, before any hook runs.
+- A stale token is refused as `PreconditionFailed`, with `The entity was changed by someone else since it was read.`, before any write step runs.
 - `ConcurrencyTokenOf<T>(entity)` gives the token from an entity you hold, without the database. It throws for a token that is a shadow property, such as `Supplier`'s; read with `WithConcurrencyTokens()` instead.
 - Passing a token for a type without concurrency tokens throws `ArgumentException`.
 - A token holds the tokens of the set's type `T`, whatever the row's own type. The token a write returns is read back from the database inside the write's transaction, so it is the one a later read gives.
