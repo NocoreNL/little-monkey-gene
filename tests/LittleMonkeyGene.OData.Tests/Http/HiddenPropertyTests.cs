@@ -247,12 +247,57 @@ public sealed class HiddenPropertyTests
         metadata.Should().Contain("Org.OData.Core.V1.OptimisticConcurrency").And.Contain("<PropertyPath>Version</PropertyPath>");
     }
 
+    [Theory]
+    [InlineData("GET", "/odata/FirstOrder()")]
+    [InlineData("GET", "/odata/FirstOrder()?$expand=Lines")]
+    [InlineData("GET", "/odata/AllOrders()")]
+    [InlineData("GET", "/odata/AllOrders()?$expand=Customer")]
+    [InlineData("GET", "/odata/NotedOrders()")]
+    [InlineData("GET", "/odata/NotedOrders()?$expand=Lines&$orderby=Id desc")]
+    [InlineData("POST", "/odata/TouchOrder")]
+    public async Task Operation_results_do_not_contain_the_property(string method, string url)
+    {
+        await using var plain = await StartWithOperationsAsync(hide: false);
+        await using var host = await StartWithOperationsAsync(hide: true);
+
+        var control = await BodyAsync(await SendAsync(plain, new HttpMethod(method), url, "{}"));
+        var body = await BodyAsync(await SendAsync(host, new HttpMethod(method), url, "{}"));
+
+        // The control: without the configuration the operation's result carries the property and its value.
+        control.Should().Contain(Hidden).And.Contain(Value);
+        body.Should().Contain("Number").And.NotContain(Hidden).And.NotContain(Value);
+    }
+
     private static Task<SalesHost> StartAsync()
         => SalesHost.StartAsync(
             model: m => m.Configure(static r => new ApiConfiguration<SalesContext>(r).Hide<Order>(o => o.InternalNote)),
             services: s => s.AddScoped<NoteOnInsert>(),
             linesAtRoot: true,
             orders: o => o.BeforeInsert<NoteOnInsert>());
+
+    // The operations read and filter on the hidden note, as host code may; their results go to the client.
+    private static Task<SalesHost> StartWithOperationsAsync(bool hide)
+        => SalesHost.StartAsync(
+            model: m =>
+            {
+                m.Function<FirstOrder, NoArgs, Order>("FirstOrder")
+                    .Function<AllOrders, NoArgs, IReadOnlyList<Order>>("AllOrders")
+                    .Function<NotedOrders, NoArgs, IQueryable<Order>>("NotedOrders")
+                    .Action<TouchOrder, NoArgs, Order>("TouchOrder");
+                if (hide)
+                {
+                    m.Configure(static r => new ApiConfiguration<SalesContext>(r).Hide<Order>(o => o.InternalNote));
+                }
+            },
+            operations:
+            [
+                new OperationEntry<NoArgs>("FirstOrder", typeof(FirstOrder), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("AllOrders", typeof(AllOrders), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("NotedOrders", typeof(NotedOrders), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("TouchOrder", typeof(TouchOrder), null, [], [], false, _ => NoArgs.Value),
+            ],
+            services: s => s.AddScoped<FirstOrder>().AddScoped<AllOrders>().AddScoped<NotedOrders>().AddScoped<TouchOrder>(),
+            linesAtRoot: true);
 
     private static string Url(string template, string name) => template.Replace("{0}", name, StringComparison.Ordinal);
 
@@ -341,6 +386,51 @@ public sealed class HiddenPropertyTests
         {
             item.InternalNote = Note;
             return ValueTask.FromResult(HookResult.Continue);
+        }
+    }
+
+    /// <summary>
+    /// Returns the first order with a hidden note, read through <c>ctx.Query</c>.
+    /// </summary>
+    public sealed class FirstOrder : IFunction<NoArgs, Order>
+    {
+        /// <inheritdoc />
+        public Order Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Order>().Where(o => o.InternalNote!.StartsWith(Value)).OrderBy(o => o.Id).First();
+    }
+
+    /// <summary>
+    /// Returns the orders as a list, read through <c>ctx.Query</c>.
+    /// </summary>
+    public sealed class AllOrders : IFunction<NoArgs, IReadOnlyList<Order>>
+    {
+        /// <inheritdoc />
+        public IReadOnlyList<Order> Invoke(NoArgs args, FunctionContext context)
+            => [.. context.Query.Set<Order>().OrderBy(o => o.Id)];
+    }
+
+    /// <summary>
+    /// A composable function over the orders with a hidden note.
+    /// </summary>
+    public sealed class NotedOrders : IFunction<NoArgs, IQueryable<Order>>
+    {
+        /// <inheritdoc />
+        public IQueryable<Order> Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Order>().Where(o => o.InternalNote!.StartsWith(Value));
+    }
+
+    /// <summary>
+    /// Reads the first order through <c>ctx.Db</c>, sees its note and returns it.
+    /// </summary>
+    public sealed class TouchOrder : IAction<NoArgs, Order>
+    {
+        /// <inheritdoc />
+        public async ValueTask<ApiResult<Order>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            var order = await context.Db.Set<Order>().OrderBy(o => o.Id).FirstAsync(cancellationToken);
+            return order.InternalNote!.StartsWith(Value, StringComparison.Ordinal)
+                ? order
+                : new Problem(ProblemKind.Invalid, "The action did not see the note.");
         }
     }
 }

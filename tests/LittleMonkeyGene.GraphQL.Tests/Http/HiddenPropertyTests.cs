@@ -265,6 +265,30 @@ public sealed class HiddenPropertyTests
         (await NotesAsync(host)).Should().Contain((1, "Q7X9-01"));
     }
 
+    [Theory]
+    [InlineData("{ firstAccount { id name note balance concurrencyToken{0} } }")]
+    [InlineData("{ firstAccount { id name note{0} postings { amount } } }")]
+    [InlineData("{ allAccounts { id name note{0} } }")]
+    [InlineData("{ allAccounts { name note{0} postings { amount account { name note{0} } } } }")]
+    [InlineData("{ notedAccounts { nodes { id name note concurrencyToken{0} } } }")]
+    [InlineData("{ notedAccounts(order: [{ name: ASC }]) { nodes { name note{0} postings { amount } } } }")]
+    [InlineData("mutation { touchAccount { id name note concurrencyToken{0} } }")]
+    [InlineData("mutation { touchAccount { name note{0} postings { amount } } }")]
+    public async Task Operation_results_do_not_contain_it(string template)
+    {
+        await using var plain = await StartWithOperationsAsync(hide: false);
+        await using var host = await StartWithOperationsAsync(hide: true);
+
+        // The control: without the configuration the same operation, selecting the field as well, answers the value.
+        var control = await plain.PostAsync(Fill(template, $" {Hidden}"));
+        control.Body.Should().Contain(Value).And.NotContain("\"errors\"");
+
+        var (status, body) = await host.PostAsync(Fill(template, string.Empty));
+
+        status.Should().Be(HttpStatusCode.OK);
+        body.Should().Contain("\"name\":\"First\"").And.NotContain("\"errors\"").And.NotContain(Hidden).And.NotContain(Value);
+    }
+
     /// <summary>
     /// Starts a ledger whose new accounts get a hidden note from <see cref="NoteOnInsert"/>.
     /// </summary>
@@ -274,6 +298,28 @@ public sealed class HiddenPropertyTests
             model: hide ? m => m.Configure(static r => new ApiConfiguration<LedgerContext>(r).Hide<Account>(a => a.InternalNote)) : null,
             services: s => s.AddScoped<NoteOnInsert>(),
             accounts: a => a.BeforeInsert<NoteOnInsert>());
+
+    // The operations read and filter on the hidden note, as host code may; their results go to the client.
+    private static Task<LedgerHost> StartWithOperationsAsync(bool hide)
+        => LedgerHost.StartAsync(
+            m =>
+            {
+                m.Function<FirstAccount, NoArgs, Account?>("FirstAccount")
+                    .Function<AllAccounts, NoArgs, IReadOnlyList<Account>>("AllAccounts")
+                    .Function<NotedAccounts, NoArgs, IQueryable<Account>>("NotedAccounts")
+                    .Action<TouchAccount, NoArgs, Account>("TouchAccount");
+                if (hide)
+                {
+                    m.Configure(static r => new ApiConfiguration<LedgerContext>(r).Hide<Account>(a => a.InternalNote));
+                }
+            },
+            [
+                new OperationEntry<NoArgs>("FirstAccount", typeof(FirstAccount), null, [], [], true, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("AllAccounts", typeof(AllAccounts), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("NotedAccounts", typeof(NotedAccounts), null, [], [], false, _ => NoArgs.Value),
+                new OperationEntry<NoArgs>("TouchAccount", typeof(TouchAccount), null, [], [], false, _ => NoArgs.Value),
+            ],
+            s => s.AddScoped<FirstAccount>().AddScoped<AllAccounts>().AddScoped<NotedAccounts>().AddScoped<TouchAccount>());
 
     /// <summary>
     /// Gives what identifies the error for an unknown input field: in a literal of the document, the specification's
@@ -467,6 +513,31 @@ public sealed class HiddenPropertyTests
         {
             item.InternalNote = Note;
             return ValueTask.FromResult(HookResult.Continue);
+        }
+    }
+
+    /// <summary>
+    /// A composable function over the accounts with a hidden note.
+    /// </summary>
+    public sealed class NotedAccounts : IFunction<NoArgs, IQueryable<Account>>
+    {
+        /// <inheritdoc />
+        public IQueryable<Account> Invoke(NoArgs args, FunctionContext context)
+            => context.Query.Set<Account>().Where(a => a.InternalNote!.StartsWith(Value));
+    }
+
+    /// <summary>
+    /// Reads the first account through <c>ctx.Db</c>, sees its note and returns it.
+    /// </summary>
+    public sealed class TouchAccount : IAction<NoArgs, Account>
+    {
+        /// <inheritdoc />
+        public async ValueTask<ApiResult<Account>> InvokeAsync(NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            var account = await context.Db.Set<Account>().OrderBy(a => a.Id).FirstAsync(cancellationToken);
+            return account.InternalNote!.StartsWith(Value, StringComparison.Ordinal)
+                ? account
+                : new Problem(ProblemKind.Invalid, "The action did not see the note.");
         }
     }
 }

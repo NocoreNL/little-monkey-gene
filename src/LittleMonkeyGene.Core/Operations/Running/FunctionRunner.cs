@@ -266,7 +266,7 @@ internal static class FunctionRunner
 
         if (operation.Shape == ResultShape.Entity)
         {
-            var read = value is null ? [] : await binding.RereadAsync([value], scope, 1, operation.Name, asArray: false, ct).ConfigureAwait(false);
+            var read = value is null ? [] : await binding.RereadAsync(model, [value], scope, 1, operation.Name, asArray: false, ct).ConfigureAwait(false);
             return ApiResult<OperationOutcome>.Success(new OperationOutcome(read.Count == 0 ? null : read[0]));
         }
 
@@ -282,7 +282,7 @@ internal static class FunctionRunner
             ? sequence.ToList()
             : [.. sequence.Take(call.ResultCap < int.MaxValue ? call.ResultCap + 1 : int.MaxValue)];
         return ApiResult<OperationOutcome>.Success(
-            new OperationOutcome(await binding.RereadAsync(items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, ct).ConfigureAwait(false)));
+            new OperationOutcome(await binding.RereadAsync(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, ct).ConfigureAwait(false)));
     }
 
     private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(

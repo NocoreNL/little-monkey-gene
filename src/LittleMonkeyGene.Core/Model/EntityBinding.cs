@@ -157,8 +157,10 @@ internal abstract class EntityBinding
     /// what an operation returns is what the database holds and the caller may see. Entities the filters hide, and
     /// <see langword="null"/> items, are dropped; the others keep their order. Each entity read carries its
     /// concurrency token in the <see cref="TokenTable"/>, as a read with <see cref="ApiQuery{T}.WithConcurrencyTokens"/>
-    /// gives it.
+    /// gives it, and has its hidden properties reset in place (<see cref="HiddenValues"/>), since it leaves the
+    /// operation for its caller.
     /// </summary>
+    /// <param name="model">The hook table, whose configuration says which properties are hidden.</param>
     /// <param name="items">The entities the operation returned; only their keys are read.</param>
     /// <param name="scope">The scope to read in; its filters see its <see cref="OperationScope.Invocation"/>.</param>
     /// <param name="cap">The largest number of items that may be read again.</param>
@@ -171,6 +173,7 @@ internal abstract class EntityBinding
     /// </returns>
     /// <exception cref="InvalidOperationException">There are more items than <paramref name="cap"/>.</exception>
     internal abstract Task<IReadOnlyList<object>> RereadAsync(
+        ApiModel model,
         IReadOnlyList<object?> items,
         OperationScope scope,
         int cap,

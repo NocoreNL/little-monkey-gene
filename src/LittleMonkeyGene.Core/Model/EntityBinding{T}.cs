@@ -289,13 +289,14 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     internal override TResult Accept<TResult>(IEntityBindingVisitor<TResult> visitor) => visitor.Visit(this);
 
     internal override Task<IReadOnlyList<object>> RereadAsync(
+        ApiModel model,
         IReadOnlyList<object?> items,
         OperationScope scope,
         int cap,
         string operationName,
         bool asArray,
         CancellationToken cancellationToken)
-        => EntityReread<T>.RunAsync(this, items, scope, cap, operationName, asArray, cancellationToken);
+        => EntityReread<T>.RunAsync(this, model, items, scope, cap, operationName, asArray, cancellationToken);
 
     internal override IQueryable ApplyFilters(IQueryable source, object predicates)
     {
