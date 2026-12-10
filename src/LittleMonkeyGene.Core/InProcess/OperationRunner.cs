@@ -10,7 +10,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Runs one terminal call of the in-process API as one operation, in this order: a new scope; the caller context
 /// classes and the check of the required ones; the database context, so that a context which reads scoped state
-/// when it is created sees what the caller passed; the analysis of every lambda; the guard session's authorization
+/// when it is created sees what the caller passed; once per model, the check of the members the configuration
+/// hides; the analysis of every lambda; the guard session's authorization
 /// and filter collection; and only then, when nothing was denied, the query. Caller context classes are not hooks,
 /// so a lambda the guard refuses still throws before any hook runs.
 /// </summary>
@@ -84,7 +85,8 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     /// <returns>The value, or the problem of a missing entity set or a denial.</returns>
     /// <exception cref="NotSupportedException">A lambda contains an expression the guard does not accept.</exception>
     /// <exception cref="InvalidOperationException">
-    /// A value has no caller context class, or a required caller context class was not applied.
+    /// A value has no caller context class, a required caller context class was not applied, or the configuration
+    /// hides a member it cannot hide, such as a key, a foreign key or a concurrency token.
     /// </exception>
     internal async Task<ApiResult<TResult>> RunAsync<TResult>(
         ClaimsPrincipal user,
@@ -166,6 +168,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
             // The request's context outlives one operation, and may carry the host's own unsaved work, so the tracker
             // is left alone: reads do not track, and an insert refuses a context with pending changes and on failure
             // undoes only what it did.
+            _model.ThrowIfHiddenMembersInvalid(db.Model);
             var operation = new OperationScope(services, db, user) { Logger = _logger };
             var session = new GuardSession(_model, operation);
             if (analyse(_model, session) is { } missing)

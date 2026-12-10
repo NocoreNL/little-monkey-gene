@@ -107,11 +107,7 @@ public static class ApiModelValidator
             }
         }
 
-        foreach (var (parentType, name) in model.ConfiguredOmissions.NamedMembers)
-        {
-            CheckHiddenMember(efModel, entityTypes.GetValueOrDefault(parentType), parentType, name, errors);
-        }
-
+        CheckHiddenMembers(model, efModel, entityTypes, errors);
         CheckCascades(model, efModel, errors);
 
         if (errors.Count > 0)
@@ -131,6 +127,34 @@ public static class ApiModelValidator
     }
 
     /// <summary>
+    /// Checks only the members the configuration hides by name against the EF Core model, with the rules and the
+    /// messages of <see cref="Validate(ApiModel, IModel, ILogger)"/>. The in-process API runs this on first use, so a
+    /// host that never calls the validation still cannot serve a hidden key, foreign key or concurrency token.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="efModel">The model of the database context the API is served from.</param>
+    /// <returns>Every fault found; empty when the configuration hides no member or all of them pass.</returns>
+    internal static IReadOnlyList<string> HiddenMemberErrors(ApiModel model, IModel efModel)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(efModel);
+        if (model.ConfiguredOmissions.NamedMembers.Count == 0)
+        {
+            return [];
+        }
+
+        var entityTypes = new Dictionary<Type, IEntityType>();
+        foreach (var entityType in efModel.GetEntityTypes())
+        {
+            entityTypes.TryAdd(entityType.ClrType, entityType);
+        }
+
+        var errors = new List<string>();
+        CheckHiddenMembers(model, efModel, entityTypes, errors);
+        return errors;
+    }
+
+    /// <summary>
     /// Logs every operation that has no authorizer of its own, once each, in name order; a bound operation is named
     /// with the set it is bound to, so that operations of the same name can be told apart.
     /// </summary>
@@ -144,6 +168,17 @@ public static class ApiModelValidator
         foreach (var (name, binding) in unauthorized)
         {
             Log.OperationWithoutAuthorizer(logger, name, binding);
+        }
+    }
+
+    /// <summary>
+    /// Checks every member the configuration hides by name, in configuration order.
+    /// </summary>
+    private static void CheckHiddenMembers(ApiModel model, IModel efModel, Dictionary<Type, IEntityType> entityTypes, List<string> errors)
+    {
+        foreach (var (parentType, name) in model.ConfiguredOmissions.NamedMembers)
+        {
+            CheckHiddenMember(efModel, entityTypes.GetValueOrDefault(parentType), parentType, name, errors);
         }
     }
 

@@ -62,7 +62,7 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
         _key = values.Length == 1 ? values[0]! : values;
 
         _changes = [];
-        Copy(type, _item, [], _changes);
+        Copy(Binding.Model, type, _item, [], _changes);
         return base.Check(db);
     }
 
@@ -103,13 +103,15 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
     }
 
     /// <summary>
-    /// Adds a change for every property of a value that a replace copies, and for those of its owned references.
+    /// Adds a change for every property of a value that a replace copies, and for those of its owned references. A
+    /// hidden property is not copied: the caller cannot write it, so the entity keeps its database value.
     /// </summary>
+    /// <param name="model">The hook table, which says which properties are hidden.</param>
     /// <param name="type">The entity type of the value.</param>
     /// <param name="value">The item, or one of its owned values.</param>
     /// <param name="prefix">The member names from the item to the value.</param>
     /// <param name="changes">The changes found so far.</param>
-    private static void Copy(IEntityType type, object value, IReadOnlyList<string> prefix, List<PropertyChange> changes)
+    private static void Copy(ApiModel model, IEntityType type, object value, IReadOnlyList<string> prefix, List<PropertyChange> changes)
     {
         foreach (var property in type.GetProperties())
         {
@@ -117,7 +119,8 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
                 && !property.IsConcurrencyToken
                 && property.ValueGenerated == ValueGenerated.Never
                 && !property.IsShadowProperty()
-                && property.PropertyInfo?.SetMethod is not null)
+                && property.PropertyInfo?.SetMethod is not null
+                && !model.IsHiddenProperty(type.ClrType, property.Name))
             {
                 changes.Add(new PropertyChange([.. prefix, property.Name], property.GetGetter().GetClrValue(value)));
             }
@@ -129,7 +132,7 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
             if (navigation is { ForeignKey.IsOwnership: true, IsOnDependent: false, IsCollection: false }
                 && navigation.GetGetter().GetClrValue(value) is { } owned)
             {
-                Copy(navigation.TargetEntityType, owned, [.. prefix, navigation.Name], changes);
+                Copy(model, navigation.TargetEntityType, owned, [.. prefix, navigation.Name], changes);
             }
         }
     }

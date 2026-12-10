@@ -14,6 +14,7 @@ public sealed class ApiModel
     private readonly Dictionary<Type, CallerContextRegistration[]> _callerContexts;
     private readonly Dictionary<(string Name, Type? BoundType), OperationBinding> _operations;
     private int _startupLogged;
+    private HiddenMemberCheck? _hiddenMemberCheck;
 
     internal ApiModel(
         IEnumerable<EntityBinding> entities,
@@ -106,6 +107,30 @@ public sealed class ApiModel
     internal bool IsHiddenProperty(Type entityType, string name) => ConfiguredOmissions.HidesProperty(entityType, name);
 
     /// <summary>
+    /// Refuses to serve an in-process call when the configuration hides a member the EF Core model cannot do without:
+    /// a key, a foreign key or a concurrency token, among the other faults the startup validation reports for hidden
+    /// members. A host that uses only the in-process API need not call the validation, so the check runs here, on
+    /// first use, once per EF Core model; later calls repeat the outcome.
+    /// </summary>
+    /// <param name="efModel">The model of the database context of the call.</param>
+    /// <exception cref="InvalidOperationException">The configuration hides a member it cannot hide; the message lists every fault.</exception>
+    internal void ThrowIfHiddenMembersInvalid(IModel efModel)
+    {
+        var check = _hiddenMemberCheck;
+        if (check is null || !ReferenceEquals(check.EfModel, efModel))
+        {
+            // Two first calls may both check; they find the same faults, so either result may stay.
+            check = new HiddenMemberCheck(efModel, ApiModelValidator.HiddenMemberErrors(this, efModel));
+            _hiddenMemberCheck = check;
+        }
+
+        if (check.Errors.Count > 0)
+        {
+            throw new InvalidOperationException(ApiModelValidationException.BuildMessage(check.Errors));
+        }
+    }
+
+    /// <summary>
     /// Gets the caller context classes registered for a value type, in the order they run.
     /// </summary>
     /// <param name="valueType">The static type of a value passed by the caller.</param>
@@ -176,4 +201,11 @@ public sealed class ApiModel
             }
         }
     }
+
+    /// <summary>
+    /// The outcome of the hidden-member check for one EF Core model.
+    /// </summary>
+    /// <param name="EfModel">The EF Core model that was checked.</param>
+    /// <param name="Errors">The faults found; empty when there are none.</param>
+    private sealed record HiddenMemberCheck(IModel EfModel, IReadOnlyList<string> Errors);
 }
