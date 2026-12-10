@@ -1,0 +1,103 @@
+---
+title: Shaping the API
+description: Hide entity sets, keep sets reachable only through navigations, and hide single navigations, in one static method on the context.
+---
+
+By default, every `DbSet` of the marked context is an entity set of the API. Often you want less than that: an audit table no client may see, child rows that only make sense under their parent, or a back reference that would let a caller walk out of bounds. You say so in one static method on the context. Your entity classes stay free of attributes from this library.
+
+The examples come from the Shop sample in [`samples/LittleMonkeyGene.Samples.Shop`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Shop).
+
+## `IConfigureApi`
+
+Implement [`IConfigureApi<TContext>`](/api-reference/LittleMonkeyGene/IConfigureApi) on the context, for the context itself, and declare the exclusions on the [`ApiConfiguration<TContext>`](/api-reference/LittleMonkeyGene/ApiConfiguration) you are given:
+
+```csharp Shop.cs
+[ApiContext]
+public partial class ShopContext : DbContext, IConfigureApi<ShopContext>
+{
+    public DbSet<Category> Categories => Set<Category>();
+
+    public DbSet<Product> Products => Set<Product>();
+
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+
+    public DbSet<StockLevel> StockLevels => Set<StockLevel>();
+
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    public static void ConfigureApi(ApiConfiguration<ShopContext> api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        api
+            .Hide(db => db.AuditEntries)
+            .NestedOnly(db => db.StockLevels)
+            .Hide<StockLevel>(s => s.Product);
+    }
+}
+```
+
+The three calls do three different things:
+
+- `Hide(db => db.AuditEntries)` leaves the set and its entity type out of the API entirely, together with every navigation to the type.
+- `NestedOnly(db => db.StockLevels)` keeps the type, but without a top-level set. A client reaches stock levels only through `Product.StockLevels`, where the product's filters decide which stock it sees.
+- `Hide<StockLevel>(s => s.Product)` leaves one navigation out. A stock level is reached through its product, so the sample hides the way back, `StockLevel.Product`.
+
+The generated model calls `ConfigureApi` once, when the model is built, and reads the lambdas there. Each lambda must be a plain property read on its parameter, such as `db => db.AuditEntries`; anything else throws an `ArgumentException` when the model is built.
+
+## What each surface does
+
+| | OData | GraphQL | In-process |
+| --- | --- | --- | --- |
+| **Hidden set** | No entity set, no entity type, and no navigation to it in `$metadata`. `/odata/AuditEntries` answers `404` with `Resource not found for the segment 'AuditEntries'.` | No object type, no field and no mutation. | `Query<T>()` and every write answer `NotFound` with `There is no entity set of AuditEntry.` |
+| **Nested-only set** | The type and its entity set stay, because a navigation needs a target set, but the service document leaves the set out. `/odata/StockLevels`, a lookup by key and `$count` at the top level answer `404`, as does every write there. It is readable through paths such as `/odata/Products(1)/StockLevels(ProductId=1,Warehouse='North')` and through `$expand`. | The object type stays. There is no root list or lookup field, and no `create`, `update` or `delete` mutation. It is readable as a nested field, and `where` can reach it through the parent. | `Query<T>()` and every write answer `NotFound` with `There is no entity set of StockLevel.` Hops such as `Query<Product>().SelectMany(p => p.StockLevels)` and lambdas through the navigation work. |
+| **Hidden navigation** | Absent from `$metadata`. A path through it answers `404`; `$expand` or `$filter` through it answers `400`. | No field, and no `where` or `order` input field. | A hop or a lambda through it throws `NotSupportedException`. |
+
+Clients cannot write a nested-only set at all.
+
+### Hooks still run
+
+Shaping the API changes what clients can address. It does not change the database model, and it does not switch hooks off:
+
+- The filters of a nested-only type apply wherever it is reached.
+- A hidden type is still an EF Core entity. Hooks and your own code write it as usual. The sample's `ProductAudit`, an after-step on `Product` shown in [Hooks](/guides/hooks#after-steps), adds an `AuditEntry` for every update of a product. The pipeline saves it in the update's transaction, so a rolled-back update leaves no entry.
+- A hidden set takes its own hooks, its query source and the hooks registered on it through a base type with it. See [Hooks on base types and in other projects](/guides/hooks-across-types-and-projects).
+
+### Inside an operation
+
+An operation is your own code, so it may do more than a client:
+
+- Inside a function or an action, `ctx.Api` and `ctx.Query` can read a nested-only type at the top level, and an action's `ctx.Api` can write it, through its hooks. The sample's `RestockAll` action updates stock levels by key this way. See [Operations](/guides/operations).
+- A hidden type is not reachable through `ctx.Api` (it answers `NotFound`) or `ctx.Query` (it throws `InvalidOperationException`). An action reaches it through `ctx.Db`, which is plain EF Core and runs no hooks.
+
+Operations that are bound to these types, or return them, are checked when the model is built:
+
+- An operation bound to a hidden type, or one whose result contains a hidden type, stops the model build. The message names both: `operation '{Name}' is bound to {Type}, which ConfigureApi hides`.
+- An operation bound to a nested-only type is allowed. OData serves it through navigation paths only. GraphQL leaves it out, with a startup warning, because its field would be a root field. The in-process caller answers `NotFound`, unless a collection-bound call is given an `entities` collection reached through a navigation.
+- A function that returns a nested-only type is allowed.
+
+## Inheritance hierarchies
+
+Rows of a derived type flow through the set of its base type, and the other way around. So the configuration must treat an EF Core inheritance hierarchy as a whole. Building the model fails with an `InvalidOperationException` that lists every problem (`The API model is not valid: …`). The OData and GraphQL adapters build the model when the host starts, as does the generated `Validate{Context}Api()`, so the host stops at startup. These are refused:
+
+- Hiding part of a hierarchy: `ConfigureApi hides {Hidden}, which shares an inheritance hierarchy with the exposed {Exposed}; hide the whole hierarchy or none of it`.
+- Making part of a hierarchy nested-only: `ConfigureApi marks {Nested} nested-only, which shares an inheritance hierarchy with the top-level {TopLevel}; mark the whole hierarchy or none of it`.
+- A set that is both hidden and nested-only.
+- Hiding a navigation through a derived type when it is registered on a base type. The message tells you what to write instead: `ConfigureApi hides {Derived}.{Navigation}, which is registered on {Base}; hide it as Hide<{Base}>`.
+
+Hiding a navigation on a type hides it on every type derived from it as well, through their own sets too. Hiding a property that is not a navigation fails the startup check with `ConfigureApi hides {Type}.{Property}, which is not a navigation in the model.`
+
+## Analyzer rules
+
+Three analyzer rules check the configuration as you type:
+
+- **LMG032** (error): a lambda passed to `Hide` or `NestedOnly` is not a plain property read on its parameter. Write `db => db.AuditEntries` or `s => s.Product`. A lambda that is not written in place, such as one in a variable, cannot be read by the analyzer; the model build checks it instead.
+- **LMG033** (warning): a navigation leads to a type without a `DbSet` of its own, and the configuration does not hide it. A type derived from one with a set counts as without a set. Add the `DbSet`, or hide the navigation. Startup leaves such a navigation out anyway, with a warning; hiding it makes that omission deliberate and silences the warning.
+- **LMG037** (error): a marked context implements `IConfigureApi` for another type, such as a base class that implements `IConfigureApi<AppDb>` for itself. Only `IConfigureApi<TContext>` for the marked context itself is called, so everything the other one hides would be exposed. Implement it for the context.
+
+The [analyzer rules](/guides/analyzer-rules) guide lists every rule.
+
+## Where to go next
+
+- [Query sources](/guides/query-sources): start an entity's reads from a view or raw SQL.
+- [Operations](/guides/operations): functions and actions, which may reach nested-only types.
+- [Hooks](/guides/hooks): the filters and write steps that keep running behind the shape.

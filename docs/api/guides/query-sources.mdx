@@ -1,0 +1,108 @@
+---
+title: Query sources
+description: Start an entity's top-level reads from a view, raw SQL or another query, with its filters and authorization applied on top.
+---
+
+A top-level read of an entity normally starts from its `DbSet`. A query source replaces that starting point with a query of your own: a database view, raw SQL, or another query over the context. The entity's filters apply on top of it, and the read is authorized, exactly as for the set.
+
+A source is a hook class that implements [`IQuerySource<T>`](/api-reference/LittleMonkeyGene/IQuerySource). The generator registers it like any other hook. This page assumes you know [Hooks](/guides/hooks).
+
+## The sample's supplier source
+
+The Shop sample in [`samples/LittleMonkeyGene.Samples.Shop`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Shop) reads suppliers from a `SupplierList` view:
+
+```csharp Hooks.cs
+public sealed class SupplierSource : IQuerySource<Supplier>
+{
+    /// <inheritdoc/>
+    public IQueryable<Supplier> Source(ReadContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        // Double quotes name the view on SQLite and PostgreSQL, and on SQL Server with QUOTED_IDENTIFIER on, its default.
+        return context.DbContext.Set<Supplier>().FromSql($"""SELECT * FROM "SupplierList" """);
+    }
+}
+```
+
+The EF Core model does not know the view; the sample's `ShopDatabase` creates it next to the tables. On SQLite the statement is:
+
+```sql ShopDatabase.cs
+CREATE VIEW IF NOT EXISTS "SupplierList" AS SELECT * FROM "Suppliers";
+```
+
+The view selects every column of `Suppliers`, `TenantId` included, and every row. So the sample's `TenantFilter` and `ArchivedSupplierFilter` restrict it just as they restrict the table.
+
+The query starts from `context.DbContext`, the context of the current operation. A source must always do that.
+
+## Where a source applies
+
+A source starts **top-level reads** only:
+
+- OData and GraphQL lists, lookups by key, `$count` and `totalCount`;
+- in-process `Query<T>()`, and everything composed on it;
+- `ctx.Query.Set<T>()` and `ctx.Query.SetAsync<T>()` inside a function or an action, and so also the body of a composable function;
+- the collection that a collection-bound function gets when the call gives none.
+
+In a nested path such as `/odata/Categories(1)/Products(2)`, the read of the category is a top-level read, so it starts from the category's source, if it has one. The products come from the navigation.
+
+## Where it does not apply
+
+Everything else starts from the set, or from EF Core's navigation:
+
+- Writes find their target through the set: a `PATCH`, `PUT` or `DELETE` by key, and their GraphQL and in-process equivalents.
+- The entity an action is bound to is located through the set, and an action's collection is taken from the set.
+- A function bound to an entity and addressed by key, such as `/odata/Categories(1)/CategorySummary()`, finds the entity through the set. One addressed at the end of a path with navigations, such as `/odata/Products(1)/Category/CategorySummary()`, finds it through that path, whose first entity comes from its source, as any top-level read does.
+- Entities reached through a navigation come from the navigation: in OData paths, `$expand`, nested GraphQL fields and in-process hops.
+- What an operation returns is read again from the set, by key.
+
+## Never restrict rows with a source
+
+<Warning>
+A source must yield every row of the entity. Put restrictions in [filters](/guides/hooks#filters), which apply everywhere.
+</Warning>
+
+Since writes and many other reads go through the set, a source that leaves rows out does not hide them. It only makes the API inconsistent. A `PATCH` still finds a row that the list does not show, and so do an expanded collection and a bound function addressed by key. The library's tests show this with a source that leaves out cheap products: the list no longer shows the hammer, but an update of the hammer by key succeeds, and a function that returns the hammer still returns it.
+
+Use a source to choose *where* rows come from, such as a view, not *which* rows a caller may see.
+
+## What a source may not do
+
+The source's query is checked each time it is used. These are refused:
+
+- `Include` and `ThenInclude`. Related entities are read through `$expand` or a projection, with their own filters.
+- `IgnoreQueryFilters`. The host's own EF Core query filters apply to every read.
+- A query that does not run on the operation's context, `ReadContext.DbContext`, such as one over a context the source creates itself.
+
+The last check compares query providers. So it also refuses a query whose provider wraps EF Core's, such as LinqKit's `AsExpandable`, and an in-memory `AsQueryable()`. Raw SQL on the operation's context passes, as `FromSql` does in the sample. The check guards against mistakes; a source is your own code, and it is trusted as such.
+
+A refusal throws an `InvalidOperationException` that names the source:
+
+```text
+The query source {Source} of {Entity} uses Include; related entities are read through $expand or a projection, and the host's query filters apply to every read.
+The query source {Source} of {Entity} uses IgnoreQueryFilters; related entities are read through $expand or a projection, and the host's query filters apply to every read.
+The query source {Source} of {Entity} returned a query that does not run on the operation's DbContext; start it from ReadContext.DbContext.
+```
+
+`ThenInclude` is reported as `Include`. OData answers the request with `500` and GraphQL with `INTERNAL`, both without the message, and both log the exception. The in-process API lets the exception through.
+
+## One source per entity, on the entity itself
+
+An entity has at most one source, and a source is registered on the exact entity type it names:
+
+- **LMG036** (error): an entity has more than one source. The count covers the project and the hook libraries it references; a source from a library is named with its assembly.
+- **LMG038** (error): a source names a type that is not an exposed entity, such as a base class, an interface, `object` or a derived type. Unlike filters and steps, a source never applies through a base type, so it would never run.
+
+A set that [`ConfigureApi` hides](/guides/shaping-the-api) takes its source with it.
+
+### Sources in other projects
+
+A source can live in a hook library, as other hooks can; see [Hooks on base types and in other projects](/guides/hooks-across-types-and-projects#hooks-in-other-projects). It is registered for each context that has its entity.
+
+A source from a library that matches no entity of a context gets no diagnostic, because it may be meant for another context. It is not registered. The startup check logs it with event id 6, `Hook {Hook} from {Assembly} matches no entity of {Context}; it is not used.`, but only when its class registers nothing else for that context. A misplaced source in a class that also registers another hook, a filter for instance, is dropped without a log.
+
+## Where to go next
+
+- [Hooks](/guides/hooks): the filters that restrict rows, on top of a source.
+- [Operations](/guides/operations): `ctx.Query` and composable functions, which start from sources too.
+- [Shaping the API](/guides/shaping-the-api): hide sets, and their sources with them.

@@ -1,0 +1,406 @@
+---
+title: Operations
+description: Add functions and actions, unbound or bound to an entity or a collection, and serve them over OData, GraphQL and the typed in-process API.
+---
+
+Sets and hooks cover reading and writing entities. For anything else, such as a report, a calculation or a change that spans several rows, you write an operation. A **function** reads and returns a value. An **action** changes data, as one unit of work.
+
+An operation is a sealed class that implements one operation interface. The generator finds it, registers it as a scoped service, adds it to the API model, and writes a typed in-process method for it. OData, GraphQL and the in-process API all serve it, and the same hooks run for every caller.
+
+The examples on this page come from [`Operations.cs`](https://github.com/NocoreNL/little-monkey-gene/blob/main/samples/LittleMonkeyGene.Samples.Shop/Operations.cs) in the Shop sample, which has one operation of each common shape. Where the sample has no example, the code comes from the library's tests, and the text says so.
+
+## Functions
+
+The simplest function is unbound and returns a scalar. `PriceCount` counts the products the caller sees that cost at least a given price:
+
+```csharp Operations.cs
+public sealed record PriceCountArgs(double MinPrice);
+
+public sealed class PriceCount : IFunction<PriceCountArgs, int>
+{
+    /// <inheritdoc/>
+    public int Invoke(PriceCountArgs args, FunctionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Query.Set<Product>().Count(p => p.Price >= args.MinPrice);
+    }
+}
+```
+
+`context.Query.Set<Product>()` is the product set with the products' filters already applied, so the count includes only what the caller may see.
+
+### Composable functions
+
+A function that returns `IQueryable<T>` of an exposed entity type is composable. The caller can filter, order, page, count and expand its result as it would a set, and the entity's filters apply to the result again:
+
+```csharp Operations.cs
+public sealed record CheapProductsArgs(double MaxPrice);
+
+public sealed class CheapProducts : IFunction<CheapProductsArgs, IQueryable<Product>>
+{
+    /// <inheritdoc/>
+    public IQueryable<Product> Invoke(CheapProductsArgs args, FunctionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Query.Set<Product>().Where(p => p.Price <= args.MaxPrice);
+    }
+}
+```
+
+The query must not use `Include`, `ThenInclude` or `IgnoreQueryFilters`; those are refused when it runs, as they are for a [query source](/guides/query-sources).
+
+### Bound functions
+
+A function can be bound to one entity. `CategorySummary` sums up the products of one category, and returns a record:
+
+```csharp Operations.cs
+public sealed record CategoryStats(int Products, double AveragePrice);
+
+public sealed class CategorySummary : IAsyncBoundFunction<Category, NoArgs, CategoryStats>
+{
+    /// <inheritdoc/>
+    public async ValueTask<CategoryStats> InvokeAsync(Category entity, NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(context);
+        var categoryId = entity.Id;
+        var products = await context.Api.Query<Product>().Where(p => p.CategoryId == categoryId).ToListAsync(cancellationToken);
+        var prices = products.Value.Select(p => p.Price).ToList();
+        return new CategoryStats(prices.Count, prices.Count == 0 ? 0 : prices.Average());
+    }
+}
+```
+
+The category is located through its filters before the body runs. A hidden or missing category answers `NotFound`, and the body does not run.
+
+It reads through `context.Api`, which applies the products' filters and authorizes the read. A function returns a value, not a problem. So when a read through `context.Api` fails, for example because the caller may not read products, the function fails with that read's problem. That is why the body can read `products.Value` without checking it first.
+
+## The interfaces
+
+| | Unbound | Bound to an entity | Bound to a collection |
+| --- | --- | --- | --- |
+| Function | [`IFunction`](/api-reference/LittleMonkeyGene/IFunction), [`IAsyncFunction`](/api-reference/LittleMonkeyGene/IAsyncFunction) | [`IBoundFunction`](/api-reference/LittleMonkeyGene/IBoundFunction), [`IAsyncBoundFunction`](/api-reference/LittleMonkeyGene/IAsyncBoundFunction) | [`ICollectionFunction`](/api-reference/LittleMonkeyGene/ICollectionFunction), [`IAsyncCollectionFunction`](/api-reference/LittleMonkeyGene/IAsyncCollectionFunction) |
+| Action | [`IAction`](/api-reference/LittleMonkeyGene/IAction) | [`IBoundAction`](/api-reference/LittleMonkeyGene/IBoundAction) | [`ICollectionAction`](/api-reference/LittleMonkeyGene/ICollectionAction) |
+
+The type arguments are, in order, the bound entity type (for bound operations), the arguments and the result. A bound operation gets the entity, or an `IQueryable<T>` of the collection, as its first parameter.
+
+- A function returns its result directly, or as a `ValueTask` for the asynchronous interfaces.
+- An action always runs asynchronously and returns an [`ApiResult<T>`](/api-reference/LittleMonkeyGene/ApiResult), so it can answer a problem. A `Problem` converts to it implicitly, as does a value.
+- An action without a result returns [`NoResult`](/api-reference/LittleMonkeyGene/NoResult). A function must return something.
+
+The operation's name is its class name. Give it another with [`[OperationName("…")]`](/api-reference/LittleMonkeyGene/OperationNameAttribute).
+
+## The operation contexts
+
+A function gets a [`FunctionContext`](/api-reference/LittleMonkeyGene/FunctionContext):
+
+- `Api`: the reads of the in-process API, run for the caller, with filters and authorization. A read that fails fails the function, as described above.
+- `Query`: the entity sets, with their filters applied. `Set<T>()` applies synchronous filters and throws when the entity has an asynchronous one; use `SetAsync<T>()` then. The read of every entity type you take from `Query` is authorized before the result leaves the function, and a denial discards the result.
+- `User`: the caller.
+- `Invocation`: the operation itself, which the hooks see too.
+
+An action gets an [`ActionContext`](/api-reference/LittleMonkeyGene/ActionContext), which adds:
+
+- `Api` with writes: `InsertAsync`, `UpdateAsync`, `ReplaceAsync` and `DeleteAsync`, through the full write pipeline and its hooks.
+- `Db`: the action's `DbContext`, for direct writes that run no hooks.
+- `AfterCommit`: a callback to run once the action has committed.
+
+A context can be used only while the body runs. Using it afterwards, for example from an after-commit callback, throws `The context of operation {Name} can no longer be used: the operation has returned.` An operation cannot invoke another operation: that throws `NotSupportedException`.
+
+<Note>
+`ctx.Query` filters and authorizes the root of each set only. A navigation you follow inside a lambda over it, such as a category's products, is read without its filters. The analyzer warns about this with LMG028; compute values from related entities through `ctx.Api` instead.
+</Note>
+
+## Actions
+
+An action is bound or unbound like a function. `Discontinue` is bound to one product:
+
+```csharp Operations.cs
+public sealed record DiscontinueArgs(string Reason);
+
+public sealed partial class Discontinue(ILogger<Discontinue> logger) : IBoundAction<Product, DiscontinueArgs, Product>
+{
+    /// <inheritdoc/>
+    public async ValueTask<ApiResult<Product>> InvokeAsync(Product entity, DiscontinueArgs args, ActionContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(context);
+        if (string.IsNullOrWhiteSpace(args.Reason))
+        {
+            return new Problem(ProblemKind.Invalid, "Give a reason to discontinue the product.");
+        }
+
+        var updated = await context.Api.UpdateAsync<Product>(entity.Id, c => c.Set(p => p.Discontinued, true), cancellationToken: cancellationToken);
+        if (!updated.IsSuccess)
+        {
+            return updated.Problem!;
+        }
+
+        var id = entity.Id;
+        var reason = args.Reason;
+        context.AfterCommit(_ =>
+        {
+            Discontinued(logger, id, reason);
+            return ValueTask.CompletedTask;
+        });
+        return updated.Value.Item;
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Product {Id} is discontinued: {Reason}")]
+    private static partial void Discontinued(ILogger logger, int id, string reason);
+}
+```
+
+The update goes through `context.Api`, so the product's update hooks run, and they see `Discontinue` as their `Invocation`. The sample's `DiscontinuedOnlyThroughAction` hook uses that to make this action the only update that can change `Discontinued`; see [Hooks](/guides/hooks#invocation). The reason is logged only once the change has committed.
+
+An entity result, like the product here, is read again through the filters after the commit, without the invocation. So a filter that relaxes inside the action does not relax what the caller gets back.
+
+`ArchiveDiscontinued` is bound to the product collection. It deletes in the database and returns the count:
+
+```csharp Operations.cs
+public sealed class ArchiveDiscontinued : ICollectionAction<Product, NoArgs, int>
+{
+    /// <inheritdoc/>
+    public async ValueTask<ApiResult<int>> InvokeAsync(IQueryable<Product> entities, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        => await entities.Where(p => p.Discontinued).ExecuteDeleteAsync(cancellationToken);
+}
+```
+
+`ExecuteDeleteAsync` is a direct write. By design, no delete hook and no `Delete` authorizer runs for it. That is why the sample gives the action an authorizer of its own, which admits signed-in callers only.
+
+The collection holds the entities the caller sees, filtered for `Update`, and an action receives it tracked, as an entity-bound action receives its entity. Changing those entities in the body is a direct write as well: it is saved at the commit, and no hook, validator or `Update` authorizer sees it. Write through `ctx.Api.UpdateAsync` where the hooks must run, and use `ExecuteUpdateAsync` for bulk changes, which also keeps the change tracker small.
+
+`RestockAll` is unbound and has no result. It updates every stock level of the products the caller sees through `context.Api`, so the stock level hooks run for each:
+
+```csharp Operations.cs
+public sealed partial class RestockAll(ILogger<RestockAll> logger) : IAction<RestockArgs, NoResult>
+{
+    /// <inheritdoc/>
+    public async ValueTask<ApiResult<NoResult>> InvokeAsync(RestockArgs args, ActionContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(context);
+        var levels = await context.Api.Query<Product>().SelectMany(p => p.StockLevels).ToListAsync(cancellationToken);
+        if (!levels.IsSuccess)
+        {
+            return levels.Problem!;
+        }
+
+        var quantity = args.Quantity;
+        foreach (var level in levels.Value)
+        {
+            var restocked = level.Quantity + quantity;
+            var updated = await context.Api.UpdateAsync<StockLevel>(
+                new object[] { level.ProductId, level.Warehouse },
+                c => c.Set(s => s.Quantity, restocked),
+                cancellationToken: cancellationToken);
+            if (!updated.IsSuccess)
+            {
+                return updated.Problem!;
+            }
+        }
+
+        var count = levels.Value.Count;
+        context.AfterCommit(_ =>
+        {
+            Restocked(logger, count, quantity);
+            return ValueTask.CompletedTask;
+        });
+        return NoResult.Value;
+    }
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "Restocked {Count} stock levels by {Quantity}.")]
+    private static partial void Restocked(ILogger logger, int count, int quantity);
+}
+```
+
+Stock levels are [nested-only](/guides/shaping-the-api): clients cannot write them. An operation is your own code, so its `context.Api` may update them by key.
+
+## One unit of work per action
+
+Every write of an action, hooked through `ctx.Api` or direct through `ctx.Db`, commits together or not at all. This action from the library's tests (`tests/LittleMonkeyGene.Core.Tests/Operations/ActionTests.cs`) makes one of each:
+
+```csharp
+private sealed class Transfer(Recorder recorder) : IAction<TransferArgs, NoResult>
+{
+    public async ValueTask<ApiResult<NoResult>> InvokeAsync(TransferArgs args, ActionContext context, CancellationToken cancellationToken)
+    {
+        // The direct change first, so that the hooked update flushes it: both are saved before the body ends.
+        var saw = await context.Db.Set<Product>().SingleAsync(p => p.Id == Saw, cancellationToken);
+        saw.Price = 21;
+        var hammer = await context.Api.UpdateAsync<Product>(Hammer, c => c.Set(p => p.Price, 9), cancellationToken: cancellationToken);
+        recorder.Events.Add(hammer.IsSuccess ? "Hammer updated" : "Hammer refused");
+        if (args.Throw)
+        {
+            throw new InvalidOperationException("Transfer threw");
+        }
+
+        return args.Fail
+            ? ApiResult<NoResult>.Failure(new Problem(ProblemKind.Invalid, "Transfer refused"))
+            : ApiResult<NoResult>.Success(NoResult.Value);
+    }
+}
+```
+
+When the body returns a problem or throws, both changes are rolled back. A run of an action goes like this:
+
+<Steps>
+  <Step title="Authorize">
+    The operation's own authorizers run, then the bound type's: for `Update`. This happens once, before and outside the transaction.
+  </Step>
+  <Step title="Check the context">
+    When the `DbContext` already has pending changes that your code staged, the action is refused with `InvalidOperationException`: `The DbContext has pending changes. Save or discard them before invoking the action {Name}.`
+  </Step>
+  <Step title="Run the body in a transaction">
+    The transaction opens, the bound entity is located tracked, or the bound collection is built, both filtered for `Update`, and the body runs. Before each hooked write, the direct changes made so far are saved, so that the write's own save holds only what its hooks staged.
+  </Step>
+  <Step title="Commit or roll back">
+    The attempt rolls back when the body returns a problem or throws, when a hooked write failed after its hooks started (even if the body went on and returned success), or when the caller may not read the result type. Otherwise the remaining direct changes are saved and the transaction commits.
+  </Step>
+  <Step title="After the commit">
+    The after-commit hooks of the action's writes run, in the order of the writes, then the action's own `AfterCommit` callbacks. A failing callback is logged as an error, event id 4, `An after-commit callback of operation {Operation} failed.`, and does not change the response.
+  </Step>
+</Steps>
+
+A hooked write that is refused before its hooks start, because the caller may not make it or because its target is hidden or missing, is an ordinary result: the body can handle it and go on.
+
+The unit runs inside EF Core's execution strategy. On a transient fault the whole attempt runs again, from the change tracker as it was, so the body must be safe to run twice. Work outside the database belongs in `AfterCommit`.
+
+### When a save fails
+
+Inside an action, a save that fails in the database is not turned into a result for the body. It poisons the unit of work: the exception is rethrown to the body, and every later write of the action throws `The unit of work of operation {Name} cannot be used after a failed save of {what}.` Once the execution strategy gives up, the action answers `Conflict` (`409`), or `PreconditionFailed` (`412`) when a concurrency token changed, after rolling back. It does so even when the body catches the exception and returns success. Only a failure the body returns itself takes its place.
+
+## Arguments
+
+An operation takes [`NoArgs`](/api-reference/LittleMonkeyGene/NoArgs), or a non-generic record class of supported members: primitives, non-flags enums, records of those, and `IReadOnlyList<T>` or arrays of them. A record may not contain an entity type (LMG023), so that no entity enters or leaves without its filters. Results follow the same rules, except that a result may also be an entity, a list or array of entities, or a query over an exposed entity type.
+
+### Validation in the constructor
+
+An argument record can validate itself in its constructor, or in a property it initializes. The sample's `RestockArgs` refuses a quantity that is not positive:
+
+```csharp Operations.cs
+public sealed record RestockArgs(int Quantity)
+{
+    /// <summary>
+    /// Gets how many items to add to every stock level; more than zero.
+    /// </summary>
+    public int Quantity { get; } = Quantity > 0
+        ? Quantity
+        : throw new ArgumentOutOfRangeException(nameof(Quantity), "Quantity must be positive.");
+}
+```
+
+When an `ArgumentException` such as this one is thrown while a request's arguments are built, OData answers `400` and GraphQL `INVALID_ARGUMENT`, with the exception's message: `Quantity must be positive. (Parameter 'Quantity')`. The message, `(Parameter '…')` included, reaches the client, so write it for the client. `ArgumentNullException` and `ArgumentOutOfRangeException` count too.
+
+That holds for the operation tables the generator writes. A table you build by hand answers only an [`OperationArgumentException`](/api-reference/LittleMonkeyGene/OperationArgumentException) as a bad argument; any other exception of its factory fails the request as a bug. A required parameter without a value is a bad argument in both: `The parameter minPrice of PriceCount is required.`
+
+In-process, you build the record yourself, so its constructor throws in your own code.
+
+## Authorization
+
+Authorize an operation with an `IAuthorize<TOperation>`, written for the operation class. It sees the operation `Invoke`. The sample's `Discontinue` admits signed-in callers only:
+
+```csharp Operations.cs
+public sealed class DiscontinueAuthorizer : IAuthorize<Discontinue>
+{
+    /// <inheritdoc/>
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.User.Identity?.IsAuthenticated == true
+            ? HookResult.Continue
+            : HookResult.Reject(ProblemKind.Forbidden, "Sign in to discontinue products.");
+    }
+}
+```
+
+The operation's authorizers run first. Then the bound type's own authorizers run, as for a read (`Read`) for a function, and as for an update (`Update`) for an action. For the sample's `Discontinue`, `ProductAuthorizer` runs after `DiscontinueAuthorizer`. The first refusal wins, so an anonymous caller gets `Sign in to discontinue products.`
+
+An operation without an authorizer of its own is allowed to every caller the bound type allows. The startup check logs each one once as a warning, event id 3: `Operation {Operation}{Binding} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.` The OData and GraphQL adapters run the check at startup; a host that uses only the in-process API calls the generated `Validate{Context}Api()` itself.
+
+## Over OData
+
+A function is a `GET`, with its arguments in the path. An action is a `POST`, with its arguments as a JSON body. Parameter names are camelCase; the members of complex types keep their PascalCase. Against the sample:
+
+| Operation | Request | Answer |
+| --- | --- | --- |
+| `PriceCount` | `GET /odata/PriceCount(minPrice=10)` | `{"@odata.context": "…/$metadata#Edm.Int32", "value": …}` |
+| `CheapProducts` | `GET /odata/CheapProducts(maxPrice=100)?$filter=Discontinued eq false&$orderby=Name&$count=true` | The products, with every query option a set takes; `/$count` works too. |
+| `CategorySummary` | `GET /odata/Categories(1)/CategorySummary()` | A `CategoryStats` object, `{"Products": …, "AveragePrice": …}`; also at the end of a path, `/odata/Products(1)/Category/CategorySummary()`. |
+| `Discontinue` | `POST /odata/Products(1)/Discontinue` with `{"reason": "old"}` | `200` with the product. |
+| `ArchiveDiscontinued` | `POST /odata/Products/ArchiveDiscontinued` | `{"value": …}`, the count it deleted. |
+| `RestockAll` | `POST /odata/RestockAll` with `{"quantity": 2}` | `204`. |
+
+A parameter alias works too, as in `/odata/PriceCount(minPrice=@p)?@p=15`, and so does the namespace-qualified name. A wrong method answers `405` with an `Allow` header, such as `The action RestockAll answers POST only.` A query option on a result that is not a set answers `400`, such as `$top cannot be applied to the result of PriceCount.` `$metadata` lists each operation with its parameters. The [OData guide](/guides/odata) covers paths, ETags and limits.
+
+## Over GraphQL
+
+A function is a field of `Query`, an action a field of `Mutation`. The field name is the operation's name in camelCase, followed by:
+
+- the entity type's name for an operation bound to an entity: `categorySummaryCategory`, `discontinueProduct`;
+- the set's name for one bound to a collection, unless the name already ends with it: `archiveDiscontinuedProducts`.
+
+A function takes its arguments flat, plus the key fields of the entity it is bound to. An action takes one `input` argument with its arguments and the key fields of its entity, plus an optional `concurrencyToken` when the bound type has one. An action with none of these takes no argument. Against the sample:
+
+```graphql
+{ priceCount(minPrice: 15) }
+{ cheapProducts(maxPrice: 15, order: { id: ASC }) { nodes { id name price discontinued categoryId } } }
+{ categorySummaryCategory(id: 1) { products averagePrice } }
+mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id discontinued } }
+mutation { archiveDiscontinuedProducts }
+mutation { restockAll(input: { quantity: 2 }) }
+```
+
+A composable function returns the set's connection, with `where`, `order`, `first` and `after`. A result record is an object type named after its class, and an action without a result returns `Boolean`, `true` on success. Every operation field is nullable, so one refusal leaves the data of the other root fields in place. A hidden or missing bound entity is `NOT_FOUND`, a caller who is not signed in `AUTH_NOT_AUTHENTICATED`, and a denied one `AUTH_NOT_AUTHORIZED`. The [GraphQL guide](/guides/graphql) covers the rest.
+
+## Typed in-process methods
+
+The generator writes an extension method on the in-process caller for each operation. Its name is the GraphQL field's in PascalCase, with `Async`, except for a composable function:
+
+- `{Name}Async` for an unbound operation: `PriceCountAsync`, `RestockAllAsync`.
+- `{Name}{EntityType}Async` for one bound to an entity, taking the key: `CategorySummaryCategoryAsync`, `DiscontinueProductAsync`.
+- `{Name}{Set}Async` for one bound to a collection, unless the name already ends with it, taking an optional `entities` query: `ArchiveDiscontinuedProductsAsync`.
+- `{Name}(…)` for a composable function, which starts a query you compose further: `CheapProducts`.
+
+An operation that takes `NoArgs` gets no arguments parameter. An entity result comes back as `ApiResult<TEntity?>`, because a filter can hide it. These calls come from the library's tests (`tests/LittleMonkeyGene.GraphQL.Tests/Parity/OperationParityTests.cs`), one line from each test, on a caller for a signed-in user of tenant 1:
+
+```csharp
+var inProcess = await InProcessAsync(shop, caller => caller.PriceCountAsync(new PriceCountArgs(15), Ct));
+var inProcess = await InProcessAsync(shop, caller => caller.CheapProducts(new CheapProductsArgs(15)).OrderBy(p => p.Id).ToListAsync(Ct));
+var inProcess = await InProcessAsync(shop, caller => caller.CategorySummaryCategoryAsync(Tools, Ct));
+var result = await InProcessAsync(shop, caller => caller.DiscontinueProductAsync(Hammer, new DiscontinueArgs("old"), Ct));
+var result = await InProcessAsync(shop, caller => caller.ArchiveDiscontinuedProductsAsync(cancellationToken: Ct));
+var result = await InProcessAsync(shop, caller => caller.RestockAllAsync(new RestockArgs(2), Ct));
+```
+
+The [in-process API guide](/guides/in-process-api) explains how to get a caller.
+
+## Analyzer rules
+
+The analyzers check operations as you type:
+
+| Rule | Severity | What it reports |
+| --- | --- | --- |
+| LMG020 | Error | Two operations with the same name and binding. Overloads are not supported; rename one with `[OperationName]`. |
+| LMG021 | Error | An operation name that collides with a reserved OData segment (`$…`), with an entity set for an unbound operation, or with a property of the bound type. |
+| LMG022 | Error | An action that returns a query, or a function that returns `NoResult`. |
+| LMG023 | Error | An entity type inside an argument or result record. |
+| LMG024 | Error | An argument or result type the adapters cannot carry. |
+| LMG025 | Error | A bound type that is not an entity of the marked context, or a bound type and result entity of different contexts. |
+| LMG026 | Error | An operation class that is not sealed, is generic, has no public constructor, or implements two operation interfaces. |
+| LMG027 | Error | An operation that takes `IApi`, `IApiCaller` or `IDbContextFactory` in its constructor. Those read and write in another scope and transaction; use the operation context. |
+| LMG028 | Warning | A navigation inside a lambda over `ctx.Query`, which reads the related entities without their filters. |
+| LMG029 | Warning | A function that uses a `DbSet` directly, skipping filters and authorizers. Read through `ctx.Query` or `ctx.Api`. |
+| LMG030 | Warning | An operation class in a project without a marked context. It is not registered; move it to the context's project. |
+| LMG031 | Error | Two operations that get the same typed in-process method. |
+
+The [analyzer rules](/guides/analyzer-rules) guide lists every rule.
+
+## Where to go next
+
+- [Hooks](/guides/hooks): the filters, authorizers and write steps that run inside operations.
+- [Query sources](/guides/query-sources): where `ctx.Query` and composable functions start.
+- [In-process API](/guides/in-process-api): calling operations from your own code.
