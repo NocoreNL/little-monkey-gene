@@ -44,6 +44,7 @@ The first release. `LittleMonkeyGene.Core` and `LittleMonkeyGene.OData` are publ
 - OData: `$metadata` carries Capabilities annotations per entity set: `SearchRestrictions` (not searchable), `FilterRestrictions`, `SortRestrictions`, `TopSupported`, `SkipSupported`, `CountRestrictions`, `SelectSupport`, `ExpandRestrictions` (with `NonExpandableProperties`, and `Expandable` false where nothing can be expanded), `InsertRestrictions` (insertable where the type can be created), `UpdateRestrictions`, `DeleteRestrictions` and `NavigationRestrictions` (navigation writes refused); a nested-only set states `ReadRestrictions` (not readable at the root) and no writes.
 - Sample: the OData endpoint's `ConfigureOpenApi` hook titles the document "Shop sample" 1.0, adds an `apiKey` scheme for `X-User` as its security requirement, and adds the `X-Tenant` header to every operation.
 - OData and GraphQL: the entities an operation returns from a nested-only set are read again for `$expand` and for a GraphQL selection of their navigations, as those of any other set are (`GET /odata/TopLines()?$expand=Product`, `topLines { id product { name } }`); the read lifts only the nested-only refusal, so the set's filters and read authorization apply, and a hidden set or navigation stays refused. They answered `404` "There is no entity set of …" in OData and a `NOT_FOUND` error in GraphQL.
+- Usage guides on the documentation site.
 
 ### Heads-up
 
