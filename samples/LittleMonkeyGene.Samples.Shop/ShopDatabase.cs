@@ -18,8 +18,9 @@ public static class ShopDatabase
     private const string NeedsDynamicCode = "EnsureCreated builds the design-time model, which Native AOT cannot; create the database from a JIT build.";
 
     /// <summary>
-    /// Creates the database with its tables, unless it exists, and the <c>SupplierList</c> view, unless it exists: an
-    /// existing database that lacks the view, because creating it failed once, gets it now.
+    /// Creates the database with its tables, unless it exists, and the <c>SupplierList</c> view, which may exist: an
+    /// existing database that lacks the view, because creating it failed once, gets it now, and two instances starting
+    /// at once both succeed.
     /// </summary>
     /// <param name="context">A context on the database.</param>
     /// <param name="cancellationToken">Cancels the creation.</param>
@@ -37,8 +38,9 @@ public static class ShopDatabase
     }
 
     /// <summary>
-    /// Creates the database with its tables, unless it exists, and the <c>SupplierList</c> view, unless it exists: an
-    /// existing database that lacks the view, because creating it failed once, gets it now.
+    /// Creates the database with its tables, unless it exists, and the <c>SupplierList</c> view, which may exist: an
+    /// existing database that lacks the view, because creating it failed once, gets it now, and two instances starting
+    /// at once both succeed.
     /// </summary>
     /// <param name="context">A context on the database.</param>
     /// <returns><see langword="true"/> when the database was created; <see langword="false"/> when it existed.</returns>
@@ -55,9 +57,9 @@ public static class ShopDatabase
     }
 
     /// <summary>
-    /// Gives the statement that creates the <c>SupplierList</c> view unless it exists, in the syntax of the context's
-    /// provider. The view selects every column of <c>Suppliers</c>, <c>TenantId</c> and the shadow version included,
-    /// and every row: the filters restrict what a caller reads, never the view.
+    /// Gives the statement that creates the <c>SupplierList</c> view, or redefines an existing one, in the syntax of the
+    /// context's provider. The view selects every column of <c>Suppliers</c>, <c>TenantId</c> and the shadow version
+    /// included, and every row: the filters restrict what a caller reads, never the view.
     /// </summary>
     /// <param name="context">A context on the database.</param>
     /// <returns>The statement.</returns>
@@ -65,10 +67,13 @@ public static class ShopDatabase
     private static string CreateSupplierList(ShopContext context) => context.Database.ProviderName switch
     {
         // On SQL Server and PostgreSQL, SELECT * is expanded when the view is created, so a later column change needs the view recreated; SQLite expands it on use.
-        // SQL Server's CREATE VIEW must start its batch, so it runs through EXEC; PostgreSQL has no CREATE VIEW IF NOT EXISTS.
+        // Each statement creates the view or redefines an existing one, without a separate existence check two starting instances could both pass. Neither
+        // CREATE OR ALTER VIEW nor CREATE OR REPLACE VIEW keeps two concurrent creations apart (the loser fails with 2714 or on the catalog's unique index),
+        // so a lock held to the end of the transaction serializes them: an application lock on SQL Server, whose CREATE OR ALTER VIEW must start its batch
+        // and so runs through EXEC, and an advisory lock on PostgreSQL. CREATE OR REPLACE VIEW fails, rightly, when a table of that name exists.
         "Microsoft.EntityFrameworkCore.Sqlite" => """CREATE VIEW IF NOT EXISTS "SupplierList" AS SELECT * FROM "Suppliers";""",
-        "Microsoft.EntityFrameworkCore.SqlServer" => "IF OBJECT_ID(N'[SupplierList]', N'V') IS NULL EXEC(N'CREATE VIEW [SupplierList] AS SELECT * FROM [Suppliers];');",
-        "Npgsql.EntityFrameworkCore.PostgreSQL" => """DO $$ BEGIN IF to_regclass('"SupplierList"') IS NULL THEN CREATE VIEW "SupplierList" AS SELECT * FROM "Suppliers"; END IF; END $$;""",
+        "Microsoft.EntityFrameworkCore.SqlServer" => "SET XACT_ABORT ON; BEGIN TRANSACTION; EXEC sp_getapplock @Resource = N'SupplierList', @LockMode = N'Exclusive'; EXEC(N'CREATE OR ALTER VIEW [SupplierList] AS SELECT * FROM [Suppliers];'); COMMIT;",
+        "Npgsql.EntityFrameworkCore.PostgreSQL" => """DO $$ BEGIN PERFORM pg_advisory_xact_lock(hashtext('SupplierList')); CREATE OR REPLACE VIEW "SupplierList" AS SELECT * FROM "Suppliers"; END $$;""",
         var other => throw new NotSupportedException($"The sample creates its SupplierList view on SQLite, SQL Server and PostgreSQL, not on {other}."),
     };
 }

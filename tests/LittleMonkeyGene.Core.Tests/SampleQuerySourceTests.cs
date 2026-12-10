@@ -73,6 +73,31 @@ public sealed class SampleQuerySourceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Instances_starting_at_once_all_create_the_view()
+    {
+        // Each instance has a connection of its own, as separate processes would; the view is missing at every round, so
+        // all of them try to create it together, and none of them may lose.
+        await using var scope = _services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
+        var results = new List<bool>();
+        for (var round = 0; round < 5; round++)
+        {
+            await context.Database.ExecuteSqlRawAsync("""DROP VIEW "SupplierList";""", Ct);
+            results.AddRange(await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() => StartAsync(i % 2 == 0)))));
+        }
+
+        results.Should().HaveCount(40).And.AllSatisfy(created => created.Should().BeFalse());
+        (await SuppliersInViewAsync(context)).Should().Be(2);
+
+        async Task<bool> StartAsync(bool sync)
+        {
+            var options = _db.Use(new DbContextOptionsBuilder<ShopContext>()).Options;
+            await using var instance = new ShopContext(options);
+            return sync ? ShopDatabase.EnsureCreated(instance) : await ShopDatabase.EnsureCreatedAsync(instance, Ct);
+        }
+    }
+
+    [Fact]
     public async Task Query_starts_from_the_source()
     {
         await using var scope = _services.CreateAsyncScope();
