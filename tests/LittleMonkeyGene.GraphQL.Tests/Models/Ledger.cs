@@ -236,6 +236,29 @@ internal static class LedgerGraphQL
             ],
             [new GraphQLCollection<Branch, Account>("Accounts", e => e.Accounts, e => e.Accounts)]),
     ];
+
+    /// <summary>
+    /// Gets <see cref="Sets"/> with a <c>Balance</c> descriptor that has no setter, as the generator gives a property
+    /// whose setter is not public: an output field no input writes, which a projection still sets.
+    /// </summary>
+    public static IReadOnlyList<GraphQLEntitySet> WithReadOnlyBalance { get; } =
+    [
+        new GraphQLEntitySet<Account>(
+            "Accounts",
+            () => new Account(),
+            () => new Account(),
+            [
+                new GraphQLProperty<Account, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new GraphQLProperty<Account, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new GraphQLProperty<Account, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
+                new GraphQLProperty<Account, int>("Balance", e => e.Balance, e => e.Balance, null),
+                new GraphQLProperty<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new GraphQLProperty<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new GraphQLProperty<Account, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
+            ],
+            [new GraphQLCollection<Account, Posting>("Postings", e => e.Postings, e => e.Postings)]),
+        .. Sets.Skip(1),
+    ];
 }
 
 /// <summary>

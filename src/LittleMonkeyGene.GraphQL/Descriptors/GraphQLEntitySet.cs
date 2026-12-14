@@ -166,14 +166,16 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
 
     /// <summary>
     /// Copies entities without their navigations, as a committed action answers the entities it returned when their
-    /// selection could not be answered: a new entity per row from the set's factory, with every property that has a
-    /// setter copied through its descriptor and the row's concurrency-token values kept. The navigations stay unset,
-    /// so a reference reads <see langword="null"/> and a collection reads empty, as on the entities Core reads without
-    /// a selection.
+    /// selection could not be answered: a new entity per row from <see cref="CreateExpression"/>, with every property
+    /// a projection can set copied as a projection sets it, a setter that is not public included, and the row's
+    /// concurrency-token values kept. The navigations stay unset, so a reference reads <see langword="null"/> and a
+    /// collection reads empty, as on the entities Core reads without a selection. Each row is rebuilt as
+    /// <see cref="ClrType"/>, which is enough because a set is exposed as one object type, without interface or union
+    /// types.
     /// </summary>
     /// <param name="rows">The entities, of <see cref="ClrType"/>.</param>
     /// <returns>The copies, in the order of <paramref name="rows"/>.</returns>
-    /// <exception cref="InvalidOperationException">The set has no factory of new entities.</exception>
+    /// <exception cref="InvalidOperationException">The set has no constructor call to build entities with.</exception>
     internal abstract IReadOnlyList<object> WithoutNavigations(IReadOnlyList<object> rows);
 
     /// <summary>

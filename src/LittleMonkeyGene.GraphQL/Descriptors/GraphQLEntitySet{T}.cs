@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace LittleMonkeyGene;
 
@@ -13,6 +14,9 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
 {
     private readonly Dictionary<string, GraphQLProperty<T>> _properties;
     private readonly Dictionary<string, GraphQLNavigation<T>> _navigations;
+
+    // Built on the first use of WithoutNavigations; a race builds it twice, to the same effect.
+    private Func<T, T>? _copy;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphQLEntitySet{T}"/> class.
@@ -206,22 +210,14 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
     internal override IReadOnlyList<object> WithoutNavigations(IReadOnlyList<object> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var create = CreateInstance ?? throw new InvalidOperationException($"Entity set '{Name}' cannot create entities.");
+        var copy = _copy ??= Copier();
         var copies = new List<object>(rows.Count);
         foreach (var row in rows)
         {
             var typed = row as T ?? throw new ArgumentException($"A row is not a {typeof(T).Name}.", nameof(rows));
-            var copy = create();
-            foreach (var property in Properties)
-            {
-                if (property.CanWrite)
-                {
-                    property.Set(copy, property.Get(typed));
-                }
-            }
-
-            TokenTable.Copy(typed, copy);
-            copies.Add(copy);
+            var copied = copy(typed);
+            TokenTable.Copy(typed, copied);
+            copies.Add(copied);
         }
 
         return copies;
@@ -357,5 +353,28 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Compiles <c>row =&gt; new T { P1 = row.P1, ... }</c> over every property a projection can set, bound as
+    /// projections bind them, so that a property whose setter is not public is copied too.
+    /// </summary>
+    private Func<T, T> Copier()
+    {
+        var create = CreateExpression ?? throw new InvalidOperationException($"Entity set '{Name}' cannot create entities.");
+        var row = Expression.Parameter(typeof(T), "row");
+        var bindings = new List<MemberBinding>();
+        var bound = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in Properties)
+        {
+            if (property.CanProject
+                && ((MemberExpression)property.Template.Body).Member is PropertyInfo member
+                && bound.Add(member.Name))
+            {
+                bindings.Add(Expression.Bind(member, property.Access(row)));
+            }
+        }
+
+        return Expression.Lambda<Func<T, T>>(Expression.MemberInit(create, bindings), row).Compile();
     }
 }
