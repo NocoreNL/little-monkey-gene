@@ -110,26 +110,23 @@ internal static class ReadHandler
     }
 
     /// <summary>
-    /// Makes the predicate that picks the entity with a key: one equality per key part, each value a parameter.
+    /// Makes the predicate that picks the entity with a key: one equality per key part, in the order of the EF Core
+    /// primary key whatever the order of the URL, each value a parameter.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="schema">The schema the key was parsed against.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="key">The key.</param>
     /// <returns>The predicate.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in the schema, or a key property has no descriptor.</exception>
+    /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
     internal static Expression<Func<T, bool>> ByKey<T>(ODataSchema schema, EntitySet<T> set, KeySegment key)
         where T : class
     {
-        // One equality per key part, each literal a parameter, as in $filter.
-        var parts = new List<(IPropertyDescriptor Property, object? Value)>();
-        foreach (var part in key.Keys)
-        {
-            var property = schema.Property(set, part.Key)
-                ?? throw new InvalidOperationException($"The key property '{part.Key}' of '{set.Name}' has no descriptor.");
-            parts.Add((property, part.Value));
-        }
+        ArgumentNullException.ThrowIfNull(schema);
 
-        return KeyPredicate.Of<T>(parts);
+        // One equality per key part, each literal a parameter, as in $filter.
+        return KeyPredicate.Of<T>([.. schema.KeyParts(set, key).Select(p => ((IPropertyDescriptor)p.Property, p.Value))]);
     }
 
     /// <summary>

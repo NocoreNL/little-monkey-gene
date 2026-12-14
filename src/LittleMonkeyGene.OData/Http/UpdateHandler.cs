@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
@@ -44,13 +43,13 @@ internal static class UpdateHandler
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
-        return set.Accept(new Updater(request, segment.EntitySet, key, expected, replace));
+        return UpdateAsync(request, set, segment.EntitySet, key, expected, replace);
     }
 
     /// <summary>
-    /// Updates the entity of <typeparamref name="T"/> with a key, with the properties the body gives.
+    /// Updates the entity of the set with a key, with the properties the body gives, through the set and the request's
+    /// caller. The key is checked before the body is read, so that a bad key is <c>400</c> whatever the body holds.
     /// </summary>
-    /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="edmSet">The set in the EDM model.</param>
@@ -58,14 +57,13 @@ internal static class UpdateHandler
     /// <param name="expected">The precondition <c>If-Match</c> sets.</param>
     /// <param name="replace">Whether the exposed properties the body leaves out are reset to their defaults.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task UpdateAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+    private static async Task UpdateAsync(
         ODataRequest request,
-        EntitySet<T> set,
+        EntitySet set,
         IEdmEntitySet edmSet,
         KeySegment key,
         IfMatch expected,
         bool replace)
-        where T : class
     {
         var http = request.Http;
         var schema = request.Schema;
@@ -77,15 +75,10 @@ internal static class UpdateHandler
             AddDefaults(schema, set, edmSet, changes);
         }
 
-        var result = await request.Caller.UpdateAsync<T>(
+        var result = await set.UpdateAsync(
+            request.Caller,
             clrKey,
-            c =>
-            {
-                foreach (var (name, value) in changes)
-                {
-                    c.Add([name], value);
-                }
-            },
+            [.. changes.Select(c => new PropertyChange([c.Name], c.Value))],
             expected.Token,
             http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
@@ -140,14 +133,13 @@ internal static class UpdateHandler
     /// (database defaults and values generated on update included) and properties without a setter keep their values,
     /// as do those OData does not expose.
     /// </summary>
-    private static void AddDefaults<T>(ODataSchema schema, EntitySet<T> set, IEdmEntitySet edmSet, List<(string Name, object? Value)> changes)
-        where T : class
+    private static void AddDefaults(ODataSchema schema, EntitySet set, IEdmEntitySet edmSet, List<(string Name, object? Value)> changes)
     {
         var given = changes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var property in schema.ExposedProperties(set))
+        foreach (var property in schema.UpdatableProperties(set))
         {
             var name = property.Name;
-            if (given.Contains(name) || !schema.CanUpdate(set, name))
+            if (given.Contains(name))
             {
                 continue;
             }
@@ -165,20 +157,5 @@ internal static class UpdateHandler
                 throw ODataRequestException.BadRequest($"The property '{name}' cannot be left out of a PUT: it has no default.");
             }
         }
-    }
-
-    /// <summary>
-    /// Updates at the set's entity type.
-    /// </summary>
-    private sealed class Updater(
-        ODataRequest request,
-        IEdmEntitySet edmSet,
-        KeySegment key,
-        IfMatch expected,
-        bool replace) : IEntitySetVisitor<Task>
-    {
-        public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
-            where T : class
-            => UpdateAsync(request, set, edmSet, key, expected, replace);
     }
 }

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
@@ -36,22 +35,18 @@ internal static class InsertHandler
 
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
-        return set.Accept(new Inserter(request, segment.EntitySet));
+        return InsertAsync(request, set, segment.EntitySet);
     }
 
     /// <summary>
-    /// Inserts an entity of <typeparamref name="T"/> read from the body.
+    /// Inserts an entity of the set read from the body: the set's factory creates it, the body's values are written to
+    /// it, and the set inserts it through the request's caller.
     /// </summary>
-    /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task InsertAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest request,
-        EntitySet<T> set,
-        IEdmEntitySet edmSet)
-        where T : class
+    private static async Task InsertAsync(ODataRequest request, EntitySet set, IEdmEntitySet edmSet)
     {
         // Refused before the body is read, so that the answer does not depend on the body.
         if (!set.CanCreate)
@@ -60,8 +55,8 @@ internal static class InsertHandler
         }
 
         var http = request.Http;
-        var item = await ResourceReader.ReadAsync(http, request.Schema, set, edmSet, request.Options.MaxBodySize).ConfigureAwait(false);
-        var result = await request.Caller.InsertAsync(item, http.RequestAborted).ConfigureAwait(false);
+        var values = await ResourceReader.ReadValuesAsync(http, request.Schema, set, edmSet, request.Options.MaxBodySize, update: false).ConfigureAwait(false);
+        var result = await set.InsertAsync(request.Caller, set.CreateItem(values), http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
@@ -102,32 +97,22 @@ internal static class InsertHandler
                 e => ODataLog.ReadBackFailed(request.Logger, e, set.Name, location))).ConfigureAwait(false);
     }
 
-    private static KeySegment Key<T>(EntitySet<T> set, IEdmEntitySet edmSet, T item)
-        where T : class
+    /// <summary>
+    /// Makes the key of the new entity, its parts in the order of the EDM key, which is that of the EF Core primary key.
+    /// </summary>
+    private static KeySegment Key(EntitySet set, IEdmEntitySet edmSet, object item)
     {
         var entityType = edmSet.EntityType;
         var parts = new List<KeyValuePair<string, object>>();
         foreach (var property in entityType.Key())
         {
-            var descriptor = set.FindProperty(property.Name)
+            var descriptor = set.Descriptor(property.Name)
                 ?? throw new InvalidOperationException($"The key property '{property.Name}' of '{set.Name}' has no descriptor.");
-            var value = ResourceWriter.Value(descriptor.Get(item))
+            var value = ResourceWriter.Value(descriptor.GetValue(item))
                 ?? throw new InvalidOperationException($"The key property '{property.Name}' of the new entity of '{set.Name}' is null.");
             parts.Add(KeyValuePair.Create(property.Name, value));
         }
 
         return new KeySegment(parts, entityType, edmSet);
-    }
-
-    /// <summary>
-    /// Inserts at the set's entity type.
-    /// </summary>
-    private sealed class Inserter(
-        ODataRequest request,
-        IEdmEntitySet edmSet) : IEntitySetVisitor<Task>
-    {
-        public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
-            where T : class
-            => InsertAsync(request, set, edmSet);
     }
 }

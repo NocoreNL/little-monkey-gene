@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore.Metadata;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -338,35 +338,60 @@ internal sealed class ODataSchema
         => Entity(set) is { } entity && ConcurrencyTokens.Of(entity.EntityType).Count > 0;
 
     /// <summary>
-    /// Gives a parsed key as the core takes it: each part converted to the CLR type of its property, in the order of
-    /// the EF Core primary key, matched by name, so that a key written in another order addresses the same entity.
+    /// Gives the exposed properties of a set that an update takes (<see cref="CanUpdate"/>), in descriptor order, as
+    /// <see cref="ExposedProperties{T}(EntitySet{T})"/> gives them.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <returns>The descriptors; empty if the set is not in this schema.</returns>
+    internal IReadOnlyList<EntityProperty> UpdatableProperties(EntitySet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        if (Entity(set) is not { } entity)
+        {
+            return [];
+        }
+
+        var updatable = entity.Properties.Where(p => p.CanUpdate).Select(p => p.Property.Name).ToHashSet(StringComparer.Ordinal);
+        return [.. set.Accept(PropertyList.Instance).Where(p => updatable.Contains(p.Name))];
+    }
+
+    /// <summary>
+    /// Gives the parts of a parsed key in the order of the EF Core primary key, each matched by name and with its value
+    /// as parsed, so that a key written in another order gives the same parts.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="key">The key, parsed against this schema's model.</param>
+    /// <returns>Each key property with its value, in primary-key order.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key property has no descriptor.</exception>
+    internal IReadOnlyList<(EntityProperty Property, object? Value)> KeyParts(EntitySet set, KeySegment key)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(key);
+        var entity = Entity(set)
+            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
+        var parts = new List<(EntityProperty Property, object? Value)>(entity.Keys.Count);
+        foreach (var exposed in entity.Keys)
+        {
+            var name = exposed.Property.Name;
+            var descriptor = exposed.Descriptor as EntityProperty
+                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
+            parts.Add((descriptor, key.Keys.FirstOrDefault(k => string.Equals(k.Key, name, StringComparison.Ordinal)).Value));
+        }
+
+        return parts;
+    }
+
+    /// <summary>
+    /// Gives a parsed key as the core takes it: the parts of <see cref="KeyParts"/>, in primary-key order, packed with
+    /// <see cref="EntityKeys.Pack"/>, so that a key written in another order addresses the same entity.
+    /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="key">The key, parsed against this schema's model.</param>
     /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
     /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
     /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
-    internal object KeyOf<T>(EntitySet<T> set, KeySegment key)
-        where T : class
-    {
-        ArgumentNullException.ThrowIfNull(key);
-        var entity = Entity(set)
-            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
-        var properties = entity.EntityType.FindPrimaryKey()!.Properties;
-        var parts = new object[properties.Count];
-        for (var i = 0; i < parts.Length; i++)
-        {
-            var name = properties[i].Name;
-            var descriptor = set.FindProperty(name)
-                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
-            var value = key.Keys.FirstOrDefault(k => string.Equals(k.Key, name, StringComparison.Ordinal)).Value;
-            parts[i] = descriptor.ClrValue(value)
-                ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{name}'.");
-        }
-
-        return parts.Length == 1 ? parts[0] : parts;
-    }
+    internal object KeyOf(EntitySet set, KeySegment key)
+        => EntityKeys.Pack(KeyParts(set, key), set.Name);
 
     /// <summary>
     /// Finds an exposed property of a set by name.
@@ -387,5 +412,21 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(set);
         return FindSet(set.ClrType) == set ? _exposed.Find(set.ClrType) : null;
+    }
+
+    /// <summary>
+    /// Gives the property descriptors of a set, in descriptor order, with the entity type of the set closed.
+    /// </summary>
+    private sealed class PropertyList : IEntitySetVisitor<IReadOnlyList<EntityProperty>>
+    {
+        /// <summary>
+        /// Gets the one instance, which holds no state.
+        /// </summary>
+        internal static PropertyList Instance { get; } = new();
+
+        /// <inheritdoc/>
+        public IReadOnlyList<EntityProperty> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
+            where T : class
+            => set.Properties;
     }
 }

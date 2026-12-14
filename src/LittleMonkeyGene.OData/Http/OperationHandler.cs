@@ -205,8 +205,9 @@ internal static class OperationHandler
             [] or [EntitySetSegment] => call,
             [EntitySetSegment set, KeySegment key] => call with
             {
-                Key = (request.Schema.FindSet(set.EntitySet)
-                    ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor.")).Accept(new KeyReader(request.Schema, key)),
+                Key = request.Schema.KeyOf(
+                    request.Schema.FindSet(set.EntitySet) ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor."),
+                    key),
             },
 
             _ => throw new InvalidOperationException($"The path before the operation {operation.Entry.Name} navigates; the path walker binds it."),
@@ -229,16 +230,6 @@ internal static class OperationHandler
         }
 
         return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Gives a parsed key as the core takes it, with the entity type of its set closed.
-    /// </summary>
-    private sealed class KeyReader(ODataSchema schema, KeySegment key) : IEntitySetVisitor<object>
-    {
-        public object Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
-            where T : class
-            => schema.KeyOf(set, key);
     }
 
     /// <summary>

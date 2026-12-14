@@ -370,11 +370,11 @@ internal sealed partial class GraphQLSchemaBuilder
     /// </summary>
     private sealed class AccessBuilder : IEntitySetVisitor<GraphQLSetAccess>
     {
+        // The visit only closes T.
+
         /// <inheritdoc/>
         public GraphQLSetAccess Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
-
-            // The visit only closes T.
             => new GraphQLSetAccess<T>();
     }
 }

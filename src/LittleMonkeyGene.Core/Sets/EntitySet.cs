@@ -4,8 +4,10 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// An entity set both adapters expose: its name, how its entities are created, and the typed access to the entity's
-/// properties and navigations. <see cref="EntitySets"/> builds one per set of the context's entity table, with the
-/// protocol of the adapter it is built for; the EF Core model decides which of them are used.
+/// properties and navigations. Without its entity type, the set also creates, inserts, updates, deletes, finds and
+/// copies its entities through <see cref="IApiCaller"/>, so that an adapter need not close the type for a write.
+/// <see cref="EntitySets"/> builds one per set of the context's entity table, with the protocol of the adapter it is
+/// built for; the EF Core model decides which of them are used.
 /// </summary>
 internal abstract class EntitySet : IEntitySetDescriptor<EntityProperty, EntityNavigation>
 {
@@ -138,6 +140,7 @@ internal abstract class EntitySet : IEntitySetDescriptor<EntityProperty, EntityN
     /// </param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entity, <see langword="null"/> when it is missing or hidden, or the problem that stopped the operation.</returns>
+    /// <exception cref="ArgumentException">A key property is not of the set's entity type.</exception>
     /// <remarks>A value that does not fit its key property throws the protocol's <see cref="AdapterProtocol.BadValue"/>.</remarks>
     internal abstract Task<ApiResult<object?>> FindAsync(
         IApiCaller caller,

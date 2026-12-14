@@ -187,7 +187,7 @@ internal sealed class EntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembe
         ArgumentNullException.ThrowIfNull(selection);
 
         // One equality per key property, each value a parameter.
-        var predicate = KeyPredicate.Of<T>([.. key.Select(k => ((IPropertyDescriptor)k.Property, k.Value))]);
+        var predicate = KeyPredicate.Of<T>([.. key.Select(k => ((IPropertyDescriptor)Typed(k.Property, nameof(key)), k.Value))]);
         var result = await caller.Query<T>()
             .Where(predicate)
             .Project(selection, collectionLimit)

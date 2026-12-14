@@ -212,6 +212,16 @@ public sealed class EntitySetFacadeTests : IDisposable
     }
 
     [Fact]
+    public async Task Find_refuses_a_key_property_of_another_set()
+    {
+        var selection = new EntitySelection(Create(() => new Product()), [M((Product p) => p.Id)], []);
+
+        var act = () => Products.FindAsync(Shop(), [(Property(Categories, "Id"), Hammer)], selection, null, Ct);
+
+        (await act.Should().ThrowAsync<ArgumentException>()).WithMessage("'Id' is not a property of Product.*").Which.ParamName.Should().Be("key");
+    }
+
+    [Fact]
     public void WithoutNavigations_copies_scalars_and_tokens_but_no_navigations()
     {
         var row = new Product { Id = 5, Name = "Hammer", Price = 10, TenantId = 1, CategoryId = 2, Category = new Category { Id = 2 } };

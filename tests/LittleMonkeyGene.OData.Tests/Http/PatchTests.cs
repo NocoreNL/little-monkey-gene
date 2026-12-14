@@ -30,6 +30,21 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Composite_key_in_any_order_patches_the_same_row()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/LineItems(LineNo=2,OrderNo=1)", """{"Text":"changed"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var rows = await host.InScopeAsync(c => c.LineItems.AsNoTracking()
+            .OrderBy(l => l.OrderNo).ThenBy(l => l.LineNo)
+            .Select(l => $"{l.OrderNo}-{l.LineNo}:{l.Text}")
+            .ToListAsync(Ct));
+        rows.Should().Equal("1-2:changed", "2-1:2-1");
+    }
+
+    [Fact]
     public async Task Patch_sends_the_new_etag()
     {
         await using var host = await LedgerHost.StartAsync();

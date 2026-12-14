@@ -41,7 +41,8 @@ internal static class UpdateResolver
             var expected = entity.HasConcurrency ? MutationInputs.Token(input) : null;
             var caller = state.Caller(context.Path);
 
-            // The key and the values are converted inside the gate, as the update's first step.
+            // The key was converted before the gate, by MutationInputs.Key. The values are converted inside it, as the
+            // update's first step; Pack only checks the key again, which is already converted.
             var result = await OperationGate.RunAsync(
                 state,
                 () => entity.Set.UpdateAsync(caller, EntityKeys.Pack(key, entity.Set.Name), Changes(values), expected, context.RequestAborted),

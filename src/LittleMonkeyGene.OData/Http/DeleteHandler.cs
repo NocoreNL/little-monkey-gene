@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.OData.UriParser;
 
@@ -30,27 +29,21 @@ internal static class DeleteHandler
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
-        return set.Accept(new Deleter(request, key, expected));
+        return DeleteAsync(request, set, key, expected);
     }
 
     /// <summary>
-    /// Deletes the entity of <typeparamref name="T"/> with a key.
+    /// Deletes the entity of the set with a key, through the set and the request's caller.
     /// </summary>
-    /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="key">The key, as parsed.</param>
     /// <param name="expected">The precondition <c>If-Match</c> sets.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task DeleteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest request,
-        EntitySet<T> set,
-        KeySegment key,
-        IfMatch expected)
-        where T : class
+    private static async Task DeleteAsync(ODataRequest request, EntitySet set, KeySegment key, IfMatch expected)
     {
         var http = request.Http;
-        var result = await request.Caller.DeleteAsync<T>(request.Schema.KeyOf(set, key), expected.Token, http.RequestAborted).ConfigureAwait(false);
+        var result = await set.DeleteAsync(request.Caller, request.Schema.KeyOf(set, key), expected.Token, http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(http, expected.Answer(problem)).ConfigureAwait(false);
@@ -59,18 +52,5 @@ internal static class DeleteHandler
 
         ODataHeaders.SetVersion(http.Response);
         http.Response.StatusCode = StatusCodes.Status204NoContent;
-    }
-
-    /// <summary>
-    /// Deletes at the set's entity type.
-    /// </summary>
-    private sealed class Deleter(
-        ODataRequest request,
-        KeySegment key,
-        IfMatch expected) : IEntitySetVisitor<Task>
-    {
-        public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
-            where T : class
-            => DeleteAsync(request, set, key, expected);
     }
 }

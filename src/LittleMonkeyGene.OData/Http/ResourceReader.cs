@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
@@ -8,8 +7,8 @@ using Microsoft.OData.Edm;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Reads the body of an insert or an update, an OData JSON resource, with the asynchronous reader: into a new entity
-/// with the descriptors' typed setters, or into a list of values converted to their CLR types. Only scalar properties of
+/// Reads the body of an insert or an update, an OData JSON resource, with the asynchronous reader: into a list of the
+/// exposed properties it gives, with their values converted to their CLR types. Only scalar properties of
 /// the EDM model may be given; navigations, nested resources and <c>@odata.bind</c> are refused (deep insert and deep
 /// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a read-only property (one without a
 /// setter) is ignored, as is, in an insert, that of a computed property (a concurrency token, a generated key, or a
@@ -22,42 +21,9 @@ internal static class ResourceReader
     private static readonly ODataPayloadValueConverter Converter = new();
 
     /// <summary>
-    /// Reads a new entity from the request body.
-    /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
-    /// <param name="http">The request.</param>
-    /// <param name="schema">The EDM model and its entity sets.</param>
-    /// <param name="set">The descriptor of the set the entity is for.</param>
-    /// <param name="edmSet">The set in the EDM model.</param>
-    /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
-    /// <returns>The new entity, made by the set's factory, with the body's values set.</returns>
-    /// <exception cref="ODataRequestException">
-    /// The body is not OData JSON, is larger than <paramref name="maxBodySize"/>, or is malformed or gives a value that
-    /// is not allowed; the message names it.
-    /// </exception>
-    internal static async Task<T> ReadAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        HttpContext http,
-        ODataSchema schema,
-        EntitySet<T> set,
-        IEdmEntitySetBase edmSet,
-        long maxBodySize)
-        where T : class
-    {
-        var values = await ReadValuesAsync(http, schema, set, edmSet, maxBodySize, update: false).ConfigureAwait(false);
-        var item = (set.CreateInstance ?? throw ODataRequestException.CannotCreate(set))();
-        foreach (var (property, value) in values)
-        {
-            property.Set(item, value);
-        }
-
-        return item;
-    }
-
-    /// <summary>
     /// Reads the properties the request body gives that the write takes, in body order, each checked and converted to
     /// the CLR type of its property. The values the service ignores are checked too, but left out.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="http">The request.</param>
     /// <param name="schema">The EDM model and its entity sets.</param>
     /// <param name="set">The descriptor of the set the body is for.</param>
@@ -73,14 +39,13 @@ internal static class ResourceReader
     /// is not allowed: a property the set does not expose, a navigation, <see langword="null"/> for a type that is not
     /// nullable, or a value that does not fit; the message names it.
     /// </exception>
-    internal static async Task<IReadOnlyList<(EntityProperty<T> Property, object? Value)>> ReadValuesAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+    internal static async Task<IReadOnlyList<(EntityProperty Property, object? Value)>> ReadValuesAsync(
         HttpContext http,
         ODataSchema schema,
-        EntitySet<T> set,
+        EntitySet set,
         IEdmEntitySetBase edmSet,
         long maxBodySize,
         bool update)
-        where T : class
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(schema);
@@ -191,19 +156,18 @@ internal static class ResourceReader
         return resource ?? throw ODataRequestException.BadRequest("The body holds no resource.");
     }
 
-    private static List<(EntityProperty<T> Property, object? Value)> Values<T>(
+    private static List<(EntityProperty Property, object? Value)> Values(
         ODataSchema schema,
-        EntitySet<T> set,
+        EntitySet set,
         IEdmEntityType edmType,
         ODataResource resource,
         bool update)
-        where T : class
     {
-        var values = new List<(EntityProperty<T> Property, object? Value)>();
+        var values = new List<(EntityProperty Property, object? Value)>();
         foreach (var property in resource.Properties.OfType<ODataProperty>())
         {
             var name = property.Name;
-            if (schema.Property(set, name) is not EntityProperty<T> descriptor
+            if (schema.Property(set, name) is not EntityProperty descriptor
                 || edmType.FindProperty(name) is not IEdmStructuralProperty edmProperty)
             {
                 throw ODataRequestException.BadRequest($"The property '{name}' is not a property of {set.Name}.");
