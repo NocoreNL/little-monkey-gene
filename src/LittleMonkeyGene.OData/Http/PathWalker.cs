@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -7,25 +6,23 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Walks a read path from its entity set through its keys and navigations into one <see cref="ODataReadTarget{T}"/>,
-/// and has <see cref="ReadHandler.ReadTargetAsync{TContext, T}"/> write it. Each hop closes the entity type of the next
+/// and has <see cref="ReadHandler.ReadTargetAsync{T}"/> write it. Each hop closes the entity type of the next
 /// place through the descriptor visitors, so that no type is made at run time. The query of each place is chained onto
 /// the one before, so each place gets its own filters; each key and each reference not at the end becomes the anchor
 /// whose existence decides <c>404</c>. The path before an operation is walked the same way, and its end handed to the
 /// operation (<see cref="IODataPathEnd"/>).
 /// </summary>
-/// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 /// <param name="request">The request.</param>
 /// <param name="segments">The path's segments, without a trailing <c>$count</c>; the first is an entity set.</param>
 /// <param name="countOnly">Whether the path ends in <c>$count</c>.</param>
 /// <param name="end">Takes the end of the path instead of the read; <see langword="null"/> to read it.</param>
-internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-    ODataRequest<TContext> request,
+internal sealed class PathWalker(
+    ODataRequest request,
     IReadOnlyList<ODataPathSegment> segments,
     bool countOnly,
     IODataPathEnd? end = null) : IODataSetVisitor
-    where TContext : DbContext
 {
-    private readonly ODataRequest<TContext> _request = request;
+    private readonly ODataRequest _request = request;
     private readonly IReadOnlyList<ODataPathSegment> _segments = segments;
     private readonly bool _countOnly = countOnly;
     private readonly IODataPathEnd? _end = end;
@@ -122,7 +119,7 @@ internal sealed class PathWalker<[DynamicallyAccessedMembers(Trimming.ContextMem
     /// Hops along a navigation to its target type, the next segment at the given index.
     /// </summary>
     private sealed class Hop<TParent>(
-        PathWalker<TContext> walker,
+        PathWalker walker,
         ApiQuery<TParent> parents,
         IEdmEntitySetBase edmSet,
         int index,

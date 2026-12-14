@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -22,12 +21,10 @@ internal static class InsertHandler
     /// <c>204</c> for <c>Prefer: return=minimal</c>, or the problem that stopped the insert, which includes a
     /// conflict with the database as <c>409</c>.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path is an entity set.</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The path, a query option or the body is not supported, or the body is not OData JSON.</exception>
-    internal static Task InsertAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(ODataRequest<TContext> request)
-        where TContext : DbContext
+    internal static Task InsertAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Path is not [EntitySetSegment segment])
@@ -39,23 +36,21 @@ internal static class InsertHandler
 
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
-        return set.AcceptAsync(new Inserter<TContext>(request, segment.EntitySet));
+        return set.AcceptAsync(new Inserter(request, segment.EntitySet));
     }
 
     /// <summary>
     /// Inserts an entity of <typeparamref name="T"/> read from the body.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task InsertAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest<TContext> request,
+    internal static async Task InsertAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataRequest request,
         ODataEntitySet<T> set,
         IEdmEntitySet edmSet)
-        where TContext : DbContext
         where T : class
     {
         // Refused before the body is read, so that the answer does not depend on the body.
@@ -127,10 +122,9 @@ internal static class InsertHandler
     /// <summary>
     /// Inserts at the set's entity type.
     /// </summary>
-    private sealed class Inserter<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
+    private sealed class Inserter(
+        ODataRequest request,
         IEdmEntitySet edmSet) : IODataSetVisitor
-        where TContext : DbContext
     {
         public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
             where T : class

@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -21,12 +20,10 @@ internal static class ReadHandler
     /// <summary>
     /// Reads what the request's path addresses and writes it as OData JSON, or writes the problem that stopped it.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path starts at an entity set and goes on through keys and navigations.</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The path or a query option is not supported.</exception>
-    internal static Task ReadAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(ODataRequest<TContext> request)
-        where TContext : DbContext
+    internal static Task ReadAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var navigations = ODataPaths.Navigations(request.Path);
@@ -52,7 +49,7 @@ internal static class ReadHandler
 
         ODataQueryOptions.Check(request.Http.Request, single, countOnly);
         ODataWindow.From(request);
-        return new PathWalker<TContext>(request, segments, countOnly).WalkAsync();
+        return new PathWalker(request, segments, countOnly).WalkAsync();
     }
 
     /// <summary>
@@ -62,17 +59,15 @@ internal static class ReadHandler
     /// <c>204</c>. Then a collection is written with its count, paging and next link; an entity by key that no visible
     /// entity has is <c>404</c>; a single-valued navigation with no visible target is <c>204</c>.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type at the end of the path.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="target">What the path addresses.</param>
     /// <param name="countOnly">Whether the path ends in <c>$count</c>, which answers the number alone.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task ReadTargetAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest<TContext> request,
+    internal static async Task ReadTargetAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataRequest request,
         ODataReadTarget<T> target,
         bool countOnly)
-        where TContext : DbContext
         where T : class
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -141,13 +136,11 @@ internal static class ReadHandler
     /// Counts the rows of a collection for <c>$count</c> or <c>@odata.count</c>, as an operation of its own over the
     /// filtered rows without paging, and writes the problem that stopped it.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the collection.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="filtered">The collection with its <c>$filter</c>.</param>
     /// <returns>The count, or <see langword="null"/> when the count failed and its problem has been written.</returns>
-    internal static async Task<long?> CountAsync<TContext, T>(ODataRequest<TContext> request, ApiQuery<T> filtered)
-        where TContext : DbContext
+    internal static async Task<long?> CountAsync<T>(ODataRequest request, ApiQuery<T> filtered)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -167,14 +160,12 @@ internal static class ReadHandler
     /// without one keeps its own path. A translation whose worst case is over <see cref="ODataOptions.MaxExpandRows"/>
     /// is refused here, before any operation runs.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type at the end of the path.</typeparam>
     /// <param name="request">The request; its filter budget is spent on the translation, so it is translated once.</param>
     /// <param name="target">What the path addresses.</param>
     /// <returns>The translation, or <see langword="null"/> when the request expands nothing.</returns>
     /// <exception cref="ODataRequestException">The expansion is refused.</exception>
-    internal static ExpandTree? Expansion<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
-        where TContext : DbContext
+    internal static ExpandTree? Expansion<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest request, ODataReadTarget<T> target)
         where T : class
     {
         if (request.Parser.ParseSelectAndExpand() is not { } clause || !clause.SelectedItems.Any(item => item is ExpandedNavigationSelectItem or ExpandedReferenceSelectItem or ExpandedCountSelectItem))
@@ -199,13 +190,12 @@ internal static class ReadHandler
     /// Writes what a read path addresses with its expansions: a collection with its paging, or the one entity, whose
     /// absence is <c>404</c> for a key and <c>204</c> for a reference, as without <c>$expand</c>.
     /// </summary>
-    private static Task ReadExpandedAsync<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest<TContext> request,
+    private static Task ReadExpandedAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataRequest request,
         ODataReadTarget<T> target,
         ExpandTree tree,
         ApiQuery<T> filtered,
         ApiQuery<T> ordered)
-        where TContext : DbContext
         where T : class
     {
         if (target.End == ODataReadEnd.Collection)
@@ -220,8 +210,7 @@ internal static class ReadHandler
     /// Answers a read of one entity that found no visible entity: <c>404</c> naming the key for an entity by key,
     /// <c>204</c> for a single-valued navigation, whose null target and hidden target look the same.
     /// </summary>
-    private static Task WriteMissingAsync<TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest<TContext> request, ODataReadTarget<T> target)
-        where TContext : DbContext
+    private static Task WriteMissingAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest request, ODataReadTarget<T> target)
         where T : class
     {
         if (target.End == ODataReadEnd.Key)
@@ -238,8 +227,7 @@ internal static class ReadHandler
     /// Checks that the anchor of a path is visible, and writes the problem that stopped the check, or the anchor's
     /// <c>404</c>, when it is not.
     /// </summary>
-    private static async Task<bool> ExistsAsync<TContext>(ODataRequest<TContext> request, PathAnchor anchor)
-        where TContext : DbContext
+    private static async Task<bool> ExistsAsync(ODataRequest request, PathAnchor anchor)
     {
         var result = await anchor.ExistsAsync(request.Http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
@@ -257,15 +245,13 @@ internal static class ReadHandler
         return true;
     }
 
-    private static ApiQuery<T> Filter<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
-        where TContext : DbContext
+    private static ApiQuery<T> Filter<T>(ODataRequest request, ODataEntitySet<T> set, ApiQuery<T> query)
         where T : class
         => request.Parser.ParseFilter() is { } filter
             ? query.Where(FilterTranslator.Translate(filter, set, request.Schema, request.Options.MaxFilterNodes, request.Filters, nested: false))
             : query;
 
-    private static ApiQuery<T> OrderBy<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
-        where TContext : DbContext
+    private static ApiQuery<T> OrderBy<T>(ODataRequest request, ODataEntitySet<T> set, ApiQuery<T> query)
         where T : class
         => request.Parser.ParseOrderBy() is { } clause
             ? OrderByTranslator.Apply(request.Schema, set, query, clause)
@@ -277,15 +263,14 @@ internal static class ReadHandler
     /// without paging; the rows are one more than the page, to learn whether another page follows. With
     /// <paramref name="versioned"/>, each row is read with its concurrency token.
     /// </summary>
-    private static async Task WriteCollectionAsync<TContext, T>(
-        ODataRequest<TContext> request,
+    private static async Task WriteCollectionAsync<T>(
+        ODataRequest request,
         IEdmEntitySetBase edmSet,
         IReadOnlyList<ODataProperty<T>> properties,
         ApiQuery<T> filtered,
         ApiQuery<T> ordered,
         bool versioned,
         bool countOnly)
-        where TContext : DbContext
         where T : class
     {
         var window = ODataWindow.From(request);

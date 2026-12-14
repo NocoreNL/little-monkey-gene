@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -18,7 +17,6 @@ internal static class ReadBack
     /// <summary>
     /// Reads the entity with a key back and writes it, or falls back to a response without a body.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="request">The request, whose response carries the write's headers and has not started.</param>
     /// <param name="set">The set's descriptor.</param>
@@ -27,14 +25,13 @@ internal static class ReadBack
     /// <param name="uri">The URI the context URL is made from.</param>
     /// <param name="answer">The statuses, headers and log of the response.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task WriteAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest<TContext> request,
+    internal static async Task WriteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataRequest request,
         ODataEntitySet<T> set,
         IEdmEntitySet edmSet,
         KeySegment key,
         ODataUri uri,
         Answer answer)
-        where TContext : DbContext
         where T : class
     {
         var http = request.Http;

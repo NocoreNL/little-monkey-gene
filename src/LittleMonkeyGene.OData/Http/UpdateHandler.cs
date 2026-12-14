@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -23,7 +22,6 @@ internal static class UpdateHandler
     /// <c>404</c> (<c>412</c> with <c>If-Match: *</c>), a stale ETag as <c>412</c> and a conflict with the database as
     /// <c>409</c>.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path is an entity set and a key.</param>
     /// <param name="replace">
     /// Whether the body replaces the entity (<c>PUT</c>); <see langword="false"/> changes only the properties the body
@@ -34,8 +32,7 @@ internal static class UpdateHandler
     /// The request carries a query option, its <c>If-Match</c> or <c>If-None-Match</c> header is refused, or its body is
     /// not OData JSON or gives a value that is not allowed.
     /// </exception>
-    internal static Task UpdateAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(ODataRequest<TContext> request, bool replace)
-        where TContext : DbContext
+    internal static Task UpdateAsync(ODataRequest request, bool replace)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Path is not [EntitySetSegment segment, KeySegment key])
@@ -47,13 +44,12 @@ internal static class UpdateHandler
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
-        return set.AcceptAsync(new Updater<TContext>(request, segment.EntitySet, key, expected, replace));
+        return set.AcceptAsync(new Updater(request, segment.EntitySet, key, expected, replace));
     }
 
     /// <summary>
     /// Updates the entity of <typeparamref name="T"/> with a key, with the properties the body gives.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="set">The set's descriptor.</param>
@@ -62,14 +58,13 @@ internal static class UpdateHandler
     /// <param name="expected">The precondition <c>If-Match</c> sets.</param>
     /// <param name="replace">Whether the exposed properties the body leaves out are reset to their defaults.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    internal static async Task UpdateAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext, [DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataRequest<TContext> request,
+    internal static async Task UpdateAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataRequest request,
         ODataEntitySet<T> set,
         IEdmEntitySet edmSet,
         KeySegment key,
         IfMatch expected,
         bool replace)
-        where TContext : DbContext
         where T : class
     {
         var http = request.Http;
@@ -178,13 +173,12 @@ internal static class UpdateHandler
     /// <summary>
     /// Updates at the set's entity type.
     /// </summary>
-    private sealed class Updater<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
+    private sealed class Updater(
+        ODataRequest request,
         IEdmEntitySet edmSet,
         KeySegment key,
         IfMatch expected,
         bool replace) : IODataSetVisitor
-        where TContext : DbContext
     {
         public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
             where T : class

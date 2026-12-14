@@ -1,7 +1,5 @@
 using System.Collections;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData;
 using Microsoft.OData.Edm;
 
@@ -173,19 +171,17 @@ internal static class ResourceWriter
     /// primitive or enum as a property response (<c>{"@odata.context": "…#Edm.Int32", "value": 2}</c>), a complex value
     /// as a resource read through its record's getters, and a collection of either as a collection or a resource set.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request; its response must not have started.</param>
     /// <param name="type">The EDM type of the value: the function's return type.</param>
     /// <param name="value">The value.</param>
     /// <param name="cancellationToken">Signals cancellation of the request.</param>
     /// <returns>A task that completes when the value is written.</returns>
     /// <exception cref="InvalidOperationException">A complex type of the value has no record in the schema.</exception>
-    internal static async Task WriteValueAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
+    internal static async Task WriteValueAsync(
+        ODataRequest request,
         IEdmTypeReference type,
         object? value,
         CancellationToken cancellationToken)
-        where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(type);

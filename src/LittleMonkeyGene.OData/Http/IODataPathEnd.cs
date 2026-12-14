@@ -4,7 +4,7 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Takes what a walked path addresses, with the entity type of its end closed, in place of the read that
-/// <see cref="PathWalker{TContext}"/> otherwise does: an operation bound to the entity or the collection at the end.
+/// <see cref="PathWalker"/> otherwise does: an operation bound to the entity or the collection at the end.
 /// </summary>
 internal interface IODataPathEnd
 {

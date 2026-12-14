@@ -2,7 +2,6 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -64,20 +63,16 @@ internal static class OperationHandler
     /// <summary>
     /// Serves one operation request.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request, whose path ends in the operation's segment, or in it and <c>$count</c>.</param>
     /// <param name="operation">The operation the segment resolved to.</param>
-    /// <param name="cancellationToken">Signals cancellation of the request.</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The method does not suit the operation (<c>405</c>); the path has too
     /// many navigations, an argument is missing or not valid, an action is given a query option or a precondition it
     /// does not take (<c>400</c>); or an action's body is not OData JSON (<c>415</c>) or is too large
     /// (<c>413</c>).</exception>
-    internal static async Task HandleAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
-        ODataOperation operation,
-        CancellationToken cancellationToken)
-        where TContext : DbContext
+    internal static async Task HandleAsync(
+        ODataRequest request,
+        ODataOperation operation)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(operation);
@@ -122,37 +117,35 @@ internal static class OperationHandler
         var call = new OperationCall(operation.Core, args) { ResultCap = request.Options.PageSize, Expected = expected.Token };
         if (navigations > 0)
         {
-            var end = new BoundPath<TContext>(request, operation, call, expected, countOnly, navigations, cancellationToken);
-            await new PathWalker<TContext>(request, before, countOnly: false, end).WalkAsync().ConfigureAwait(false);
+            var end = new BoundPath(request, operation, call, expected, countOnly, navigations);
+            await new PathWalker(request, before, countOnly: false, end).WalkAsync().ConfigureAwait(false);
             return;
         }
 
-        await RunAsync(request, operation, Bind(request, operation, before, call), expected, countOnly, 0, cancellationToken).ConfigureAwait(false);
+        await RunAsync(request, operation, Bind(request, operation, before, call), expected, countOnly, 0).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Runs a call bound to what it is about: composes a composable function and reads its result, or invokes the
     /// operation and writes its result or the problem that stopped it.
     /// </summary>
-    private static async Task RunAsync<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
+    private static async Task RunAsync(
+        ODataRequest request,
         ODataOperation operation,
         OperationCall call,
         IfMatch expected,
         bool countOnly,
-        int navigations,
-        CancellationToken cancellationToken)
-        where TContext : DbContext
+        int navigations)
     {
         var http = request.Http;
         var core = operation.Core;
         if (core.Shape == ResultShape.Query)
         {
-            await ResultSet(request, core).AcceptAsync(new Composed<TContext>(request, call, countOnly, navigations)).ConfigureAwait(false);
+            await ResultSet(request, core).AcceptAsync(new Composed(request, call, countOnly, navigations)).ConfigureAwait(false);
             return;
         }
 
-        var result = await ((IApiCaller)request.Caller).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
+        var result = await request.Caller.InvokeAsync(call, http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {
             await ODataErrors.WriteProblemAsync(http, expected.Answer(problem)).ConfigureAwait(false);
@@ -168,13 +161,13 @@ internal static class OperationHandler
 
         if (core.Shape is ResultShape.Entity or ResultShape.EntityList)
         {
-            await ResultSet(request, core).AcceptAsync(new EntityResult<TContext>(request, core.Shape == ResultShape.Entity, result.Value.Value)).ConfigureAwait(false);
+            await ResultSet(request, core).AcceptAsync(new EntityResult(request, core.Shape == ResultShape.Entity, result.Value.Value)).ConfigureAwait(false);
             return;
         }
 
         var returnType = operation.Edm.ReturnType
             ?? throw new InvalidOperationException($"The operation {operation.Entry.Name} has no return type.");
-        await ResourceWriter.WriteValueAsync(request, returnType, result.Value.Value, cancellationToken).ConfigureAwait(false);
+        await ResourceWriter.WriteValueAsync(request, returnType, result.Value.Value, http.RequestAborted).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -182,8 +175,7 @@ internal static class OperationHandler
     /// <c>If-Match</c> as an update of that entity does; any other action refuses <c>If-Match</c> and
     /// <c>If-None-Match</c>, which would have nothing to compare.
     /// </summary>
-    private static IfMatch Precondition<TContext>(ODataRequest<TContext> request, ODataOperation operation, List<ODataPathSegment> before)
-        where TContext : DbContext
+    private static IfMatch Precondition(ODataRequest request, ODataOperation operation, List<ODataPathSegment> before)
     {
         var headers = request.Http.Request.Headers;
         if (operation.Core.Binding == BindingKind.Entity)
@@ -204,10 +196,9 @@ internal static class OperationHandler
     /// <summary>
     /// Says what a call is bound to, from a path before the operation without navigations: nothing for an import, the
     /// whole set for an operation bound to a set, and the entity's key for one bound to an entity by key. A path with
-    /// navigations is bound by <see cref="BoundPath{TContext}"/>.
+    /// navigations is bound by <see cref="BoundPath"/>.
     /// </summary>
-    private static OperationCall Bind<TContext>(ODataRequest<TContext> request, ODataOperation operation, List<ODataPathSegment> before, OperationCall call)
-        where TContext : DbContext
+    private static OperationCall Bind(ODataRequest request, ODataOperation operation, List<ODataPathSegment> before, OperationCall call)
         => before switch
         {
             [] or [EntitySetSegment] => call,
@@ -220,8 +211,7 @@ internal static class OperationHandler
             _ => throw new InvalidOperationException($"The path before the operation {operation.Entry.Name} navigates; the path walker binds it."),
         };
 
-    private static ODataEntitySet ResultSet<TContext>(ODataRequest<TContext> request, OperationBinding operation)
-        where TContext : DbContext
+    private static ODataEntitySet ResultSet(ODataRequest request, OperationBinding operation)
         => request.Schema.FindSet(operation.ResultEntityType!)
             ?? throw new InvalidOperationException($"The result type {operation.ResultEntityType!.Name} of {operation.Name} has no entity set.");
 
@@ -290,15 +280,13 @@ internal static class OperationHandler
     /// naming it. The call then gets the walked query: the collection, or the one entity Core locates through it, the
     /// whole path filtered again in the same query, so that a hop hidden after the anchor check still stops the call.
     /// </summary>
-    private sealed class BoundPath<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
+    private sealed class BoundPath(
+        ODataRequest request,
         ODataOperation operation,
         OperationCall call,
         IfMatch expected,
         bool countOnly,
-        int navigations,
-        CancellationToken cancellationToken) : IODataPathEnd
-        where TContext : DbContext
+        int navigations) : IODataPathEnd
     {
         public async Task EndAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataReadTarget<T> target)
             where T : class
@@ -325,7 +313,7 @@ internal static class OperationHandler
                 bound = call with { Target = target.Query, TargetMissing = missing };
             }
 
-            await RunAsync(request, operation, bound, expected, countOnly, navigations, cancellationToken).ConfigureAwait(false);
+            await RunAsync(request, operation, bound, expected, countOnly, navigations).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -334,7 +322,7 @@ internal static class OperationHandler
         /// </summary>
         private async Task<bool> ExistsAsync(Func<CancellationToken, Task<ApiResult<bool>>> existsAsync, Problem notFound)
         {
-            var result = await existsAsync(cancellationToken).ConfigureAwait(false);
+            var result = await existsAsync(request.Http.RequestAborted).ConfigureAwait(false);
             var problem = result.Problem ?? (result.Value ? null : notFound);
             if (problem is null)
             {
@@ -351,17 +339,16 @@ internal static class OperationHandler
     /// <c>$filter</c>, <c>$orderby</c>, <c>$select</c>, <c>$expand</c>, paging and <c>$count</c>, and the function's body
     /// runs inside each read.
     /// </summary>
-    private sealed class Composed<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
+    private sealed class Composed(
+        ODataRequest request,
         OperationCall call,
         bool countOnly,
         int navigations) : IODataSetVisitor
-        where TContext : DbContext
     {
         public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
             where T : class
         {
-            var query = ((IApiCaller)request.Caller).Compose<T>(call);
+            var query = request.Caller.Compose<T>(call);
             var target = new ODataReadTarget<T>(set, request.Schema.EdmSet(set), query, ODataReadEnd.Collection, null, null, navigations);
             return ReadHandler.ReadTargetAsync(request, target, countOnly);
         }
@@ -373,11 +360,10 @@ internal static class OperationHandler
     /// their keys, in chunks of <see cref="ChunkSize"/>, through Core's guarded projection, so that the expanded
     /// navigations get their filters and limits as in any read; the rows are then put back in the function's order.
     /// </summary>
-    private sealed class EntityResult<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
-        ODataRequest<TContext> request,
+    private sealed class EntityResult(
+        ODataRequest request,
         bool single,
         object? value) : IODataSetVisitor
-        where TContext : DbContext
     {
         // Keys per query, as Core reads an operation's entities again: a composite key spends one parameter per part,
         // so a chunk stays well under SQL Server's 2 100.
@@ -403,7 +389,7 @@ internal static class OperationHandler
             }
 
             var end = single ? ODataReadEnd.Reference : ODataReadEnd.Collection;
-            var tree = ReadHandler.Expansion(request, new ODataReadTarget<T>(set, edmSet, ((IApiCaller)request.Caller).ReadAgain<T>(), end, null, null, 0));
+            var tree = ReadHandler.Expansion(request, new ODataReadTarget<T>(set, edmSet, request.Caller.ReadAgain<T>(), end, null, null, 0));
             if (tree is null || items.Count == 0)
             {
                 var properties = ODataQueryOptions.Selection(request, set, edmSet.EntityType);
@@ -416,7 +402,7 @@ internal static class OperationHandler
             var key = KeyOf(set, edmSet.EntityType);
             if (single)
             {
-                var query = ((IApiCaller)request.Caller).ReadAgain<T>().Where(AnyKey(key, items));
+                var query = request.Caller.ReadAgain<T>().Where(AnyKey(key, items));
                 await ExpandReader.WriteSingleAsync(request, tree, query, () => NoContentAsync(http)).ConfigureAwait(false);
                 return;
             }
@@ -424,7 +410,7 @@ internal static class OperationHandler
             var read = new Dictionary<object?[], object>(KeyComparer.Instance);
             foreach (var chunk in items.Chunk(ChunkSize))
             {
-                var rows = await ((IApiCaller)request.Caller).ReadAgain<T>().Where(AnyKey(key, chunk)).Project(tree.Selection).ToListAsync(http.RequestAborted).ConfigureAwait(false);
+                var rows = await request.Caller.ReadAgain<T>().Where(AnyKey(key, chunk)).Project(tree.Selection).ToListAsync(http.RequestAborted).ConfigureAwait(false);
                 if (rows.Problem is { } problem)
                 {
                     await ODataErrors.WriteProblemAsync(http, problem).ConfigureAwait(false);
