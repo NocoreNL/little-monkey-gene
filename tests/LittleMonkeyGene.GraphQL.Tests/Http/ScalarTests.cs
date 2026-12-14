@@ -368,7 +368,7 @@ public sealed class ScalarTests
         builder.Services.AddSingleton(new ApiModelBuilder().Entity<Sample>("Samples", _ => { }).Build());
         builder.Services.AddInProcessApi<SampleContext>();
         builder.Services.AddDbContext<SampleContext>(o => db.Use(o));
-        builder.Services.AddGraphQLApi<SampleContext>(() => SampleGraphQL.Sets).DisableIntrospection(false);
+        builder.Services.AddGraphQLApi<SampleContext>(() => SampleGraphQL.Entries).DisableIntrospection(false);
         var app = builder.Build();
         app.MapGraphQLApi<SampleContext>("graphql");
         try

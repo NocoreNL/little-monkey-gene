@@ -16,27 +16,27 @@ public sealed class StartupValidationTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    private static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Category>(
+        new EntitySetEntry<Category>(
             "Categories",
             () => new Category(),
             () => new Category(),
             [
-                new GraphQLProperty<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
             ],
-            [new GraphQLCollection<Category, Product>("Products", e => e.Products, e => e.Products)]),
-        new GraphQLEntitySet<Product>(
+            [new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products)]),
+        new EntitySetEntry<Product>(
             "Products",
             () => new Product(),
             () => new Product(),
             [
-                new GraphQLProperty<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new GraphQLProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
+                new PropertyEntry<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
             ],
-            [new GraphQLReference<Product, Category>("Category", e => e.Category, e => e.Category)]),
+            [new ReferenceEntry<Product, Category>("Category", e => e.Category, e => e.Category)]),
     ];
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class StartupValidationTests
 
         // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
-        builder.Services.AddGraphQLApi<WaresContext>(() => Sets);
+        builder.Services.AddGraphQLApi<WaresContext>(() => Entries);
         var app = builder.Build();
         app.MapGraphQLApi<WaresContext>("graphql");
         return app;

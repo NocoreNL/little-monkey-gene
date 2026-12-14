@@ -139,7 +139,7 @@ public sealed class ManyToManyTests
         builder.Services.AddScoped<DraftHidden>().AddScoped<HiddenTopicHidden>().AddScoped<DenyTopics>();
         builder.Services.AddInProcessApi<BlogContext>();
         builder.Services.AddDbContext<BlogContext>(o => db.Use(o));
-        builder.Services.AddGraphQLApi<BlogContext>(() => BlogGraphQL.Sets).DisableIntrospection(false);
+        builder.Services.AddGraphQLApi<BlogContext>(() => BlogGraphQL.Entries).DisableIntrospection(false);
         var app = builder.Build();
         app.MapGraphQLApi<BlogContext>("graphql");
         try

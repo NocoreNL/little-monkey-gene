@@ -101,19 +101,19 @@ public static class GraphQLApiServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Gives the entity set descriptors; called once, at the host's start.</param>
+    /// <param name="entries">Gives the entity set entries the descriptors are built from; called once, at the host's start.</param>
     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
     /// <returns>The builder of the context's schema.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     internal static IRequestExecutorBuilder AddGraphQLApi<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IServiceCollection services,
-        Func<IReadOnlyList<GraphQLEntitySet>> sets,
+        Func<IReadOnlyList<EntitySetEntry>> entries,
         Action<GraphQLOptions>? configure = null)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(sets);
-        return AddGraphQLApiCore<TContext>(services, _ => sets, configure);
+        ArgumentNullException.ThrowIfNull(entries);
+        return AddGraphQLApiCore<TContext>(services, _ => () => GraphQLDescriptorBuilder.Build(entries()), configure);
     }
 
     /// <summary>

@@ -122,7 +122,7 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.Services.AddScoped<HiddenAccountFilter>();
         services?.Invoke(builder.Services);
         builder.Services.AddInProcessApi<LedgerContext>();
-        builder.Services.AddGraphQLApi<LedgerContext>(() => readOnlyBalance ? LedgerGraphQL.WithReadOnlyBalance : LedgerGraphQL.Sets).DisableIntrospection(false);
+        builder.Services.AddGraphQLApi<LedgerContext>(() => readOnlyBalance ? LedgerGraphQL.WithReadOnlyBalanceEntries : LedgerGraphQL.Entries).DisableIntrospection(false);
 
         var app = builder.Build();
         app.MapGraphQLApi<LedgerContext>("graphql");

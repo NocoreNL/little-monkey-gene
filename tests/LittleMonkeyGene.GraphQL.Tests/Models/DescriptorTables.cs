@@ -5,63 +5,73 @@ namespace LittleMonkeyGene.GraphQL.Tests.Models;
 /// </summary>
 internal static class ShopGraphQL
 {
-    public static GraphQLEntitySet<Category> Categories { get; } = new(
-        "Categories",
-        () => new Category(),
-        () => new Category(),
-        CategoryProperties,
-        [new GraphQLCollection<Category, Product>("Products", e => e.Products, e => e.Products)]);
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
+    [
+        new EntitySetEntry<Category>(
+            "Categories",
+            () => new Category(),
+            () => new Category(),
+            CategoryProperties,
+            [new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products)]),
+        new EntitySetEntry<Product>(
+            "Products",
+            () => new Product(),
+            () => new Product(),
+            [
+                new PropertyEntry<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Product, decimal>("Price", e => e.Price, e => e.Price, (e, v) => e.Price = v),
+                new PropertyEntry<Product, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
+                new PropertyEntry<Product, int?>("Stock", e => e.Stock, e => e.Stock, (e, v) => e.Stock = v),
+                new PropertyEntry<Product, decimal>("Total", e => e.Total, e => e.Total, (e, v) => e.Total = v),
+                new PropertyEntry<Product, int>("Version", e => e.Version, e => e.Version, null),
+                new PropertyEntry<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
+            ],
+            [
+                new ReferenceEntry<Product, Category>("Category", e => e.Category, e => e.Category),
+                new CollectionEntry<Product, StockLevel>("StockLevels", e => e.StockLevels, e => e.StockLevels),
+            ]),
+        new EntitySetEntry<StockLevel>(
+            "StockLevels",
+            () => new StockLevel(),
+            () => new StockLevel(),
+            [
+                new PropertyEntry<StockLevel, int>("ProductId", e => e.ProductId, e => e.ProductId, (e, v) => e.ProductId = v),
+                new PropertyEntry<StockLevel, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
+                new PropertyEntry<StockLevel, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
+            ],
+            [new ReferenceEntry<StockLevel, Product>("Product", e => e.Product, e => e.Product)]),
+    ];
 
-    public static GraphQLEntitySet<Product> Products { get; } = new(
-        "Products",
-        () => new Product(),
-        () => new Product(),
-        [
-            new GraphQLProperty<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-            new GraphQLProperty<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-            new GraphQLProperty<Product, decimal>("Price", e => e.Price, e => e.Price, (e, v) => e.Price = v),
-            new GraphQLProperty<Product, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
-            new GraphQLProperty<Product, int?>("Stock", e => e.Stock, e => e.Stock, (e, v) => e.Stock = v),
-            new GraphQLProperty<Product, decimal>("Total", e => e.Total, e => e.Total, (e, v) => e.Total = v),
-            new GraphQLProperty<Product, int>("Version", e => e.Version, e => e.Version, null),
-            new GraphQLProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
-        ],
-        [
-            new GraphQLReference<Product, Category>("Category", e => e.Category, e => e.Category),
-            new GraphQLCollection<Product, StockLevel>("StockLevels", e => e.StockLevels, e => e.StockLevels),
-        ]);
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 
-    public static GraphQLEntitySet<StockLevel> StockLevels { get; } = new(
-        "StockLevels",
-        () => new StockLevel(),
-        () => new StockLevel(),
-        [
-            new GraphQLProperty<StockLevel, int>("ProductId", e => e.ProductId, e => e.ProductId, (e, v) => e.ProductId = v),
-            new GraphQLProperty<StockLevel, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
-            new GraphQLProperty<StockLevel, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
-        ],
-        [new GraphQLReference<StockLevel, Product>("Product", e => e.Product, e => e.Product)]);
+    public static GraphQLEntitySet<Category> Categories => (GraphQLEntitySet<Category>)Sets[0];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = [Categories, Products, StockLevels];
+    public static GraphQLEntitySet<Product> Products => (GraphQLEntitySet<Product>)Sets[1];
+
+    public static GraphQLEntitySet<StockLevel> StockLevels => (GraphQLEntitySet<StockLevel>)Sets[2];
 
     /// <summary>
-    /// Gets the table with no template for categories, as the generator writes it for an entity type without a
+    /// Gets the entries with no template for categories, as the generator writes them for an entity type without a
     /// usable parameterless constructor.
     /// </summary>
-    public static IReadOnlyList<GraphQLEntitySet> SetsWithoutCategoryCreate { get; } =
+    public static IReadOnlyList<EntitySetEntry> EntriesWithoutCategoryCreate { get; } =
     [
-        new GraphQLEntitySet<Category>(
+        new EntitySetEntry<Category>(
             "Categories",
             null,
             null,
             CategoryProperties,
-            [new GraphQLCollection<Category, Product>("Products", e => e.Products, e => e.Products)]),
-        Products,
-        StockLevels,
+            [new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products)]),
+        Entries[1],
+        Entries[2],
     ];
 
+    public static IReadOnlyList<GraphQLEntitySet> SetsWithoutCategoryCreate { get; } = GraphQLDescriptorBuilder.Build(EntriesWithoutCategoryCreate);
+
     /// <summary>
-    /// Gets the table with a template for stock levels but no factory: they can be read, not inserted.
+    /// Gets the table with a template for stock levels but no factory: they can be read, not inserted. An entry cannot
+    /// say this, as the builder compiles the factory from the template, so this one set is a descriptor made by hand.
     /// </summary>
     public static IReadOnlyList<GraphQLEntitySet> SetsWithoutStockLevelFactory { get; } =
     [
@@ -75,108 +85,118 @@ internal static class ShopGraphQL
             StockLevels.Navigations),
     ];
 
-    private static IReadOnlyList<GraphQLProperty<Category>> CategoryProperties =>
+    private static IReadOnlyList<PropertyEntry<Category>> CategoryProperties =>
     [
-        new GraphQLProperty<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-        new GraphQLProperty<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+        new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+        new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
     ];
 }
 
 internal static class SampleGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Sample>(
+        new EntitySetEntry<Sample>(
             "Samples",
             () => new Sample(),
             () => new Sample(),
             [
-                new GraphQLProperty<Sample, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Sample, long>("Long", e => e.Long, e => e.Long, (e, v) => e.Long = v),
-                new GraphQLProperty<Sample, short>("Short", e => e.Short, e => e.Short, (e, v) => e.Short = v),
-                new GraphQLProperty<Sample, byte>("Byte", e => e.Byte, e => e.Byte, (e, v) => e.Byte = v),
-                new GraphQLProperty<Sample, decimal>("Decimal", e => e.Decimal, e => e.Decimal, (e, v) => e.Decimal = v),
-                new GraphQLProperty<Sample, double>("Double", e => e.Double, e => e.Double, (e, v) => e.Double = v),
-                new GraphQLProperty<Sample, float>("Single", e => e.Single, e => e.Single, (e, v) => e.Single = v),
-                new GraphQLProperty<Sample, bool>("Bool", e => e.Bool, e => e.Bool, (e, v) => e.Bool = v),
-                new GraphQLProperty<Sample, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
-                new GraphQLProperty<Sample, Guid>("Guid", e => e.Guid, e => e.Guid, (e, v) => e.Guid = v),
-                new GraphQLProperty<Sample, DateTimeOffset>("When", e => e.When, e => e.When, (e, v) => e.When = v),
-                new GraphQLProperty<Sample, DateOnly>("Day", e => e.Day, e => e.Day, (e, v) => e.Day = v),
-                new GraphQLProperty<Sample, TimeOnly>("Time", e => e.Time, e => e.Time, (e, v) => e.Time = v),
-                new GraphQLProperty<Sample, TimeSpan>("Span", e => e.Span, e => e.Span, (e, v) => e.Span = v),
-                new GraphQLProperty<Sample, byte[]>("Bytes", e => e.Bytes, e => e.Bytes, (e, v) => e.Bytes = v),
-                new GraphQLProperty<Sample, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
-                new GraphQLProperty<Sample, int?>("MaybeInt", e => e.MaybeInt, e => e.MaybeInt, (e, v) => e.MaybeInt = v),
-                new GraphQLProperty<Sample, ProductStatus?>("MaybeStatus", e => e.MaybeStatus, e => e.MaybeStatus, (e, v) => e.MaybeStatus = v),
+                new PropertyEntry<Sample, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Sample, long>("Long", e => e.Long, e => e.Long, (e, v) => e.Long = v),
+                new PropertyEntry<Sample, short>("Short", e => e.Short, e => e.Short, (e, v) => e.Short = v),
+                new PropertyEntry<Sample, byte>("Byte", e => e.Byte, e => e.Byte, (e, v) => e.Byte = v),
+                new PropertyEntry<Sample, decimal>("Decimal", e => e.Decimal, e => e.Decimal, (e, v) => e.Decimal = v),
+                new PropertyEntry<Sample, double>("Double", e => e.Double, e => e.Double, (e, v) => e.Double = v),
+                new PropertyEntry<Sample, float>("Single", e => e.Single, e => e.Single, (e, v) => e.Single = v),
+                new PropertyEntry<Sample, bool>("Bool", e => e.Bool, e => e.Bool, (e, v) => e.Bool = v),
+                new PropertyEntry<Sample, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new PropertyEntry<Sample, Guid>("Guid", e => e.Guid, e => e.Guid, (e, v) => e.Guid = v),
+                new PropertyEntry<Sample, DateTimeOffset>("When", e => e.When, e => e.When, (e, v) => e.When = v),
+                new PropertyEntry<Sample, DateOnly>("Day", e => e.Day, e => e.Day, (e, v) => e.Day = v),
+                new PropertyEntry<Sample, TimeOnly>("Time", e => e.Time, e => e.Time, (e, v) => e.Time = v),
+                new PropertyEntry<Sample, TimeSpan>("Span", e => e.Span, e => e.Span, (e, v) => e.Span = v),
+                new PropertyEntry<Sample, byte[]>("Bytes", e => e.Bytes, e => e.Bytes, (e, v) => e.Bytes = v),
+                new PropertyEntry<Sample, ProductStatus>("Status", e => e.Status, e => e.Status, (e, v) => e.Status = v),
+                new PropertyEntry<Sample, int?>("MaybeInt", e => e.MaybeInt, e => e.MaybeInt, (e, v) => e.MaybeInt = v),
+                new PropertyEntry<Sample, ProductStatus?>("MaybeStatus", e => e.MaybeStatus, e => e.MaybeStatus, (e, v) => e.MaybeStatus = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class MeetingGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Meeting>(
+        new EntitySetEntry<Meeting>(
             "Meetings",
             () => new Meeting(),
             () => new Meeting(),
             [
-                new GraphQLProperty<Meeting, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Meeting, DateTime>("At", e => e.At, e => e.At, (e, v) => e.At = v),
-                new GraphQLProperty<Meeting, DateTime?>("Until", e => e.Until, e => e.Until, (e, v) => e.Until = v),
-                new GraphQLProperty<Meeting, Finish>("Finish", e => e.Finish, e => e.Finish, (e, v) => e.Finish = v),
-                new GraphQLProperty<Meeting, Uri>("Link", e => e.Link, e => e.Link, (e, v) => e.Link = v),
+                new PropertyEntry<Meeting, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Meeting, DateTime>("At", e => e.At, e => e.At, (e, v) => e.At = v),
+                new PropertyEntry<Meeting, DateTime?>("Until", e => e.Until, e => e.Until, (e, v) => e.Until = v),
+                new PropertyEntry<Meeting, Finish>("Finish", e => e.Finish, e => e.Finish, (e, v) => e.Finish = v),
+                new PropertyEntry<Meeting, Uri>("Link", e => e.Link, e => e.Link, (e, v) => e.Link = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class NoteGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Note>(
+        new EntitySetEntry<Note>(
             "Notes",
             () => new Note(),
             () => new Note(),
             [
-                new GraphQLProperty<Note, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Note, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new PropertyEntry<Note, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Note, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class KeylessGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        .. NoteGraphQL.Sets,
-        new GraphQLEntitySet<Report>(
+        .. NoteGraphQL.Entries,
+        new EntitySetEntry<Report>(
             "Reports",
             () => new Report(),
             () => new Report(),
-            [new GraphQLProperty<Report, string>("Title", e => e.Title, e => e.Title, (e, v) => e.Title = v)],
+            [new PropertyEntry<Report, string>("Title", e => e.Title, e => e.Title, (e, v) => e.Title = v)],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class ZooGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Animal>(
+        new EntitySetEntry<Animal>(
             "Animals",
             () => new Animal(),
             () => new Animal(),
             [
-                new GraphQLProperty<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 /// <summary>
@@ -184,212 +204,236 @@ internal static class ZooGraphQL
 /// </summary>
 internal static class WidgetGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Widget>(
+        new EntitySetEntry<Widget>(
             "Widgets",
             () => new Widget(),
             () => new Widget(),
-            [new GraphQLProperty<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v)],
+            [new PropertyEntry<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v)],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class VoucherGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Voucher>(
+        new EntitySetEntry<Voucher>(
             "Vouchers",
             () => new Voucher(),
             () => new Voucher(),
             [
-                new GraphQLProperty<Voucher, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Voucher, string?>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken, (e, v) => e.ConcurrencyToken = v),
+                new PropertyEntry<Voucher, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Voucher, string?>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken, (e, v) => e.ConcurrencyToken = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class TagGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Tag>(
+        new EntitySetEntry<Tag>(
             "Tags",
             () => new Tag(),
             () => new Tag(),
             [
-                new GraphQLProperty<Tag, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Tag, string>("Code", e => e.Code, e => e.Code, null),
+                new PropertyEntry<Tag, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Tag, string>("Code", e => e.Code, e => e.Code, null),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class LibraryGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Shelf>(
+        new EntitySetEntry<Shelf>(
             "Shelves",
             () => new Shelf(),
             () => new Shelf(),
-            [new GraphQLProperty<Shelf, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
-            [new GraphQLCollection<Shelf, Book>("Books", e => e.Books, e => e.Books)]),
-        new GraphQLEntitySet<Book>(
+            [new PropertyEntry<Shelf, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new CollectionEntry<Shelf, Book>("Books", e => e.Books, e => e.Books)]),
+        new EntitySetEntry<Book>(
             "Books",
             () => new Book(),
             () => new Book(),
             [
-                new GraphQLProperty<Book, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Book, int>("ShelfId", e => e.ShelfId, e => e.ShelfId, (e, v) => e.ShelfId = v),
+                new PropertyEntry<Book, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Book, int>("ShelfId", e => e.ShelfId, e => e.ShelfId, (e, v) => e.ShelfId = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class CrowdGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Person>(
+        new EntitySetEntry<Person>(
             "People",
             () => new Person(),
             () => new Person(),
-            [new GraphQLProperty<Person, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new PropertyEntry<Person, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
-        new GraphQLEntitySet<People>(
+        new EntitySetEntry<People>(
             "Groups",
             () => new People(),
             () => new People(),
-            [new GraphQLProperty<People, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new PropertyEntry<People, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class CalendarGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Date>(
+        new EntitySetEntry<Date>(
             "Dates",
             () => new Date(),
             () => new Date(),
-            [new GraphQLProperty<Date, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new PropertyEntry<Date, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class SupplierGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Supplier>(
+        new EntitySetEntry<Supplier>(
             "Suppliers",
             () => new Supplier(),
             () => new Supplier(),
             [
-                new GraphQLProperty<Supplier, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Supplier, Address>("Address", e => e.Address, e => e.Address, (e, v) => e.Address = v),
-                new GraphQLProperty<Supplier, List<Phone>>("Phones", e => e.Phones, e => e.Phones, (e, v) => e.Phones = v),
+                new PropertyEntry<Supplier, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Supplier, Address>("Address", e => e.Address, e => e.Address, (e, v) => e.Address = v),
+                new PropertyEntry<Supplier, List<Phone>>("Phones", e => e.Phones, e => e.Phones, (e, v) => e.Phones = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class StoreGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Rack>(
+        new EntitySetEntry<Rack>(
             "Racks",
             () => new Rack(),
             () => new Rack(),
-            [new GraphQLProperty<Rack, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
-            [new GraphQLCollection<Rack, Crate>("Crates", e => e.Crates, e => e.Crates)]),
-        new GraphQLEntitySet<Crate>(
+            [new PropertyEntry<Rack, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new CollectionEntry<Rack, Crate>("Crates", e => e.Crates, e => e.Crates)]),
+        new EntitySetEntry<Crate>(
             "Crates",
             () => new Crate(),
             () => new Crate(),
             [
-                new GraphQLProperty<Crate, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Crate, int>("RackId", e => e.RackId, e => e.RackId, (e, v) => e.RackId = v),
+                new PropertyEntry<Crate, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Crate, int>("RackId", e => e.RackId, e => e.RackId, (e, v) => e.RackId = v),
             ],
-            [new GraphQLReference<Crate, Rack>("Rack", e => e.Rack, e => e.Rack)]),
+            [new ReferenceEntry<Crate, Rack>("Rack", e => e.Rack, e => e.Rack)]),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class PageInfoGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<PageInfo>(
+        new EntitySetEntry<PageInfo>(
             "Pages",
             () => new PageInfo(),
             () => new PageInfo(),
-            [new GraphQLProperty<PageInfo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new PropertyEntry<PageInfo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class GadgetGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Gadget>(
+        new EntitySetEntry<Gadget>(
             "Gadgets",
             () => new Gadget(),
             () => new Gadget(),
-            [new GraphQLProperty<Gadget, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new PropertyEntry<Gadget, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
-        new GraphQLEntitySet<GadgetsConnection>(
+        new EntitySetEntry<GadgetsConnection>(
             "Links",
             () => new GadgetsConnection(),
             () => new GadgetsConnection(),
-            [new GraphQLProperty<GadgetsConnection, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new PropertyEntry<GadgetsConnection, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class ClauseGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Clause>(
+        new EntitySetEntry<Clause>(
             "Clauses",
             () => new Clause(),
             () => new Clause(),
             [
-                new GraphQLProperty<Clause, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Clause, string>("Or", e => e.Or, e => e.Or, (e, v) => e.Or = v),
-                new GraphQLProperty<Clause, string>("Eq", e => e.Eq, e => e.Eq, (e, v) => e.Eq = v),
-                new GraphQLProperty<Clause, int?>("ParentId", e => e.ParentId, e => e.ParentId, (e, v) => e.ParentId = v),
+                new PropertyEntry<Clause, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Clause, string>("Or", e => e.Or, e => e.Or, (e, v) => e.Or = v),
+                new PropertyEntry<Clause, string>("Eq", e => e.Eq, e => e.Eq, (e, v) => e.Eq = v),
+                new PropertyEntry<Clause, int?>("ParentId", e => e.ParentId, e => e.ParentId, (e, v) => e.ParentId = v),
             ],
-            [new GraphQLReference<Clause, Clause>("Parent", e => e.Parent, e => e.Parent)]),
+            [new ReferenceEntry<Clause, Clause>("Parent", e => e.Parent, e => e.Parent)]),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 internal static class GizmoGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Gizmo>(
+        new EntitySetEntry<Gizmo>(
             "Gizmos",
             () => new Gizmo(),
             () => new Gizmo(),
             [
-                new GraphQLProperty<Gizmo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Gizmo, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Gizmo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Gizmo, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
             ],
             []),
-        new GraphQLEntitySet<CreateGizmoPayload>(
+        new EntitySetEntry<CreateGizmoPayload>(
             "Payloads",
             () => new CreateGizmoPayload(),
             () => new CreateGizmoPayload(),
-            [new GraphQLProperty<CreateGizmoPayload, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
+            [new PropertyEntry<CreateGizmoPayload, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v)],
             []),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 /// <summary>
@@ -398,29 +442,31 @@ internal static class GizmoGraphQL
 /// </summary>
 internal static class BlogGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Article>(
+        new EntitySetEntry<Article>(
             "Articles",
             () => new Article(),
             () => new Article(),
             [
-                new GraphQLProperty<Article, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Article, string>("Title", e => e.Title, e => e.Title, (e, v) => e.Title = v),
-                new GraphQLProperty<Article, bool>("Draft", e => e.Draft, e => e.Draft, (e, v) => e.Draft = v),
+                new PropertyEntry<Article, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Article, string>("Title", e => e.Title, e => e.Title, (e, v) => e.Title = v),
+                new PropertyEntry<Article, bool>("Draft", e => e.Draft, e => e.Draft, (e, v) => e.Draft = v),
             ],
-            [new GraphQLCollection<Article, Topic>("Topics", e => e.Topics, e => e.Topics)]),
-        new GraphQLEntitySet<Topic>(
+            [new CollectionEntry<Article, Topic>("Topics", e => e.Topics, e => e.Topics)]),
+        new EntitySetEntry<Topic>(
             "Topics",
             () => new Topic(),
             () => new Topic(),
             [
-                new GraphQLProperty<Topic, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Topic, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new GraphQLProperty<Topic, bool>("Hidden", e => e.Hidden, e => e.Hidden, (e, v) => e.Hidden = v),
+                new PropertyEntry<Topic, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Topic, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Topic, bool>("Hidden", e => e.Hidden, e => e.Hidden, (e, v) => e.Hidden = v),
             ],
-            [new GraphQLCollection<Topic, Article>("Articles", e => e.Articles, e => e.Articles)]),
+            [new CollectionEntry<Topic, Article>("Articles", e => e.Articles, e => e.Articles)]),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
 }
 
 /// <summary>
@@ -429,40 +475,44 @@ internal static class BlogGraphQL
 /// </summary>
 internal static class ClashGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> PropertySets { get; } =
+    public static IReadOnlyList<EntitySetEntry> PropertyEntries { get; } =
     [
-        new GraphQLEntitySet<Ticket>(
+        new EntitySetEntry<Ticket>(
             "Tickets",
             () => new Ticket(),
             () => new Ticket(),
             [
-                new GraphQLProperty<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Ticket, string>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken, (e, v) => e.ConcurrencyToken = v),
-                new GraphQLProperty<Ticket, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+                new PropertyEntry<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Ticket, string>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken, (e, v) => e.ConcurrencyToken = v),
+                new PropertyEntry<Ticket, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
             ],
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> NavigationSets { get; } =
+    public static IReadOnlyList<GraphQLEntitySet> PropertySets { get; } = GraphQLDescriptorBuilder.Build(PropertyEntries);
+
+    public static IReadOnlyList<EntitySetEntry> NavigationEntries { get; } =
     [
-        new GraphQLEntitySet<Ticket>(
+        new EntitySetEntry<Ticket>(
             "Tickets",
             () => new Ticket(),
             () => new Ticket(),
             [
-                new GraphQLProperty<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Ticket, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+                new PropertyEntry<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Ticket, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
             ],
             []),
-        new GraphQLEntitySet<Lane>(
+        new EntitySetEntry<Lane>(
             "Lanes",
             () => new Lane(),
             () => new Lane(),
             [
-                new GraphQLProperty<Lane, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Lane, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
-                new GraphQLProperty<Lane, int?>("ConcurrencyTokenId", e => e.ConcurrencyTokenId, e => e.ConcurrencyTokenId, (e, v) => e.ConcurrencyTokenId = v),
+                new PropertyEntry<Lane, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Lane, int>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+                new PropertyEntry<Lane, int?>("ConcurrencyTokenId", e => e.ConcurrencyTokenId, e => e.ConcurrencyTokenId, (e, v) => e.ConcurrencyTokenId = v),
             ],
-            [new GraphQLReference<Lane, Ticket>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken)]),
+            [new ReferenceEntry<Lane, Ticket>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken)]),
     ];
+
+    public static IReadOnlyList<GraphQLEntitySet> NavigationSets { get; } = GraphQLDescriptorBuilder.Build(NavigationEntries);
 }

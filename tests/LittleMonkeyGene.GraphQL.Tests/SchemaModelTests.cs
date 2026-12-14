@@ -252,12 +252,12 @@ public sealed class SchemaModelTests
     [Fact]
     public void Navigation_without_a_descriptor_is_left_out_with_a_warning()
     {
-        IReadOnlyList<GraphQLEntitySet> sets =
+        var sets = GraphQLDescriptorBuilder.Build(
         [
-            ShopGraphQL.Categories,
-            new GraphQLEntitySet<Product>("Products", () => new Product(), () => new Product(), ShopGraphQL.Products.Properties, []),
-            ShopGraphQL.StockLevels,
-        ];
+            ShopGraphQL.Entries[0],
+            new EntitySetEntry<Product>("Products", () => new Product(), () => new Product(), ((EntitySetEntry<Product>)ShopGraphQL.Entries[1]).Properties, []),
+            ShopGraphQL.Entries[2],
+        ]);
 
         var schema = Build(ModelOf.Build<ShopContext>(), sets);
 
