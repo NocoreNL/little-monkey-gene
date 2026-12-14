@@ -518,6 +518,7 @@ public sealed class FunctionTests
     [InlineData("/odata/ProductNamed(name='Nothing')")]
     [InlineData("/odata/ProductNamed(name='Rake')")]
     [InlineData("/odata/ProductNamed(name='Rake')?$select=Name")]
+    [InlineData("/odata/ProductNamed(name='Rake')?$expand=Category")]
     public async Task Missing_or_hidden_entity_result_is_204(string url)
     {
         // The rake is retired: the function sees it, but what leaves the function is read again through the filters.
@@ -578,6 +579,25 @@ public sealed class FunctionTests
         result.Headers.ETag!.ToString().Should().Be(expected);
         using var json = await Json(result);
         json.RootElement.GetProperty("@odata.etag").GetString().Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Entity_result_with_expand_carries_its_etag()
+    {
+        await using var host = await LedgerHost.StartAsync(
+            model: m => m.Function<FirstAccount, NoArgs, Account?>("FirstAccount"),
+            services: s => s
+                .AddScoped<FirstAccount>()
+                .AddSingleton(new OperationTable<LedgerContext>(
+                    () => [new OperationEntry<NoArgs>("FirstAccount", typeof(FirstAccount), null, [], [], true, _ => NoArgs.Value)])));
+
+        var read = await host.Client.GetAsync("/odata/Accounts(1)", Ct);
+        var result = await host.Client.GetAsync("/odata/FirstAccount()?$expand=Postings", Ct);
+
+        result.StatusCode.Should().Be(HttpStatusCode.OK, await result.Content.ReadAsStringAsync(Ct));
+        using var json = await Json(result);
+        json.RootElement.GetProperty("@odata.etag").GetString().Should().Be(read.Headers.ETag!.ToString());
+        json.RootElement.GetProperty("Postings").GetArrayLength().Should().Be(2);
     }
 
     [Fact]

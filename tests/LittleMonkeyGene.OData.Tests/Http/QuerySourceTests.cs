@@ -94,6 +94,27 @@ public sealed class QuerySourceTests
     }
 
     [Fact]
+    public async Task Function_result_with_expand_is_read_from_the_set_not_its_source()
+    {
+        // What a function returns is read again from the set, by key, as without $expand: the source starts reads of
+        // the set, not the read of a result. The function reads the database directly, so it returns the nail, which
+        // the source leaves out.
+        await using var host = await StartAsync(
+            products: p => p.Source<PricedOverNine>(),
+            services: s => s.AddScoped<PricedOverNine>().AddScoped<AllProducts>(),
+            model: m => m.Function<AllProducts, NoArgs, IReadOnlyList<Product>>("AllProducts"),
+            operations: [new OperationEntry<NoArgs>("AllProducts", typeof(AllProducts), null, [], [], false, _ => NoArgs.Value)]);
+
+        var response = await host.Client.GetAsync("/odata/AllProducts()?$expand=Category", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        using var json = await Json(response);
+        var items = json.RootElement.GetProperty("value").EnumerateArray().ToList();
+        items.Select(i => i.GetProperty("Name").GetString()).Should().Equal("Hammer", "Saw", "Nail", "Rake");
+        items.Select(i => i.GetProperty("Category").GetProperty("Name").GetString()).Should().Equal("Tools", "Tools", "Tools", "Garden");
+    }
+
+    [Fact]
     public async Task Source_over_another_context_is_500_and_logged_naming_the_source()
     {
         await using var host = await StartAsync<ForeignContextSource>();
@@ -116,12 +137,19 @@ public sealed class QuerySourceTests
     private static async Task<ODataTestHost> StartAsync(
         Action<EntityBuilder<Category>>? categories = null,
         Action<EntityBuilder<Product>>? products = null,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null,
+        Action<ApiModelBuilder>? model = null,
+        IReadOnlyList<OperationEntry>? operations = null)
     {
         var host = await ODataTestHost.StartAsync(
-            model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category),
+            model: m =>
+            {
+                m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category);
+                model?.Invoke(m);
+            },
             categories: categories,
             products: products,
+            operations: operations,
             services: services);
         await using var scope = host.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<ShopContext>();
@@ -144,6 +172,15 @@ public sealed class QuerySourceTests
     private sealed class PricedOverNine : IQuerySource<Product>
     {
         public IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>().Where(p => p.Price > 9);
+    }
+
+    /// <summary>
+    /// A function returning every product in key order, read from the database past the API, so that it returns
+    /// products a source leaves out.
+    /// </summary>
+    private sealed class AllProducts(ShopContext db) : IFunction<NoArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context) => [.. db.Products.OrderBy(p => p.Id)];
     }
 
     /// <summary>

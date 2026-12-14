@@ -92,16 +92,36 @@ internal static class ExpandReader
         }
         else if (result.Value is { } item)
         {
-            // A single entity is never cut, only refused: Fit throws when the one entity does not fit, and its
-            // result is then always one.
-            _ = Fit(request.Options, tree.Root, [item], ExpandPages.Plan(tree.Root, [item], links: null));
-            var pages = ExpandPages.Plan(tree.Root, [item], Links(request, tree.Root, requestIsCollection: false));
-            await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages).ConfigureAwait(false);
+            await WriteEntityAsync(request, tree, item).ConfigureAwait(false);
         }
         else
         {
             await notFound().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Writes one entity already read with its expansions: the entity a read by key or reference found, or the one a
+    /// function returned.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="request">The request.</param>
+    /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
+    /// <param name="item">The entity, as the projection built it.</param>
+    /// <returns>A task that completes when the response is written.</returns>
+    /// <exception cref="ODataRequestException">The entity is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities with its expansions.</exception>
+    internal static Task WriteEntityAsync<T>(ODataRequest request, ExpandTree tree, T item)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(item);
+
+        // A single entity is never cut, only refused: Fit throws when the one entity does not fit, and its result is
+        // then always one.
+        _ = Fit(request.Options, tree.Root, [item], ExpandPages.Plan(tree.Root, [item], links: null));
+        var pages = ExpandPages.Plan(tree.Root, [item], Links(request, tree.Root, requestIsCollection: false));
+        return ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages);
     }
 
     /// <summary>

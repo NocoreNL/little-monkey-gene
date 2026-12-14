@@ -76,7 +76,7 @@ internal static class ReadHandler
         var versioned = request.Schema.HasConcurrency(target.Set);
         var filtered = target.End == ODataReadEnd.Collection ? Filter(request, target.Set, target.Query) : target.Query;
         var ordered = target.End == ODataReadEnd.Collection ? OrderBy(request, target.Set, filtered) : filtered;
-        var expansion = Expansion(request, target);
+        var expansion = Expansion(request, target.Set, target.EdmSet, target.End, target.Navigations);
         if (target.Anchor is { } anchor && !await ExistsAsync(request, anchor).ConfigureAwait(false))
         {
             return;
@@ -162,10 +162,20 @@ internal static class ReadHandler
     /// </summary>
     /// <typeparam name="T">The entity type at the end of the path.</typeparam>
     /// <param name="request">The request; its filter budget is spent on the translation, so it is translated once.</param>
-    /// <param name="target">What the path addresses.</param>
+    /// <param name="set">The descriptor of the set the path ends in, or of the set an operation's result is read from.</param>
+    /// <param name="edmSet">The EDM set of <paramref name="set"/>.</param>
+    /// <param name="end">What the path ends in: a collection is paged, so its worst case counts a page of entities, and
+    /// anything else one.</param>
+    /// <param name="navigations">The navigations in the path, which count with the expansion's depth against
+    /// <see cref="ODataOptions.MaxPathNavigations"/>.</param>
     /// <returns>The translation, or <see langword="null"/> when the request expands nothing.</returns>
     /// <exception cref="ODataRequestException">The expansion is refused.</exception>
-    internal static ExpandTree? Expansion<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataRequest request, ODataReadTarget<T> target)
+    internal static ExpandTree? Expansion<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        ODataRequest request,
+        ODataEntitySet<T> set,
+        IEdmEntitySetBase edmSet,
+        ODataReadEnd end,
+        int navigations)
         where T : class
     {
         if (request.Parser.ParseSelectAndExpand() is not { } clause || !clause.SelectedItems.Any(item => item is ExpandedNavigationSelectItem or ExpandedReferenceSelectItem or ExpandedCountSelectItem))
@@ -173,15 +183,15 @@ internal static class ReadHandler
             return null;
         }
 
-        var tree = ExpandTranslator.Translate(request.Schema, request.Options, target.Set, target.EdmSet, clause, limitInDatabase: ExpandTranslator.LimitsInDatabase(request.Options, request.Schema.ProviderName), request.Filters);
-        if (target.Navigations + tree.Selection.Depth > request.Options.MaxPathNavigations)
+        var tree = ExpandTranslator.Translate(request.Schema, request.Options, set, edmSet, clause, limitInDatabase: ExpandTranslator.LimitsInDatabase(request.Options, request.Schema.ProviderName), request.Filters);
+        if (navigations + tree.Selection.Depth > request.Options.MaxPathNavigations)
         {
             throw ODataRequestException.BadRequest(
-                $"$expand: the path has {target.Navigations} navigations and the expansion {tree.Selection.Depth} more; at most {request.Options.MaxPathNavigations} are allowed together (ODataOptions.MaxPathNavigations).");
+                $"$expand: the path has {navigations} navigations and the expansion {tree.Selection.Depth} more; at most {request.Options.MaxPathNavigations} are allowed together (ODataOptions.MaxPathNavigations).");
         }
 
         // Before the anchor's check, so that a shape too wide for any anchor is refused before any operation runs.
-        var rootTake = target.End == ODataReadEnd.Collection ? ODataWindow.From(request).PageSize(request.Options.PageSize) + 1 : 1;
+        var rootTake = end == ODataReadEnd.Collection ? ODataWindow.From(request).PageSize(request.Options.PageSize) + 1 : 1;
         ExpandReader.CheckWorstCase(request.Options, tree, rootTake);
         return tree;
     }

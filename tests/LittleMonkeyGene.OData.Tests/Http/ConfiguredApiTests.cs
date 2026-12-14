@@ -227,6 +227,19 @@ public sealed class ConfiguredApiTests
     }
 
     [Fact]
+    public async Task Function_result_with_expand_is_read_once_after_the_body()
+    {
+        // The function's body reads the lines; Core then reads them once more, projected by the expansion. The endpoint
+        // reads nothing of its own.
+        await using var host = await StartAsync();
+
+        using var items = await Json(await host.Client.GetAsync("/odata/TopLines()?$expand=Item", Ct));
+
+        items.RootElement.GetProperty("value").EnumerateArray().Select(l => l.GetProperty("Id").GetInt32()).Should().Equal(3, 2, 1);
+        host.Sql.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task No_warning_for_configured_omissions()
     {
         await using var host = await StartAsync();
