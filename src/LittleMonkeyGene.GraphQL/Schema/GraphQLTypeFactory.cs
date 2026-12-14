@@ -124,13 +124,13 @@ internal static class GraphQLTypeFactory
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(entity);
         field.Arguments.Add(new ArgumentConfiguration(
-            WhereTranslator.Argument,
+            GraphQLArguments.Where,
             $"Conditions the {entity.Set.Name} must meet; through navigations they see only what the caller may see.",
             TypeReference.Parse(entity.FilterTypeName)));
         if (SortInputFactory.CanOrder(entity))
         {
             field.Arguments.Add(new ArgumentConfiguration(
-                SortInputFactory.Argument,
+                GraphQLArguments.Order,
                 $"The order of the {entity.Set.Name}, by their own properties; the key breaks ties.",
                 TypeReference.Parse($"[{entity.SortTypeName}!]")));
         }

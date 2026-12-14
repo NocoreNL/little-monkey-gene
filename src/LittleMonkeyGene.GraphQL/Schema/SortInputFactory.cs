@@ -15,11 +15,6 @@ namespace LittleMonkeyGene;
 internal static class SortInputFactory
 {
     /// <summary>
-    /// The argument of a root list field that orders it.
-    /// </summary>
-    internal const string Argument = "order";
-
-    /// <summary>
     /// The name of the enum type of a sort field.
     /// </summary>
     internal const string Direction = "SortEnumType";
@@ -90,7 +85,7 @@ internal static class SortInputFactory
         {
             if (item is not ObjectValueNode sort)
             {
-                throw new GraphQLBadRequestException($"The argument '{Argument}' takes {entity.SortTypeName} values.");
+                throw new GraphQLBadRequestException($"The argument '{GraphQLArguments.Order}' takes {entity.SortTypeName} values.");
             }
 
             foreach (var field in sort.Fields)
@@ -103,7 +98,7 @@ internal static class SortInputFactory
 
                 var column = entity.Scalars.FirstOrDefault(s => s.FieldName == name && IsSortable(s))
                     ?? throw new GraphQLBadRequestException(entity.Navigations.Any(n => n.FieldName == name)
-                        ? $"The argument '{Argument}' cannot order {entity.ListField} through the navigation '{name}'."
+                        ? $"The argument '{GraphQLArguments.Order}' cannot order {entity.ListField} through the navigation '{name}'."
                         : $"{entity.SortTypeName} has no field '{name}'.");
                 var descending = field.Value switch
                 {
