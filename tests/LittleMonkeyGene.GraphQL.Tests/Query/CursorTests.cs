@@ -45,15 +45,15 @@ public sealed class CursorTests
         { typeof(Guid?), null },
     };
 
-    private static GraphQLProperty<Product> Id => ShopGraphQL.Products.FindProperty("Id")!;
+    private static EntityProperty<Product> Id => ShopGraphQL.Products.FindProperty("Id")!;
 
-    private static GraphQLProperty<Product> Name => ShopGraphQL.Products.FindProperty("Name")!;
+    private static EntityProperty<Product> Name => ShopGraphQL.Products.FindProperty("Name")!;
 
-    private static GraphQLProperty<Product> Price => ShopGraphQL.Products.FindProperty("Price")!;
+    private static EntityProperty<Product> Price => ShopGraphQL.Products.FindProperty("Price")!;
 
-    private static GraphQLProperty<Product> Status => ShopGraphQL.Products.FindProperty("Status")!;
+    private static EntityProperty<Product> Status => ShopGraphQL.Products.FindProperty("Status")!;
 
-    private static GraphQLProperty<Product> Stock => ShopGraphQL.Products.FindProperty("Stock")!;
+    private static EntityProperty<Product> Stock => ShopGraphQL.Products.FindProperty("Stock")!;
 
     [Theory]
     [MemberData(nameof(Values))]
@@ -249,7 +249,7 @@ public sealed class CursorTests
             ? rows.OrderBy(r => r.Stock is null).ThenByDescending(r => r.Stock).ThenBy(r => r.Name, StringComparer.Ordinal).ThenBy(r => r.Id)
             : rows.OrderBy(r => r.Stock is not null).ThenBy(r => r.Stock).ThenBy(r => r.Name, StringComparer.Ordinal).ThenBy(r => r.Id);
         var ordered = byStock.ToList();
-        IReadOnlyList<(GraphQLProperty<Product>, bool)> columns = [(Stock, descending), (Name, false), (Id, false)];
+        IReadOnlyList<(EntityProperty<Product>, bool)> columns = [(Stock, descending), (Name, false), (Id, false)];
 
         for (var i = 0; i < ordered.Count; i++)
         {
@@ -272,11 +272,11 @@ public sealed class CursorTests
 
     private static Expression<Func<Product, bool>> Keyset(params object?[] pairs)
     {
-        var columns = new List<(GraphQLProperty<Product>, bool)>();
+        var columns = new List<(EntityProperty<Product>, bool)>();
         var values = new List<object?>();
         for (var i = 0; i < pairs.Length; i += 2)
         {
-            columns.Add(((GraphQLProperty<Product>, bool))pairs[i]!);
+            columns.Add(((EntityProperty<Product>, bool))pairs[i]!);
             values.Add(pairs[i + 1]);
         }
 

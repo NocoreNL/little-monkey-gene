@@ -240,7 +240,7 @@ internal static class LedgerGraphQL
             [new CollectionEntry<Branch, Account>("Accounts", e => e.Accounts, e => e.Accounts)]),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 
     /// <summary>
     /// Gets <see cref="Sets"/> with a <c>Balance</c> descriptor that has no setter, as the generator gives a property
@@ -265,7 +265,7 @@ internal static class LedgerGraphQL
         .. Entries.Skip(1),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> WithReadOnlyBalance { get; } = GraphQLDescriptorBuilder.Build(WithReadOnlyBalanceEntries);
+    public static IReadOnlyList<EntitySet> WithReadOnlyBalance { get; } = EntitySets.Build(WithReadOnlyBalanceEntries, GraphQLProtocol.Instance);
 }
 
 /// <summary>

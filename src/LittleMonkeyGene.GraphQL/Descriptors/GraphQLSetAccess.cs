@@ -1,59 +1,23 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// An entity set the GraphQL adapter exposes: its name and the typed access to the entity's properties and
-/// navigations. <see cref="GraphQLDescriptorBuilder"/> builds one per set of the context's entity table; the EF Core
-/// model decides which of them are used.
+/// What the GraphQL adapter does with one of Core's entity sets, seen without its entity type: the reads of a root list
+/// field, the translation of a <c>where</c>, and the writes of the mutations. The schema model builds one per entity
+/// type, as <see cref="GraphQLSetAccess{T}"/>, and every resolver reaches the set through it.
 /// </summary>
-internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>, IGraphQLListSource
+internal abstract class GraphQLSetAccess : IGraphQLListSource
 {
-    private protected GraphQLEntitySet(string name)
+    private protected GraphQLSetAccess()
     {
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        Name = name;
     }
-
-    /// <inheritdoc/>
-    string IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.Name => Name;
-
-    /// <inheritdoc/>
-    Type IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.ClrType => ClrType;
-
-    /// <summary>
-    /// Gets the name of the entity set, from which the GraphQL list field is named.
-    /// </summary>
-    internal string Name { get; }
-
-    /// <summary>
-    /// Gets the CLR type of the set's entities.
-    /// </summary>
-    internal abstract Type ClrType { get; }
-
-    /// <summary>
-    /// Gets the call of the entity type's parameterless constructor, from which projections build entities; without
-    /// it the entity type is left out of the GraphQL schema.
-    /// </summary>
-    internal abstract NewExpression? CreateExpression { get; }
-
-    /// <summary>
-    /// Gets a value indicating whether the set has a factory of new, empty entities, which inserts need.
-    /// </summary>
-    internal abstract bool CanCreateInstance { get; }
-
-    /// <inheritdoc/>
-    IGraphQLProperty? IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.Property(string name) => Property(name);
-
-    /// <inheritdoc/>
-    IGraphQLNavigation? IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation>.Navigation(string name) => Navigation(name);
 
     /// <inheritdoc/>
     Task<ApiResult<IReadOnlyList<object>>> IGraphQLListSource.ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
-        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
+        IReadOnlyList<(EntityProperty Property, bool Descending)> columns,
         int ordered,
         IReadOnlyList<object?>? after,
         EntitySelection selection,
@@ -67,36 +31,12 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
         => CountAsync(caller, predicate, cancellationToken);
 
     /// <summary>
-    /// Visits the set with its entity type closed.
-    /// </summary>
-    /// <typeparam name="TResult">The type of what the visit gives.</typeparam>
-    /// <param name="visitor">The visitor.</param>
-    /// <returns>What the visit gives.</returns>
-    internal abstract TResult Accept<TResult>(IGraphQLSetVisitor<TResult> visitor);
-
-    /// <summary>
-    /// Finds the descriptor of a property; the schema builder takes it into the schema model, through which everything
-    /// else reaches it.
-    /// </summary>
-    /// <param name="name">The property name.</param>
-    /// <returns>The descriptor, or <see langword="null"/> if the property has none.</returns>
-    internal abstract IGraphQLProperty? Property(string name);
-
-    /// <summary>
-    /// Finds the descriptor of a navigation; the schema builder takes it into the schema model, through which
-    /// everything else reaches it.
-    /// </summary>
-    /// <param name="name">The navigation name.</param>
-    /// <returns>The descriptor, or <see langword="null"/> if the navigation has none.</returns>
-    internal abstract IGraphQLNavigation? Navigation(string name);
-
-    /// <summary>
     /// Translates a <c>where</c> argument over the set's entity type, with <see cref="WhereTranslator"/>.
     /// </summary>
-    /// <param name="entity">The entity type in the schema model, of <see cref="ClrType"/>.</param>
+    /// <param name="entity">The entity type in the schema model, of the set's entity type.</param>
     /// <param name="where">The argument's value.</param>
     /// <param name="options">The adapter's options, whose limits apply.</param>
-    /// <returns>The predicate, an <c>Expression&lt;Func&lt;T, bool&gt;&gt;</c> over <see cref="ClrType"/>.</returns>
+    /// <returns>The predicate, an <c>Expression&lt;Func&lt;T, bool&gt;&gt;</c> over the set's entity type.</returns>
     /// <exception cref="GraphQLBadRequestException">The argument is refused.</exception>
     internal abstract LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLOptions options);
 
@@ -108,13 +48,13 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// <param name="caller">The request's caller.</param>
     /// <param name="predicate">The predicate from <see cref="Where"/>, or <see langword="null"/> for every entity.</param>
     /// <param name="columns">
-    /// The ordering's columns, properties of <see cref="ClrType"/> from the schema model, ending with the key properties,
-    /// each with its direction. Core's guarded ordering orders a column the EF Core model allows to be null by its null
-    /// rank first.
+    /// The ordering's columns, properties of the set's entity type from the schema model, ending with the key
+    /// properties, each with its direction. Core's guarded ordering orders a column the EF Core model allows to be null
+    /// by its null rank first.
     /// </param>
     /// <param name="ordered">How many of the first columns to order by; the rest are the key, which Core appends.</param>
     /// <param name="after">The values of a cursor, one per column, or <see langword="null"/> for the first page.</param>
-    /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys and every column included.</param>
+    /// <param name="selection">What to load of each entity, of the set's entity type, keys and every column included.</param>
     /// <param name="take">The largest number of entities to read.</param>
     /// <param name="collectionLimit">
     /// The most elements the database reads of every nested collection, per parent, in the order of the element's
@@ -126,7 +66,7 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     internal abstract Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
-        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
+        IReadOnlyList<(EntityProperty Property, bool Descending)> columns,
         int ordered,
         IReadOnlyList<object?>? after,
         EntitySelection selection,
@@ -149,7 +89,7 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// </summary>
     /// <param name="caller">The request's caller.</param>
     /// <param name="key">The key properties, from the schema model, with their values as Hot Chocolate gives them.</param>
-    /// <param name="selection">What to load of the entity, of <see cref="ClrType"/>, keys included.</param>
+    /// <param name="selection">What to load of the entity, of the set's entity type, keys included.</param>
     /// <param name="collectionLimit">
     /// The most elements the database reads of every nested collection, per parent, in the order of the element's
     /// key; <see langword="null"/> reads them all.
@@ -159,41 +99,41 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// <exception cref="GraphQLBadRequestException">A value does not fit its key property.</exception>
     internal abstract Task<ApiResult<object?>> FindAsync(
         IApiCaller caller,
-        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        IReadOnlyList<(EntityProperty Property, object? Value)> key,
         EntitySelection selection,
         int? collectionLimit,
         CancellationToken cancellationToken);
 
     /// <summary>
     /// Copies entities without their navigations, as a committed action answers the entities it returned when their
-    /// selection could not be answered: a new entity per row from <see cref="CreateExpression"/>, with every property
-    /// a projection can set copied as a projection sets it, a setter that is not public included, and the row's
-    /// concurrency-token values kept. The navigations stay unset, so a reference reads <see langword="null"/> and a
-    /// collection reads empty, as on the entities Core reads without a selection. Each row is rebuilt as
-    /// <see cref="ClrType"/>, which is enough because a set is exposed as one object type, without interface or union
-    /// types.
+    /// selection could not be answered: a new entity per row from the set's <see cref="EntitySet.CreateExpression"/>,
+    /// with every property a projection can set copied as a projection sets it, a setter that is not public included,
+    /// and the row's concurrency-token values kept. The navigations stay unset, so a reference reads
+    /// <see langword="null"/> and a collection reads empty, as on the entities Core reads without a selection. Each row
+    /// is rebuilt as the set's entity type, which is enough because a set is exposed as one object type, without
+    /// interface or union types.
     /// </summary>
-    /// <param name="rows">The entities, of <see cref="ClrType"/>.</param>
+    /// <param name="rows">The entities, of the set's entity type.</param>
     /// <returns>The copies, in the order of <paramref name="rows"/>.</returns>
     /// <exception cref="InvalidOperationException">The set has no constructor call to build entities with.</exception>
     internal abstract IReadOnlyList<object> WithoutNavigations(IReadOnlyList<object> rows);
 
     /// <summary>
-    /// Creates a new entity of <see cref="ClrType"/> with the set's factory and writes the given values to it through
+    /// Creates a new entity of the set's entity type with the set's factory and writes the given values to it through
     /// their descriptors; every other property keeps the value the constructor gave it.
     /// </summary>
-    /// <param name="values">Insert input properties of <see cref="ClrType"/>, from the schema model, with their values.</param>
+    /// <param name="values">Insert input properties of the set's entity type, from the schema model, with their values.</param>
     /// <returns>The new entity.</returns>
     /// <exception cref="InvalidOperationException">The set has no factory of new entities.</exception>
     /// <exception cref="GraphQLBadRequestException">A value does not fit its property.</exception>
-    internal abstract object CreateItem(IReadOnlyList<(IGraphQLProperty Property, object? Value)> values);
+    internal abstract object CreateItem(IReadOnlyList<(EntityProperty Property, object? Value)> values);
 
     /// <summary>
     /// Inserts an entity from <see cref="CreateItem"/> as one operation of the caller, so that the insert hooks, the
     /// item-only rule and the core's transaction apply.
     /// </summary>
     /// <param name="caller">The request's caller.</param>
-    /// <param name="item">The entity, of <see cref="ClrType"/>.</param>
+    /// <param name="item">The entity, of the set's entity type.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The inserted entity with its database-generated values, or the problem that stopped the insert.</returns>
     internal abstract Task<ApiResult<object>> InsertAsync(IApiCaller caller, object item, CancellationToken cancellationToken);
@@ -208,7 +148,7 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// their values of the properties' types, as <see cref="MutationInputs.Key"/> gives them.
     /// </param>
     /// <param name="values">
-    /// Update input properties of <see cref="ClrType"/>, from the schema model, with their new values as
+    /// Update input properties of the set's entity type, from the schema model, with their new values as
     /// <see cref="InputLiterals.Read"/> gives them; empty changes nothing, but still runs the update.
     /// </param>
     /// <param name="expected">The concurrency token the caller read the entity with, or <see langword="null"/>.</param>
@@ -217,8 +157,8 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// <exception cref="GraphQLBadRequestException">A value does not fit its property.</exception>
     internal abstract Task<ApiResult<object>> UpdateAsync(
         IApiCaller caller,
-        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
-        IReadOnlyList<(IGraphQLProperty Property, object? Value)> values,
+        IReadOnlyList<(EntityProperty Property, object? Value)> key,
+        IReadOnlyList<(EntityProperty Property, object? Value)> values,
         ConcurrencyToken? expected,
         CancellationToken cancellationToken);
 
@@ -236,7 +176,7 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
     /// <returns>A success, or the problem that stopped the delete.</returns>
     internal abstract Task<ApiResult> DeleteAsync(
         IApiCaller caller,
-        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        IReadOnlyList<(EntityProperty Property, object? Value)> key,
         ConcurrencyToken? expected,
         CancellationToken cancellationToken);
 }

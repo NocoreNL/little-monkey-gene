@@ -44,7 +44,7 @@ internal static class ReadResolvers
         => context => ResolveAsync(context, logger, state =>
         {
             state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-            return PageAsync(context, state, schema, entity, entity.Set);
+            return PageAsync(context, state, schema, entity, entity.Access);
         });
 
     /// <summary>
@@ -58,7 +58,7 @@ internal static class ReadResolvers
     /// <param name="state">The request's state.</param>
     /// <param name="schema">The schema model, whose options apply.</param>
     /// <param name="entity">The field's entity type, of <typeparamref name="T"/>.</param>
-    /// <param name="set">The entity type's set.</param>
+    /// <param name="access">The adapter's access to the entity type's set.</param>
     /// <param name="root">Starts the query on the request's caller.</param>
     /// <returns>The <see cref="ConnectionPage"/>.</returns>
     /// <exception cref="GraphQLException">An operation was stopped by a problem.</exception>
@@ -68,10 +68,10 @@ internal static class ReadResolvers
         GraphQLRequestState state,
         GraphQLSchemaModel schema,
         GraphQLSchemaModel.Entity entity,
-        GraphQLEntitySet<T> set,
+        GraphQLSetAccess<T> access,
         Func<IApiCaller, ApiQuery<T>> root)
         where T : class
-        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(set, root, context.Selection.Field.Name));
+        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(access, root, context.Selection.Field.Name));
 
     /// <summary>
     /// Gives the resolver of a root lookup field: the entity whose key the arguments give, one argument per key
@@ -87,7 +87,7 @@ internal static class ReadResolvers
             var options = schema.Options;
             state.EnterRootField(options.MaxRootFieldsPerRequest);
             var caller = state.Caller(context.Path);
-            IReadOnlyList<(IGraphQLProperty, object?)> key =
+            IReadOnlyList<(EntityProperty, object?)> key =
                 [.. entity.Keys.Select(k => (k.Descriptor, context.ArgumentValue<object?>(k.FieldName)))];
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
             return await FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);
@@ -112,7 +112,7 @@ internal static class ReadResolvers
         GraphQLRequestState state,
         GraphQLSchemaModel.Entity entity,
         IApiCaller caller,
-        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        IReadOnlyList<(EntityProperty Property, object? Value)> key,
         EntitySelection selection,
         GraphQLSchemaModel schema,
         IResolverContext context)
@@ -126,7 +126,7 @@ internal static class ReadResolvers
                 options.MaxEntitiesPerField,
                 async () =>
                 {
-                    var found = await entity.Set.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
+                    var found = await entity.Access.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
                     IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
                     return (found, items, (IReadOnlyList<object>)[]);
                 }),
@@ -254,7 +254,7 @@ internal static class ReadResolvers
 
         // Every argument is read before the operation runs, so that a refused one reaches no hook.
         var where = context.ArgumentLiteral<IValueNode>(GraphQLArguments.Where);
-        var predicate = where is NullValueNode ? null : entity.Set.Where(entity, where, options);
+        var predicate = where is NullValueNode ? null : entity.Access.Where(entity, where, options);
         var (columns, ordered) = SortInputFactory.Read(
             entity,
             SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(GraphQLArguments.Order) : NullValueNode.Default);

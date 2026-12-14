@@ -37,7 +37,7 @@ internal static class DeleteResolver
             var caller = state.Caller(context.Path);
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Set.DeleteAsync(caller, key, expected, context.RequestAborted),
+                () => entity.Access.DeleteAsync(caller, key, expected, context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             return result.IsSuccess
                 ? new MutationPayloads.Payload([.. key.Select(k => k.Value)])

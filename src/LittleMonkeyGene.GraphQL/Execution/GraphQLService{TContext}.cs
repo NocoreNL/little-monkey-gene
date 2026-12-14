@@ -22,7 +22,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     internal const string LogCategory = "LittleMonkeyGene.GraphQL";
 
     private readonly IServiceScopeFactory _scopes;
-    private readonly Func<IReadOnlyList<GraphQLEntitySet>> _sets;
+    private readonly Func<IReadOnlyList<EntitySet>> _sets;
     private readonly OperationTable<TContext>? _operations;
     private readonly Lazy<Task<GraphQLSchemaModel>> _schema;
     private int _mapped;
@@ -34,7 +34,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// <param name="model">The hook table.</param>
     /// <param name="loggers">Creates the adapter's logger.</param>
     /// <param name="options">The validated options.</param>
-    /// <param name="sets">Gives the entity set descriptors.</param>
+    /// <param name="sets">Gives Core's entity sets, built with <see cref="GraphQLProtocol"/>.</param>
     /// <param name="operations">
     /// The context's operation table, which describes the operations' parameters; <see langword="null"/> when the
     /// context has none, which leaves the schema without operations.
@@ -44,7 +44,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
         ApiModel model,
         ILoggerFactory loggers,
         GraphQLOptions options,
-        Func<IReadOnlyList<GraphQLEntitySet>> sets,
+        Func<IReadOnlyList<EntitySet>> sets,
         OperationTable<TContext>? operations)
     {
         _scopes = scopes;

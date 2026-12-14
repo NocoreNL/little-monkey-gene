@@ -125,19 +125,20 @@ public sealed class SchemaModelTests
     [Fact]
     public void Hand_written_entry_with_only_the_expression_can_be_inserted()
     {
-        var sets = GraphQLDescriptorBuilder.Build(
-        [
-            new EntitySetEntry<StockLevel>(
-                "StockLevels",
-                () => new StockLevel(),
-                null,
-                [
-                    new PropertyEntry<StockLevel, int>("ProductId", e => e.ProductId, e => e.ProductId, (e, v) => e.ProductId = v),
-                    new PropertyEntry<StockLevel, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
-                    new PropertyEntry<StockLevel, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
-                ],
-                []),
-        ]);
+        var sets = EntitySets.Build(
+            [
+                new EntitySetEntry<StockLevel>(
+                    "StockLevels",
+                    () => new StockLevel(),
+                    null,
+                    [
+                        new PropertyEntry<StockLevel, int>("ProductId", e => e.ProductId, e => e.ProductId, (e, v) => e.ProductId = v),
+                        new PropertyEntry<StockLevel, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
+                        new PropertyEntry<StockLevel, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
+                    ],
+                    []),
+            ],
+            GraphQLProtocol.Instance);
 
         var schema = Build(ModelOf.Build<ShopContext>(), sets);
 
@@ -153,6 +154,31 @@ public sealed class SchemaModelTests
         schema.Find(typeof(Product))!.Navigations.Select(n => n.Name).Should().Equal("StockLevels");
         schema.Warnings.Should().Equal(
             "Entity type Category has no constructor without parameters that the generated code can call, so it cannot be projected; entity set 'Categories' is left out.",
+            "Navigation 'Category' of entity type Product leads to Category, which is not in the GraphQL schema; it is left out.");
+    }
+
+    [Fact]
+    public void Entity_whose_create_is_not_a_parameterless_constructor_call_is_left_out_with_a_warning()
+    {
+        var sets = EntitySets.Build(
+            [
+                new EntitySetEntry<Category>(
+                    "Categories",
+                    () => MakeCategory(),
+                    null,
+                    ((EntitySetEntry<Category>)ShopGraphQL.Entries[0]).Properties,
+                    ((EntitySetEntry<Category>)ShopGraphQL.Entries[0]).Navigations),
+                ShopGraphQL.Entries[1],
+                ShopGraphQL.Entries[2],
+            ],
+            GraphQLProtocol.Instance);
+
+        var schema = Build(ModelOf.Build<ShopContext>(), sets);
+
+        schema.Find(typeof(Category)).Should().BeNull();
+        schema.Warnings.Should().Contain(
+            "Entity type Category has no constructor without parameters that the generated code can call, so it cannot be projected; entity set 'Categories' is left out.");
+        schema.Warnings.Should().Contain(
             "Navigation 'Category' of entity type Product leads to Category, which is not in the GraphQL schema; it is left out.");
     }
 
@@ -252,12 +278,13 @@ public sealed class SchemaModelTests
     [Fact]
     public void Navigation_without_a_descriptor_is_left_out_with_a_warning()
     {
-        var sets = GraphQLDescriptorBuilder.Build(
-        [
-            ShopGraphQL.Entries[0],
-            new EntitySetEntry<Product>("Products", () => new Product(), () => new Product(), ((EntitySetEntry<Product>)ShopGraphQL.Entries[1]).Properties, []),
-            ShopGraphQL.Entries[2],
-        ]);
+        var sets = EntitySets.Build(
+            [
+                ShopGraphQL.Entries[0],
+                new EntitySetEntry<Product>("Products", () => new Product(), () => new Product(), ((EntitySetEntry<Product>)ShopGraphQL.Entries[1]).Properties, []),
+                ShopGraphQL.Entries[2],
+            ],
+            GraphQLProtocol.Instance);
 
         var schema = Build(ModelOf.Build<ShopContext>(), sets);
 
@@ -588,8 +615,10 @@ public sealed class SchemaModelTests
             $"Entity type {type} has concurrency, and its member 'ConcurrencyToken' has the field name 'concurrencyToken' the token field takes; rename the member.");
     }
 
-    private static GraphQLSchemaModel Build(IModel model, IReadOnlyList<GraphQLEntitySet> sets)
+    private static GraphQLSchemaModel Build(IModel model, IReadOnlyList<EntitySet> sets)
         => GraphQLSchemaModel.Build(model, sets, new GraphQLOptions(), NullLogger.Instance);
+
+    private static Category MakeCategory() => new();
 
     private sealed class ListLogger : ILogger
     {

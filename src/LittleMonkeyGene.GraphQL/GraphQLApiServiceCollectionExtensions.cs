@@ -90,7 +90,7 @@ public static class GraphQLApiServiceCollectionExtensions
                 var table = sp.GetService<EntityTable<TContext>>()
                     ?? throw new InvalidOperationException(
                         $"No descriptor table is registered for {typeof(TContext).Name}. Call the generated Add{GeneratedNames.Of(typeof(TContext))}Api() (or Add{GeneratedNames.Of(typeof(TContext))}GraphQL()) first.");
-                return () => GraphQLDescriptorBuilder.Build(table.Sets);
+                return () => EntitySets.Build(table.Sets, GraphQLProtocol.Instance);
             },
             configure);
     }
@@ -101,7 +101,7 @@ public static class GraphQLApiServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="entries">Gives the entity set entries the descriptors are built from; called once, at the host's start.</param>
+    /// <param name="entries">Gives the entity set entries Core's entity sets are built from; called once, at the host's start.</param>
     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
     /// <returns>The builder of the context's schema.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
@@ -113,7 +113,7 @@ public static class GraphQLApiServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(entries);
-        return AddGraphQLApiCore<TContext>(services, _ => () => GraphQLDescriptorBuilder.Build(entries()), configure);
+        return AddGraphQLApiCore<TContext>(services, _ => () => EntitySets.Build(entries(), GraphQLProtocol.Instance), configure);
     }
 
     /// <summary>
@@ -121,12 +121,12 @@ public static class GraphQLApiServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Reads from the application's services where the entity set descriptors come from.</param>
+    /// <param name="sets">Reads from the application's services where Core's entity sets come from.</param>
     /// <param name="configure">Changes the adapter's options; <see langword="null"/> keeps the defaults.</param>
     /// <returns>The builder of the context's schema.</returns>
     private static IRequestExecutorBuilder AddGraphQLApiCore<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         IServiceCollection services,
-        Func<IServiceProvider, Func<IReadOnlyList<GraphQLEntitySet>>> sets,
+        Func<IServiceProvider, Func<IReadOnlyList<EntitySet>>> sets,
         Action<GraphQLOptions>? configure)
         where TContext : DbContext
     {

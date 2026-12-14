@@ -4,10 +4,11 @@ using Microsoft.Extensions.Logging;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// What the GraphQL schema of one database context exposes, built once from EF Core's <see cref="IModel"/> and the
-/// entity set descriptors with the same rules as the OData EDM model: the EF model decides the shape (keys,
-/// ignored properties), the descriptors supply the typed access, and whatever has no descriptor or no GraphQL
-/// equivalent is left out with one warning. Names follow Hot Chocolate's conventions.
+/// What the GraphQL schema of one database context exposes, built once from EF Core's <see cref="IModel"/> and Core's
+/// entity sets with the same rules as the OData EDM model: the EF model decides the shape (keys, ignored properties),
+/// the sets' descriptors supply the typed access, and whatever has no descriptor or no GraphQL equivalent is left out
+/// with one warning. Each entity type holds its set and the adapter's <see cref="GraphQLSetAccess"/> to it, through
+/// which the resolvers read and write. Names follow Hot Chocolate's conventions.
 /// </summary>
 internal sealed class GraphQLSchemaModel
 {
@@ -89,7 +90,7 @@ internal sealed class GraphQLSchemaModel
     /// Builds the schema model and logs its warnings.
     /// </summary>
     /// <param name="model">The EF Core model.</param>
-    /// <param name="sets">The entity set descriptors, one per <c>DbSet</c>.</param>
+    /// <param name="sets">Core's entity sets, one per <c>DbSet</c>, built with <see cref="GraphQLProtocol"/>.</param>
     /// <param name="options">The adapter's options.</param>
     /// <param name="logger">Receives one warning per thing left out of the schema.</param>
     /// <param name="providerName">
@@ -123,7 +124,7 @@ internal sealed class GraphQLSchemaModel
     /// </exception>
     internal static GraphQLSchemaModel Build(
         IModel model,
-        IReadOnlyList<GraphQLEntitySet> sets,
+        IReadOnlyList<EntitySet> sets,
         GraphQLOptions options,
         ILogger logger,
         string? providerName = null,
@@ -203,7 +204,8 @@ internal sealed class GraphQLSchemaModel
         /// <summary>
         /// Initializes a new instance of the <see cref="Entity"/> class.
         /// </summary>
-        /// <param name="set">The entity set descriptor.</param>
+        /// <param name="set">The entity set, as Core built it with <see cref="GraphQLProtocol"/>.</param>
+        /// <param name="access">What the adapter does with the set, at its entity type.</param>
         /// <param name="keys">The key properties, in the order of the EF Core key.</param>
         /// <param name="scalars">The scalar properties, keys included, in the order of the EF Core model.</param>
         /// <param name="insertInputs">The properties an insert takes.</param>
@@ -212,7 +214,8 @@ internal sealed class GraphQLSchemaModel
         /// The names of the entity type's concurrency-token properties in the EF Core model, shadow ones included.
         /// </param>
         internal Entity(
-            GraphQLEntitySet set,
+            EntitySet set,
+            GraphQLSetAccess access,
             IReadOnlyList<Scalar> keys,
             IReadOnlyList<Scalar> scalars,
             IReadOnlyList<Scalar> insertInputs,
@@ -220,6 +223,7 @@ internal sealed class GraphQLSchemaModel
             IReadOnlySet<string> concurrencyTokenNames)
         {
             Set = set;
+            Access = access;
             TypeName = set.ClrType.Name;
             ListField = GraphQLNames.ToCamelCase(set.Name);
             LookupField = GraphQLNames.ToCamelCase(set.ClrType.Name);
@@ -245,13 +249,19 @@ internal sealed class GraphQLSchemaModel
             ConcurrencyTokenNames = concurrencyTokenNames;
 
             // An input object type needs at least one field.
-            CanInsert = set.CanCreateInstance && insertInputs.Count > 0;
+            CanInsert = set.CanCreate && insertInputs.Count > 0;
         }
 
         /// <summary>
-        /// Gets the entity set descriptor.
+        /// Gets the entity set, Core's descriptor of the entity type's properties and navigations.
         /// </summary>
-        internal GraphQLEntitySet Set { get; }
+        internal EntitySet Set { get; }
+
+        /// <summary>
+        /// Gets what the adapter does with the set: the reads of the root list field, the translation of a
+        /// <c>where</c>, and the writes of the mutations, at the set's entity type.
+        /// </summary>
+        internal GraphQLSetAccess Access { get; }
 
         /// <summary>
         /// Gets the CLR type of the entities.
@@ -439,7 +449,7 @@ internal sealed class GraphQLSchemaModel
     /// The property's descriptor, through which every read, comparison and write of the property goes, so that a
     /// property the schema left out can never be reached.
     /// </param>
-    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum, IGraphQLProperty Descriptor);
+    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum, EntityProperty Descriptor);
 
     /// <summary>
     /// A navigation in the schema.
@@ -452,7 +462,7 @@ internal sealed class GraphQLSchemaModel
     /// The navigation's descriptor, through which every read of the navigation goes, so that a navigation the schema
     /// left out can never be reached.
     /// </param>
-    internal sealed record Navigation(string Name, string FieldName, bool IsCollection, Entity Target, IGraphQLNavigation Descriptor)
+    internal sealed record Navigation(string Name, string FieldName, bool IsCollection, Entity Target, EntityNavigation Descriptor)
     {
         /// <summary>
         /// Gets a value indicating whether the field is nullable: a reference always is, whatever EF Core says,

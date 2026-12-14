@@ -8,7 +8,7 @@ namespace LittleMonkeyGene;
 /// cannot build, properties without a GraphQL scalar or enum, and navigations the projection cannot assign. It also
 /// keeps the enum types the properties meet, in the order met.
 /// </summary>
-internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGraphQLNavigation>
+internal sealed class GraphQLExposureRules : ExposureRules<EntityProperty, EntityNavigation>
 {
     // The collection types the projection can assign a List<T> to.
     private static readonly HashSet<Type> CollectionTypes =
@@ -52,7 +52,7 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
     internal EnumModel? EnumOf(Type clrType) => _enumsByClrType.GetValueOrDefault(clrType).Type;
 
     /// <inheritdoc/>
-    internal override void CheckSet(IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation> set)
+    internal override void CheckSet(IEntitySetDescriptor<EntityProperty, EntityNavigation> set)
     {
         if (!GraphQLNames.IsValid(set.Name))
         {
@@ -61,16 +61,17 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
     }
 
     /// <inheritdoc/>
-    internal override string? RefuseSet(IEntitySetDescriptor<IGraphQLProperty, IGraphQLNavigation> set)
+    internal override string? RefuseSet(IEntitySetDescriptor<EntityProperty, EntityNavigation> set)
     {
-        // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
-        return ((GraphQLEntitySet)set).CreateExpression is null
+        // The adapter passes only Core's entity sets to the exposed-model pass, so the cast cannot fail. A set whose
+        // create expression is not a parameterless new T() has no CreateExpression, so it is left out like one without.
+        return ((EntitySet)set).CreateExpression is null
             ? $"Entity type {set.ClrType.Name} has no constructor without parameters that the generated code can call, so it cannot be projected; entity set '{set.Name}' is left out."
             : null;
     }
 
     /// <inheritdoc/>
-    internal override string? RefuseProperty(IProperty property, IGraphQLProperty descriptor)
+    internal override string? RefuseProperty(IProperty property, EntityProperty descriptor)
     {
         var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         if (type == typeof(DateTime))
@@ -99,7 +100,7 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
     }
 
     /// <inheritdoc/>
-    internal override string? RefuseNavigation(INavigationBase navigation, IGraphQLNavigation descriptor)
+    internal override string? RefuseNavigation(INavigationBase navigation, EntityNavigation descriptor)
     {
         if (navigation.IsCollection && !IsSupportedCollection(navigation.ClrType))
         {

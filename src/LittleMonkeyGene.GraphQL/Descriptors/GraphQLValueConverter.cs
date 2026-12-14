@@ -8,27 +8,8 @@ namespace LittleMonkeyGene;
 internal static class GraphQLValueConverter
 {
     /// <summary>
-    /// Converts a value to <typeparamref name="TValue"/>.
-    /// </summary>
-    /// <typeparam name="TValue">The CLR type of the property.</typeparam>
-    /// <param name="value">The value.</param>
-    /// <param name="result">The converted value.</param>
-    /// <returns>Whether the value fits <typeparamref name="TValue"/>.</returns>
-    internal static bool TryConvert<TValue>(object? value, out TValue result)
-    {
-        result = default!;
-        if (!TryConvert(value, typeof(TValue), out var converted))
-        {
-            return false;
-        }
-
-        // A boxed T unboxes to T and to T?; null is only ever given for a type that accepts it.
-        result = (TValue)converted!;
-        return true;
-    }
-
-    /// <summary>
-    /// Converts a value to a type known only at run time, as an operation parameter's or a cursor column's type is.
+    /// Converts a value to a type known only at run time, as a property's (through <see cref="GraphQLProtocol"/>), an
+    /// operation parameter's or a cursor column's type is.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <param name="type">The CLR type of the property, possibly <see cref="Nullable{T}"/>.</param>

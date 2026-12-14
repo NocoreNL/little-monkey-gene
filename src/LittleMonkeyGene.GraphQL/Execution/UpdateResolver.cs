@@ -42,7 +42,7 @@ internal static class UpdateResolver
             var caller = state.Caller(context.Path);
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Set.UpdateAsync(caller, key, values, expected, context.RequestAborted),
+                () => entity.Access.UpdateAsync(caller, key, values, expected, context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             return result.IsSuccess
                 ? MutationPayloads.Of(entity, result.Value)

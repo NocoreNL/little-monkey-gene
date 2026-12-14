@@ -175,7 +175,7 @@ public sealed class ScalarTests
     {
         // UUID and Boolean are not offered in order, but a key of either type ends every ordering.
         await using var host = await StartAsync();
-        var set = (GraphQLEntitySet<Sample>)SampleGraphQL.Sets[0];
+        var set = (EntitySet<Sample>)SampleGraphQL.Sets[0];
         await using var scope = host.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<SampleContext>();
 

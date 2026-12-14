@@ -39,11 +39,11 @@ internal static class InsertResolver
         {
             state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
             MutationPayloads.CheckSelection(schema, entity, context);
-            var item = entity.Set.CreateItem(Values(entity, context.ArgumentLiteral<IValueNode>(Input)));
+            var item = entity.Access.CreateItem(Values(entity, context.ArgumentLiteral<IValueNode>(Input)));
             var caller = state.Caller(context.Path);
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Set.InsertAsync(caller, item, context.RequestAborted),
+                () => entity.Access.InsertAsync(caller, item, context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             return result.IsSuccess
                 ? MutationPayloads.Of(entity, result.Value)
@@ -54,10 +54,10 @@ internal static class InsertResolver
     /// Reads the input's fields as the properties they set, refusing <c>null</c> for a property that cannot be null.
     /// A field left out is not set, so the property keeps the value the entity's constructor gave it.
     /// </summary>
-    private static List<(IGraphQLProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, IValueNode input)
+    private static List<(EntityProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, IValueNode input)
     {
         var fields = MutationInputs.Object(entity, input, entity.InsertInputTypeName);
-        var values = new List<(IGraphQLProperty, object?)>();
+        var values = new List<(EntityProperty, object?)>();
         foreach (var field in fields.Fields)
         {
             var name = field.Name.Value;

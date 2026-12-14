@@ -10,13 +10,14 @@ namespace LittleMonkeyGene;
 /// <remarks>
 /// Comparisons take the shapes of <see cref="ValueComparison"/>, which Entity Framework Core turns into the same
 /// comparisons <c>ORDER BY</c> uses. Null comes before every value ascending and after every value descending, on every
-/// provider: <see cref="GraphQLProperty{T}.Order"/> orders through Core's guarded ordering, which orders a nullable
-/// column first by its null rank (<c>e.Column == null ? 0 : 1</c>, in the column's direction) and only then by the
-/// column, so providers that put null elsewhere by default (PostgreSQL, Oracle) order the same way. The predicate
-/// compares that rank before the value, written as null tests so that they stay plain column conditions (rank 0 is
-/// <c>e.Column == null</c>, rank 1 <c>e.Column != null</c>): after a null ascending come every value (a higher rank)
-/// and the later nulls; after a null descending come only the later nulls; after a value descending come the smaller
-/// values and every null (a lower rank). The cursor holds the column's values; the rank is derived from them.
+/// provider: <see cref="EntityProperty.Order{TRoot}"/>, along <see cref="EntitySet{T}.Identity"/>, orders through
+/// Core's guarded ordering, which orders a nullable column first by its null rank (<c>e.Column == null ? 0 : 1</c>, in
+/// the column's direction) and only then by the column, so providers that put null elsewhere by default (PostgreSQL,
+/// Oracle) order the same way. The predicate compares that rank before the value, written as null tests so that they
+/// stay plain column conditions (rank 0 is <c>e.Column == null</c>, rank 1 <c>e.Column != null</c>): after a null
+/// ascending come every value (a higher rank) and the later nulls; after a null descending come only the later nulls;
+/// after a value descending come the smaller values and every null (a lower rank). The cursor holds the column's
+/// values; the rank is derived from them.
 /// </remarks>
 internal static class KeysetPredicate
 {
@@ -33,7 +34,7 @@ internal static class KeysetPredicate
     /// <exception cref="ArgumentException">There are no columns, or not one value per column.</exception>
     /// <exception cref="GraphQLBadRequestException">A value does not fit its column.</exception>
     internal static Expression<Func<T, bool>> Build<T>(
-        IReadOnlyList<(GraphQLProperty<T> Column, bool Descending)> columns,
+        IReadOnlyList<(EntityProperty<T> Column, bool Descending)> columns,
         IReadOnlyList<object?> values)
         where T : class
     {

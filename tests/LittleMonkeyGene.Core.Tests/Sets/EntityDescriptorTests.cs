@@ -176,6 +176,30 @@ public sealed class EntityDescriptorTests
     }
 
     [Fact]
+    public void Nullable_value_type_property_takes_null_and_a_value()
+    {
+        var stock = new EntityProperty<Shelf, int?>("Stock", e => e.Stock, e => e.Stock, (e, v) => e.Stock = v, TestProtocol.Instance);
+        var shelf = new Shelf { Stock = 3 };
+
+        var five = stock.Literal(5L);
+        five.Should().BeAssignableTo<MemberExpression>("EF must see a closure read, not a constant");
+        five.Type.Should().Be<int?>();
+        Expression.Lambda<Func<int?>>(five).Compile()().Should().Be(5);
+        var none = stock.Literal(null);
+        none.Should().BeAssignableTo<MemberExpression>();
+        none.Type.Should().Be<int?>();
+        Expression.Lambda<Func<int?>>(none).Compile()().Should().BeNull();
+
+        stock.Get(shelf).Should().Be(3);
+        stock.Set(shelf, null);
+        shelf.Stock.Should().BeNull();
+        stock.Get(shelf).Should().BeNull();
+        stock.Set(shelf, 7L);
+        shelf.Stock.Should().Be(7);
+        stock.Get(shelf).Should().Be(7);
+    }
+
+    [Fact]
     public void Property_without_setter_cannot_be_written()
     {
         var property = new EntityProperty<Product, int>("Id", e => e.Id, e => e.Id, null, TestProtocol.Instance);
@@ -256,4 +280,12 @@ public sealed class EntityDescriptorTests
     }
 
     private static EntityProperty<Product> Property(string name) => Products.Properties.Single(p => p.Name == name);
+
+    /// <summary>
+    /// An entity with a nullable value-type property.
+    /// </summary>
+    private sealed class Shelf
+    {
+        public int? Stock { get; set; }
+    }
 }

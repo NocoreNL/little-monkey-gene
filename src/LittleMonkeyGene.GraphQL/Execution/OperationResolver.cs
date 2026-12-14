@@ -221,7 +221,7 @@ internal static class OperationResolver
         if (reason is not null)
         {
             // What Core read with the selection carries the navigations that could not be answered in full.
-            answered = selected ? entity.Set.WithoutNavigations(committed!) : committed!;
+            answered = selected ? entity.Access.WithoutNavigations(committed!) : committed!;
             context.ReportError(ErrorBuilder.New()
                 .SetMessage($"The action {op.Core.Name} has committed, but its selection could not be read in full: {reason}")
                 .SetCode(GraphQLErrorCodes.Invalid)
@@ -241,10 +241,10 @@ internal static class OperationResolver
         GraphQLRequestState state,
         GraphQLSchemaModel schema,
         GraphQLSchemaModel.Entity entity,
-        OperationCall call) : IGraphQLSetVisitor<Task<object?>>
+        OperationCall call) : IEntitySetVisitor<Task<object?>>
     {
-        public Task<object?> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(GraphQLEntitySet<T> set)
+        public Task<object?> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
-            => ReadResolvers.ListAsync(context, state, schema, entity, set, caller => caller.Compose<T>(call));
+            => ReadResolvers.ListAsync(context, state, schema, entity, (GraphQLSetAccess<T>)entity.Access, caller => caller.Compose<T>(call));
     }
 }

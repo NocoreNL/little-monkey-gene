@@ -43,13 +43,13 @@ internal static class ShopGraphQL
             [new ReferenceEntry<StockLevel, Product>("Product", e => e.Product, e => e.Product)]),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 
-    public static GraphQLEntitySet<Category> Categories => (GraphQLEntitySet<Category>)Sets[0];
+    public static EntitySet<Category> Categories => (EntitySet<Category>)Sets[0];
 
-    public static GraphQLEntitySet<Product> Products => (GraphQLEntitySet<Product>)Sets[1];
+    public static EntitySet<Product> Products => (EntitySet<Product>)Sets[1];
 
-    public static GraphQLEntitySet<StockLevel> StockLevels => (GraphQLEntitySet<StockLevel>)Sets[2];
+    public static EntitySet<StockLevel> StockLevels => (EntitySet<StockLevel>)Sets[2];
 
     /// <summary>
     /// Gets the entries with no template for categories, as the generator writes them for an entity type without a
@@ -67,20 +67,21 @@ internal static class ShopGraphQL
         Entries[2],
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> SetsWithoutCategoryCreate { get; } = GraphQLDescriptorBuilder.Build(EntriesWithoutCategoryCreate);
+    public static IReadOnlyList<EntitySet> SetsWithoutCategoryCreate { get; } = EntitySets.Build(EntriesWithoutCategoryCreate, GraphQLProtocol.Instance);
 
     /// <summary>
     /// Gets the table with a template for stock levels but no factory: they can be read, not inserted. An entry cannot
-    /// say this, as the builder compiles the factory from the template, so this one set is a descriptor made by hand.
+    /// say this, as <see cref="EntitySets"/> compiles the factory from the template, so this one set is a Core entity
+    /// set made by hand, with the properties and navigations of the stock levels of <see cref="Sets"/>.
     /// </summary>
-    public static IReadOnlyList<GraphQLEntitySet> SetsWithoutStockLevelFactory { get; } =
+    public static IReadOnlyList<EntitySet> SetsWithoutStockLevelFactory { get; } =
     [
         Categories,
         Products,
-        new GraphQLEntitySet<StockLevel>(
+        new EntitySet<StockLevel>(
             "StockLevels",
             () => new StockLevel(),
-            null,
+            createInstance: null,
             StockLevels.Properties,
             StockLevels.Navigations),
     ];
@@ -123,7 +124,7 @@ internal static class SampleGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class MeetingGraphQL
@@ -144,7 +145,7 @@ internal static class MeetingGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class NoteGraphQL
@@ -162,7 +163,7 @@ internal static class NoteGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class KeylessGraphQL
@@ -178,7 +179,7 @@ internal static class KeylessGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class ZooGraphQL
@@ -196,7 +197,7 @@ internal static class ZooGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 /// <summary>
@@ -214,7 +215,7 @@ internal static class WidgetGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class VoucherGraphQL
@@ -232,7 +233,7 @@ internal static class VoucherGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class TagGraphQL
@@ -250,7 +251,7 @@ internal static class TagGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class LibraryGraphQL
@@ -274,7 +275,7 @@ internal static class LibraryGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class CrowdGraphQL
@@ -295,7 +296,7 @@ internal static class CrowdGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class CalendarGraphQL
@@ -310,7 +311,7 @@ internal static class CalendarGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class SupplierGraphQL
@@ -329,7 +330,7 @@ internal static class SupplierGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class StoreGraphQL
@@ -353,7 +354,7 @@ internal static class StoreGraphQL
             [new ReferenceEntry<Crate, Rack>("Rack", e => e.Rack, e => e.Rack)]),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class PageInfoGraphQL
@@ -368,7 +369,7 @@ internal static class PageInfoGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class GadgetGraphQL
@@ -389,7 +390,7 @@ internal static class GadgetGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class ClauseGraphQL
@@ -409,7 +410,7 @@ internal static class ClauseGraphQL
             [new ReferenceEntry<Clause, Clause>("Parent", e => e.Parent, e => e.Parent)]),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 internal static class GizmoGraphQL
@@ -433,7 +434,7 @@ internal static class GizmoGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 /// <summary>
@@ -466,7 +467,7 @@ internal static class BlogGraphQL
             [new CollectionEntry<Topic, Article>("Articles", e => e.Articles, e => e.Articles)]),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } = GraphQLDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
 }
 
 /// <summary>
@@ -489,7 +490,7 @@ internal static class ClashGraphQL
             []),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> PropertySets { get; } = GraphQLDescriptorBuilder.Build(PropertyEntries);
+    public static IReadOnlyList<EntitySet> PropertySets { get; } = EntitySets.Build(PropertyEntries, GraphQLProtocol.Instance);
 
     public static IReadOnlyList<EntitySetEntry> NavigationEntries { get; } =
     [
@@ -514,5 +515,5 @@ internal static class ClashGraphQL
             [new ReferenceEntry<Lane, Ticket>("ConcurrencyToken", e => e.ConcurrencyToken, e => e.ConcurrencyToken)]),
     ];
 
-    public static IReadOnlyList<GraphQLEntitySet> NavigationSets { get; } = GraphQLDescriptorBuilder.Build(NavigationEntries);
+    public static IReadOnlyList<EntitySet> NavigationSets { get; } = EntitySets.Build(NavigationEntries, GraphQLProtocol.Instance);
 }
