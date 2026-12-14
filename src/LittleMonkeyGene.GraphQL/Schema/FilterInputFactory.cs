@@ -64,8 +64,8 @@ internal static class FilterInputFactory
     /// <param name="reference">Whether the input filters a reference, which has <c>eq</c> and <c>neq</c> as well.</param>
     /// <returns>Whether the member is left out of the filter input.</returns>
     internal static bool IsReserved(string fieldName, bool reference)
-        => fieldName is WhereTranslator.And or WhereTranslator.Or
-            || (reference && fieldName is WhereTranslator.Eq or WhereTranslator.Neq);
+        => fieldName is GraphQLArguments.And or GraphQLArguments.Or
+            || (reference && fieldName is GraphQLArguments.Eq or GraphQLArguments.Neq);
 
     private static InputObjectTypeConfiguration Filter(GraphQLSchemaModel.Entity entity, bool reference)
     {
@@ -74,16 +74,16 @@ internal static class FilterInputFactory
                 entity.ReferenceFilterTypeName,
                 $"Conditions on a reference to a {entity.TypeName}. A hidden {entity.TypeName} matches no condition on its members and reads as null.")
             : new InputObjectTypeConfiguration(entity.FilterTypeName, $"Conditions on a {entity.TypeName}, all of which must hold.");
-        type.Fields.Add(Field(WhereTranslator.And, "Conditions that must all hold.", $"[{entity.FilterTypeName}!]"));
-        type.Fields.Add(Field(WhereTranslator.Or, "Conditions of which at least one must hold.", $"[{entity.FilterTypeName}!]"));
+        type.Fields.Add(Field(GraphQLArguments.And, "Conditions that must all hold.", $"[{entity.FilterTypeName}!]"));
+        type.Fields.Add(Field(GraphQLArguments.Or, "Conditions of which at least one must hold.", $"[{entity.FilterTypeName}!]"));
         if (reference)
         {
             type.Fields.Add(Field(
-                WhereTranslator.Eq,
+                GraphQLArguments.Eq,
                 $"null: there is no {entity.TypeName} the caller may see. A filter: there is one, and it matches the filter.",
                 entity.FilterTypeName));
             type.Fields.Add(Field(
-                WhereTranslator.Neq,
+                GraphQLArguments.Neq,
                 $"null: there is a {entity.TypeName} the caller may see. A filter: there is none that matches the filter.",
                 entity.FilterTypeName));
         }
@@ -108,30 +108,30 @@ internal static class FilterInputFactory
         var type = new InputObjectTypeConfiguration(
             entity.ListFilterTypeName,
             $"Conditions on a list of {entity.TypeName}, over the ones the caller may see.");
-        type.Fields.Add(Field(WhereTranslator.Some, $"At least one {entity.TypeName} matches.", entity.FilterTypeName));
-        type.Fields.Add(Field(WhereTranslator.All, $"Every {entity.TypeName} matches; true when there are none.", entity.FilterTypeName));
-        type.Fields.Add(Field(WhereTranslator.None, $"No {entity.TypeName} matches.", entity.FilterTypeName));
+        type.Fields.Add(Field(GraphQLArguments.Some, $"At least one {entity.TypeName} matches.", entity.FilterTypeName));
+        type.Fields.Add(Field(GraphQLArguments.All, $"Every {entity.TypeName} matches; true when there are none.", entity.FilterTypeName));
+        type.Fields.Add(Field(GraphQLArguments.None, $"No {entity.TypeName} matches.", entity.FilterTypeName));
         return type;
     }
 
     private static InputObjectTypeConfiguration Operations(string typeName)
     {
         var type = new InputObjectTypeConfiguration(GraphQLNames.OperationFilter(typeName), $"Conditions on a value of type {typeName}.");
-        type.Fields.Add(Field(WhereTranslator.Eq, "Equal to the value; null only on a property that can be null.", typeName));
-        type.Fields.Add(Field(WhereTranslator.Neq, "Not equal to the value; null only on a property that can be null.", typeName));
+        type.Fields.Add(Field(GraphQLArguments.Eq, "Equal to the value; null only on a property that can be null.", typeName));
+        type.Fields.Add(Field(GraphQLArguments.Neq, "Not equal to the value; null only on a property that can be null.", typeName));
         if (GraphQLScalars.HasOrder(typeName))
         {
-            type.Fields.Add(Field(WhereTranslator.Gt, "Greater than the value.", typeName));
-            type.Fields.Add(Field(WhereTranslator.Gte, "Greater than or equal to the value.", typeName));
-            type.Fields.Add(Field(WhereTranslator.Lt, "Less than the value.", typeName));
-            type.Fields.Add(Field(WhereTranslator.Lte, "Less than or equal to the value.", typeName));
+            type.Fields.Add(Field(GraphQLArguments.Gt, "Greater than the value.", typeName));
+            type.Fields.Add(Field(GraphQLArguments.Gte, "Greater than or equal to the value.", typeName));
+            type.Fields.Add(Field(GraphQLArguments.Lt, "Less than the value.", typeName));
+            type.Fields.Add(Field(GraphQLArguments.Lte, "Less than or equal to the value.", typeName));
         }
 
         if (typeName == "String")
         {
-            type.Fields.Add(Field(WhereTranslator.Contains, "Contains the value.", typeName));
-            type.Fields.Add(Field(WhereTranslator.StartsWith, "Starts with the value.", typeName));
-            type.Fields.Add(Field(WhereTranslator.EndsWith, "Ends with the value.", typeName));
+            type.Fields.Add(Field(GraphQLArguments.Contains, "Contains the value.", typeName));
+            type.Fields.Add(Field(GraphQLArguments.StartsWith, "Starts with the value.", typeName));
+            type.Fields.Add(Field(GraphQLArguments.EndsWith, "Ends with the value.", typeName));
         }
 
         return type;

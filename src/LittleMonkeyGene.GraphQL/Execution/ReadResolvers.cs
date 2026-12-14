@@ -253,11 +253,11 @@ internal static class ReadResolvers
         var caller = state.Caller(context.Path);
 
         // Every argument is read before the operation runs, so that a refused one reaches no hook.
-        var where = context.ArgumentLiteral<IValueNode>(WhereTranslator.Argument);
+        var where = context.ArgumentLiteral<IValueNode>(GraphQLArguments.Where);
         var predicate = where is NullValueNode ? null : entity.Set.Where(entity, where, options);
         var (columns, ordered) = SortInputFactory.Read(
             entity,
-            SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(SortInputFactory.Argument) : NullValueNode.Default);
+            SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(GraphQLArguments.Order) : NullValueNode.Default);
         var signature = CursorCodec.Signature(columns.Select(c => (c.Column.FieldName, c.Descending)));
         var after = context.ArgumentValue<string?>(After) is { } cursor
             ? CursorCodec.Decode(cursor, signature, [.. columns.Select(c => c.Column.Descriptor.ValueType)])

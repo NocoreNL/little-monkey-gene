@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using HotChocolate.Language;
 using HotChocolate.Types;
+using static LittleMonkeyGene.GraphQLArguments;
 
 namespace LittleMonkeyGene;
 
@@ -33,81 +34,6 @@ namespace LittleMonkeyGene;
 internal static class WhereTranslator
 {
     /// <summary>
-    /// The argument of a root list field that filters it.
-    /// </summary>
-    internal const string Argument = "where";
-
-    /// <summary>
-    /// The field of a filter input that combines its elements with AND.
-    /// </summary>
-    internal const string And = "and";
-
-    /// <summary>
-    /// The field of a filter input that combines its elements with OR.
-    /// </summary>
-    internal const string Or = "or";
-
-    /// <summary>
-    /// The operation that tests equality; on a reference, that it is null or matches a filter.
-    /// </summary>
-    internal const string Eq = "eq";
-
-    /// <summary>
-    /// The operation that tests inequality; on a reference, that it is not null or does not match a filter.
-    /// </summary>
-    internal const string Neq = "neq";
-
-    /// <summary>
-    /// The operation that tests that a value is greater than a literal.
-    /// </summary>
-    internal const string Gt = "gt";
-
-    /// <summary>
-    /// The operation that tests that a value is greater than or equal to a literal.
-    /// </summary>
-    internal const string Gte = "gte";
-
-    /// <summary>
-    /// The operation that tests that a value is less than a literal.
-    /// </summary>
-    internal const string Lt = "lt";
-
-    /// <summary>
-    /// The operation that tests that a value is less than or equal to a literal.
-    /// </summary>
-    internal const string Lte = "lte";
-
-    /// <summary>
-    /// The operation that tests that a string contains a literal.
-    /// </summary>
-    internal const string Contains = "contains";
-
-    /// <summary>
-    /// The operation that tests that a string starts with a literal.
-    /// </summary>
-    internal const string StartsWith = "startsWith";
-
-    /// <summary>
-    /// The operation that tests that a string ends with a literal.
-    /// </summary>
-    internal const string EndsWith = "endsWith";
-
-    /// <summary>
-    /// The quantifier over a collection that tests that an element matches.
-    /// </summary>
-    internal const string Some = "some";
-
-    /// <summary>
-    /// The quantifier over a collection that tests that every element matches.
-    /// </summary>
-    internal const string All = "all";
-
-    /// <summary>
-    /// The quantifier over a collection that tests that no element matches.
-    /// </summary>
-    internal const string None = "none";
-
-    /// <summary>
     /// Translates a <c>where</c> argument.
     /// </summary>
     /// <typeparam name="T">The entity type of the list the argument filters.</typeparam>
@@ -132,7 +58,7 @@ internal static class WhereTranslator
 
         if (where is not ObjectValueNode root)
         {
-            throw new GraphQLBadRequestException($"The argument '{Argument}' must be an object of {entity.FilterTypeName}.");
+            throw new GraphQLBadRequestException($"The argument '{Where}' must be an object of {entity.FilterTypeName}.");
         }
 
         new Limits(options).Filter(entity, root, level: 1, reference: false);
@@ -150,7 +76,7 @@ internal static class WhereTranslator
         };
 
     private static GraphQLBadRequestException UnknownField(string typeName, string field)
-        => new($"The argument '{Argument}' has a field '{field}' that {typeName} does not have.");
+        => new($"The argument '{Where}' has a field '{field}' that {typeName} does not have.");
 
     /// <summary>
     /// Builds the condition of a filter object on an instance of its entity type: its fields combined with AND.
@@ -197,7 +123,7 @@ internal static class WhereTranslator
     }
 
     private static ObjectValueNode Object(string typeName, IValueNode value)
-        => value as ObjectValueNode ?? throw new GraphQLBadRequestException($"The argument '{Argument}' has a value for {typeName} that is not an object.");
+        => value as ObjectValueNode ?? throw new GraphQLBadRequestException($"The argument '{Where}' has a value for {typeName} that is not an object.");
 
     private static Expression Logical(GraphQLSchemaModel.Entity entity, bool and, IValueNode value, Expression instance)
     {
@@ -435,7 +361,7 @@ internal static class WhereTranslator
             if (++_navigations > options.MaxFilterNavigations)
             {
                 throw new GraphQLBadRequestException(
-                    $"The argument '{Argument}' follows more than {options.MaxFilterNavigations} navigations, the most allowed.");
+                    $"The argument '{Where}' follows more than {options.MaxFilterNavigations} navigations, the most allowed.");
             }
         }
 
@@ -444,13 +370,13 @@ internal static class WhereTranslator
             if (level > options.MaxFilterDepth)
             {
                 throw new GraphQLBadRequestException(
-                    $"The argument '{Argument}' is nested more than {options.MaxFilterDepth} levels deep, the most allowed.");
+                    $"The argument '{Where}' is nested more than {options.MaxFilterDepth} levels deep, the most allowed.");
             }
 
             if (++_nodes > options.MaxFilterNodes)
             {
                 throw new GraphQLBadRequestException(
-                    $"The argument '{Argument}' has more than {options.MaxFilterNodes} nodes, the most allowed.");
+                    $"The argument '{Where}' has more than {options.MaxFilterNodes} nodes, the most allowed.");
             }
         }
     }
