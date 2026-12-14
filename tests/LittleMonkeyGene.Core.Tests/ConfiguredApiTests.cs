@@ -160,6 +160,24 @@ public sealed class ConfiguredApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Selected_result_of_a_nested_only_type_is_read_through_its_filters()
+    {
+        // A result of a nested-only type is read again by key from its set: the tenant filter still hides the other
+        // tenant's lines.
+        var api = (IApiCaller)Caller;
+        var selection = SalesSelections.Lines(
+            [SalesSelections.M((OrderLine l) => l.Id)],
+            new NavigationSelection("Order", SalesSelections.Orders([SalesSelections.M((Order o) => o.Id)])));
+        var call = new OperationCall(api.Model.FindOperation("AllLines", null)!, NoArgs.Value) { Selection = selection };
+
+        var result = await api.InvokeAsync(call, Ct);
+
+        var lines = result.Value.Value.Should().BeAssignableTo<IReadOnlyList<OrderLine>>().Subject;
+        lines.Select(l => l.Id).Should().Equal(1, 3);
+        lines.Select(l => l.Order.Id).Should().Equal(1, 3);
+    }
+
+    [Fact]
     public async Task Nested_only_type_is_addressable_at_the_root_inside_an_operation()
     {
         var api = (IApiCaller)Caller;
@@ -620,6 +638,7 @@ public sealed class ConfiguredApiTests : IDisposable
             .BoundFunction<LineName, OrderLine, NoArgs, string>("LineName")
             .CollectionFunction<CountOrderLines, OrderLine, NoArgs, int>("CountOrderLines")
             .CollectionFunction<LargeLines, OrderLine, NoArgs, IQueryable<OrderLine>>("LargeLines")
+            .Function<AllLines, NoArgs, IReadOnlyList<OrderLine>>("AllLines")
             .Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
 
     private static ApiModel Vaults(
@@ -708,6 +727,7 @@ public sealed class ConfiguredApiTests : IDisposable
         services.AddScoped<LineName>();
         services.AddScoped<CountOrderLines>();
         services.AddScoped<LargeLines>();
+        services.AddScoped<AllLines>();
         services.AddSingleton(Configured());
         services.AddInProcessApi<SalesContext>();
         return services.BuildServiceProvider();
@@ -968,6 +988,12 @@ public sealed class ConfiguredApiTests : IDisposable
     {
         public IQueryable<OrderLine> Invoke(IQueryable<OrderLine> entities, NoArgs args, FunctionContext context)
             => entities.Where(l => l.Quantity > 1);
+    }
+
+    private sealed class AllLines : IFunction<NoArgs, IReadOnlyList<OrderLine>>
+    {
+        public IReadOnlyList<OrderLine> Invoke(NoArgs args, FunctionContext context)
+            => [.. Enumerable.Range(1, 4).Select(id => new OrderLine { Id = id })];
     }
 
     private sealed class AddressCard : IFunction<NoArgs, Card>

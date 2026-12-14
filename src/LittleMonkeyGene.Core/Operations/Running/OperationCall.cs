@@ -50,6 +50,19 @@ internal sealed record OperationCall(OperationBinding Operation, object Args)
     public int ResultCap { get; init; } = 10_000;
 
     /// <summary>
+    /// Gets what to load of each entity the operation returns, of the operation's result entity type
+    /// (<see cref="OperationBinding.ResultEntityType"/>): the entities are then read once, after the body (after the
+    /// commit, for an action), projected by it. <see langword="null"/> reads whole entities.
+    /// </summary>
+    internal EntitySelection? Selection { get; init; }
+
+    /// <summary>
+    /// Gets the most elements of every collection <see cref="Selection"/> reaches, as
+    /// <see cref="ApiQuery{T}.Project"/> takes it; <see langword="null"/> reads them all.
+    /// </summary>
+    internal int? CollectionLimit { get; init; }
+
+    /// <summary>
     /// Refuses a call from outside an operation that addresses a nested-only set at the top level: an entity of it by
     /// key, or the whole set. A collection given as <see cref="Collection"/> or an entity given as <see cref="Target"/>
     /// is reached through navigations, and allowed.
@@ -70,10 +83,27 @@ internal sealed record OperationCall(OperationBinding Operation, object Args)
     /// A collection-bound call gives a path but no collection: the collection at a path is given as
     /// <see cref="Collection"/>, so a path alone would silently address the root set; or a call gives a target to an
     /// operation not bound to one entity, or gives a target together with a key or a path, which could address two
-    /// entities.
+    /// entities; or a call gives a selection for a result that is not an entity or a list of entities, or a selection
+    /// of another entity type than the result's, or a negative collection limit.
     /// </exception>
     internal void Validate()
     {
+        if (Selection is not null && Operation.Shape is not (ResultShape.Entity or ResultShape.EntityList))
+        {
+            throw new ArgumentException($"A Selection selects of the entities an operation returns; operation {Operation.Name} returns none.");
+        }
+
+        if (Selection is not null && Selection.EntityType != Operation.ResultEntityType)
+        {
+            throw new ArgumentException(
+                $"The selection is of {Selection.EntityType.Name}; operation {Operation.Name} returns {Operation.ResultEntityType!.Name}.");
+        }
+
+        if (CollectionLimit is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(CollectionLimit), CollectionLimit, "The collection limit must not be negative.");
+        }
+
         if (Target is not null && Operation.Binding != BindingKind.Entity)
         {
             throw new ArgumentException($"A Target addresses one entity; operation {Operation.Name} is not bound to an entity.");

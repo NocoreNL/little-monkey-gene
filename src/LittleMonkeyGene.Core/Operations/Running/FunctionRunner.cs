@@ -10,7 +10,7 @@ namespace LittleMonkeyGene;
 /// the bound collection is built with them; the body runs, its reads through <see cref="FunctionContext.Api"/> as steps
 /// of the operation, and the first of them that fails fails the function with its problem; the read of every entity
 /// type <see cref="FunctionContext.Query"/> handed out is authorized, and a denial discards the value; finally an entity result is read again through the filters without the
-/// invocation. The context cannot be used once the body has returned. A composable function is not run here: its body
+/// invocation, projected by the call's <see cref="OperationCall.Selection"/> when it has one. The context cannot be used once the body has returned. A composable function is not run here: its body
 /// runs through <see cref="RunBodyAsync"/> inside the read of the query composed on it (<see cref="QuerySource{T}.Invoked"/>).
 /// </summary>
 internal static class FunctionRunner
@@ -227,7 +227,11 @@ internal static class FunctionRunner
 
     /// <summary>
     /// Shapes what the body returned: a value is checked and returned as is, and an entity or a list of entities is
-    /// read again through the filters, after the read of its type is authorized (unless the caller already did).
+    /// read again through the filters, after the read of its type is authorized (unless the caller already did). With
+    /// a <see cref="OperationCall.Selection"/> the entities are read once, projected by it, after the read of every
+    /// type it reaches through a navigation is authorized and their filters are collected; a denial, or a problem
+    /// thrown while preparing or reading, fails a function, and an action, which has committed, answers the entities
+    /// read without the selection with that problem as <see cref="OperationOutcome.SelectionProblem"/>.
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="scope">The scope to read on, without the invocation.</param>
@@ -237,10 +241,15 @@ internal static class FunctionRunner
     /// Whether <see cref="AuthorizeResultAsync"/> already ran, as an action runs it before its commit.
     /// </param>
     /// <param name="ct">Signals cancellation.</param>
-    /// <returns>The outcome, or the denial of the result type's read.</returns>
+    /// <returns>
+    /// The outcome, or the denial of the result type's read; for a function with a selection also the denial of a type
+    /// the selection reaches, or the problem of its read.
+    /// </returns>
     /// <exception cref="InvalidOperationException">
-    /// A value carries an entity, or a list holds more entities than <see cref="OperationCall.ResultCap"/>.
+    /// A value carries an entity, or a list holds more entities than <see cref="OperationCall.ResultCap"/>; or the
+    /// selection lacks a key property or reads tokens of a type without them.
     /// </exception>
+    /// <exception cref="NotSupportedException">The selection names a member or a navigation the API does not expose.</exception>
     internal static async Task<ApiResult<OperationOutcome>> ShapeAsync(
         ApiModel model,
         OperationScope scope,
@@ -264,25 +273,66 @@ internal static class FunctionRunner
             return ApiResult<OperationOutcome>.Failure(denied);
         }
 
-        if (operation.Shape == ResultShape.Entity)
+        IReadOnlyList<object?> items;
+        if (operation.Shape == ResultShape.Entity || value is null)
         {
-            var read = value is null ? [] : await binding.RereadAsync(model, [value], scope, 1, operation.Name, asArray: false, ct).ConfigureAwait(false);
-            return ApiResult<OperationOutcome>.Success(new OperationOutcome(read.Count == 0 ? null : read[0]));
+            items = value is null ? [] : [value];
+        }
+        else
+        {
+            // A collection in memory is counted whole, so the message gives its size; a lazy sequence is read no further
+            // than one past the cap, so the cap bounds the work, and its count in the message is that bound.
+            var sequence = ((IEnumerable)value).Cast<object?>();
+            items = value is ICollection or IReadOnlyCollection<object?>
+                ? sequence.ToList()
+                : [.. sequence.Take(call.ResultCap < int.MaxValue ? call.ResultCap + 1 : int.MaxValue)];
         }
 
-        if (value is null)
+        if (call.Selection is not { } selection)
         {
-            return ApiResult<OperationOutcome>.Success(new OperationOutcome(null));
+            return ApiResult<OperationOutcome>.Success(await ReadAsync(null).ConfigureAwait(false));
         }
 
-        // A collection in memory is counted whole, so the message gives its size; a lazy sequence is read no further than
-        // one past the cap, so the cap bounds the work, and its count in the message is that bound.
-        var sequence = ((IEnumerable)value).Cast<object?>();
-        var items = value is ICollection or IReadOnlyCollection<object?>
-            ? sequence.ToList()
-            : [.. sequence.Take(call.ResultCap < int.MaxValue ? call.ResultCap + 1 : int.MaxValue)];
-        return ApiResult<OperationOutcome>.Success(
-            new OperationOutcome(await binding.RereadAsync(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, ct).ConfigureAwait(false)));
+        Problem? problem;
+        try
+        {
+            // The result type's own read is authorized above; the session authorizes the types the selection reaches.
+            var session = new GuardSession(model, scope);
+            ProjectionBuilder.Analyse(selection, session, [], model);
+            problem = await session.PrepareAsync(ct).ConfigureAwait(false);
+            if (problem is null)
+            {
+                return ApiResult<OperationOutcome>.Success(
+                    await ReadAsync((selection, session, call.CollectionLimit)).ConfigureAwait(false));
+            }
+        }
+        catch (OperationProblemException e)
+        {
+            problem = e.Problem;
+        }
+
+        // An action has committed, so it answers what it returned, read as without the selection, with the problem.
+        return operation.Kind == OperationKind.Action
+            ? ApiResult<OperationOutcome>.Success(await ReadAsync(null).ConfigureAwait(false) with { SelectionProblem = problem })
+            : ApiResult<OperationOutcome>.Failure(problem);
+
+        // An entity result is null when the filters hide it; a null list stays null.
+        async Task<OperationOutcome> ReadAsync((EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection)
+        {
+            if (operation.Shape == ResultShape.Entity)
+            {
+                var read = items.Count == 0
+                    ? []
+                    : await binding.RereadAsync(model, items, scope, 1, operation.Name, asArray: false, projection, ct).ConfigureAwait(false);
+                return new OperationOutcome(read.Count == 0 ? null : read[0]);
+            }
+
+            return value is null
+                ? new OperationOutcome(null)
+                : new OperationOutcome(await binding
+                    .RereadAsync(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, projection, ct)
+                    .ConfigureAwait(false));
+        }
     }
 
     private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(

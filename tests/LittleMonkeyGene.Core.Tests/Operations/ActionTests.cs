@@ -565,6 +565,43 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public async Task Selected_action_result_is_read_after_the_commit()
+    {
+        using var ledger = LedgerDb.CreateSeeded();
+        var api = LedgerCaller(ledger);
+        var call = new OperationCall(api.Model.FindOperation("Rename", typeof(Account))!, NoArgs.Value) { Key = 1, Selection = AccountWithBranch() };
+
+        var result = await api.InvokeAsync(call, Ct);
+
+        var account = result.Value.Value.Should().BeOfType<Account>().Subject;
+        account.Name.Should().Be(Rename.NewName);
+        account.Balance.Should().Be(0, "the balance is not selected");
+        account.Branch.Name.Should().Be("Main");
+        result.Value.SelectionProblem.Should().BeNull();
+        result.Value.Token.Should().Be(ConcurrencyToken.From([Revise.NewVersion]));
+    }
+
+    [Fact]
+    public async Task Selected_action_result_whose_selection_is_denied_answers_the_entities_with_the_problem()
+    {
+        using var ledger = LedgerDb.CreateSeeded();
+        var api = LedgerCaller(ledger, branch: b => b.Authorize<DenyBranches>());
+        var call = new OperationCall(api.Model.FindOperation("Rename", typeof(Account))!, NoArgs.Value) { Key = 1, Selection = AccountWithBranch() };
+
+        var result = await api.InvokeAsync(call, Ct);
+
+        result.IsSuccess.Should().BeTrue();
+        var account = result.Value.Value.Should().BeOfType<Account>().Subject;
+        account.Name.Should().Be(Rename.NewName);
+        account.Balance.Should().Be(100);
+        account.Branch.Should().BeNull();
+        TokenTable.Find(account).Should().Be(ConcurrencyToken.From([Revise.NewVersion]));
+        result.Value.SelectionProblem!.Message.Should().Be("No branches for you");
+        await using var check = ledger.NewContext();
+        (await check.Accounts.SingleAsync(a => a.Id == 1, Ct)).Name.Should().Be(Rename.NewName);
+    }
+
+    [Fact]
     public async Task Denied_result_type_commits_nothing()
     {
         var caller = Caller(b => b.BoundAction<Reprice, Product, RepriceArgs, Product>("Reprice"), p => p.Authorize<DenyProducts>());
@@ -651,15 +688,31 @@ public sealed class ActionTests : IDisposable
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }
 
-    private IApiCaller LedgerCaller(LedgerDb ledger)
+    // Id, Name and Branch { Id, Name } of an account.
+    private static EntitySelection AccountWithBranch()
+        => new(
+            SalesSelections.Create(() => new Account()),
+            [SalesSelections.M((Account a) => a.Id), SalesSelections.M((Account a) => a.Name)],
+            [
+                new NavigationSelection(
+                    "Branch",
+                    new EntitySelection(SalesSelections.Create(() => new Branch()), [SalesSelections.M((Branch b) => b.Id), SalesSelections.M((Branch b) => b.Name)], [])),
+            ]);
+
+    private IApiCaller LedgerCaller(LedgerDb ledger, Action<EntityBuilder<Branch>>? branch = null)
     {
         Revise.Ran = false;
         var services = new ServiceCollection();
         services.AddScoped(_ => ledger.NewContext());
         services.AddScoped<Revise>();
+        services.AddScoped<Rename>();
+        services.AddScoped<DenyBranches>();
         services.AddSingleton(new ApiModelBuilder()
             .Entity<Account>("Accounts", _ => { })
+            .Entity<Branch>("Branches", b => branch?.Invoke(b))
+            .Reference<Account, Branch>("Branch", a => a.Branch)
             .BoundAction<Revise, Account, NoArgs, NoResult>("Revise")
+            .BoundAction<Rename, Account, NoArgs, Account>("Rename")
             .Build());
         services.AddInProcessApi<LedgerContext>();
         var provider = services.BuildServiceProvider();
@@ -897,6 +950,27 @@ public sealed class ActionTests : IDisposable
             entity.Version = NewVersion;
             return ValueTask.FromResult(ApiResult<NoResult>.Success(NoResult.Value));
         }
+    }
+
+    private sealed class Rename : IBoundAction<Account, NoArgs, Account>
+    {
+        public const string NewName = "Renamed";
+
+        public ValueTask<ApiResult<Account>> InvokeAsync(Account entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
+        {
+            // The located target is tracked, so the change is saved with the leftovers; the returned item is read again.
+            entity.Name = NewName;
+            entity.Version = Revise.NewVersion;
+            return ValueTask.FromResult(ApiResult<Account>.Success(new Account { Id = entity.Id, Name = "In memory" }));
+        }
+    }
+
+    private sealed class DenyBranches : IAuthorize<Branch>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context)
+            => context.Operation == Operation.Read
+                ? HookResult.Reject(ProblemKind.Forbidden, "No branches for you")
+                : HookResult.Continue;
     }
 
     private sealed class UpdateOnlyFilter(Recorder recorder) : IFilter<Product>
