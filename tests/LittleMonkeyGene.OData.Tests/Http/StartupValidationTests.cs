@@ -16,28 +16,30 @@ public sealed class StartupValidationTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    private static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new ODataEntitySet<Category>(
+        new EntitySetEntry<Category>(
             "Categories",
             () => new Category(),
+            null,
             [
-                new ODataProperty<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
             ],
             [
-                new ODataCollection<Category, Product>("Products", e => e.Products),
+                new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products),
             ]),
-        new ODataEntitySet<Product>(
+        new EntitySetEntry<Product>(
             "Products",
             () => new Product(),
+            null,
             [
-                new ODataProperty<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new ODataProperty<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
+                new PropertyEntry<Product, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Product, int>("CategoryId", e => e.CategoryId, e => e.CategoryId, (e, v) => e.CategoryId = v),
             ],
             [
-                new ODataReference<Product, Category>("Category", e => e.Category),
+                new ReferenceEntry<Product, Category>("Category", e => e.Category, e => e.Category),
             ]),
     ];
 
@@ -167,7 +169,7 @@ public sealed class StartupValidationTests
 
         // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
-        builder.Services.AddOData<WaresContext>(() => Sets);
+        builder.Services.AddOData<WaresContext>(() => Entries);
         var app = builder.Build();
         app.MapOData<WaresContext>("odata");
         return app;

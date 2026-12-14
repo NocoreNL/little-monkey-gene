@@ -201,17 +201,18 @@ public sealed class SkeletonTests
     [Fact]
     public async Task Host_start_fails_when_a_key_has_no_descriptor()
     {
-        IReadOnlyList<ODataEntitySet> sets =
+        IReadOnlyList<EntitySetEntry> entries =
         [
-            ShopOData.Sets[0],
-            new ODataEntitySet<Product>(
+            ShopOData.Entries[0],
+            new EntitySetEntry<Product>(
                 "Products",
                 () => new Product(),
-                [new ODataProperty<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v)],
+                null,
+                [new PropertyEntry<Product, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v)],
                 []),
         ];
 
-        var act = async () => await ODataTestHost.StartAsync(sets: sets);
+        var act = async () => await ODataTestHost.StartAsync(entries: entries);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Product*'Id'*no descriptor*");
     }
@@ -219,7 +220,7 @@ public sealed class SkeletonTests
     [Fact]
     public async Task Post_to_a_set_without_a_factory_is_400_naming_the_set()
     {
-        await using var host = await ODataTestHost.StartAsync(sets: ShopOData.SetsWithoutCategoryCreate);
+        await using var host = await ODataTestHost.StartAsync(entries: ShopOData.EntriesWithoutCategoryCreate);
 
         var response = await host.Client.PostAsync(
             "/odata/Categories",
@@ -235,27 +236,24 @@ public sealed class SkeletonTests
     [Fact]
     public async Task Set_with_only_a_factory_inserts_but_cannot_be_expanded()
     {
-        IReadOnlyList<ODataEntitySet> sets =
+        IReadOnlyList<EntitySetEntry> entries =
         [
-            ODataDescriptorBuilder.Build(
-            [
-                new EntitySetEntry<Category>(
-                    "Categories",
-                    null,
-                    () => new Category(),
-                    [
-                        new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                        new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                    ],
-                    [
-                        new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products),
-                    ]),
-            ])[0],
-            ShopOData.Sets[1],
+            new EntitySetEntry<Category>(
+                "Categories",
+                null,
+                () => new Category(),
+                [
+                    new PropertyEntry<Category, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new PropertyEntry<Category, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                ],
+                [
+                    new CollectionEntry<Category, Product>("Products", e => e.Products, e => e.Products),
+                ]),
+            ShopOData.Entries[1],
         ];
         await using var host = await ODataTestHost.StartAsync(
             model: m => m.Collection<Category, Product>("Products", c => c.Products).Reference<Product, Category>("Category", p => p.Category),
-            sets: sets);
+            entries: entries);
 
         var inserted = await host.Client.PostAsync(
             "/odata/Categories",
@@ -481,7 +479,7 @@ public sealed class SkeletonTests
     public void MapOData_refuses_a_prefix_without_a_segment(string onlySlashes)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.Services.AddOData<ShopContext>(() => ShopOData.Sets);
+        builder.Services.AddOData<ShopContext>(() => ShopOData.Entries);
         using var app = builder.Build();
 
         var act = () => app.MapOData<ShopContext>(onlySlashes);

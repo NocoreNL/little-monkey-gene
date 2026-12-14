@@ -48,21 +48,21 @@ public static class ODataServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers what the OData endpoints of <typeparamref name="TContext"/> share, with entity sets built by hand
-    /// rather than from the entity table, for the adapter's tests.
+    /// Registers what the OData endpoints of <typeparamref name="TContext"/> share, with entity set entries written by
+    /// hand rather than taken from the entity table, for the adapter's tests.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Gives the entity set descriptors; called once.</param>
+    /// <param name="entries">Gives the entity set entries the descriptors are built from; called once, at the host's start.</param>
     /// <returns>The same services, for chaining.</returns>
     internal static IServiceCollection AddOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IServiceCollection services,
-        Func<IReadOnlyList<ODataEntitySet>> sets)
+        Func<IReadOnlyList<EntitySetEntry>> entries)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(sets);
-        return AddODataCore<TContext>(services, _ => sets);
+        ArgumentNullException.ThrowIfNull(entries);
+        return AddODataCore<TContext>(services, _ => () => ODataDescriptorBuilder.Build(entries()));
     }
 
     /// <summary>

@@ -286,134 +286,147 @@ public sealed class LinesOnlyThroughOrdersFilter : IFilter<OrderLine>, IScoped<O
 /// </summary>
 internal static class SalesOData
 {
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new ODataEntitySet<Customer>(
+        new EntitySetEntry<Customer>(
             "Customers",
             () => new Customer(),
-            [
-                new ODataProperty<Customer, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Customer, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-            ],
-            [
-                new ODataCollection<Customer, Order>("Orders", e => e.Orders),
-                new ODataCollection<Customer, Address>("Addresses", e => e.Addresses),
-                new ODataCollection<Customer, Gizmo>("Gizmos", e => e.Gizmos),
-                new ODataCollection<Customer, Ticket>("Tickets", e => e.Tickets),
-                new ODataCollection<Customer, Badge>("Badges", e => e.Badges),
-                new ODataCollection<Customer, Coupon>("Coupons", e => e.Coupons),
-                new ODataCollection<Customer, Stamp>("Stamps", e => e.Stamps),
-            ]),
-        new ODataEntitySet<Address>(
-            "Addresses",
-            () => new Address(),
-            [
-                new ODataProperty<Address, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Address, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
-                new ODataProperty<Address, string>("City", e => e.City, e => e.City, (e, v) => e.City = v),
-            ],
-            [
-                new ODataReference<Address, Customer>("Customer", e => e.Customer),
-            ]),
-        new ODataEntitySet<Order>(
-            "Orders",
-            () => new Order(),
-            [
-                new ODataProperty<Order, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Order, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
-                new ODataProperty<Order, string>("Number", e => e.Number, e => e.Number, (e, v) => e.Number = v),
-                new ODataProperty<Order, DateTimeOffset>("Placed", e => e.Placed, e => e.Placed, (e, v) => e.Placed = v),
-                new ODataProperty<Order, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
-                new ODataProperty<Order, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
-            ],
-            [
-                new ODataReference<Order, Customer>("Customer", e => e.Customer),
-                new ODataCollection<Order, OrderLine>("Lines", e => e.Lines),
-            ]),
-        new ODataEntitySet<OrderLine>(
-            "OrderLines",
-            () => new OrderLine(),
-            [
-                new ODataProperty<OrderLine, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<OrderLine, int>("OrderId", e => e.OrderId, e => e.OrderId, (e, v) => e.OrderId = v),
-                new ODataProperty<OrderLine, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
-                new ODataProperty<OrderLine, int?>("ItemId", e => e.ItemId, e => e.ItemId, (e, v) => e.ItemId = v),
-            ],
-            [
-                new ODataReference<OrderLine, Order>("Order", e => e.Order),
-                new ODataReference<OrderLine, Item>("Item", e => e.Item),
-                new ODataCollection<OrderLine, Allocation>("Allocations", e => e.Allocations),
-            ]),
-        new ODataEntitySet<Item>(
-            "Items",
-            () => new Item(),
-            [
-                new ODataProperty<Item, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Item, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new ODataProperty<Item, bool>("Hidden", e => e.Hidden, e => e.Hidden, (e, v) => e.Hidden = v),
-            ],
-            []),
-        new ODataEntitySet<Allocation>(
-            "Allocations",
-            () => new Allocation(),
-            [
-                new ODataProperty<Allocation, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Allocation, int>("OrderLineId", e => e.OrderLineId, e => e.OrderLineId, (e, v) => e.OrderLineId = v),
-                new ODataProperty<Allocation, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
-                new ODataProperty<Allocation, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
-            ],
-            [
-                new ODataReference<Allocation, OrderLine>("Line", e => e.Line),
-            ]),
-        new ODataEntitySet<Gizmo>(
-            "Gizmos",
             null,
             [
-                new ODataProperty<Gizmo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Gizmo, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
-                new ODataProperty<Gizmo, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Customer, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Customer, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            [
+                new CollectionEntry<Customer, Order>("Orders", e => e.Orders, e => e.Orders),
+                new CollectionEntry<Customer, Address>("Addresses", e => e.Addresses, e => e.Addresses),
+                new CollectionEntry<Customer, Gizmo>("Gizmos", e => e.Gizmos, e => e.Gizmos),
+                new CollectionEntry<Customer, Ticket>("Tickets", e => e.Tickets, e => e.Tickets),
+                new CollectionEntry<Customer, Badge>("Badges", e => e.Badges, e => e.Badges),
+                new CollectionEntry<Customer, Coupon>("Coupons", e => e.Coupons, e => e.Coupons),
+                new CollectionEntry<Customer, Stamp>("Stamps", e => e.Stamps, e => e.Stamps),
+            ]),
+        new EntitySetEntry<Address>(
+            "Addresses",
+            () => new Address(),
+            null,
+            [
+                new PropertyEntry<Address, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Address, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new PropertyEntry<Address, string>("City", e => e.City, e => e.City, (e, v) => e.City = v),
+            ],
+            [
+                new ReferenceEntry<Address, Customer>("Customer", e => e.Customer, e => e.Customer),
+            ]),
+        new EntitySetEntry<Order>(
+            "Orders",
+            () => new Order(),
+            null,
+            [
+                new PropertyEntry<Order, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Order, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new PropertyEntry<Order, string>("Number", e => e.Number, e => e.Number, (e, v) => e.Number = v),
+                new PropertyEntry<Order, DateTimeOffset>("Placed", e => e.Placed, e => e.Placed, (e, v) => e.Placed = v),
+                new PropertyEntry<Order, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new PropertyEntry<Order, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
+            ],
+            [
+                new ReferenceEntry<Order, Customer>("Customer", e => e.Customer, e => e.Customer),
+                new CollectionEntry<Order, OrderLine>("Lines", e => e.Lines, e => e.Lines),
+            ]),
+        new EntitySetEntry<OrderLine>(
+            "OrderLines",
+            () => new OrderLine(),
+            null,
+            [
+                new PropertyEntry<OrderLine, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<OrderLine, int>("OrderId", e => e.OrderId, e => e.OrderId, (e, v) => e.OrderId = v),
+                new PropertyEntry<OrderLine, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
+                new PropertyEntry<OrderLine, int?>("ItemId", e => e.ItemId, e => e.ItemId, (e, v) => e.ItemId = v),
+            ],
+            [
+                new ReferenceEntry<OrderLine, Order>("Order", e => e.Order, e => e.Order),
+                new ReferenceEntry<OrderLine, Item>("Item", e => e.Item, e => e.Item),
+                new CollectionEntry<OrderLine, Allocation>("Allocations", e => e.Allocations, e => e.Allocations),
+            ]),
+        new EntitySetEntry<Item>(
+            "Items",
+            () => new Item(),
+            null,
+            [
+                new PropertyEntry<Item, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Item, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Item, bool>("Hidden", e => e.Hidden, e => e.Hidden, (e, v) => e.Hidden = v),
             ],
             []),
-        new ODataEntitySet<Ticket>(
+        new EntitySetEntry<Allocation>(
+            "Allocations",
+            () => new Allocation(),
+            null,
+            [
+                new PropertyEntry<Allocation, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Allocation, int>("OrderLineId", e => e.OrderLineId, e => e.OrderLineId, (e, v) => e.OrderLineId = v),
+                new PropertyEntry<Allocation, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
+                new PropertyEntry<Allocation, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
+            ],
+            [
+                new ReferenceEntry<Allocation, OrderLine>("Line", e => e.Line, e => e.Line),
+            ]),
+        new EntitySetEntry<Gizmo>(
+            "Gizmos",
+            null,
+            null,
+            [
+                new PropertyEntry<Gizmo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Gizmo, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new PropertyEntry<Gizmo, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+            ],
+            []),
+        new EntitySetEntry<Ticket>(
             "Tickets",
             () => new Ticket(),
+            null,
             [
-                new ODataProperty<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Ticket, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
-                new ODataProperty<Ticket, string>("Subject", e => e.Subject, e => e.Subject, (e, v) => e.Subject = v),
-                new ODataProperty<Ticket, int>("Revision", e => e.Revision, e => e.Revision, null),
+                new PropertyEntry<Ticket, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Ticket, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new PropertyEntry<Ticket, string>("Subject", e => e.Subject, e => e.Subject, (e, v) => e.Subject = v),
+                new PropertyEntry<Ticket, int>("Revision", e => e.Revision, e => e.Revision, null),
             ],
             []),
-        new ODataEntitySet<Badge>(
+        new EntitySetEntry<Badge>(
             "Badges",
             () => new Badge(),
+            null,
             [
-                new ODataProperty<Badge, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Badge, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
-                new ODataProperty<Badge, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+                new PropertyEntry<Badge, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Badge, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new PropertyEntry<Badge, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
             ],
             []),
-        new ODataEntitySet<Coupon>(
+        new EntitySetEntry<Coupon>(
             "Coupons",
             () => new Coupon(),
+            null,
             [
-                new ODataProperty<Coupon, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Coupon, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
-                new ODataProperty<Coupon, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
+                new PropertyEntry<Coupon, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Coupon, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new PropertyEntry<Coupon, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
             ],
             [
-                new ODataReference<Coupon, Customer>("Customer", e => e.Customer),
+                new ReferenceEntry<Coupon, Customer>("Customer", e => e.Customer, e => e.Customer),
             ]),
-        new ODataEntitySet<Stamp>(
+        new EntitySetEntry<Stamp>(
             "Stamps",
             () => new Stamp(),
+            null,
             [
-                new ODataProperty<Stamp, int>("Id", e => e.Id, e => e.Id, null),
-                new ODataProperty<Stamp, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
-                new ODataProperty<Stamp, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+                new PropertyEntry<Stamp, int>("Id", e => e.Id, e => e.Id, null),
+                new PropertyEntry<Stamp, int>("CustomerId", e => e.CustomerId, e => e.CustomerId, (e, v) => e.CustomerId = v),
+                new PropertyEntry<Stamp, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
             ],
             []),
     ];
+
+    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
 }
 
 /// <summary>

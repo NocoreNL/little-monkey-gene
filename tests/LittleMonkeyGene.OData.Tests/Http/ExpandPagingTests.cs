@@ -422,17 +422,20 @@ public sealed class ExpandPagingTests
     /// </summary>
     private static class KeyedWidgetOData
     {
-        public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+        public static IReadOnlyList<EntitySetEntry> Entries { get; } =
         [
-            new ODataEntitySet<Widget>(
+            new EntitySetEntry<Widget>(
                 "Widgets",
                 () => new Widget(),
+                null,
                 [
-                    new ODataProperty<Widget, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
-                    new ODataProperty<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+                    new PropertyEntry<Widget, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
+                    new PropertyEntry<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
                 ],
                 []),
         ];
+
+        public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
     }
 
     /// <summary>
