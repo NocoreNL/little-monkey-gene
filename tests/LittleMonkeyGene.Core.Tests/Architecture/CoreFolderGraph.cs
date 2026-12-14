@@ -12,10 +12,19 @@ namespace LittleMonkeyGene.Core.Tests.Architecture;
 /// <remarks>
 /// Every type in Core is in the namespace <c>LittleMonkeyGene</c>, so the folder a type belongs to is not in its
 /// metadata. It is read from the assembly's portable PDB, which records the source file of every method and of every
-/// type without methods, and which the build copies next to the assembly. A type references another type when its
+/// type without methods. A type references another type when its
 /// signatures, attributes, locals or IL name it; compiler-generated types (lambdas, iterators, async state machines)
 /// count as the type they are nested in. A <c>const</c> value and a <c>typeof</c> in an attribute argument compile
 /// away into the literal or the type name they stand for, so neither is seen as a reference to the type it names.
+/// <para>
+/// The assembly and PDB are read from the copies the build embeds in this test assembly, not from the files next to
+/// the loaded assembly. Code coverage instruments those files in place while the tests run and restores them
+/// afterwards: it adds its tracker type and rewrites the PDB with fewer documents, but copies the custom debug
+/// information that lists the documents of a type without methods unchanged, so its document handles point past the
+/// end of the rewritten document table. The instrumentation also reorders the type definitions, so the types of the
+/// original image are matched to the loaded types by name rather than by metadata token. It keeps the module version
+/// id, which is checked to be sure the embedded image is the build under test.
+/// </para>
 /// </remarks>
 internal static class CoreFolderGraph
 {
@@ -92,15 +101,15 @@ internal static class CoreFolderGraph
     /// </summary>
     private static Dictionary<Type, string> FoldersOfTopLevelTypes(Assembly assembly)
     {
-        var pdbPath = Path.ChangeExtension(assembly.Location, ".pdb");
-        File.Exists(pdbPath).Should().BeTrue($"the portable PDB of Core is copied next to it, at {pdbPath}");
-
-        using var pdbProvider = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(pdbPath));
+        using var pdbProvider = MetadataReaderProvider.FromPortablePdbStream(CoreImage("LittleMonkeyGene.Core.pdb"));
         var pdb = pdbProvider.GetMetadataReader();
-        using var pe = new PEReader(File.OpenRead(assembly.Location));
+        using var pe = new PEReader(CoreImage("LittleMonkeyGene.Core.dll"));
         var metadata = pe.GetMetadataReader();
+        metadata.GetGuid(metadata.GetModuleDefinition().Mvid).Should().Be(
+            assembly.ManifestModule.ModuleVersionId,
+            "the embedded image of Core is the build of Core the tests run against");
 
-        var foldersByToken = new Dictionary<int, HashSet<string>>();
+        var foldersByName = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var handle in metadata.TypeDefinitions)
         {
             var definition = metadata.GetTypeDefinition(handle);
@@ -110,9 +119,9 @@ internal static class CoreFolderGraph
                 top = metadata.GetTypeDefinition(top).GetDeclaringType();
             }
 
-            var folders = foldersByToken.TryGetValue(MetadataTokens.GetToken(top), out var known)
-                ? known
-                : foldersByToken[MetadataTokens.GetToken(top)] = [];
+            var topDefinition = metadata.GetTypeDefinition(top);
+            var name = TopLevelName(metadata.GetString(topDefinition.Namespace), metadata.GetString(topDefinition.Name));
+            var folders = foldersByName.TryGetValue(name, out var known) ? known : foldersByName[name] = [];
             foreach (var method in definition.GetMethods())
             {
                 foreach (var point in pdb.GetMethodDebugInformation(method).GetSequencePoints())
@@ -137,7 +146,7 @@ internal static class CoreFolderGraph
         var result = new Dictionary<Type, string>();
         foreach (var type in assembly.GetTypes().Where(t => t.DeclaringType is null))
         {
-            if (foldersByToken.TryGetValue(type.MetadataToken, out var folders) && folders.Count > 0)
+            if (foldersByName.TryGetValue(TopLevelName(type.Namespace, type.Name), out var folders) && folders.Count > 0)
             {
                 folders.Should().ContainSingle($"{type} is declared in one folder");
                 result[type] = folders.Single();
@@ -145,6 +154,18 @@ internal static class CoreFolderGraph
         }
 
         return result;
+    }
+
+    private static string TopLevelName(string? @namespace, string name) => $"{@namespace}.{name}";
+
+    /// <summary>
+    /// Opens a file of Core's image as Core's build wrote it, which the build embeds in this test assembly.
+    /// </summary>
+    private static Stream CoreImage(string fileName)
+    {
+        var stream = typeof(CoreFolderGraph).Assembly.GetManifestResourceStream($"CoreImage/{fileName}");
+        stream.Should().NotBeNull($"the build embeds {fileName} of Core in the test assembly");
+        return stream!;
     }
 
     private static void AddFolder(HashSet<string> folders, MetadataReader pdb, DocumentHandle handle)

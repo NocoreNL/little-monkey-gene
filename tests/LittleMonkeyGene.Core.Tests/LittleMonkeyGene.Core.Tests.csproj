@@ -18,6 +18,18 @@
     <!-- The sample's operations, which the adapters are tested against, are tested here through its generated methods. -->
     <ProjectReference Include="..\..\samples\LittleMonkeyGene.Samples.Shop\LittleMonkeyGene.Samples.Shop.csproj" />
   </ItemGroup>
+  <!--
+    Core's assembly and portable PDB as Core's build wrote them, embedded for Architecture/CoreFolderGraph. Code coverage
+    instruments the copies in this project's output directory in place while the tests run, so those cannot be read.
+  -->
+  <Target Name="EmbedCoreImage" DependsOnTargets="ResolveProjectReferences" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_CoreImage Include="@(_ResolvedProjectReferencePaths)" Condition="'%(Filename)' == 'LittleMonkeyGene.Core'" />
+      <EmbeddedResource Include="@(_CoreImage)" LogicalName="CoreImage/%(Filename)%(Extension)" />
+      <EmbeddedResource Include="@(_CoreImage->'%(RootDir)%(Directory)%(Filename).pdb')" LogicalName="CoreImage/%(Filename).pdb" />
+    </ItemGroup>
+    <Error Condition="'@(_CoreImage)' == ''" Text="The output of LittleMonkeyGene.Core was not resolved, so its image cannot be embedded." />
+  </Target>
   <ItemGroup>
     <Using Include="AwesomeAssertions" />
     <Using Include="Xunit" />
