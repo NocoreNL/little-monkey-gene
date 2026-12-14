@@ -165,28 +165,16 @@ internal abstract class GraphQLEntitySet : IEntitySetDescriptor<IGraphQLProperty
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Reads entities an operation returned again by their keys, as one operation of the caller, shaped by
-    /// <paramref name="selection"/>, so that their navigations are loaded through the guarded projection as in any
-    /// read: one query per chunk of keys, each key a parameter. The rows come back in the order of
-    /// <paramref name="items"/>; an entity the filters now hide is left out.
+    /// Copies entities without their navigations, as a committed action answers the entities it returned when their
+    /// selection could not be answered: a new entity per row from the set's factory, with every property that has a
+    /// setter copied through its descriptor and the row's concurrency-token values kept. The navigations stay unset,
+    /// so a reference reads <see langword="null"/> and a collection reads empty, as on the entities Core reads without
+    /// a selection.
     /// </summary>
-    /// <param name="caller">The request's caller.</param>
-    /// <param name="key">The key properties of <see cref="ClrType"/>, from the schema model, in key order.</param>
-    /// <param name="items">The entities, of <see cref="ClrType"/>.</param>
-    /// <param name="selection">What to load of each entity, of <see cref="ClrType"/>, keys included.</param>
-    /// <param name="collectionLimit">
-    /// The most elements the database reads of every nested collection, per parent, in the order of the element's
-    /// key; <see langword="null"/> reads them all.
-    /// </param>
-    /// <param name="cancellationToken">Cancels the operation.</param>
-    /// <returns>The entities as read again, or the problem that stopped the read.</returns>
-    internal abstract Task<ApiResult<IReadOnlyList<object>>> ReadAgainAsync(
-        IApiCaller caller,
-        IReadOnlyList<IGraphQLProperty> key,
-        IReadOnlyList<object> items,
-        EntitySelection selection,
-        int? collectionLimit,
-        CancellationToken cancellationToken);
+    /// <param name="rows">The entities, of <see cref="ClrType"/>.</param>
+    /// <returns>The copies, in the order of <paramref name="rows"/>.</returns>
+    /// <exception cref="InvalidOperationException">The set has no factory of new entities.</exception>
+    internal abstract IReadOnlyList<object> WithoutNavigations(IReadOnlyList<object> rows);
 
     /// <summary>
     /// Creates a new entity of <see cref="ClrType"/> with the set's factory and writes the given values to it through

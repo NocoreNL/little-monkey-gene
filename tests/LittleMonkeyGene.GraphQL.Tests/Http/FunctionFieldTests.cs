@@ -280,6 +280,33 @@ public sealed class FunctionFieldTests
     }
 
     [Fact]
+    public async Task Entity_results_with_navigations_are_read_once_after_the_body()
+    {
+        await using var host = await StartLedgerAsync();
+
+        var response = await host.QueryAsync("{ allAccounts { id postings { amount } } }");
+
+        response.ErrorList.Should().BeEmpty();
+        var all = response.Data.GetProperty("allAccounts").EnumerateArray().ToList();
+        all.Select(a => a.GetProperty("id").GetInt32()).Should().Equal(1);
+        all[0].GetProperty("postings").EnumerateArray().Select(p => p.GetProperty("amount").GetInt32()).Should().BeEquivalentTo([5, 7]);
+        host.Commands.Should().HaveCount(2, "the body reads once, and Core reads the result once, with the field's selection");
+    }
+
+    [Fact]
+    public async Task Entity_result_with_navigations_gives_its_concurrency_token()
+    {
+        await using var host = await StartLedgerAsync();
+
+        var response = await host.QueryAsync("{ firstAccount { concurrencyToken postings { amount } } account(id: 1) { concurrencyToken } }");
+
+        response.ErrorList.Should().BeEmpty();
+        var token = response.Data.GetProperty("firstAccount").GetProperty("concurrencyToken").GetString();
+        token.Should().NotBeNullOrEmpty();
+        token.Should().Be(response.Data.GetProperty("account").GetProperty("concurrencyToken").GetString());
+    }
+
+    [Fact]
     public async Task Self_ordered_composable_function_keeps_its_order_on_the_first_page()
     {
         // Tenant 2 sees the drill (id 3, 30) and the lantern (id 4, 15): by price the lantern comes first, by key the

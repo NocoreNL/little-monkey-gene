@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,6 +64,29 @@ public sealed class AutoIncludeCategoryCustomizer(ModelCustomizerDependencies de
             SqlServerModelBuilderExtensions.UseKeySequences(modelBuilder);
         }
     }
+}
+
+/// <summary>
+/// Denies every read of categories, a refusal of the caller, so that a selection that reaches a category is a problem.
+/// </summary>
+public sealed class DenyCategoryReads : IAuthorize<Category>
+{
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+        => context.Operation == Operation.Read
+            ? HookResult.Reject(ProblemKind.Forbidden, "No reading categories.")
+            : HookResult.Continue;
+}
+
+/// <summary>
+/// Faults on every read of categories, a server fault rather than a refusal, so that a read that reaches a category
+/// fails.
+/// </summary>
+public sealed class CategoryReadFault : IAuthorize<Category>
+{
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+        => context.Operation == Operation.Read
+            ? throw new InvalidOperationException("The category store is down.")
+            : ValueTask.FromResult(HookResult.Continue);
 }
 
 /// <summary>
@@ -388,6 +413,64 @@ public abstract class ActionFieldTests : HostScenarios
         var product = response.Data.GetProperty("discontinueProduct");
         product.GetProperty("id").GetInt32().Should().Be(1);
         product.GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Committed_entity_with_navigations_is_read_once_after_the_commit()
+    {
+        await using var host = await StartHostAsync();
+
+        var response = await host.Client().QueryAsync(
+            """mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id category { name } } }""",
+            cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        response.Data.GetProperty("discontinueProduct").GetProperty("category").GetProperty("name").GetString().Should().Be("Tools");
+        var commands = host.Commands.ToList();
+        var update = commands.FindLastIndex(c => c.Contains("UPDATE", StringComparison.Ordinal));
+        update.Should().BeGreaterThanOrEqualTo(0);
+        commands.Skip(update + 1).Where(c => Regex.IsMatch(c, SqlPatterns.IdentifierPattern("Products")))
+            .Should().ContainSingle("Core reads the committed product once, with the field's selection");
+    }
+
+    [Fact]
+    public async Task Committed_entity_whose_navigation_is_denied_is_answered_with_an_error()
+    {
+        await using var host = await StartHostAsync(
+            categories: c => c.Authorize<DenyCategoryReads>(),
+            services: s => s.AddScoped<DenyCategoryReads>());
+
+        var response = await host.Client().QueryAsync(
+            """mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id discontinued category { name } } }""",
+            cancellationToken: Ct);
+
+        response.ErrorCodes.Should().Equal("INVALID");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Be(
+            "The action Discontinue has committed, but its selection could not be read in full: No reading categories.");
+        Path(response.ErrorList[0]).Should().Equal("discontinueProduct");
+        var product = response.Data.GetProperty("discontinueProduct");
+        product.GetProperty("id").GetInt32().Should().Be(1);
+        product.GetProperty("discontinued").GetBoolean().Should().BeTrue();
+        product.GetProperty("category").ValueKind.Should().Be(JsonValueKind.Null);
+        (await ProductAsync(host, 1)).Discontinued.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Committed_entity_whose_selected_read_faults_fails_the_field()
+    {
+        await using var host = await StartHostAsync(
+            categories: c => c.Authorize<CategoryReadFault>(),
+            services: s => s.AddScoped<CategoryReadFault>());
+
+        var response = await host.Client().QueryAsync(
+            """mutation { discontinueProduct(input: { id: 1, reason: "old" }) { id category { name } } }""",
+            cancellationToken: Ct);
+
+        // A server fault is not a problem of the selection: the field fails, though the action has committed.
+        response.ErrorCodes.Should().Equal("INTERNAL");
+        Path(response.ErrorList[0]).Should().Equal("discontinueProduct");
+        response.Data.GetProperty("discontinueProduct").ValueKind.Should().Be(JsonValueKind.Null);
+        (await ProductAsync(host, 1)).Discontinued.Should().BeTrue();
     }
 
     [Fact]

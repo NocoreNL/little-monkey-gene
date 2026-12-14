@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
@@ -12,10 +11,6 @@ namespace LittleMonkeyGene;
 internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : GraphQLEntitySet
     where T : class
 {
-    // Keys per query when entities are read again: a composite key spends one parameter per part, so a chunk stays
-    // well under SQL Server's 2 100.
-    private const int ReadAgainChunkSize = 100;
-
     private readonly Dictionary<string, GraphQLProperty<T>> _properties;
     private readonly Dictionary<string, GraphQLNavigation<T>> _navigations;
 
@@ -208,39 +203,28 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
     }
 
     /// <inheritdoc/>
-    internal override async Task<ApiResult<IReadOnlyList<object>>> ReadAgainAsync(
-        IApiCaller caller,
-        IReadOnlyList<IGraphQLProperty> key,
-        IReadOnlyList<object> items,
-        EntitySelection selection,
-        int? collectionLimit,
-        CancellationToken cancellationToken)
+    internal override IReadOnlyList<object> WithoutNavigations(IReadOnlyList<object> rows)
     {
-        ArgumentNullException.ThrowIfNull(caller);
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(items);
-        ArgumentNullException.ThrowIfNull(selection);
-        var typedKey = key.Select(k => Typed(k, nameof(key))).ToList();
-        var read = new Dictionary<object?[], object>(KeyComparer.Instance);
-        foreach (var chunk in items.Chunk(ReadAgainChunkSize))
+        ArgumentNullException.ThrowIfNull(rows);
+        var create = CreateInstance ?? throw new InvalidOperationException($"Entity set '{Name}' cannot create entities.");
+        var copies = new List<object>(rows.Count);
+        foreach (var row in rows)
         {
-            var rows = await caller.ReadAgain<T>()
-                .Where(AnyKey(typedKey, chunk))
-                .Project(selection, collectionLimit)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (!rows.IsSuccess)
+            var typed = row as T ?? throw new ArgumentException($"A row is not a {typeof(T).Name}.", nameof(rows));
+            var copy = create();
+            foreach (var property in Properties)
             {
-                return ApiResult<IReadOnlyList<object>>.Failure(rows.Problem!);
+                if (property.CanWrite)
+                {
+                    property.Set(copy, property.Get(typed));
+                }
             }
 
-            foreach (var row in rows.Value)
-            {
-                read[KeyValues(typedKey, row)] = row;
-            }
+            TokenTable.Copy(typed, copy);
+            copies.Add(copy);
         }
 
-        return ApiResult<IReadOnlyList<object>>.Success([.. items.Select(item => read.GetValueOrDefault(KeyValues(typedKey, item))).OfType<object>()]);
+        return copies;
     }
 
     /// <inheritdoc/>
@@ -360,33 +344,6 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
             : query.Where(predicate as Expression<Func<T, bool>>
                 ?? throw new ArgumentException($"The predicate is not over {typeof(T).Name}.", nameof(predicate)));
 
-    /// <summary>
-    /// Builds <c>e =&gt; key(e) == key(item1) || key(e) == key(item2) ...</c> over the given entities' keys, with the
-    /// alternatives as a balanced tree, each value a parameter.
-    /// </summary>
-    private static Expression<Func<T, bool>> AnyKey(List<GraphQLProperty<T>> key, IReadOnlyList<object> items)
-    {
-        var entity = Expression.Parameter(typeof(T), "e");
-        var alternatives = items
-            .Select(item => ParameterReplacer.Inline(KeyPredicate.Of<T>([.. key.Select(p => ((IPropertyDescriptor)p, p.Get((T)item)))]), entity))
-            .ToList();
-        while (alternatives.Count > 1)
-        {
-            var paired = new List<Expression>((alternatives.Count + 1) / 2);
-            for (var i = 0; i < alternatives.Count; i += 2)
-            {
-                paired.Add(i + 1 < alternatives.Count ? Expression.OrElse(alternatives[i], alternatives[i + 1]) : alternatives[i]);
-            }
-
-            alternatives = paired;
-        }
-
-        return Expression.Lambda<Func<T, bool>>(alternatives[0], entity);
-    }
-
-    private static object?[] KeyValues(List<GraphQLProperty<T>> key, object item)
-        => [.. key.Select(p => p.Get((T)item))];
-
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)
     {
         var result = new Dictionary<string, TItem>(StringComparer.Ordinal);
@@ -400,17 +357,5 @@ internal sealed class GraphQLEntitySet<[DynamicallyAccessedMembers(Trimming.Enti
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Compares keys by their values, part by part.
-    /// </summary>
-    private sealed class KeyComparer : IEqualityComparer<object?[]>
-    {
-        internal static readonly KeyComparer Instance = new();
-
-        public bool Equals(object?[]? x, object?[]? y) => StructuralComparisons.StructuralEqualityComparer.Equals(x, y);
-
-        public int GetHashCode(object?[] obj) => StructuralComparisons.StructuralEqualityComparer.GetHashCode(obj);
     }
 }

@@ -18,9 +18,9 @@ internal static class OperationResolver
     /// Gives the resolver of a function's field. A composable function answers a page of its query as the set's list
     /// field does (<see cref="ReadResolvers.ListAsync{T}"/>), with <c>where</c>, <c>order</c>, paging and
     /// <c>totalCount</c> over the composed query. Any other function is invoked once: a value is answered as it is; an
-    /// entity or a list of them, which Core read again through the filters, is charged to the request's entities and,
-    /// when the field selects navigations, read once more by key with the field's selection, so that its navigations
-    /// are loaded through the guarded projection.
+    /// entity or a list of them, which Core read again through the filters after the body, is charged to the request's
+    /// entities. When the field selects navigations, the call carries the field's selection, so that Core's read after
+    /// the body loads them through the guarded projection; the adapter reads nothing itself.
     /// </summary>
     /// <param name="op">The function.</param>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
@@ -46,10 +46,10 @@ internal static class OperationResolver
     /// entity it is bound to comes from its <c>input</c>, and so does the <c>concurrencyToken</c> the entity was read
     /// with, when the bound type has one. An entity result is answered as the entity type: what the field selects is
     /// checked before the action runs, so that a selection too deep writes nothing, and the entity Core read again
-    /// after the commit is charged to the request's entities and, when navigations are selected, read once more by key
-    /// with the field's selection; a failure of these after the commit leaves the committed entities answered, with an
-    /// error reported on the field. A value is answered as it is, and an action without a result answers
-    /// <see langword="true"/>.
+    /// after the commit, with the field's selection when it selects navigations, is charged to the request's entities.
+    /// A problem of the selected read, or a refusal of the caps, after the commit leaves the committed entities
+    /// answered without their navigations, with an error reported on the field; a server fault of the selected read
+    /// fails the field. A value is answered as it is, and an action without a result answers <see langword="true"/>.
     /// </summary>
     /// <param name="op">The action.</param>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
@@ -136,10 +136,14 @@ internal static class OperationResolver
 
     /// <summary>
     /// Invokes an operation with an entity or entity-list result, within the request's entities: one is reserved before
-    /// the operation runs, and what it answers is charged after, with the field's cap. What refuses the field before
-    /// an action has committed stays a refusal; once it has committed, a failure of what follows (the read with the
-    /// field's selection, the request's or the field's cap) does not null the field, which answers the entities Core
-    /// read again after the commit, without their navigations, and reports one <c>INVALID</c> error on its path.
+    /// the operation runs, and what it answers is charged after, with the field's cap. When the field selects
+    /// navigations, the call carries the field's selection and the collection limit, and Core reads the result once,
+    /// projected, after the body or the commit; the adapter reads nothing of its own. What refuses the field before an
+    /// action has committed stays a refusal; once it has committed, a problem of the selected read
+    /// (<see cref="OperationOutcome.SelectionProblem"/>) or a refusal of the request's or the field's cap does not null
+    /// the field, which answers the committed entities without their navigations and reports one <c>INVALID</c> error
+    /// on its path. A server fault of the selected read is thrown by the call, before anything has been answered, and
+    /// fails the field.
     /// </summary>
     private static async Task<object?> EntitiesAsync(
         GraphQLSchemaModel.OperationModel op,
@@ -154,6 +158,12 @@ internal static class OperationResolver
 
         // Built before the operation runs, so that a selection too deep is refused before anything is read or written.
         var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
+        var selected = selection.Navigations.Count > 0;
+        if (selected)
+        {
+            call = call with { Selection = selection, CollectionLimit = ReadResolvers.CollectionLimit(schema) };
+        }
+
         var caller = state.Caller(context.Path);
 
         // Set once an action has committed: what Core read again after the commit, and why the field's selection of it
@@ -186,30 +196,9 @@ internal static class OperationResolver
                         if (op.IsMutation)
                         {
                             committed = items;
-                        }
 
-                        if (items.Count > 0 && selection.Navigations.Count > 0)
-                        {
-                            var read = await entity.Set.ReadAgainAsync(
-                                caller,
-                                [.. entity.Keys.Select(k => k.Descriptor)],
-                                items,
-                                selection,
-                                ReadResolvers.CollectionLimit(schema),
-                                context.RequestAborted).ConfigureAwait(false);
-                            if (!read.IsSuccess)
-                            {
-                                if (committed is null)
-                                {
-                                    return (read, (IReadOnlyList<object>)[], (IReadOnlyList<object>)[]);
-                                }
-
-                                // The committed entities are answered instead, and charged as such.
-                                reason = read.Problem!.Message;
-                                return (ApiResult<IReadOnlyList<object>>.Success(committed), committed, (IReadOnlyList<object>)[]);
-                            }
-
-                            items = read.Value;
+                            // A problem of the selected read leaves the entities Core read without the selection.
+                            reason = invoked.Value.SelectionProblem?.Message;
                         }
 
                         return (ApiResult<IReadOnlyList<object>>.Success(items), items, (IReadOnlyList<object>)[]);
@@ -231,7 +220,8 @@ internal static class OperationResolver
         var answered = result.Value;
         if (reason is not null)
         {
-            answered = committed!;
+            // What Core read with the selection carries the navigations that could not be answered in full.
+            answered = selected ? entity.Set.WithoutNavigations(committed!) : committed!;
             context.ReportError(ErrorBuilder.New()
                 .SetMessage($"The action {op.Core.Name} has committed, but its selection could not be read in full: {reason}")
                 .SetCode(GraphQLErrorCodes.Invalid)
