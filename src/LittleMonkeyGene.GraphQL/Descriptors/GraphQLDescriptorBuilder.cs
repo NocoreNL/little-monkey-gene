@@ -51,9 +51,9 @@ internal static class GraphQLDescriptorBuilder
                 navigations[i] = entry.Navigations[i].Accept(NavigationBuilder<T>.Instance);
             }
 
-            // GraphQL projects through the constructor expression and inserts through the compiled factory, so it
-            // takes both.
-            return new GraphQLEntitySet<T>(entry.Name, entry.Create, entry.CreateInstance, properties, navigations);
+            // Inserts use the precompiled factory, projections the expression's constructor call. A hand-written entry
+            // with only the expression still inserts: it is compiled once, here, at startup.
+            return new GraphQLEntitySet<T>(entry.Name, entry.Create, entry.CreateInstance ?? entry.Create?.Compile(), properties, navigations);
         }
     }
 

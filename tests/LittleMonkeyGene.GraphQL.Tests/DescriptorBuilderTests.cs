@@ -54,6 +54,20 @@ public sealed class DescriptorBuilderTests
     }
 
     [Fact]
+    public void Expression_without_factory_is_compiled_for_inserts()
+    {
+        var sets = GraphQLDescriptorBuilder.Build(
+        [
+            new EntitySetEntry<Product>("Products", () => new Product(), null, [], []),
+        ]);
+
+        var products = (GraphQLEntitySet<Product>)sets[0];
+        products.CanCreateInstance.Should().BeTrue();
+        products.CreateInstance!().Should().BeOfType<Product>();
+        products.CreateExpression!.Type.Should().Be<Product>();
+    }
+
+    [Fact]
     public void Properties_keep_value_type_and_writability()
     {
         var categories = (GraphQLEntitySet<Category>)GraphQLDescriptorBuilder.Build(Entries)[0];
