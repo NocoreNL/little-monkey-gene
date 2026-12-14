@@ -382,7 +382,7 @@ public sealed class SkeletonTests
     {
         await using var host = await ODataTestHost.StartAsync(
             model: m => m.Reference<Product, Category>("Category", p => p.Category),
-            configure: o => o.MaxFilterNavigationCount = 1);
+            configure: o => o.MaxFilterNavigations = 1);
 
         var filter = Uri.EscapeDataString("Category/Name eq 'x' or Category/Id eq 1");
         var response = await host.Client.GetAsync("/odata/Products?$filter=" + filter, Ct);

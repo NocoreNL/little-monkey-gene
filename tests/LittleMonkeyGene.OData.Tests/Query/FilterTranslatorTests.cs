@@ -384,7 +384,7 @@ public sealed class FilterTranslatorTests
     public void Default_navigation_limit_is_the_option_default()
     {
         // Category and Products/any, then p/Category and Products/any once per level: well over the default.
-        var limit = new ODataOptions().MaxFilterNavigationCount;
+        var limit = new ODataOptions().MaxFilterNavigations;
         var filter = "Category/Products/any(p0: "
             + string.Concat(Enumerable.Range(1, limit).Select(i => $"p{i - 1}/Category/Products/any(p{i}: "))
             + $"p{limit}/Name eq 'x'" + new string(')', limit + 1);
@@ -401,7 +401,7 @@ public sealed class FilterTranslatorTests
 
         var act = () => Translate(Products, filter);
 
-        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *{new ODataOptions().MaxFilterNodeCount} nodes*");
+        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *{new ODataOptions().MaxFilterNodes} nodes*");
     }
 
     [Theory]

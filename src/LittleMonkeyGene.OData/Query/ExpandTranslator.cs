@@ -286,7 +286,7 @@ internal static class ExpandTranslator
                 throw ODataRequestException.BadRequest($"The $filter is nested deeper than {context.Options.MaxFilterDepth} levels.");
             }
 
-            return FilterTranslator.Translate(filter, set, context.Schema, context.Options.MaxFilterNodeCount, context.Budget, nested: true);
+            return FilterTranslator.Translate(filter, set, context.Schema, context.Options.MaxFilterNodes, context.Budget, nested: true);
         }
     }
 

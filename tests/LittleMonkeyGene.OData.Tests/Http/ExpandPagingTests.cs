@@ -162,7 +162,7 @@ public sealed class ExpandPagingTests
             schema.Model.EntityContainer.FindEntitySet("Orders"),
             new ODataUriParser(schema.Model, root, new Uri(root, "Orders?$expand=Lines")).ParseSelectAndExpand(),
             limitInDatabase: true,
-            new FilterBudget(options.MaxFilterNavigationCount));
+            new FilterBudget(options.MaxFilterNavigations));
 
         // $this inside an 'in', which FilterTranslator refuses with 400 before any read, so no request gets here.
         var clause = new ODataUriParser(schema.Model, root, new Uri(root, $"Orders?$expand=Lines($filter={Uri.EscapeDataString("$this/Id in (1,2)")})"))

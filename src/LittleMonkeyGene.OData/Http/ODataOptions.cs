@@ -37,7 +37,7 @@ public sealed class ODataOptions
     /// The limit is enforced through the URI parser's recursion limit, at about eight recursion steps per level.
     /// Values above about 99 are capped by ODataLib's own internal limit of 800 steps. Unary chains such as
     /// <c>not not ...</c> cost only part of a level each (measured: about a third), so long chains are bounded by
-    /// <see cref="MaxFilterNodeCount"/> rather than by this limit.
+    /// <see cref="MaxFilterNodes"/> rather than by this limit.
     /// </remarks>
     public int MaxFilterDepth { get; set; } = 32;
 
@@ -45,7 +45,7 @@ public sealed class ODataOptions
     /// Gets or sets the most nodes a <c>$filter</c> expression may have; a larger one is refused with <c>400</c>.
     /// The default is 200.
     /// </summary>
-    public int MaxFilterNodeCount { get; set; } = 200;
+    public int MaxFilterNodes { get; set; } = 200;
 
     /// <summary>
     /// Gets or sets the most navigations a <c>$filter</c> expression may have, counting each single-valued navigation
@@ -54,9 +54,9 @@ public sealed class ODataOptions
     /// </summary>
     /// <remarks>
     /// Every navigation becomes a join or a subquery in SQL, and providers limit those (SQLite to 64 tables in a join),
-    /// so a chain that stays under <see cref="MaxFilterNodeCount"/> could still fail in the database.
+    /// so a chain that stays under <see cref="MaxFilterNodes"/> could still fail in the database.
     /// </remarks>
-    public int MaxFilterNavigationCount { get; set; } = 16;
+    public int MaxFilterNavigations { get; set; } = 16;
 
     /// <summary>
     /// Gets or sets the most navigation segments a request path may have, each reference and each collection
@@ -227,8 +227,8 @@ public sealed class ODataOptions
         ArgumentOutOfRangeException.ThrowIfGreaterThan(PageSize, MaxPageSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxUrlLength);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterDepth);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodeCount);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNavigationCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNodes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFilterNavigations);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxBodySize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxPathNavigations);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxExpandDepth);

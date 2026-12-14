@@ -321,7 +321,7 @@ public sealed class ExpandRefusalTests
     [Fact]
     public async Task Nested_filter_at_the_depth_limit_is_accepted()
     {
-        await using var host = await SalesHost.StartAsync(o => o.MaxFilterNodeCount = 1000);
+        await using var host = await SalesHost.StartAsync(o => o.MaxFilterNodes = 1000);
 
         var response = await host.Client.GetAsync($"/odata/Orders(1)?$expand=Lines($filter={Uri.EscapeDataString(Nested(32))})", Ct);
 
@@ -331,7 +331,7 @@ public sealed class ExpandRefusalTests
     [Fact]
     public async Task Long_flat_chain_in_a_nested_filter_is_not_deep()
     {
-        await using var host = await SalesHost.StartAsync(o => o.MaxFilterNodeCount = 1000);
+        await using var host = await SalesHost.StartAsync(o => o.MaxFilterNodes = 1000);
 
         var filter = Uri.EscapeDataString(string.Join(" and ", Enumerable.Repeat("Quantity gt 0", 40)));
         var response = await host.Client.GetAsync($"/odata/Orders(1)?$expand=Lines($filter={filter})", Ct);
@@ -349,7 +349,7 @@ public sealed class ExpandRefusalTests
         var url = "Customers?$filter=" + Uri.EscapeDataString("Orders/any(o: o/Id gt 0)")
             + "&$expand=Orders($filter=" + Uri.EscapeDataString("Customer/Id gt 0") + "),Addresses($filter=" + Uri.EscapeDataString("Customer/Id gt 0") + ")";
 
-        var message = await RefusedAsync(url, "across all its filters", options: o => o.MaxFilterNavigationCount = 2);
+        var message = await RefusedAsync(url, "across all its filters", options: o => o.MaxFilterNavigations = 2);
 
         message.Should().StartWith("$filter:").And.Contain("2");
     }
@@ -357,7 +357,7 @@ public sealed class ExpandRefusalTests
     [Fact]
     public async Task Filter_navigations_within_the_request_budget_are_accepted()
     {
-        await using var host = await SalesHost.StartAsync(o => o.MaxFilterNavigationCount = 3);
+        await using var host = await SalesHost.StartAsync(o => o.MaxFilterNavigations = 3);
 
         var url = "/odata/Customers?$filter=" + Uri.EscapeDataString("Orders/any(o: o/Id gt 0)")
             + "&$expand=Orders($filter=" + Uri.EscapeDataString("Customer/Id gt 0") + "),Addresses($filter=" + Uri.EscapeDataString("Customer/Id gt 0") + ")";

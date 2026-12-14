@@ -25,7 +25,7 @@ internal static class FilterTranslator
     /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema)
         where T : class
-        => Translate(filter, set, schema, new ODataOptions().MaxFilterNodeCount);
+        => Translate(filter, set, schema, new ODataOptions().MaxFilterNodes);
 
     /// <summary>
     /// Translates a filter, with the default limit on its navigations.
@@ -39,7 +39,7 @@ internal static class FilterTranslator
     /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema, int maxNodeCount)
         where T : class
-        => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigationCount);
+        => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigations);
 
     /// <summary>
     /// Translates a filter with its own budget of navigations.

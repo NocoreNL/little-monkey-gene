@@ -265,7 +265,7 @@ public sealed class ExpandCapTests
             schema.Model.EntityContainer.FindEntitySet("Customers"),
             clause,
             limitInDatabase: true,
-            new FilterBudget(options.MaxFilterNavigationCount));
+            new FilterBudget(options.MaxFilterNavigations));
     }
 
     private static async Task<string> MessageOf(HttpResponseMessage response)

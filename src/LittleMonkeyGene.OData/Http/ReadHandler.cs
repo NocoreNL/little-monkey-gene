@@ -261,7 +261,7 @@ internal static class ReadHandler
         where TContext : DbContext
         where T : class
         => request.Parser.ParseFilter() is { } filter
-            ? query.Where(FilterTranslator.Translate(filter, set, request.Schema, request.Options.MaxFilterNodeCount, request.Filters, nested: false))
+            ? query.Where(FilterTranslator.Translate(filter, set, request.Schema, request.Options.MaxFilterNodes, request.Filters, nested: false))
             : query;
 
     private static ApiQuery<T> OrderBy<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, ApiQuery<T> query)
