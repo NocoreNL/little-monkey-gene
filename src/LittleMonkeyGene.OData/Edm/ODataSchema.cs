@@ -387,7 +387,7 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="key">The key, parsed against this schema's model.</param>
-    /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
+    /// <returns>The single value of a one-part key; an <see cref="object"/> array in primary-key order otherwise.</returns>
     /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
     /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
     internal object KeyOf(EntitySet set, KeySegment key)

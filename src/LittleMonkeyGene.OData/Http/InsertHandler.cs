@@ -100,6 +100,11 @@ internal static class InsertHandler
     /// <summary>
     /// Makes the key of the new entity, its parts in the order of the EDM key, which is that of the EF Core primary key.
     /// </summary>
+    /// <param name="set">The set's descriptor, whose getters read the key.</param>
+    /// <param name="edmSet">The set in the EDM model, whose entity type gives the key.</param>
+    /// <param name="item">The new entity, as the insert gave it back.</param>
+    /// <returns>The key, for the new entity's location.</returns>
+    /// <exception cref="InvalidOperationException">A key property has no descriptor, or its value is null.</exception>
     private static KeySegment Key(EntitySet set, IEdmEntitySet edmSet, object item)
     {
         var entityType = edmSet.EntityType;

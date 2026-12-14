@@ -119,6 +119,7 @@ internal static class ReadBack
         ODataUri uri,
         Answer answer) : IEntitySetVisitor<Task>
     {
+        /// <inheritdoc/>
         public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
             => WriteAsync(request, set, edmSet, key, uri, answer);
