@@ -49,7 +49,7 @@ internal static class CapabilityAnnotations
     /// </summary>
     /// <param name="edm">The model the set is in.</param>
     /// <param name="set">The EDM entity set.</param>
-    /// <param name="entity">What the set exposes; its set is OData's own.</param>
+    /// <param name="entity">What the set exposes; its set is one of Core's entity sets, built with the adapter's protocol.</param>
     /// <param name="configured">
     /// The API model the projections of expansions read, whose navigations that cannot be projected are stated as not
     /// expandable; <see langword="null"/> states none.
@@ -122,11 +122,11 @@ internal static class CapabilityAnnotations
     }
 
     private static bool CanExpand(ExposedEntity<IPropertyDescriptor, INavigationDescriptor> entity)
-        => Descriptor(entity).CanExpand(entity.Keys.Select(k => k.Property.Name));
+        => Descriptor(entity).CanProject(entity.Keys.Select(k => k.Property.Name));
 
-    // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
-    private static ODataEntitySet Descriptor(ExposedEntity<IPropertyDescriptor, INavigationDescriptor> entity)
-        => (ODataEntitySet)entity.Set;
+    // The adapter passes only Core's entity sets to the exposed-model pass, so the cast cannot fail.
+    private static EntitySet Descriptor(ExposedEntity<IPropertyDescriptor, INavigationDescriptor> entity)
+        => (EntitySet)entity.Set;
 
     private static void Add(EdmModel edm, IEdmEntitySet set, IEdmTerm term, IEdmExpression value)
     {

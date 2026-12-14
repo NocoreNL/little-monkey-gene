@@ -23,7 +23,7 @@ internal static class FilterTranslator
     /// <param name="schema">The schema the filter was parsed against.</param>
     /// <returns>The predicate.</returns>
     /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
-    internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema)
+    internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, EntitySet<T> set, ODataSchema schema)
         where T : class
         => Translate(filter, set, schema, new ODataOptions().MaxFilterNodes);
 
@@ -37,7 +37,7 @@ internal static class FilterTranslator
     /// <param name="maxNodeCount">The most semantic nodes the filter may have.</param>
     /// <returns>The predicate.</returns>
     /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
-    internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, ODataEntitySet<T> set, ODataSchema schema, int maxNodeCount)
+    internal static Expression<Func<T, bool>> Translate<T>(FilterClause filter, EntitySet<T> set, ODataSchema schema, int maxNodeCount)
         where T : class
         => Translate(filter, set, schema, maxNodeCount, new ODataOptions().MaxFilterNavigations);
 
@@ -54,7 +54,7 @@ internal static class FilterTranslator
     /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(
         FilterClause filter,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         ODataSchema schema,
         int maxNodeCount,
         int maxNavigationCount)
@@ -81,7 +81,7 @@ internal static class FilterTranslator
     /// <exception cref="ODataRequestException">The filter uses a construct that is not supported, or is too large.</exception>
     internal static Expression<Func<T, bool>> Translate<T>(
         FilterClause filter,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         ODataSchema schema,
         int maxNodeCount,
         FilterBudget budget,
@@ -426,7 +426,7 @@ internal static class FilterTranslator
                 ?? throw Unsupported($"the member '{name}' of {set.Name}");
         }
 
-        private ODataEntitySet SetOf(Expression instance)
+        private EntitySet SetOf(Expression instance)
             => schema.FindSet(instance.Type) ?? throw Unsupported($"a member of {instance.Type.Name}, which has no entity set,");
 
         private ParameterExpression Variable(RangeVariable variable)

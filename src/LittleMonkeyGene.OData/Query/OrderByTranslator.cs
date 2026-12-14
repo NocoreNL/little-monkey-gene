@@ -19,7 +19,7 @@ internal static class OrderByTranslator
     /// <param name="clause">The first clause; the ones after it follow through <see cref="OrderByClause.ThenBy"/>.</param>
     /// <returns>The ordered query.</returns>
     /// <exception cref="ODataRequestException">A clause orders by something that is not supported.</exception>
-    internal static ApiQuery<T> Apply<T>(ODataSchema schema, ODataEntitySet<T> set, ApiQuery<T> query, OrderByClause clause)
+    internal static ApiQuery<T> Apply<T>(ODataSchema schema, EntitySet<T> set, ApiQuery<T> query, OrderByClause clause)
         where T : class
     {
         // The core ends every ordering that picks rows with the entity key, so the key is not added here.
@@ -42,7 +42,7 @@ internal static class OrderByTranslator
     /// <param name="clause">The first clause; the ones after it follow through <see cref="OrderByClause.ThenBy"/>.</param>
     /// <returns>The keys, in the order the clauses gave them.</returns>
     /// <exception cref="ODataRequestException">A clause orders by something that is not supported.</exception>
-    internal static IReadOnlyList<NavigationOrdering> Keys<T>(ODataSchema schema, ODataEntitySet<T> set, OrderByClause clause)
+    internal static IReadOnlyList<NavigationOrdering> Keys<T>(ODataSchema schema, EntitySet<T> set, OrderByClause clause)
         where T : class
     {
         var keys = new List<NavigationOrdering>();
@@ -54,18 +54,56 @@ internal static class OrderByTranslator
         return keys;
     }
 
-    private static NavigationOrdering Key<T>(ODataSchema schema, ODataEntitySet<T> set, OrderByClause clause)
+    private static NavigationOrdering Key<T>(ODataSchema schema, EntitySet<T> set, OrderByClause clause)
         where T : class
     {
         var (sortable, path, property) = Term(schema, set, clause, clause.RangeVariable);
-        return sortable.OrderingKey<T>(path, property, clause.Direction == OrderByDirection.Descending);
+        return OrderingKey<T>(sortable, path, property, clause.Direction == OrderByDirection.Descending);
     }
 
-    private static ApiQuery<T> Order<T>(ODataSchema schema, ODataEntitySet<T> set, ApiQuery<T> query, OrderByClause clause, bool then)
+    private static ApiQuery<T> Order<T>(ODataSchema schema, EntitySet<T> set, ApiQuery<T> query, OrderByClause clause, bool then)
         where T : class
     {
         var (sortable, path, property) = Term(schema, set, clause, nestedVariable: null);
-        return sortable.Order(query, path, property, clause.Direction == OrderByDirection.Descending, then);
+        return Order(sortable, query, path, property, clause.Direction == OrderByDirection.Descending, then);
+    }
+
+    /// <summary>
+    /// Adds an ordering on a property of a set's entity type to a query of <typeparamref name="TRoot"/>.
+    /// </summary>
+    /// <typeparam name="TRoot">The entity type of the query.</typeparam>
+    /// <param name="set">The set whose entity type declares the property.</param>
+    /// <param name="query">The query.</param>
+    /// <param name="path">Leads from <typeparamref name="TRoot"/> to the set's entity type: the identity, or a single-valued navigation.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <param name="descending">Whether the ordering is descending.</param>
+    /// <param name="then">Whether the ordering follows another one.</param>
+    /// <returns>The ordered query.</returns>
+    /// <exception cref="ODataRequestException">The property has no descriptor.</exception>
+    private static ApiQuery<TRoot> Order<TRoot>(EntitySet set, ApiQuery<TRoot> query, LambdaExpression path, string property, bool descending, bool then)
+        where TRoot : class
+    {
+        var descriptor = set.Descriptor(property)
+            ?? throw ODataRequestException.BadRequest($"$orderby: '{property}' is not a property of {set.ClrType.Name}.");
+        return descriptor.Order(query, path, descending, then);
+    }
+
+    /// <summary>
+    /// Makes the ordering key for a property of a set's entity type, for a query of <typeparamref name="TRoot"/>.
+    /// </summary>
+    /// <typeparam name="TRoot">The entity type that is ordered.</typeparam>
+    /// <param name="set">The set whose entity type declares the property.</param>
+    /// <param name="path">Leads from <typeparamref name="TRoot"/> to the set's entity type: the identity, or a single-valued navigation.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <param name="descending">Whether the ordering is descending.</param>
+    /// <returns>The key.</returns>
+    /// <exception cref="ODataRequestException">The property has no descriptor.</exception>
+    private static NavigationOrdering OrderingKey<TRoot>(EntitySet set, LambdaExpression path, string property, bool descending)
+        where TRoot : class
+    {
+        var descriptor = set.Descriptor(property)
+            ?? throw ODataRequestException.BadRequest($"$orderby: '{property}' is not a property of {set.ClrType.Name}.");
+        return descriptor.OrderingKey<TRoot>(path, descending);
     }
 
     /// <summary>
@@ -80,9 +118,9 @@ internal static class OrderByTranslator
     /// clause may name its entity by that variable or by <c>$this</c>; ODataLib binds the request's outer <c>$it</c> to
     /// another variable of the same name, told apart by identity, which is refused.
     /// </param>
-    private static (ODataEntitySet Set, LambdaExpression Path, string Property) Term<T>(
+    private static (EntitySet Set, LambdaExpression Path, string Property) Term<T>(
         ODataSchema schema,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         OrderByClause clause,
         RangeVariable? nestedVariable)
         where T : class
@@ -94,7 +132,7 @@ internal static class OrderByTranslator
                 return (Sortable(schema, set, property.Property.Name), Identity<T>(), property.Property.Name);
             case SingleValuePropertyAccessNode { Source: SingleNavigationNode { Source: ResourceRangeVariableReferenceNode variable } navigation } property:
                 InScope(variable.RangeVariable, nestedVariable);
-                if (schema.Navigation(set, navigation.NavigationProperty.Name) is ODataNavigation<T> { ReferencePath: { } path } reference
+                if (schema.Navigation(set, navigation.NavigationProperty.Name) is EntityNavigation<T> { ReferencePath: { } path } reference
                     && schema.FindSet(reference.TargetType) is { } target)
                 {
                     return (Sortable(schema, target, property.Property.Name), path, property.Property.Name);
@@ -118,7 +156,7 @@ internal static class OrderByTranslator
         }
     }
 
-    private static ODataEntitySet Sortable(ODataSchema schema, ODataEntitySet set, string property)
+    private static EntitySet Sortable(ODataSchema schema, EntitySet set, string property)
         => schema.IsExposed(set, property)
             ? set
             : throw ODataRequestException.BadRequest($"$orderby: the member '{property}' of {set.Name} is not supported.");

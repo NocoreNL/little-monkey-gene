@@ -30,7 +30,7 @@ internal static class DeleteHandler
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
-        return set.AcceptAsync(new Deleter(request, key, expected));
+        return set.Accept(new Deleter(request, key, expected));
     }
 
     /// <summary>
@@ -44,7 +44,7 @@ internal static class DeleteHandler
     /// <returns>A task that completes when the response is written.</returns>
     internal static async Task DeleteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest request,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         KeySegment key,
         IfMatch expected)
         where T : class
@@ -67,9 +67,9 @@ internal static class DeleteHandler
     private sealed class Deleter(
         ODataRequest request,
         KeySegment key,
-        IfMatch expected) : IODataSetVisitor
+        IfMatch expected) : IEntitySetVisitor<Task>
     {
-        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
             => DeleteAsync(request, set, key, expected);
     }

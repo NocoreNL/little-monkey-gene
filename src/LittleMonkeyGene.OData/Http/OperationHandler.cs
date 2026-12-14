@@ -142,13 +142,13 @@ internal static class OperationHandler
         var core = operation.Core;
         if (core.Shape == ResultShape.Query)
         {
-            await ResultSet(request, core).AcceptAsync(new Composed(request, call, countOnly, navigations)).ConfigureAwait(false);
+            await ResultSet(request, core).Accept(new Composed(request, call, countOnly, navigations)).ConfigureAwait(false);
             return;
         }
 
         if (core.Shape is ResultShape.Entity or ResultShape.EntityList)
         {
-            await ResultSet(request, core).AcceptAsync(new EntityResult(request, call, expected, core.Shape == ResultShape.Entity)).ConfigureAwait(false);
+            await ResultSet(request, core).Accept(new EntityResult(request, call, expected, core.Shape == ResultShape.Entity)).ConfigureAwait(false);
             return;
         }
 
@@ -212,7 +212,7 @@ internal static class OperationHandler
             _ => throw new InvalidOperationException($"The path before the operation {operation.Entry.Name} navigates; the path walker binds it."),
         };
 
-    private static ODataEntitySet ResultSet(ODataRequest request, OperationBinding operation)
+    private static EntitySet ResultSet(ODataRequest request, OperationBinding operation)
         => request.Schema.FindSet(operation.ResultEntityType!)
             ?? throw new InvalidOperationException($"The result type {operation.ResultEntityType!.Name} of {operation.Name} has no entity set.");
 
@@ -234,9 +234,9 @@ internal static class OperationHandler
     /// <summary>
     /// Gives a parsed key as the core takes it, with the entity type of its set closed.
     /// </summary>
-    private sealed class KeyReader(ODataSchema schema, KeySegment key) : IODataSetVisitor<object>
+    private sealed class KeyReader(ODataSchema schema, KeySegment key) : IEntitySetVisitor<object>
     {
-        public object Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        public object Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
             => schema.KeyOf(set, key);
     }
@@ -310,9 +310,9 @@ internal static class OperationHandler
         ODataRequest request,
         OperationCall call,
         bool countOnly,
-        int navigations) : IODataSetVisitor
+        int navigations) : IEntitySetVisitor<Task>
     {
-        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
         {
             var query = request.Caller.Compose<T>(call);
@@ -333,9 +333,9 @@ internal static class OperationHandler
         ODataRequest request,
         OperationCall call,
         IfMatch expected,
-        bool single) : IODataSetVisitor
+        bool single) : IEntitySetVisitor<Task>
     {
-        public async Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        public async Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
         {
             var edmSet = request.Schema.EdmSet(set);

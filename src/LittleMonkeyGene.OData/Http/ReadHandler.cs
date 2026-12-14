@@ -117,7 +117,7 @@ internal static class ReadHandler
     /// <param name="set">The set's descriptor.</param>
     /// <param name="key">The key.</param>
     /// <returns>The predicate.</returns>
-    internal static Expression<Func<T, bool>> ByKey<T>(ODataSchema schema, ODataEntitySet<T> set, KeySegment key)
+    internal static Expression<Func<T, bool>> ByKey<T>(ODataSchema schema, EntitySet<T> set, KeySegment key)
         where T : class
     {
         // One equality per key part, each literal a parameter, as in $filter.
@@ -172,7 +172,7 @@ internal static class ReadHandler
     /// <exception cref="ODataRequestException">The expansion is refused.</exception>
     internal static ExpandTree? Expansion<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest request,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySetBase edmSet,
         ODataReadEnd end,
         int navigations)
@@ -255,13 +255,13 @@ internal static class ReadHandler
         return true;
     }
 
-    private static ApiQuery<T> Filter<T>(ODataRequest request, ODataEntitySet<T> set, ApiQuery<T> query)
+    private static ApiQuery<T> Filter<T>(ODataRequest request, EntitySet<T> set, ApiQuery<T> query)
         where T : class
         => request.Parser.ParseFilter() is { } filter
             ? query.Where(FilterTranslator.Translate(filter, set, request.Schema, request.Options.MaxFilterNodes, request.Filters, nested: false))
             : query;
 
-    private static ApiQuery<T> OrderBy<T>(ODataRequest request, ODataEntitySet<T> set, ApiQuery<T> query)
+    private static ApiQuery<T> OrderBy<T>(ODataRequest request, EntitySet<T> set, ApiQuery<T> query)
         where T : class
         => request.Parser.ParseOrderBy() is { } clause
             ? OrderByTranslator.Apply(request.Schema, set, query, clause)
@@ -276,7 +276,7 @@ internal static class ReadHandler
     private static async Task WriteCollectionAsync<T>(
         ODataRequest request,
         IEdmEntitySetBase edmSet,
-        IReadOnlyList<ODataProperty<T>> properties,
+        IReadOnlyList<EntityProperty<T>> properties,
         ApiQuery<T> filtered,
         ApiQuery<T> ordered,
         bool versioned,

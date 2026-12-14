@@ -44,7 +44,7 @@ internal static class UpdateHandler
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
-        return set.AcceptAsync(new Updater(request, segment.EntitySet, key, expected, replace));
+        return set.Accept(new Updater(request, segment.EntitySet, key, expected, replace));
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ internal static class UpdateHandler
     /// <returns>A task that completes when the response is written.</returns>
     internal static async Task UpdateAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest request,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySet edmSet,
         KeySegment key,
         IfMatch expected,
@@ -140,7 +140,7 @@ internal static class UpdateHandler
     /// (database defaults and values generated on update included) and properties without a setter keep their values,
     /// as do those OData does not expose.
     /// </summary>
-    private static void AddDefaults<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntitySet edmSet, List<(string Name, object? Value)> changes)
+    private static void AddDefaults<T>(ODataSchema schema, EntitySet<T> set, IEdmEntitySet edmSet, List<(string Name, object? Value)> changes)
         where T : class
     {
         var given = changes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
@@ -175,9 +175,9 @@ internal static class UpdateHandler
         IEdmEntitySet edmSet,
         KeySegment key,
         IfMatch expected,
-        bool replace) : IODataSetVisitor
+        bool replace) : IEntitySetVisitor<Task>
     {
-        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
             => UpdateAsync(request, set, edmSet, key, expected, replace);
     }

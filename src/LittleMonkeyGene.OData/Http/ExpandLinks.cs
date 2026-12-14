@@ -40,7 +40,7 @@ internal sealed class ExpandLinks(ODataOptions options, Uri serviceRoot, string 
     /// <param name="entity">The entity, an instance of the set's type.</param>
     /// <returns>The parenthesised key, percent-encoded where a path segment needs it.</returns>
     /// <exception cref="InvalidOperationException">A key property has no descriptor.</exception>
-    internal static string KeySegment(ODataEntitySet set, IEdmEntityType type, object entity)
+    internal static string KeySegment(EntitySet set, IEdmEntityType type, object entity)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(type);
@@ -276,11 +276,11 @@ internal sealed class ExpandLinks(ODataOptions options, Uri serviceRoot, string 
     /// <summary>
     /// Reads one key property of an entity through its set's typed descriptor.
     /// </summary>
-    private sealed class KeyValue(object entity, string property) : IODataSetVisitor<object?>
+    private sealed class KeyValue(object entity, string property) : IEntitySetVisitor<object?>
     {
-        public object? Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        public object? Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
             => (set.FindProperty(property)
-                ?? throw new InvalidOperationException($"The key property '{property}' of '{set.Name}' has no descriptor.")).GetBoxed(entity);
+                ?? throw new InvalidOperationException($"The key property '{property}' of '{set.Name}' has no descriptor.")).GetValue(entity);
     }
 }

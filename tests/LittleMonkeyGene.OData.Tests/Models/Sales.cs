@@ -281,7 +281,7 @@ public sealed class LinesOnlyThroughOrdersFilter : IFilter<OrderLine>, IScoped<O
 }
 
 /// <summary>
-/// The descriptors <see cref="ODataDescriptorBuilder"/> would build from the entity table of <see cref="SalesContext"/>,
+/// The entity sets <see cref="EntitySets"/> builds for OData from the entity table of <see cref="SalesContext"/>,
 /// with every property and navigation exposed.
 /// </summary>
 internal static class SalesOData
@@ -426,7 +426,7 @@ internal static class SalesOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 /// <summary>

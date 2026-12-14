@@ -36,7 +36,7 @@ internal static class ETags
     /// <c>If-None-Match</c> is given, or <c>If-Match</c> holds several tags, a tag this service did not issue, or a tag
     /// for a set without concurrency tokens.
     /// </exception>
-    internal static IfMatch Expected(HttpRequest request, ODataSchema schema, ODataEntitySet set)
+    internal static IfMatch Expected(HttpRequest request, ODataSchema schema, EntitySet set)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(schema);

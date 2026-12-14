@@ -155,7 +155,7 @@ public sealed class HiddenAccountFilter : IFilter<Account>
 }
 
 /// <summary>
-/// The descriptors <see cref="ODataDescriptorBuilder"/> would build from the entity table of
+/// The entity sets <see cref="EntitySets"/> builds for OData from the entity table of
 /// <see cref="LedgerContext"/>, except that <c>Account.Note</c> is left out, so that OData does not expose it.
 /// </summary>
 internal static class LedgerOData
@@ -225,7 +225,7 @@ internal static class LedgerOData
             ]),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 /// <summary>

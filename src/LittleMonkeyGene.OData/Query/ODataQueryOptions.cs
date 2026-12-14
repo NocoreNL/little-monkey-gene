@@ -75,7 +75,7 @@ internal static class ODataQueryOptions
     /// <param name="type">The entity type in the EDM model.</param>
     /// <returns>The properties to write.</returns>
     /// <exception cref="ODataRequestException">The selection is not supported.</exception>
-    internal static IReadOnlyList<ODataProperty<T>> Selection<T>(ODataRequest request, ODataEntitySet<T> set, IEdmEntityType type)
+    internal static IReadOnlyList<EntityProperty<T>> Selection<T>(ODataRequest request, EntitySet<T> set, IEdmEntityType type)
         where T : class
         => Selection(request.Schema, set, type, request.Parser.ParseSelectAndExpand());
 
@@ -93,7 +93,7 @@ internal static class ODataQueryOptions
     /// <param name="clause">The clause, or <see langword="null"/> when the request has none.</param>
     /// <returns>The properties to write.</returns>
     /// <exception cref="ODataRequestException">The selection is not supported.</exception>
-    internal static IReadOnlyList<ODataProperty<T>> Selection<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType type, SelectExpandClause? clause)
+    internal static IReadOnlyList<EntityProperty<T>> Selection<T>(ODataSchema schema, EntitySet<T> set, IEdmEntityType type, SelectExpandClause? clause)
         where T : class
     {
         var exposed = schema.ExposedProperties(set);

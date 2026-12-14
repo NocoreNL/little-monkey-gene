@@ -43,7 +43,7 @@ public static class ODataServiceCollectionExtensions
             var table = sp.GetService<EntityTable<TContext>>()
                 ?? throw new InvalidOperationException(
                     $"No descriptor table is registered for {typeof(TContext).Name}. Call the generated Add{GeneratedNames.Of(typeof(TContext))}Api() (or Add{GeneratedNames.Of(typeof(TContext))}OData()) first.");
-            return () => ODataDescriptorBuilder.Build(table.Sets);
+            return () => EntitySets.Build(table.Sets, ODataProtocol.Instance);
         });
     }
 
@@ -62,7 +62,7 @@ public static class ODataServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(entries);
-        return AddODataCore<TContext>(services, _ => () => ODataDescriptorBuilder.Build(entries()));
+        return AddODataCore<TContext>(services, _ => () => EntitySets.Build(entries(), ODataProtocol.Instance));
     }
 
     /// <summary>
@@ -74,7 +74,7 @@ public static class ODataServiceCollectionExtensions
     /// <returns>The same services, for chaining.</returns>
     private static IServiceCollection AddODataCore<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         IServiceCollection services,
-        Func<IServiceProvider, Func<IReadOnlyList<ODataEntitySet>>> sets)
+        Func<IServiceProvider, Func<IReadOnlyList<EntitySet>>> sets)
         where TContext : DbContext
     {
         if (services.Any(d => d.ServiceType == typeof(ODataService<TContext>)))

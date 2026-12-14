@@ -36,7 +36,7 @@ internal static class InsertHandler
 
         var set = request.Schema.FindSet(segment.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
-        return set.AcceptAsync(new Inserter(request, segment.EntitySet));
+        return set.Accept(new Inserter(request, segment.EntitySet));
     }
 
     /// <summary>
@@ -49,14 +49,14 @@ internal static class InsertHandler
     /// <returns>A task that completes when the response is written.</returns>
     internal static async Task InsertAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest request,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySet edmSet)
         where T : class
     {
         // Refused before the body is read, so that the answer does not depend on the body.
-        if (set.Create is null)
+        if (!set.CanCreate)
         {
-            throw set.CannotCreate();
+            throw ODataRequestException.CannotCreate(set);
         }
 
         var http = request.Http;
@@ -102,7 +102,7 @@ internal static class InsertHandler
                 e => ODataLog.ReadBackFailed(request.Logger, e, set.Name, location))).ConfigureAwait(false);
     }
 
-    private static KeySegment Key<T>(ODataEntitySet<T> set, IEdmEntitySet edmSet, T item)
+    private static KeySegment Key<T>(EntitySet<T> set, IEdmEntitySet edmSet, T item)
         where T : class
     {
         var entityType = edmSet.EntityType;
@@ -124,9 +124,9 @@ internal static class InsertHandler
     /// </summary>
     private sealed class Inserter(
         ODataRequest request,
-        IEdmEntitySet edmSet) : IODataSetVisitor
+        IEdmEntitySet edmSet) : IEntitySetVisitor<Task>
     {
-        public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+        public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
             => InsertAsync(request, set, edmSet);
     }

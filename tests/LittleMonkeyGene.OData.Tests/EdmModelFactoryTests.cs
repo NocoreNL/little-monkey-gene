@@ -133,12 +133,12 @@ public sealed class EdmModelFactoryTests
     [Fact]
     public void Exposed_descriptors_are_those_in_the_model()
     {
-        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
-        var links = (ODataEntitySet<Link>)LinkOData.Sets[0];
+        var notes = (EntitySet<Note>)NoteOData.Sets[0];
+        var links = (EntitySet<Link>)LinkOData.Sets[0];
         var ignored = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
         var unsupported = Build(ModelOf.Build<LinkContext>(), LinkOData.Sets);
         var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
-        var products = (ODataEntitySet<Product>)ShopOData.Sets[1];
+        var products = (EntitySet<Product>)ShopOData.Sets[1];
 
         ignored.ExposedProperties(notes).Select(p => p.Name).Should().Equal("Id");
         ignored.IsExposed(notes, "Text").Should().BeFalse();
@@ -152,10 +152,10 @@ public sealed class EdmModelFactoryTests
     [Fact]
     public void Schema_lookups_return_exposed_descriptors_only()
     {
-        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
+        var notes = (EntitySet<Note>)NoteOData.Sets[0];
         var ignored = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
         var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
-        var products = (ODataEntitySet<Product>)ShopOData.Sets[1];
+        var products = (EntitySet<Product>)ShopOData.Sets[1];
 
         shop.Property(products, "Price").Should().NotBeNull();
         ignored.Property(notes, "Text").Should().BeNull();
@@ -539,9 +539,9 @@ public sealed class EdmModelFactoryTests
     private static OperationEntry Entry(string name, Type operationType, Type? boundType, IReadOnlyList<ParameterEntry> parameters, IReadOnlyList<RecordEntry> records)
         => new OperationEntry<NoArgs>(name, operationType, boundType, parameters, records, false, _ => NoArgs.Value);
 
-    private static List<ODataEntitySet> CategoriesOnly() => [.. ShopOData.Sets.Where(s => s.Name == "Categories")];
+    private static List<EntitySet> CategoriesOnly() => [.. ShopOData.Sets.Where(s => s.Name == "Categories")];
 
-    private static ODataSchema BuildWith(Action<ApiModelBuilder> operations, OperationEntry entry, IReadOnlyList<ODataEntitySet>? sets = null)
+    private static ODataSchema BuildWith(Action<ApiModelBuilder> operations, OperationEntry entry, IReadOnlyList<EntitySet>? sets = null)
     {
         var api = new ApiModelBuilder().Entity<Category>("Categories", _ => { }).Entity<Product>("Products", _ => { });
         operations(api);
@@ -574,7 +574,7 @@ public sealed class EdmModelFactoryTests
         return XDocument.Load(stream);
     }
 
-    private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)
+    private static ODataSchema Build(IModel model, IReadOnlyList<EntitySet> sets)
         => EdmModelFactory.Build(model, sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
 }
 

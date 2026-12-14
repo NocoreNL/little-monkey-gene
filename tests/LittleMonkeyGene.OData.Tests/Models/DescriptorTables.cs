@@ -1,7 +1,7 @@
 namespace LittleMonkeyGene.OData.Tests.Models;
 
 /// <summary>
-/// The descriptors <see cref="ODataDescriptorBuilder"/> would build from the entity table of <see cref="ShopContext"/>.
+/// The entity sets <see cref="EntitySets"/> builds for OData from the entity table of <see cref="ShopContext"/>.
 /// </summary>
 internal static class ShopOData
 {
@@ -39,7 +39,7 @@ internal static class ShopOData
             ]),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 
     /// <summary>
     /// Gets the table with no factory for categories, as the generator writes it for an entity type without a
@@ -61,7 +61,7 @@ internal static class ShopOData
         Entries[1],
     ];
 
-    public static IReadOnlyList<ODataEntitySet> SetsWithoutCategoryCreate { get; } = ODataDescriptorBuilder.Build(EntriesWithoutCategoryCreate);
+    public static IReadOnlyList<EntitySet> SetsWithoutCategoryCreate { get; } = EntitySets.Build(EntriesWithoutCategoryCreate, ODataProtocol.Instance);
 }
 
 internal static class StockOData
@@ -80,7 +80,7 @@ internal static class StockOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class SupplierOData
@@ -99,7 +99,7 @@ internal static class SupplierOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class NoteOData
@@ -117,7 +117,7 @@ internal static class NoteOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class KeylessOData
@@ -135,7 +135,7 @@ internal static class KeylessOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class LinkOData
@@ -153,7 +153,7 @@ internal static class LinkOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 /// <summary>
@@ -173,7 +173,7 @@ internal static class WidgetOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class ZooOData
@@ -191,7 +191,7 @@ internal static class ZooOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class ContainerOData
@@ -206,7 +206,7 @@ internal static class ContainerOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class BoxOData
@@ -221,7 +221,7 @@ internal static class BoxOData
             []),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 /// <summary>
@@ -267,5 +267,5 @@ internal static class KennelOData
             ]),
     ];
 
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }

@@ -67,7 +67,7 @@ internal sealed class EdmModelFactory
     /// </exception>
     internal static ODataSchema Build(
         IModel model,
-        IReadOnlyList<ODataEntitySet> sets,
+        IReadOnlyList<EntitySet> sets,
         ILogger logger,
         string? schemaNamespace = null,
         Func<Type, string, Type, bool, bool>? canNavigate = null,
@@ -98,7 +98,7 @@ internal sealed class EdmModelFactory
 
     private ODataSchema Build(
         IModel model,
-        IReadOnlyList<ODataEntitySet> sets,
+        IReadOnlyList<EntitySet> sets,
         IReadOnlyList<OperationBinding> operations,
         IReadOnlyList<OperationEntry> entries)
     {

@@ -32,7 +32,7 @@ internal static class ResourceWriter
         ODataSchema schema,
         ODataUri uri,
         IEdmEntitySetBase set,
-        IReadOnlyList<ODataProperty<T>> properties,
+        IReadOnlyList<EntityProperty<T>> properties,
         IReadOnlyList<Versioned<T>> items,
         long? count = null,
         Uri? nextLink = null)
@@ -73,7 +73,7 @@ internal static class ResourceWriter
         ODataSchema schema,
         ODataUri uri,
         IEdmEntitySetBase set,
-        IReadOnlyList<ODataProperty<T>> properties,
+        IReadOnlyList<EntityProperty<T>> properties,
         Versioned<T> item,
         int status = StatusCodes.Status200OK)
         where T : class
@@ -397,7 +397,7 @@ internal static class ResourceWriter
     private static string? ETagOf(ExpandLevel level, object item)
         => level.Versioned && TokenTable.Find(item) is { } token ? ETags.Format(token) : null;
 
-    private static ODataResource Resource<T>(Versioned<T> item, IReadOnlyList<ODataProperty<T>> properties)
+    private static ODataResource Resource<T>(Versioned<T> item, IReadOnlyList<EntityProperty<T>> properties)
         where T : class
         => new()
         {

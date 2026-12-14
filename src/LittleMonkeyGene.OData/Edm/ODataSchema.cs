@@ -10,8 +10,8 @@ namespace LittleMonkeyGene;
 internal sealed class ODataSchema
 {
     private readonly ExposedModel<IPropertyDescriptor, INavigationDescriptor> _exposed;
-    private readonly Dictionary<string, ODataEntitySet> _byName;
-    private readonly Dictionary<Type, ODataEntitySet> _byType;
+    private readonly Dictionary<string, EntitySet> _byName;
+    private readonly Dictionary<Type, EntitySet> _byType;
     private readonly Dictionary<(Type EntityType, string Navigation), string> _projectionProblems = [];
     private readonly Dictionary<IEdmOperation, ODataOperation> _operations;
     private readonly Dictionary<IEdmOperationImport, ODataOperation> _imports;
@@ -46,9 +46,9 @@ internal sealed class ODataSchema
         _operationNames = new HashSet<string>(operations.Select(o => o.Edm.Name), StringComparer.OrdinalIgnoreCase);
         _metadata = new Lazy<byte[]>(() => ODataDocuments.Csdl(model), LazyThreadSafetyMode.ExecutionAndPublication);
 
-        // The exposed model holds the sets the factory was given, which are all OData's own: the adapter passes only its
-        // own sets to the exposed-model pass, so the cast cannot fail.
-        var sets = exposed.Entities.Select(e => (ODataEntitySet)e.Set).ToList();
+        // The exposed model holds the sets the factory was given, which are all Core's entity sets built with the
+        // adapter's protocol: the adapter passes only those to the exposed-model pass, so the cast cannot fail.
+        var sets = exposed.Entities.Select(e => (EntitySet)e.Set).ToList();
         _byName = sets.ToDictionary(s => s.Name, StringComparer.Ordinal);
         _byType = sets.ToDictionary(s => s.ClrType);
         _nestedOnly = new HashSet<string>(exposed.Entities.Where(e => e.NestedOnly).Select(e => e.Set.Name), StringComparer.Ordinal);
@@ -98,7 +98,7 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="set">The EDM entity set.</param>
     /// <returns>The descriptor, or <see langword="null"/> if the set is not in this model.</returns>
-    internal ODataEntitySet? FindSet(IEdmEntitySet set)
+    internal EntitySet? FindSet(IEdmEntitySet set)
     {
         ArgumentNullException.ThrowIfNull(set);
         return set.Container == Model.EntityContainer ? _byName.GetValueOrDefault(set.Name) : null;
@@ -166,7 +166,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>The EDM entity set.</returns>
     /// <exception cref="InvalidOperationException">The set is not in the EDM model.</exception>
-    internal IEdmEntitySet EdmSet(ODataEntitySet set)
+    internal IEdmEntitySet EdmSet(EntitySet set)
     {
         ArgumentNullException.ThrowIfNull(set);
         return Model.EntityContainer.FindEntitySet(set.Name)
@@ -178,7 +178,7 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="clrType">The entity type.</param>
     /// <returns>The descriptor, or <see langword="null"/> if the type has no entity set in this model.</returns>
-    internal ODataEntitySet? FindSet(Type clrType)
+    internal EntitySet? FindSet(Type clrType)
     {
         ArgumentNullException.ThrowIfNull(clrType);
         return _byType.GetValueOrDefault(clrType);
@@ -192,7 +192,7 @@ internal sealed class ODataSchema
     /// <returns>
     /// The descriptor, or <see langword="null"/> if the property is not in the model or the set is not in this schema.
     /// </returns>
-    internal IPropertyDescriptor? Property(ODataEntitySet set, string name)
+    internal IPropertyDescriptor? Property(EntitySet set, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         return Entity(set)?.Property(name);
@@ -226,7 +226,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="name">The name of the navigation.</param>
     /// <returns>The reason, or <see langword="null"/> when the navigation can be expanded or was not checked.</returns>
-    internal string? ProjectionProblem(ODataEntitySet set, string name)
+    internal string? ProjectionProblem(EntitySet set, string name)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(name);
@@ -242,7 +242,7 @@ internal sealed class ODataSchema
     /// The descriptor, or <see langword="null"/> if the navigation is not in the model or the set is not in this
     /// schema.
     /// </returns>
-    internal INavigationDescriptor? Navigation(ODataEntitySet set, string name)
+    internal INavigationDescriptor? Navigation(EntitySet set, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         return Entity(set)?.Navigation(name);
@@ -256,7 +256,7 @@ internal sealed class ODataSchema
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>The exposed property descriptors; empty if the set is not in the model.</returns>
-    internal IReadOnlyList<ODataProperty<T>> ExposedProperties<T>(ODataEntitySet<T> set)
+    internal IReadOnlyList<EntityProperty<T>> ExposedProperties<T>(EntitySet<T> set)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
@@ -269,7 +269,7 @@ internal sealed class ODataSchema
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>The exposed navigation descriptors; empty if the set is not in the model.</returns>
-    internal IReadOnlyList<ODataNavigation<T>> ExposedNavigations<T>(ODataEntitySet<T> set)
+    internal IReadOnlyList<EntityNavigation<T>> ExposedNavigations<T>(EntitySet<T> set)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
@@ -282,7 +282,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="member">The name of the property or navigation.</param>
     /// <returns>Whether the member is in the model.</returns>
-    internal bool IsExposed(ODataEntitySet set, string member)
+    internal bool IsExposed(EntitySet set, string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         return Entity(set) is { } entity && (entity.Property(member) is not null || entity.Navigation(member) is not null);
@@ -297,7 +297,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="property">The name of the property.</param>
     /// <returns>Whether the property is computed; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool IsComputed(ODataEntitySet set, string property)
+    internal bool IsComputed(EntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
         return Find(set, property) is { } exposed && IsComputed(exposed);
@@ -314,7 +314,7 @@ internal sealed class ODataSchema
     /// Whether an insert takes the value; <see langword="false"/> if the set is not in this schema or the property is
     /// not exposed.
     /// </returns>
-    internal bool CanInsert(ODataEntitySet set, string property)
+    internal bool CanInsert(EntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
         return Find(set, property) is { CanInsert: true };
@@ -333,7 +333,7 @@ internal sealed class ODataSchema
     /// Whether an update takes the value; <see langword="false"/> if the set is not in this schema or the property is
     /// not exposed.
     /// </returns>
-    internal bool CanUpdate(ODataEntitySet set, string property)
+    internal bool CanUpdate(EntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
         return Find(set, property) is { CanUpdate: true };
@@ -345,7 +345,7 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>Whether the set has a concurrency token; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool HasConcurrency(ODataEntitySet set)
+    internal bool HasConcurrency(EntitySet set)
         => Entity(set) is { } entity && ConcurrencyTokens.Of(entity.EntityType).Count > 0;
 
     /// <summary>
@@ -358,7 +358,7 @@ internal sealed class ODataSchema
     /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
     /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
     /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
-    internal object KeyOf<T>(ODataEntitySet<T> set, KeySegment key)
+    internal object KeyOf<T>(EntitySet<T> set, KeySegment key)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -385,7 +385,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set.</param>
     /// <param name="property">The name of the property.</param>
     /// <returns>The exposed property, or <see langword="null"/> if it or the set is not in this schema.</returns>
-    private ExposedProperty<IPropertyDescriptor>? Find(ODataEntitySet set, string property)
+    private ExposedProperty<IPropertyDescriptor>? Find(EntitySet set, string property)
         => Entity(set)?.Properties.FirstOrDefault(p => string.Equals(p.Property.Name, property, StringComparison.Ordinal));
 
     /// <summary>
@@ -394,7 +394,7 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="set">An entity set.</param>
     /// <returns>The exposed entity, or <see langword="null"/> if the set is not in this schema.</returns>
-    private ExposedEntity<IPropertyDescriptor, INavigationDescriptor>? Entity(ODataEntitySet set)
+    private ExposedEntity<IPropertyDescriptor, INavigationDescriptor>? Entity(EntitySet set)
     {
         ArgumentNullException.ThrowIfNull(set);
         return FindSet(set.ClrType) == set ? _exposed.Find(set.ClrType) : null;

@@ -20,7 +20,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     internal const string LogCategory = "LittleMonkeyGene.OData";
 
     private readonly IServiceScopeFactory _scopes;
-    private readonly Func<IReadOnlyList<ODataEntitySet>> _sets;
+    private readonly Func<IReadOnlyList<EntitySet>> _sets;
     private readonly OperationTable<TContext>? _operations;
     private readonly Lazy<Task<ODataSchema>> _schema;
 
@@ -36,7 +36,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
         IServiceScopeFactory scopes,
         ApiModel model,
         ILoggerFactory loggers,
-        Func<IReadOnlyList<ODataEntitySet>> sets,
+        Func<IReadOnlyList<EntitySet>> sets,
         OperationTable<TContext>? operations)
     {
         _scopes = scopes;

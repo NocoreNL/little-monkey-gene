@@ -20,7 +20,7 @@ internal sealed class PathWalker(
     ODataRequest request,
     IReadOnlyList<ODataPathSegment> segments,
     bool countOnly,
-    IODataPathEnd? end = null) : IODataSetVisitor
+    IODataPathEnd? end = null) : IEntitySetVisitor<Task>
 {
     private readonly ODataRequest _request = request;
     private readonly IReadOnlyList<ODataPathSegment> _segments = segments;
@@ -33,7 +33,7 @@ internal sealed class PathWalker(
     /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="set">The set.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    public Task VisitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
+    public Task Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
         where T : class
         => PlaceAsync(set, ((EntitySetSegment)_segments[0]).EntitySet, _request.Caller.Query<T>(), 1, null);
 
@@ -47,12 +47,12 @@ internal sealed class PathWalker(
             ?? throw new InvalidOperationException($"The path starts with '{_segments[0].Identifier}', not an entity set.");
         var set = _request.Schema.FindSet(root.EntitySet)
             ?? throw new InvalidOperationException($"The entity set '{root.Identifier}' has no descriptor.");
-        return set.AcceptAsync(this);
+        return set.Accept(this);
     }
 
-    private static ODataEntitySet<TChild> ChildSet<TChild>(ODataSchema schema)
+    private static EntitySet<TChild> ChildSet<TChild>(ODataSchema schema)
         where TChild : class
-        => schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
+        => schema.FindSet(typeof(TChild)) as EntitySet<TChild>
             ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
 
     /// <summary>
@@ -60,7 +60,7 @@ internal sealed class PathWalker(
     /// a key narrows it to one entity, which is the anchor unless the path ends there.
     /// </summary>
     private Task PlaceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySetBase edmSet,
         ApiQuery<T> query,
         int index,
@@ -87,7 +87,7 @@ internal sealed class PathWalker(
     /// Hops from a single entity, reached by a key or a reference, along the navigation at the given index.
     /// </summary>
     private Task HopAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         ApiQuery<T> query,
         int index,
         PathAnchor anchor)
@@ -95,15 +95,15 @@ internal sealed class PathWalker(
     {
         var segment = (NavigationPropertySegment)_segments[index];
         var name = segment.NavigationProperty.Name;
-        var navigation = _request.Schema.Navigation(set, name) as ODataNavigation<T>
+        var navigation = _request.Schema.Navigation(set, name) as EntityNavigation<T>
             ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
         var target = segment.NavigationSource as IEdmEntitySetBase
             ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
-        return navigation.AcceptAsync(new Hop<T>(this, query, target, index + 1, anchor));
+        return navigation.Accept(new Hop<T>(this, query, target, index + 1, anchor));
     }
 
     private Task EndAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySetBase edmSet,
         ApiQuery<T> query,
         ODataReadEnd end,
@@ -123,10 +123,10 @@ internal sealed class PathWalker(
         ApiQuery<TParent> parents,
         IEdmEntitySetBase edmSet,
         int index,
-        PathAnchor anchor) : IODataNavigationVisitor<TParent>
+        PathAnchor anchor) : IEntityNavigationVisitor<TParent, Task>
         where TParent : class
     {
-        public Task VisitReferenceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
+        public Task VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(EntityReference<TParent, TChild> reference)
             where TChild : class
         {
             var child = ChildSet<TChild>(walker._request.Schema);
@@ -143,7 +143,7 @@ internal sealed class PathWalker(
             return walker.HopAsync(child, query, index, new PathAnchor(query.AnyAsync, notFound));
         }
 
-        public Task VisitCollectionAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataCollection<TParent, TChild> collection)
+        public Task VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(EntityCollection<TParent, TChild> collection)
             where TChild : class
             => walker.PlaceAsync(ChildSet<TChild>(walker._request.Schema), edmSet, parents.SelectMany(collection.Template), index, anchor);
     }

@@ -27,7 +27,7 @@ internal static class ReadBack
     /// <returns>A task that completes when the response is written.</returns>
     internal static async Task WriteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataRequest request,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySet edmSet,
         KeySegment key,
         ODataUri uri,

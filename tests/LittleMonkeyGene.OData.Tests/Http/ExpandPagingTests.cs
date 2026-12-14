@@ -158,7 +158,7 @@ public sealed class ExpandPagingTests
         var tree = ExpandTranslator.Translate(
             schema,
             options,
-            (ODataEntitySet<Order>)schema.FindSet(typeof(Order))!,
+            (EntitySet<Order>)schema.FindSet(typeof(Order))!,
             schema.Model.EntityContainer.FindEntitySet("Orders"),
             new ODataUriParser(schema.Model, root, new Uri(root, "Orders?$expand=Lines")).ParseSelectAndExpand(),
             limitInDatabase: true,
@@ -435,7 +435,7 @@ public sealed class ExpandPagingTests
                 []),
         ];
 
-        public static IReadOnlyList<ODataEntitySet> Sets { get; } = ODataDescriptorBuilder.Build(Entries);
+        public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
     }
 
     /// <summary>

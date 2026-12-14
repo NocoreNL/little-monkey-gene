@@ -30,7 +30,7 @@ internal sealed record WritableProperty(string Name, Func<object, object?> Get);
 /// <param name="Branches">The expanded navigations, in the order the request gave them.</param>
 /// <param name="Versioned">Whether the entities were read with their concurrency tokens, so that each carries its ETag.</param>
 internal sealed record ExpandLevel(
-    ODataEntitySet Set,
+    EntitySet Set,
     IEdmEntitySetBase EdmSet,
     IReadOnlyList<WritableProperty> Properties,
     IReadOnlyList<ExpandBranch> Branches,

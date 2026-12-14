@@ -31,7 +31,8 @@ internal static class ValueConverter
     }
 
     /// <summary>
-    /// Converts a value to a type known only at run time, as an operation parameter's type is.
+    /// Converts a value to a type known only at run time, as a property's (through <see cref="ODataProtocol"/>) or an
+    /// operation parameter's type is.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <param name="target">The CLR type to convert to; <see cref="Nullable{T}"/> accepts <see langword="null"/>.</param>
