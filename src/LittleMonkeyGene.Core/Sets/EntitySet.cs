@@ -32,12 +32,6 @@ internal abstract class EntitySet : IEntitySetDescriptor<EntityProperty, EntityN
     internal abstract Type ClrType { get; }
 
     /// <summary>
-    /// Gets the expression of the entry that creates a new, empty entity, as the entry gives it; <see langword="null"/>
-    /// if the entry has none.
-    /// </summary>
-    internal abstract LambdaExpression? Create { get; }
-
-    /// <summary>
     /// Gets the parameterless constructor call that creates an entity, from which a projection builds the entities it
     /// reads; <see langword="null"/> if the set has no expression, or its expression is not a parameterless
     /// <c>new T()</c>. Without it, entities of the set cannot be projected.

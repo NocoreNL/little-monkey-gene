@@ -185,7 +185,9 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
-    /// Finds the descriptor of a property of a set that is in the EDM model.
+    /// Finds the descriptor of a property of a set that is in the EDM model. This lookup returns only exposed
+    /// descriptors, unlike <see cref="EntitySet.Descriptor"/>, which finds every descriptor of the entry; request
+    /// handling must use this lookup.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="name">The name of the property.</param>
@@ -234,7 +236,9 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
-    /// Finds the descriptor of a navigation of a set that is in the EDM model.
+    /// Finds the descriptor of a navigation of a set that is in the EDM model. This lookup returns only exposed
+    /// descriptors, unlike <see cref="EntitySet.NavigationDescriptor"/>, which finds every descriptor of the entry;
+    /// request handling must use this lookup.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="name">The name of the navigation.</param>
@@ -286,21 +290,6 @@ internal sealed class ODataSchema
     {
         ArgumentNullException.ThrowIfNull(member);
         return Entity(set) is { } entity && (entity.Property(member) is not null || entity.Navigation(member) is not null);
-    }
-
-    /// <summary>
-    /// Decides whether a property of a set is computed by the service, which <c>$metadata</c> marks with
-    /// <c>Core.Computed</c>: a concurrency token, a key the database generates, or a property the database generates
-    /// on insert and update, or computes. OData 4.01 §11.4.2 has a client omit it from an insert, and the service ignore
-    /// a value the body gives it.
-    /// </summary>
-    /// <param name="set">An entity set of this schema.</param>
-    /// <param name="property">The name of the property.</param>
-    /// <returns>Whether the property is computed; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool IsComputed(EntitySet set, string property)
-    {
-        ArgumentNullException.ThrowIfNull(property);
-        return Find(set, property) is { } exposed && IsComputed(exposed);
     }
 
     /// <summary>

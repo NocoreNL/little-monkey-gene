@@ -13,6 +13,8 @@ namespace LittleMonkeyGene;
 internal sealed class GraphQLSetAccess<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set) : GraphQLSetAccess
     where T : class
 {
+    private readonly EntitySet<T> _set = set ?? throw new ArgumentNullException(nameof(set));
+
     // Built on the first use of WithoutNavigations; a race builds it twice, to the same effect.
     private Func<T, T>? _copy;
 
@@ -151,7 +153,7 @@ internal sealed class GraphQLSetAccess<[DynamicallyAccessedMembers(Trimming.Enti
     internal override object CreateItem(IReadOnlyList<(EntityProperty Property, object? Value)> values)
     {
         ArgumentNullException.ThrowIfNull(values);
-        var item = (set.CreateInstance ?? throw new InvalidOperationException($"Entity set '{set.Name}' cannot create entities."))();
+        var item = (_set.CreateInstance ?? throw new InvalidOperationException($"Entity set '{_set.Name}' cannot create entities."))();
         foreach (var (property, value) in values)
         {
             (property as EntityProperty<T> ?? throw new ArgumentException($"'{property.Name}' is not a property of {typeof(T).Name}.", nameof(values)))
@@ -248,11 +250,11 @@ internal sealed class GraphQLSetAccess<[DynamicallyAccessedMembers(Trimming.Enti
     /// </summary>
     private Func<T, T> Copier()
     {
-        var create = set.CreateExpression ?? throw new InvalidOperationException($"Entity set '{set.Name}' cannot create entities.");
+        var create = _set.CreateExpression ?? throw new InvalidOperationException($"Entity set '{_set.Name}' cannot create entities.");
         var row = Expression.Parameter(typeof(T), "row");
         var bindings = new List<MemberBinding>();
         var bound = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in set.Properties)
+        foreach (var property in _set.Properties)
         {
             if (property.CanProject
                 && ((MemberExpression)property.Template.Body).Member is PropertyInfo member

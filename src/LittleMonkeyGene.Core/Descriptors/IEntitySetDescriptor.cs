@@ -1,8 +1,9 @@
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// An entity set descriptor of either adapter: its name, its entity type and the lookup of its member descriptors. It
-/// is generic so that the exposed model hands each adapter back its own descriptor types.
+/// What the exposed-model pass needs of one of Core's entity sets, which each adapter builds from the table with its
+/// own protocol: its name, its entity type and the lookup of its member descriptors. It is generic so that the exposed
+/// model hands each adapter back its own descriptor types.
 /// </summary>
 /// <typeparam name="TProperty">The adapter's property descriptor type.</typeparam>
 /// <typeparam name="TNavigation">The adapter's navigation descriptor type.</typeparam>

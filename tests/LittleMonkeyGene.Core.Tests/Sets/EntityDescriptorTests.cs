@@ -66,7 +66,6 @@ public sealed class EntityDescriptorTests
         Expression<Func<Product>> named = () => new Product { Name = "x" };
         var custom = new EntitySet<Product>("Products", named, () => new Product { Name = "x" }, [], []);
         custom.CreateExpression.Should().BeNull();
-        custom.Create.Should().BeSameAs(named);
         custom.CreateInstance!().Name.Should().Be("x");
         new EntitySet<Product>("Products", null, null, [], []).CreateInstance.Should().BeNull();
     }
@@ -97,7 +96,6 @@ public sealed class EntityDescriptorTests
         // The templates are what a selection accepts.
         var selection = new EntitySelection(Products.CreateExpression!, [Property("Name").Template], []);
         selection.EntityType.Should().Be<Product>();
-        Products.CreateInstance!().Should().BeOfType<Product>();
     }
 
     [Fact]
@@ -253,7 +251,7 @@ public sealed class EntityDescriptorTests
         products.Any(source, p => Expression.Constant(true)).ToString().Should().Be("c.Products.Any(element => True)");
         products.All(source, p => Expression.Constant(true)).ToString().Should().Be("c.Products.All(element => True)");
         var reference = Products.FindNavigation("Category")!;
-        var act = () => reference.Any(source, null);
+        var act = () => reference.Any(reference.Access(Expression.Parameter(typeof(Product), "p")), null);
         act.Should().Throw<TestProtocolException>();
     }
 

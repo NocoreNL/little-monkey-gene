@@ -52,11 +52,9 @@ public sealed class EntitySetsTests
         var categories = (EntitySet<Category>)sets[0];
         categories.CreateInstance.Should().BeNull();
         categories.CanCreate.Should().BeFalse();
-        categories.Create.Should().BeNull();
         categories.CreateExpression.Should().BeNull();
         var products = (EntitySet<Product>)sets[1];
         products.CreateExpression!.Type.Should().Be<Product>();
-        products.Create.Should().BeSameAs(((EntitySetEntry<Product>)Entries[1]).Create);
         products.CanCreate.Should().BeTrue();
         products.CreateInstance!().Name.Should().Be("made", "inserts use the precompiled factory, not the expression compiled");
     }
@@ -107,7 +105,6 @@ public sealed class EntitySetsTests
         products.CanCreate.Should().BeTrue();
         products.CreateInstance!().Name.Should().Be("made");
         products.CreateExpression.Should().BeNull();
-        products.Create.Should().NotBeNull();
         products.CanProject(["Id"]).Should().BeFalse();
     }
 

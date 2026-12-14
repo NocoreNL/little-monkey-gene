@@ -30,7 +30,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     /// <param name="scopes">Creates the scope the schema's context is resolved in.</param>
     /// <param name="model">The hook table.</param>
     /// <param name="loggers">Creates the adapter's logger.</param>
-    /// <param name="sets">Gives the entity set descriptors.</param>
+    /// <param name="sets">Gives Core's entity sets, built with <see cref="ODataProtocol"/>.</param>
     /// <param name="operations">The operation table, or <see langword="null"/> when none is registered, which leaves every operation out.</param>
     internal ODataService(
         IServiceScopeFactory scopes,

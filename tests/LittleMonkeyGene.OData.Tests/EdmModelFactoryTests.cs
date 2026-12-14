@@ -82,14 +82,12 @@ public sealed class EdmModelFactoryTests
     [Fact]
     public void Generated_keys_are_computed()
     {
-        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
-        var stock = Build(ModelOf.Build<StockContext>(), StockOData.Sets);
+        var shop = ModelOf.Build<ShopContext>();
+        var stock = ModelOf.Build<StockContext>();
 
-        var products = shop.FindSet(typeof(Product))!;
-        shop.IsComputed(products, "Id").Should().BeTrue();
-        shop.IsComputed(products, "Name").Should().BeFalse();
-        var levels = stock.FindSet(typeof(StockLevel))!;
-        stock.IsComputed(levels, "ProductId").Should().BeFalse("a composite key is not generated");
+        IsComputed(shop, ShopOData.Sets, typeof(Product), "Id").Should().BeTrue();
+        IsComputed(shop, ShopOData.Sets, typeof(Product), "Name").Should().BeFalse();
+        IsComputed(stock, StockOData.Sets, typeof(StockLevel), "ProductId").Should().BeFalse("a composite key is not generated");
     }
 
     [Fact]
@@ -331,8 +329,8 @@ public sealed class EdmModelFactoryTests
         Concurrency("Memos").Should().BeNull();
         var accounts = schema.FindSet(typeof(Account))!;
         schema.HasConcurrency(accounts).Should().BeTrue();
-        schema.IsComputed(accounts, "Version").Should().BeTrue();
-        schema.IsComputed(accounts, "Name").Should().BeFalse();
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Account), "Version").Should().BeTrue();
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Account), "Name").Should().BeFalse();
         schema.HasConcurrency(schema.FindSet(typeof(Memo))!).Should().BeFalse();
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
@@ -381,8 +379,8 @@ public sealed class EdmModelFactoryTests
         Terms("Memo", "Id").Should().Equal("Org.OData.Core.V1.Computed");
         Terms("Branch", "Region").Should().BeEmpty("a client cannot provide a value for a property without a setter, database default or not");
         var memos = schema.FindSet(typeof(Memo))!;
-        schema.IsComputed(memos, "Priority").Should().BeFalse("an insert takes a value for a database default");
-        schema.IsComputed(memos, "Stamped").Should().BeFalse("an insert takes a value generated only on update");
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Memo), "Priority").Should().BeFalse("an insert takes a value for a database default");
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Memo), "Stamped").Should().BeFalse("an insert takes a value generated only on update");
         schema.CanInsert(memos, "Priority").Should().BeTrue();
         schema.CanInsert(memos, "Stamped").Should().BeTrue();
         schema.CanUpdate(memos, "Priority").Should().BeFalse();
@@ -572,6 +570,14 @@ public sealed class EdmModelFactoryTests
 
         stream.Position = 0;
         return XDocument.Load(stream);
+    }
+
+    // Asks the static rule of the exposed property, as the factory does, of the exposed model the schema is built from.
+    private static bool IsComputed(IModel model, IReadOnlyList<EntitySet> sets, Type entity, string property)
+    {
+        var probe = new EdmTypes(new EdmModel(), "LittleMonkeyGene.OData.Tests.Models", clrType => clrType.Name);
+        var exposed = ExposedModelBuilder.Build(model, sets, new ODataExposureRules(probe), null);
+        return ODataSchema.IsComputed(exposed.Find(entity)!.Properties.Single(p => p.Property.Name == property));
     }
 
     private static ODataSchema Build(IModel model, IReadOnlyList<EntitySet> sets)

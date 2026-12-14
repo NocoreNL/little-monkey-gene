@@ -40,7 +40,6 @@ internal sealed class EntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembe
     {
         ArgumentNullException.ThrowIfNull(properties);
         ArgumentNullException.ThrowIfNull(navigations);
-        Create = create;
         CreateInstance = createInstance;
         CreateExpression = create?.Body is NewExpression { Arguments.Count: 0 } created && created.Type == typeof(T) ? created : null;
         Properties = properties;
@@ -57,9 +56,6 @@ internal sealed class EntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembe
 
     /// <inheritdoc/>
     internal override Type ClrType => typeof(T);
-
-    /// <inheritdoc/>
-    internal override LambdaExpression? Create { get; }
 
     /// <inheritdoc/>
     internal override NewExpression? CreateExpression { get; }

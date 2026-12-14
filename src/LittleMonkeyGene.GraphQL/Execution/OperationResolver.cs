@@ -245,6 +245,8 @@ internal static class OperationResolver
     {
         public Task<object?> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
+
+            // The visit only closes T, for the cast of entity.Access.
             => ReadResolvers.ListAsync(context, state, schema, entity, (GraphQLSetAccess<T>)entity.Access, caller => caller.Compose<T>(call));
     }
 }

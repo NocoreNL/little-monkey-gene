@@ -17,7 +17,7 @@ internal static class ExposedModelBuilder
     /// <typeparam name="TProperty">The adapter's property descriptor type.</typeparam>
     /// <typeparam name="TNavigation">The adapter's navigation descriptor type.</typeparam>
     /// <param name="model">The EF Core model.</param>
-    /// <param name="sets">The entity set descriptors, one per <c>DbSet</c>.</param>
+    /// <param name="sets">Core's entity sets, one per <c>DbSet</c>, which the adapter built from the table with its own protocol.</param>
     /// <param name="rules">What the adapter's protocol cannot expose.</param>
     /// <param name="canNavigate">
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it

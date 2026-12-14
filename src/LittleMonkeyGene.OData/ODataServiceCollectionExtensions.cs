@@ -70,7 +70,7 @@ public static class ODataServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Reads from the application's services where the entity set descriptors come from.</param>
+    /// <param name="sets">Reads from the application's services where Core's entity sets come from.</param>
     /// <returns>The same services, for chaining.</returns>
     private static IServiceCollection AddODataCore<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         IServiceCollection services,
