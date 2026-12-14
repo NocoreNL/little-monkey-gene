@@ -7,8 +7,9 @@ namespace LittleMonkeyGene;
 /// What the GraphQL schema of one database context exposes, built once from EF Core's <see cref="IModel"/> and Core's
 /// entity sets with the same rules as the OData EDM model: the EF model decides the shape (keys, ignored properties),
 /// the sets' descriptors supply the typed access, and whatever has no descriptor or no GraphQL equivalent is left out
-/// with one warning. Each entity type holds its set and the adapter's <see cref="GraphQLSetAccess"/> to it, through
-/// which the resolvers read and write. Names follow Hot Chocolate's conventions.
+/// with one warning. Each entity type holds its set, through which the resolvers look up and write entities, and the
+/// adapter's <see cref="GraphQLSetAccess"/> to it, through which they read pages. Names follow Hot Chocolate's
+/// conventions.
 /// </summary>
 internal sealed class GraphQLSchemaModel
 {
@@ -253,13 +254,14 @@ internal sealed class GraphQLSchemaModel
         }
 
         /// <summary>
-        /// Gets the entity set, Core's descriptor of the entity type's properties and navigations.
+        /// Gets the entity set, Core's descriptor of the entity type's properties and navigations, through which the
+        /// lookup field, the mutations and the committed fallback reach the caller.
         /// </summary>
         internal EntitySet Set { get; }
 
         /// <summary>
-        /// Gets what the adapter does with the set: the reads of the root list field, the translation of a
-        /// <c>where</c>, and the writes of the mutations, at the set's entity type.
+        /// Gets what the adapter does with the set beyond what the set does itself: the reads of the root list field
+        /// and the translation of a <c>where</c>, at the set's entity type.
         /// </summary>
         internal GraphQLSetAccess Access { get; }
 

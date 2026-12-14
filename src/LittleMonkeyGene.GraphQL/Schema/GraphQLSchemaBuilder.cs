@@ -373,6 +373,8 @@ internal sealed partial class GraphQLSchemaBuilder
         /// <inheritdoc/>
         public GraphQLSetAccess Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
-            => new GraphQLSetAccess<T>(set);
+
+            // The visit only closes T.
+            => new GraphQLSetAccess<T>();
     }
 }

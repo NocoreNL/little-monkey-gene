@@ -39,11 +39,11 @@ internal static class InsertResolver
         {
             state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
             MutationPayloads.CheckSelection(schema, entity, context);
-            var item = entity.Access.CreateItem(Values(entity, context.ArgumentLiteral<IValueNode>(Input)));
+            var item = entity.Set.CreateItem(Values(entity, context.ArgumentLiteral<IValueNode>(Input)));
             var caller = state.Caller(context.Path);
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Access.InsertAsync(caller, item, context.RequestAborted),
+                () => entity.Set.InsertAsync(caller, item, context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             return result.IsSuccess
                 ? MutationPayloads.Of(entity, result.Value)

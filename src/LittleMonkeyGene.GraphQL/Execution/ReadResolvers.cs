@@ -126,7 +126,7 @@ internal static class ReadResolvers
                 options.MaxEntitiesPerField,
                 async () =>
                 {
-                    var found = await entity.Access.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
+                    var found = await entity.Set.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
                     IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
                     return (found, items, (IReadOnlyList<object>)[]);
                 }),

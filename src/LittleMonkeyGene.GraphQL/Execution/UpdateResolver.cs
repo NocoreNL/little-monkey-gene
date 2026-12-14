@@ -40,12 +40,31 @@ internal static class UpdateResolver
             // Only an entity type with concurrency has the field; the core refuses a token for any other.
             var expected = entity.HasConcurrency ? MutationInputs.Token(input) : null;
             var caller = state.Caller(context.Path);
+
+            // The key and the values are converted inside the gate, as the update's first step.
             var result = await OperationGate.RunAsync(
                 state,
-                () => entity.Access.UpdateAsync(caller, key, values, expected, context.RequestAborted),
+                () => entity.Set.UpdateAsync(caller, EntityKeys.Pack(key, entity.Set.Name), Changes(values), expected, context.RequestAborted),
                 context.RequestAborted).ConfigureAwait(false);
             return result.IsSuccess
-                ? MutationPayloads.Of(entity, result.Value)
+                ? MutationPayloads.Of(entity, result.Value.Item)
                 : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
         });
+
+    /// <summary>
+    /// Turns the input's values into the changes of the update, each converted to its property's type.
+    /// </summary>
+    /// <param name="values">Update input properties, from the schema model, with their values as <see cref="MutationInputs.Values"/> gives them.</param>
+    /// <returns>The changes, one per value, in the order given.</returns>
+    /// <exception cref="GraphQLBadRequestException">A value does not fit its property.</exception>
+    private static List<PropertyChange> Changes(IReadOnlyList<(EntityProperty Property, object? Value)> values)
+    {
+        var changes = new List<PropertyChange>(values.Count);
+        foreach (var (property, value) in values)
+        {
+            changes.Add(new PropertyChange([property.Name], property.ClrValue(value)));
+        }
+
+        return changes;
+    }
 }

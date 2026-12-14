@@ -220,8 +220,9 @@ internal static class OperationResolver
         var answered = result.Value;
         if (reason is not null)
         {
-            // What Core read with the selection carries the navigations that could not be answered in full.
-            answered = selected ? entity.Access.WithoutNavigations(committed!) : committed!;
+            // What Core read with the selection carries the navigations that could not be answered in full. A copy at the
+            // set's entity type is enough: a set is exposed as one object type, without interface or union types.
+            answered = selected ? entity.Set.WithoutNavigations(committed!) : committed!;
             context.ReportError(ErrorBuilder.New()
                 .SetMessage($"The action {op.Core.Name} has committed, but its selection could not be read in full: {reason}")
                 .SetCode(GraphQLErrorCodes.Invalid)

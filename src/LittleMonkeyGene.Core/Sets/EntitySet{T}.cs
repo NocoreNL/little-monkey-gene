@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace LittleMonkeyGene;
 
@@ -13,6 +14,9 @@ internal sealed class EntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembe
 {
     private readonly Dictionary<string, EntityProperty<T>> _properties;
     private readonly Dictionary<string, EntityNavigation<T>> _navigations;
+
+    // Built on the first use of WithoutNavigations; a race builds it twice, to the same effect.
+    private Func<T, T>? _copy;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EntitySet{T}"/> class.
@@ -112,6 +116,106 @@ internal sealed class EntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembe
         return visitor.Visit(this);
     }
 
+    /// <inheritdoc/>
+    internal override object CreateItem(IReadOnlyList<(EntityProperty Property, object? Value)> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var item = (CreateInstance ?? throw new InvalidOperationException($"Entity set '{Name}' cannot create entities."))();
+        foreach (var (property, value) in values)
+        {
+            Typed(property, nameof(values)).Set(item, value);
+        }
+
+        return item;
+    }
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<object>> InsertAsync(IApiCaller caller, object item, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var result = await caller.InsertAsync(
+            item as T ?? throw new ArgumentException($"The item is not a {typeof(T).Name}.", nameof(item)),
+            cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess ? ApiResult<object>.Success(result.Value) : ApiResult<object>.Failure(result.Problem!);
+    }
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<Versioned<object>>> UpdateAsync(
+        IApiCaller caller,
+        object key,
+        IReadOnlyList<PropertyChange> changes,
+        ConcurrencyToken? expected,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(changes);
+        var result = await caller.UpdateAsync<T>(
+            key,
+            c =>
+            {
+                foreach (var change in changes)
+                {
+                    c.Add(change.Path, change.Value);
+                }
+            },
+            expected,
+            cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess
+            ? ApiResult<Versioned<object>>.Success(new Versioned<object>(result.Value.Item, result.Value.Token))
+            : ApiResult<Versioned<object>>.Failure(result.Problem!);
+    }
+
+    /// <inheritdoc/>
+    internal override Task<ApiResult> DeleteAsync(IApiCaller caller, object key, ConcurrencyToken? expected, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(key);
+        return caller.DeleteAsync<T>(key, expected, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    internal override async Task<ApiResult<object?>> FindAsync(
+        IApiCaller caller,
+        IReadOnlyList<(EntityProperty Property, object? Value)> key,
+        EntitySelection selection,
+        int? collectionLimit,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(selection);
+
+        // One equality per key property, each value a parameter.
+        var predicate = KeyPredicate.Of<T>([.. key.Select(k => ((IPropertyDescriptor)k.Property, k.Value))]);
+        var result = await caller.Query<T>()
+            .Where(predicate)
+            .Project(selection, collectionLimit)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return result.IsSuccess ? ApiResult<object?>.Success(result.Value) : ApiResult<object?>.Failure(result.Problem!);
+    }
+
+    /// <inheritdoc/>
+    internal override IReadOnlyList<object> WithoutNavigations(IReadOnlyList<object> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var copy = _copy ??= Copier();
+        var copies = new List<object>(rows.Count);
+        foreach (var row in rows)
+        {
+            var typed = row as T ?? throw new ArgumentException($"A row is not a {typeof(T).Name}.", nameof(rows));
+            var copied = copy(typed);
+            TokenTable.Copy(typed, copied);
+            copies.Add(copied);
+        }
+
+        return copies;
+    }
+
+    private static EntityProperty<T> Typed(EntityProperty property, string parameterName)
+        => property as EntityProperty<T> ?? throw new ArgumentException($"'{property.Name}' is not a property of {typeof(T).Name}.", parameterName);
+
     private static Dictionary<string, TItem> ToDictionary<TItem>(IReadOnlyList<TItem> items, Func<TItem, string> name)
     {
         var result = new Dictionary<string, TItem>(StringComparer.Ordinal);
@@ -125,5 +229,28 @@ internal sealed class EntitySet<[DynamicallyAccessedMembers(Trimming.EntityMembe
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Compiles <c>row =&gt; new T { P1 = row.P1, ... }</c> over every property a projection can set, bound as
+    /// projections bind them, so that a property whose setter is not public is copied too.
+    /// </summary>
+    private Func<T, T> Copier()
+    {
+        var create = CreateExpression ?? throw new InvalidOperationException($"Entity set '{Name}' cannot create entities.");
+        var row = Expression.Parameter(typeof(T), "row");
+        var bindings = new List<MemberBinding>();
+        var bound = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in Properties)
+        {
+            if (property.CanProject
+                && ((MemberExpression)property.Template.Body).Member is PropertyInfo member
+                && bound.Add(member.Name))
+            {
+                bindings.Add(Expression.Bind(member, property.Access(row)));
+            }
+        }
+
+        return Expression.Lambda<Func<T, T>>(Expression.MemberInit(create, bindings), row).Compile();
     }
 }
