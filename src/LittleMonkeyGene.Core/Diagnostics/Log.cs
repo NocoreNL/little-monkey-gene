@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Log messages of the pipeline.
+/// Log messages of Core: of the pipeline, of the operations and of the checks on the model.
 /// </summary>
 internal static partial class Log
 {
