@@ -17,42 +17,18 @@ internal static class GraphQLValueConverter
     internal static bool TryConvert<TValue>(object? value, out TValue result)
     {
         result = default!;
-        if (value is null)
-        {
-            // Reference types and nullable value types accept null.
-            return default(TValue) is null;
-        }
-
-        if (value is TValue typed)
-        {
-            result = typed;
-            return true;
-        }
-
-        var target = Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue);
-        object? converted;
-        if (target.IsEnum)
-        {
-            converted = ToEnum(value, target);
-        }
-        else
-        {
-            NumberConversion.TryConvert(value, target, out converted);
-        }
-
-        if (converted is null)
+        if (!TryConvert(value, typeof(TValue), out var converted))
         {
             return false;
         }
 
-        // A boxed T unboxes to T and to T?.
-        result = (TValue)converted;
+        // A boxed T unboxes to T and to T?; null is only ever given for a type that accepts it.
+        result = (TValue)converted!;
         return true;
     }
 
     /// <summary>
-    /// Converts a value to a type known only at run time, with the same rules as
-    /// <see cref="TryConvert{TValue}(object?, out TValue)"/>.
+    /// Converts a value to a type known only at run time, as an operation parameter's or a cursor column's type is.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <param name="type">The CLR type of the property, possibly <see cref="Nullable{T}"/>.</param>

@@ -122,7 +122,7 @@ internal static class ReadResolvers
             state,
             () => state.Entities.LoadAsync(
                 1,
-                items => CheckEntityCount(entity, selection, items, int.MaxValue),
+                items => CountEntities(entity, selection, items),
                 options.MaxEntitiesPerField,
                 async () =>
                 {
@@ -196,18 +196,17 @@ internal static class ReadResolvers
     }
 
     /// <summary>
-    /// Counts the entities a field loaded, at every level, and refuses the field when they are more than the cap.
+    /// Counts the entities a field loaded, at every level. The field's cap is checked against the count by
+    /// <see cref="EntityBudget"/>.
     /// </summary>
     /// <param name="entity">The field's entity type.</param>
     /// <param name="selection">What the field loaded of each entity.</param>
     /// <param name="items">The entities the field loaded.</param>
-    /// <param name="max">The cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
     /// <returns>The number of entities.</returns>
-    /// <exception cref="GraphQLBadRequestException">The field loaded more than <paramref name="max"/> entities.</exception>
-    internal static int CheckEntityCount(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items, int max)
+    internal static int CountEntities(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items)
     {
         var count = 0;
-        Count(entity, selection, items, ref count, max);
+        Count(entity, selection, items, ref count);
         return count;
     }
 
@@ -277,7 +276,7 @@ internal static class ReadResolvers
             state,
             () => state.Entities.LoadAsync(
                 take,
-                items => CheckEntityCount(entity, selection, items, int.MaxValue),
+                items => CountEntities(entity, selection, items),
                 options.MaxEntitiesPerField,
                 async () =>
                 {
@@ -328,27 +327,25 @@ internal static class ReadResolvers
             total);
     }
 
-    private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
+    private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count)
     {
+        var navigations = selection.Navigations
+            .Select(selected => (Selected: selected, Navigation: entity.Navigations.First(n => n.Name == selected.Name)))
+            .ToList();
         foreach (var item in items)
         {
-            if (++count > max)
+            count++;
+            foreach (var (selected, navigation) in navigations)
             {
-                throw FieldCapExceeded(max);
-            }
-
-            foreach (var selected in selection.Navigations)
-            {
-                var navigation = entity.Navigations.First(n => n.Name == selected.Name);
                 switch (navigation.Descriptor.GetValue(item))
                 {
                     case null:
                         break;
                     case IEnumerable children when navigation.IsCollection:
-                        Count(navigation.Target, selected.Child, children, ref count, max);
+                        Count(navigation.Target, selected.Child, children, ref count);
                         break;
                     case { } child:
-                        Count(navigation.Target, selected.Child, new[] { child }, ref count, max);
+                        Count(navigation.Target, selected.Child, new[] { child }, ref count);
                         break;
                 }
             }

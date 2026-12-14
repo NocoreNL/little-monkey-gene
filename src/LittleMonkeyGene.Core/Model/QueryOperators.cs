@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The LINQ operators the pipeline composes onto Entity Framework Core queries, gathered in one place so that
-/// their trimming and AOT annotations are handled once.
+/// Plain static wrappers over the LINQ and Entity Framework Core operators the pipeline composes onto queries. They
+/// carry no trimming or AOT annotations and add nothing to the operators they call; not every query goes through
+/// them (the concurrency token read after a write calls <c>IgnoreQueryFilters</c> directly).
 /// </summary>
 internal static class QueryOperators
 {

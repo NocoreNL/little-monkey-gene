@@ -41,14 +41,12 @@ internal sealed class GraphQLRequestState
         IApiCaller? caller,
         IError? failure,
         SemaphoreSlim? operationLock,
-        bool sharesContext,
         int maxEntities)
     {
         User = user;
         _caller = caller;
         _failure = failure;
         OperationLock = operationLock;
-        SharesContext = sharesContext;
         Entities = new EntityBudget(maxEntities);
     }
 
@@ -65,12 +63,6 @@ internal sealed class GraphQLRequestState
     /// operation.
     /// </summary>
     internal SemaphoreSlim? OperationLock { get; }
-
-    /// <summary>
-    /// Gets a value indicating whether the operations of the request share the request's database context, which
-    /// they do when no <see cref="IDbContextFactory{TContext}"/> is registered.
-    /// </summary>
-    internal bool SharesContext { get; }
 
     /// <summary>
     /// Gets the entities the request's fields may still load, against <see cref="GraphQLOptions.MaxEntitiesPerRequest"/>.
@@ -208,9 +200,9 @@ internal sealed class GraphQLRequestState
         var slots = sharesContext ? 1 : service.Options.MaxConcurrentOperations;
         var operationLock = new SemaphoreSlim(slots, slots);
         http.Response.RegisterForDispose(operationLock);
-        return new GraphQLRequestState(user, caller, null, operationLock, sharesContext, service.Options.MaxEntitiesPerRequest);
+        return new GraphQLRequestState(user, caller, null, operationLock, service.Options.MaxEntitiesPerRequest);
     }
 
     private static GraphQLRequestState Failed(ClaimsPrincipal user, int maxEntities, IError error)
-        => new(user, null, error, null, sharesContext: false, maxEntities);
+        => new(user, null, error, null, maxEntities);
 }

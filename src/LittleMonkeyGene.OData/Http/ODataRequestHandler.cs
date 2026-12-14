@@ -487,15 +487,11 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         RequireGet(http, $"The path '{path.LastSegment.Identifier}'");
+
+        // CheckSegments let through only paths that end in an entity set, a key, a navigation, $count or $metadata,
+        // and $metadata and operations are answered above: what is left is a read.
         var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger);
-        switch (path.LastSegment)
-        {
-            case EntitySetSegment or KeySegment or NavigationPropertySegment or CountSegment:
-                await ReadHandler.ReadAsync(request).ConfigureAwait(false);
-                break;
-            default:
-                throw Unsupported(path.LastSegment);
-        }
+        await ReadHandler.ReadAsync(request).ConfigureAwait(false);
     }
 
     /// <summary>
