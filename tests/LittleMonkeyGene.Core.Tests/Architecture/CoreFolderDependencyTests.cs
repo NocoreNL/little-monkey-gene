@@ -25,6 +25,7 @@ public sealed class CoreFolderDependencyTests
         ["Operations"],
         ["Validation"],
         ["InProcess"],
+        ["Sets"],
     ];
 
     /// <summary>
