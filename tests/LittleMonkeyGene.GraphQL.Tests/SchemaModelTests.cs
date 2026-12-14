@@ -123,6 +123,28 @@ public sealed class SchemaModelTests
     }
 
     [Fact]
+    public void Hand_written_entry_with_only_the_expression_can_be_inserted()
+    {
+        var sets = GraphQLDescriptorBuilder.Build(
+        [
+            new EntitySetEntry<StockLevel>(
+                "StockLevels",
+                () => new StockLevel(),
+                null,
+                [
+                    new PropertyEntry<StockLevel, int>("ProductId", e => e.ProductId, e => e.ProductId, (e, v) => e.ProductId = v),
+                    new PropertyEntry<StockLevel, string>("Warehouse", e => e.Warehouse, e => e.Warehouse, (e, v) => e.Warehouse = v),
+                    new PropertyEntry<StockLevel, int>("Quantity", e => e.Quantity, e => e.Quantity, (e, v) => e.Quantity = v),
+                ],
+                []),
+        ]);
+
+        var schema = Build(ModelOf.Build<ShopContext>(), sets);
+
+        schema.Find(typeof(StockLevel))!.CanInsert.Should().BeTrue();
+    }
+
+    [Fact]
     public void Entity_without_a_template_is_left_out_with_a_warning()
     {
         var schema = Build(ModelOf.Build<ShopContext>(), ShopGraphQL.SetsWithoutCategoryCreate);
