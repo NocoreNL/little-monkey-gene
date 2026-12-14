@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
@@ -71,7 +70,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         foreach (var chunk in keys.OfType<object?[]>().Distinct(KeyComparer.Instance).Chunk(ChunkSize))
         {
             var query = (IQueryable<T>)binding.ApplyFilters(binding.Query(db), filters);
-            query = QueryOperators.Where(query, AnyOf(key, chunk));
+            query = QueryOperators.Where(query, KeyPredicate.AnyOf([.. chunk.Select(values => KeyPredicate.For<T>(key, values!))]));
             foreach (var row in await QueryOperators.ToListAsync(EntityRow<T>.Select(query, tokens), cancellationToken).ConfigureAwait(false))
             {
                 found[KeyOf(row.Item, key)] = row;
@@ -98,23 +97,6 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
 
     private static object?[] KeyOf(object entity, IReadOnlyList<IProperty> key)
         => [.. key.Select(p => p.GetGetter().GetClrValue(entity))];
-
-    // e => key(e) == k1 || key(e) == k2 || ..., one equality per key over one shared parameter.
-    private static Expression<Func<T, bool>> AnyOf(IReadOnlyList<IProperty> key, IReadOnlyList<object?[]> keys)
-    {
-        Expression<Func<T, bool>>? result = null;
-        foreach (var values in keys)
-        {
-            var predicate = KeyPredicate.For<T>(key, values!);
-            result = result is null
-                ? predicate
-                : Expression.Lambda<Func<T, bool>>(
-                    Expression.OrElse(result.Body, ParameterReplacer.Inline(predicate, result.Parameters[0])),
-                    result.Parameters);
-        }
-
-        return result!;
-    }
 
     /// <summary>
     /// Compares keys by their values, part by part.
