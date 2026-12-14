@@ -29,23 +29,104 @@ public sealed class CoreFolderDependencyTests
     ];
 
     /// <summary>
-    /// The references against the layers that Core still has; allowed for now, see #37 and #39. Remove an edge when
-    /// the refactor that ends it lands; never add one.
+    /// The references against the layers that Core still has, each with the exact type references that cause it;
+    /// allowed for now, see #37 and #39. Remove a cause or an edge when the refactor that ends it lands; never add one.
     /// </summary>
-    private static readonly HashSet<FolderEdge> KnownUpwardEdges =
-    [
-        new("Contexts", "Pipeline"), // OperationScope.Unit is the pipeline's UnitOfWork.
-        new("Model", "Exposure"), // ApiModel holds HiddenValues.
-        new("Model", "Guards"), // NavigationBinding guards its navigation with GuardSession.
-        new("Model", "InProcess"), // ApiModelBuilder registers caller contexts; EntityBinding<T> uses RefusedCallFinder.
-        new("Model", "Operations"), // ApiModelBuilder builds the operation bindings.
-        new("Model", "Pipeline"), // EntityBinding<T> builds the writes and runs them (#37).
-        new("Model", "Projection"), // NavigationBinding shapes collections with CollectionShape and OrderingTerm.
-        new("Model", "Validation"), // ApiModel runs ApiModelValidator.
-        new("Operations", "InProcess"), // Actions and functions call back through IApiCaller, ApiQuery and ApiResult.
-        new("Scopes", "Hooks"), // ScopeDefinition calls IScoped<T>.
-        new("Writes", "Guards"), // ConcurrencyTokens reads keys through EntityModelIndex.
-    ];
+    private static readonly Dictionary<FolderEdge, string[]> KnownUpwardEdges = new()
+    {
+        // OperationScope.Unit is the pipeline's UnitOfWork.
+        [new("Contexts", "Pipeline")] = ["OperationScope -> UnitOfWork"],
+
+        // ApiModel holds HiddenValues.
+        [new("Model", "Exposure")] = ["ApiModel -> HiddenValues"],
+
+        // The bindings guard their navigations with GuardSession.
+        [new("Model", "Guards")] =
+        [
+            "EntityBinding -> GuardSession",
+            "EntityBinding`1 -> GuardSession",
+            "NavigationBinding -> GuardSession",
+            "NavigationBinding`2 -> GuardSession",
+        ],
+
+        // ApiModelBuilder registers caller contexts; EntityBinding<T> uses RefusedCallFinder.
+        [new("Model", "InProcess")] =
+        [
+            "ApiModel -> CallerContextRegistration",
+            "ApiModelBuilder -> CallerContextRegistration",
+            "ApiModelBuilder -> ICallerContext`1",
+            "EntityBinding`1 -> RefusedCallFinder",
+        ],
+
+        // ApiModelBuilder builds the operation bindings.
+        [new("Model", "Operations")] =
+        [
+            "ApiModel -> OperationBinding",
+            "ApiModelBuilder -> ActionContext",
+            "ApiModelBuilder -> ActionOutcome",
+            "ApiModelBuilder -> BindingKind",
+            "ApiModelBuilder -> EntityCarriage",
+            "ApiModelBuilder -> FunctionContext",
+            "ApiModelBuilder -> IAction`2",
+            "ApiModelBuilder -> IAsyncBoundFunction`3",
+            "ApiModelBuilder -> IAsyncCollectionFunction`3",
+            "ApiModelBuilder -> IAsyncFunction`2",
+            "ApiModelBuilder -> IBoundAction`3",
+            "ApiModelBuilder -> IBoundFunction`3",
+            "ApiModelBuilder -> ICollectionAction`3",
+            "ApiModelBuilder -> ICollectionFunction`3",
+            "ApiModelBuilder -> IFunction`2",
+            "ApiModelBuilder -> OperationBinding",
+            "ApiModelBuilder -> OperationBinding`1",
+            "ApiModelBuilder -> OperationBuilder`1",
+            "ApiModelBuilder -> OperationKind",
+        ],
+
+        // EntityBinding<T> builds the writes and runs them (#37).
+        [new("Model", "Pipeline")] =
+        [
+            "EntityBinding -> WriteResult",
+            "EntityBinding`1 -> DeleteOperation`1",
+            "EntityBinding`1 -> EntityReread`1",
+            "EntityBinding`1 -> InsertOperation`1",
+            "EntityBinding`1 -> ReplaceOperation`1",
+            "EntityBinding`1 -> UpdateOperation`1",
+            "EntityBinding`1 -> WriteResult",
+            "EntityBinding`1 -> WriteRunner",
+        ],
+
+        // The bindings select with EntitySelection; NavigationBinding shapes collections with CollectionShape and
+        // OrderingTerm.
+        [new("Model", "Projection")] =
+        [
+            "EntityBinding -> EntitySelection",
+            "EntityBinding`1 -> EntitySelection",
+            "NavigationBinding -> CollectionShape",
+            "NavigationBinding`2 -> CollectionShape",
+            "NavigationBinding`2 -> OrderingTerm",
+        ],
+
+        // ApiModel runs ApiModelValidator.
+        [new("Model", "Validation")] = ["ApiModel -> ApiModelValidationException", "ApiModel -> ApiModelValidator"],
+
+        // Actions and functions call back through IApiCaller, ApiQuery and ApiResult.
+        [new("Operations", "InProcess")] =
+        [
+            "ActionRunner -> IApiCaller",
+            "FunctionRunner -> ApiQuery`1",
+            "FunctionRunner -> IApiCaller",
+            "IFunctionApi -> ApiQuery`1",
+            "UnitCaller -> ApiQuery`1",
+            "UnitCaller -> IApiCaller",
+            "UnitCaller -> QuerySource`1",
+        ],
+
+        // ScopeDefinition calls IScoped<T>.
+        [new("Scopes", "Hooks")] = ["ScopeDefinition -> IScoped`1"],
+
+        // ConcurrencyTokens reads keys through EntityModelIndex.
+        [new("Writes", "Guards")] = ["ConcurrencyTokens -> EntityModelIndex"],
+    };
 
     private static readonly IReadOnlyDictionary<FolderEdge, IReadOnlySet<string>> Edges = CoreFolderGraph.Read();
 
@@ -61,22 +142,42 @@ public sealed class CoreFolderDependencyTests
     public void A_folder_references_only_the_layers_below_it()
     {
         var upward = Edges
-            .Where(e => !KnownUpwardEdges.Contains(e.Key) && Layer(e.Key.To) >= Layer(e.Key.From))
+            .Where(e => !KnownUpwardEdges.ContainsKey(e.Key) && Layer(e.Key.To) >= Layer(e.Key.From))
             .Select(e => $"{e.Key}: {string.Join(", ", e.Value)}");
 
         upward.Should().BeEmpty("a type belongs in a folder below the folders that use it");
     }
 
     [Fact]
+    public void A_known_upward_edge_gains_no_cause()
+    {
+        var added = KnownUpwardEdges
+            .Where(e => Edges.ContainsKey(e.Key))
+            .SelectMany(e => Edges[e.Key].Except(e.Value).Select(c => $"{e.Key}: {c}"));
+
+        added.Should().BeEmpty("a known edge against the layers is no licence to reference more along it; move the type instead");
+    }
+
+    [Fact]
     public void Every_known_upward_edge_still_exists()
     {
-        KnownUpwardEdges.Where(e => !Edges.ContainsKey(e)).Select(e => e.ToString()).Should().BeEmpty("an edge that is gone is removed from the known edges, so that it cannot come back");
+        KnownUpwardEdges.Keys.Where(e => !Edges.ContainsKey(e)).Select(e => e.ToString()).Should().BeEmpty("an edge that is gone must be removed from KnownUpwardEdges, so that it cannot come back");
+    }
+
+    [Fact]
+    public void Every_known_cause_still_exists()
+    {
+        var gone = KnownUpwardEdges
+            .Where(e => Edges.ContainsKey(e.Key))
+            .SelectMany(e => e.Value.Except(Edges[e.Key]).Select(c => $"{e.Key}: {c}"));
+
+        gone.Should().BeEmpty("a cause that is gone must be removed from its edge in KnownUpwardEdges, so that it cannot come back");
     }
 
     [Fact]
     public void Every_known_edge_goes_against_the_layers()
     {
-        KnownUpwardEdges.Where(e => Layer(e.To) < Layer(e.From)).Select(e => e.ToString()).Should().BeEmpty("an edge the layers allow is not listed as known");
+        KnownUpwardEdges.Keys.Where(e => Layer(e.To) < Layer(e.From)).Select(e => e.ToString()).Should().BeEmpty("an edge the layers allow is not listed as known");
     }
 
     private static int Layer(string folder) => Array.FindIndex(Layers, l => l.Contains(folder));

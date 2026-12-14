@@ -16,16 +16,6 @@ namespace LittleMonkeyGene;
 internal static class ReadResolvers
 {
     /// <summary>
-    /// The argument of a root list field that sets the page size.
-    /// </summary>
-    internal const string First = "first";
-
-    /// <summary>
-    /// The argument of a root list field that takes the cursor after which the page starts.
-    /// </summary>
-    internal const string After = "after";
-
-    /// <summary>
     /// The field of a connection that counts the entities of all its pages.
     /// </summary>
     internal const string TotalCount = "totalCount";
@@ -216,7 +206,7 @@ internal static class ReadResolvers
     /// <param name="max">The field's cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
     /// <returns>The exception to throw.</returns>
     internal static GraphQLBadRequestException FieldCapExceeded(int max)
-        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");
+        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{GraphQLArguments.First}'.");
 
     /// <summary>
     /// Gives the most elements the database reads of each nested list, per parent, when the schema limits nested lists
@@ -243,10 +233,10 @@ internal static class ReadResolvers
         IGraphQLListSource source)
     {
         var options = schema.Options;
-        var first = context.ArgumentValue<int?>(First);
+        var first = context.ArgumentValue<int?>(GraphQLArguments.First);
         if (first < 0)
         {
-            throw new GraphQLBadRequestException($"The argument '{First}' must not be negative.");
+            throw new GraphQLBadRequestException($"The argument '{GraphQLArguments.First}' must not be negative.");
         }
 
         var size = Math.Min(first ?? options.PageSize, options.PageSize);
@@ -259,7 +249,7 @@ internal static class ReadResolvers
             entity,
             SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(GraphQLArguments.Order) : NullValueNode.Default);
         var signature = CursorCodec.Signature(columns.Select(c => (c.Column.FieldName, c.Descending)));
-        var after = context.ArgumentValue<string?>(After) is { } cursor
+        var after = context.ArgumentValue<string?>(GraphQLArguments.After) is { } cursor
             ? CursorCodec.Decode(cursor, signature, [.. columns.Select(c => c.Column.Descriptor.ValueType)])
             : null;
 

@@ -14,7 +14,8 @@ namespace LittleMonkeyGene.Core.Tests.Architecture;
 /// metadata. It is read from the assembly's portable PDB, which records the source file of every method and of every
 /// type without methods, and which the build copies next to the assembly. A type references another type when its
 /// signatures, attributes, locals or IL name it; compiler-generated types (lambdas, iterators, async state machines)
-/// count as the type they are nested in.
+/// count as the type they are nested in. A <c>const</c> value and a <c>typeof</c> in an attribute argument compile
+/// away into the literal or the type name they stand for, so neither is seen as a reference to the type it names.
 /// </remarks>
 internal static class CoreFolderGraph
 {

@@ -32,7 +32,7 @@ internal sealed class GraphQLComposedSet<[DynamicallyAccessedMembers(Trimming.En
         CancellationToken cancellationToken)
         => access.ListAsync(
             after is not null && ordered == 0
-                ? c => root(c).RefuseOwnOrdering($"{fieldName} orders its results itself; give '{GraphQLArguments.Order}' to page it with '{ReadResolvers.After}'.")
+                ? c => root(c).RefuseOwnOrdering($"{fieldName} orders its results itself; give '{GraphQLArguments.Order}' to page it with '{GraphQLArguments.After}'.")
                 : root,
             caller,
             predicate,

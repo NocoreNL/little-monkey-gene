@@ -160,5 +160,5 @@ internal sealed class EntityBudget(int max)
 
     private static string RequestCapMessage(int max)
         => $"The request loads more than {max} entities, the most one request may load; select fewer root fields or "
-            + $"nested lists, or ask for fewer with '{ReadResolvers.First}'.";
+            + $"nested lists, or ask for fewer with '{GraphQLArguments.First}'.";
 }

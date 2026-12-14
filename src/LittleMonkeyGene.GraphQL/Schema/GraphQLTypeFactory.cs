@@ -136,16 +136,16 @@ internal static class GraphQLTypeFactory
         }
 
         field.Arguments.Add(new ArgumentConfiguration(
-            ReadResolvers.First,
+            GraphQLArguments.First,
             $"The most entities to return; at most and by default {schema.Options.PageSize}.",
             TypeReference.Parse("Int")));
         field.Arguments.Add(new ArgumentConfiguration(
-            ReadResolvers.After,
+            GraphQLArguments.After,
             "The cursor of the entity after which the page starts, from a page with the same order.",
             TypeReference.Parse("String")));
         field.Directives.Add(new DirectiveConfiguration(new DirectiveNode(
             "listSize",
-            new ArgumentNode("slicingArguments", new ListValueNode(new StringValueNode(ReadResolvers.First))),
+            new ArgumentNode("slicingArguments", new ListValueNode(new StringValueNode(GraphQLArguments.First))),
             new ArgumentNode("slicingArgumentDefaultValue", schema.Options.PageSize),
             new ArgumentNode("sizedFields", new ListValueNode(new StringValueNode(SelectionBuilder.Edges), new StringValueNode(SelectionBuilder.Nodes))),
             new ArgumentNode("requireOneSlicingArgument", false))));

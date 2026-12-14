@@ -1,8 +1,8 @@
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The names of the arguments that filter and order a root list field, and of the operations of the filter inputs,
-/// which the schema declares and the resolvers read.
+/// The names of the arguments that filter, order and page a root list field, and of the operations of the filter
+/// inputs, which the schema declares and the resolvers read.
 /// </summary>
 internal static class GraphQLArguments
 {
@@ -15,6 +15,16 @@ internal static class GraphQLArguments
     /// The argument of a root list field that orders it.
     /// </summary>
     internal const string Order = "order";
+
+    /// <summary>
+    /// The argument of a root list field that sets the page size.
+    /// </summary>
+    internal const string First = "first";
+
+    /// <summary>
+    /// The argument of a root list field that takes the cursor after which the page starts.
+    /// </summary>
+    internal const string After = "after";
 
     /// <summary>
     /// The field of a filter input that combines its elements with AND.
