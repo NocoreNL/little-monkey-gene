@@ -259,6 +259,46 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     }
 
     /// <summary>
+    /// Picks the handler of a parsed path by its kind and the request's method: an operation, an insert, an update, a
+    /// replace, a delete or a read. A method the path does not answer is refused here, before any caller is built.
+    /// </summary>
+    private static Func<ODataRequest, Task> Handler(HttpContext http, ODataSchema schema, ODataPath path)
+    {
+        if (OperationSegment(path) is { } operationSegment)
+        {
+            var operation = (operationSegment is OperationImportSegment import
+                    ? schema.FindOperation(import.OperationImports.First())
+                    : schema.FindOperation(Operation(operationSegment)!))
+                ?? throw new InvalidOperationException($"The operation segment '{operationSegment.Identifier}' has no descriptor.");
+            return request => OperationHandler.HandleAsync(request, operation);
+        }
+
+        var method = http.Request.Method;
+        var write = HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
+        switch (path)
+        {
+            case [EntitySetSegment] when HttpMethods.IsPost(method):
+                return InsertHandler.InsertAsync;
+            case [EntitySetSegment set] when write:
+                throw ODataRequestException.MethodNotAllowed(SetMethods, $"The entity set '{set.Identifier}' supports {SetMethods} only.");
+            case [EntitySetSegment, KeySegment] when HttpMethods.IsPatch(method):
+                return request => UpdateHandler.UpdateAsync(request, replace: false);
+            case [EntitySetSegment, KeySegment] when HttpMethods.IsPut(method):
+                return request => UpdateHandler.UpdateAsync(request, replace: true);
+            case [EntitySetSegment, KeySegment] when HttpMethods.IsDelete(method):
+                return DeleteHandler.DeleteAsync;
+            case [EntitySetSegment set, KeySegment] when !HttpMethods.IsGet(method):
+                throw ODataRequestException.MethodNotAllowed(KeyMethods, $"An entity of '{set.Identifier}' by key supports {KeyMethods} only.");
+        }
+
+        RequireGet(http, $"The path '{path.LastSegment.Identifier}'");
+
+        // CheckSegments let through only paths that end in an entity set, a key, a navigation, $count or $metadata,
+        // and $metadata and operations are answered above: what is left is a read.
+        return ReadHandler.ReadAsync;
+    }
+
+    /// <summary>
     /// Refuses a path that starts at a nested-only entity set, whatever follows it and whatever the method: the set is
     /// in the model only as the target of navigations, so it is answered as ODataLib answers a set it does not know.
     /// </summary>
@@ -453,49 +493,11 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             return;
         }
 
-        if (OperationSegment(path) is { } operationSegment)
-        {
-            var operation = (operationSegment is OperationImportSegment import
-                    ? schema.FindOperation(import.OperationImports.First())
-                    : schema.FindOperation(Operation(operationSegment)!))
-                ?? throw new InvalidOperationException($"The operation segment '{operationSegment.Identifier}' has no descriptor.");
-            var operationRequest = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger);
-            await OperationHandler.HandleAsync(operationRequest, operation, http.RequestAborted).ConfigureAwait(false);
-            return;
-        }
-
-        var method = http.Request.Method;
-        var write = HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
-        switch (path)
-        {
-            case [EntitySetSegment] when HttpMethods.IsPost(method):
-                await InsertHandler.InsertAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger)).ConfigureAwait(false);
-                return;
-            case [EntitySetSegment set] when write:
-                throw ODataRequestException.MethodNotAllowed(SetMethods, $"The entity set '{set.Identifier}' supports {SetMethods} only.");
-            case [EntitySetSegment, KeySegment] when HttpMethods.IsPatch(method):
-                await UpdateHandler.UpdateAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger), replace: false).ConfigureAwait(false);
-                return;
-            case [EntitySetSegment, KeySegment] when HttpMethods.IsPut(method):
-                await UpdateHandler.UpdateAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger), replace: true).ConfigureAwait(false);
-                return;
-            case [EntitySetSegment, KeySegment] when HttpMethods.IsDelete(method):
-                await DeleteHandler.DeleteAsync(new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger)).ConfigureAwait(false);
-                return;
-            case [EntitySetSegment set, KeySegment] when !HttpMethods.IsGet(method):
-                throw ODataRequestException.MethodNotAllowed(KeyMethods, $"An entity of '{set.Identifier}' by key supports {KeyMethods} only.");
-        }
-
-        RequireGet(http, $"The path '{path.LastSegment.Identifier}'");
-        var request = new ODataRequest<TContext>(http, schema, parser, path, Caller(http), _options, _service.Logger);
-        switch (path.LastSegment)
-        {
-            case EntitySetSegment or KeySegment or NavigationPropertySegment or CountSegment:
-                await ReadHandler.ReadAsync(request).ConfigureAwait(false);
-                break;
-            default:
-                throw Unsupported(path.LastSegment);
-        }
+        // The caller, for which the host's callback runs, is built only once Handler has refused a method the path does
+        // not answer; an operation's handler checks its method itself.
+        var handle = Handler(http, schema, path);
+        var request = new ODataRequest(http, schema, parser, path, Caller(http), _options, _service.Logger);
+        await handle(request).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -596,7 +598,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         return new Uri(UriHelper.BuildAbsolute(request.Scheme, request.Host, request.PathBase, new PathString(root + "/")));
     }
 
-    private ApiCaller<TContext> Caller(HttpContext http)
+    private IApiCaller Caller(HttpContext http)
     {
         // The user is taken before the host's callback runs, so the callback cannot change it through HttpContext.User.
         var user = http.User;

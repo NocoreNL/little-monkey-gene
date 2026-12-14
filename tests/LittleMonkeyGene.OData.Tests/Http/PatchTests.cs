@@ -30,6 +30,21 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Composite_key_in_any_order_patches_the_same_row()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var response = await PatchAsync(host, "/odata/LineItems(LineNo=2,OrderNo=1)", """{"Text":"changed"}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var rows = await host.InScopeAsync(c => c.LineItems.AsNoTracking()
+            .OrderBy(l => l.OrderNo).ThenBy(l => l.LineNo)
+            .Select(l => $"{l.OrderNo}-{l.LineNo}:{l.Text}")
+            .ToListAsync(Ct));
+        rows.Should().Equal("1-2:changed", "2-1:2-1");
+    }
+
+    [Fact]
     public async Task Patch_sends_the_new_etag()
     {
         await using var host = await LedgerHost.StartAsync();
@@ -282,6 +297,20 @@ public sealed class PatchTests
         var saved = await host.InScopeAsync(c => c.Branches.AsNoTracking().SingleAsync(b => b.Id == 1, Ct));
         saved.Name.Should().Be("Renamed");
         saved.Region.Should().Be("North");
+    }
+
+    [Fact]
+    public async Task Alternate_key_in_the_body_is_refused_as_part_of_the_key()
+    {
+        await using var host = await SalesHost.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Customers(1)") { Content = Body("""{"Name":"Other"}""") };
+
+        var response = await host.Client.SendAsync(request, Ct);
+
+        // The EDM key is the primary key, so an alternate key is no part of it: the body's value reaches the core,
+        // which refuses to change any key.
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain("it is part of the key");
     }
 
     [Fact]

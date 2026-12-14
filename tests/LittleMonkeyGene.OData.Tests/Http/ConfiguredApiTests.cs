@@ -209,8 +209,8 @@ public sealed class ConfiguredApiTests
     [Fact]
     public async Task Function_returning_nested_only_type_is_expanded_through_the_filters()
     {
-        // The list is read again by key to expand it: the nested-only set is addressed for that read, and the filters of
-        // the lines and of what they expand still apply. A hidden navigation stays refused.
+        // Core reads the list once after the body, by key from the nested-only set, projected by the expansion: the
+        // filters of the lines and of what they expand still apply. A hidden navigation stays refused.
         await using var host = await StartAsync();
 
         using var items = await Json(await host.Client.GetAsync("/odata/TopLines()?$expand=Item", Ct));
@@ -224,6 +224,33 @@ public sealed class ConfiguredApiTests
         var lineOne = allocations.RootElement.GetProperty("value").EnumerateArray().Last();
         lineOne.GetProperty("Allocations").EnumerateArray().Select(a => a.GetProperty("Id").GetInt32()).Should().Equal(1);
         hidden.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Function_result_with_expand_is_read_once_after_the_body()
+    {
+        // The function's body reads the lines; Core then reads them once more, projected by the expansion. The endpoint
+        // reads nothing of its own.
+        await using var host = await StartAsync();
+
+        using var items = await Json(await host.Client.GetAsync("/odata/TopLines()?$expand=Item", Ct));
+
+        items.RootElement.GetProperty("value").EnumerateArray().Select(l => l.GetProperty("Id").GetInt32()).Should().Equal(3, 2, 1);
+        host.Sql.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Refused_expand_of_a_function_result_is_400_before_the_body_runs()
+    {
+        // The URI parser accepts the reference; the endpoint's translation of $expand refuses it. That translation comes
+        // before the function is invoked, so the refusal reads nothing: not even the body's read.
+        await using var host = await StartAsync();
+
+        var refused = await host.Client.GetAsync("/odata/TopLines()?$expand=Item/$ref", Ct);
+
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Message(refused)).Should().Be("$expand: 'Item/$ref' is not supported; expand the navigation itself.");
+        host.Sql.Should().BeEmpty();
     }
 
     [Fact]

@@ -115,6 +115,9 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<Memo>(memo =>
         {
+            // The one alternate key of the GraphQL tests: no test changes a memo's text, and the inserts give each
+            // memo a text of its own.
+            memo.HasAlternateKey(m => m.Text);
             memo.Property(m => m.Touched).ValueGeneratedOnUpdate();
             memo.Property(m => m.Priority).HasDefaultValue(3);
         });
@@ -164,78 +167,105 @@ public sealed class HiddenAccountFilter : IFilter<Account>
 /// </summary>
 internal static class LedgerGraphQL
 {
-    public static IReadOnlyList<GraphQLEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new GraphQLEntitySet<Account>(
+        new EntitySetEntry<Account>(
             "Accounts",
             () => new Account(),
             () => new Account(),
             [
-                new GraphQLProperty<Account, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Account, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new GraphQLProperty<Account, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
-                new GraphQLProperty<Account, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
-                new GraphQLProperty<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
-                new GraphQLProperty<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
-                new GraphQLProperty<Account, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
+                new PropertyEntry<Account, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Account, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Account, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
+                new PropertyEntry<Account, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
+                new PropertyEntry<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new PropertyEntry<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new PropertyEntry<Account, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
             ],
-            [new GraphQLCollection<Account, Posting>("Postings", e => e.Postings, e => e.Postings)]),
-        new GraphQLEntitySet<Posting>(
+            [new CollectionEntry<Account, Posting>("Postings", e => e.Postings, e => e.Postings)]),
+        new EntitySetEntry<Posting>(
             "Postings",
             () => new Posting(),
             () => new Posting(),
             [
-                new GraphQLProperty<Posting, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Posting, int>("AccountId", e => e.AccountId, e => e.AccountId, (e, v) => e.AccountId = v),
-                new GraphQLProperty<Posting, int>("Amount", e => e.Amount, e => e.Amount, (e, v) => e.Amount = v),
+                new PropertyEntry<Posting, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Posting, int>("AccountId", e => e.AccountId, e => e.AccountId, (e, v) => e.AccountId = v),
+                new PropertyEntry<Posting, int>("Amount", e => e.Amount, e => e.Amount, (e, v) => e.Amount = v),
             ],
-            [new GraphQLReference<Posting, Account>("Account", e => e.Account, e => e.Account)]),
-        new GraphQLEntitySet<LineItem>(
+            [new ReferenceEntry<Posting, Account>("Account", e => e.Account, e => e.Account)]),
+        new EntitySetEntry<LineItem>(
             "LineItems",
             () => new LineItem(),
             () => new LineItem(),
             [
-                new GraphQLProperty<LineItem, int>("OrderNo", e => e.OrderNo, e => e.OrderNo, (e, v) => e.OrderNo = v),
-                new GraphQLProperty<LineItem, int>("LineNo", e => e.LineNo, e => e.LineNo, (e, v) => e.LineNo = v),
-                new GraphQLProperty<LineItem, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new PropertyEntry<LineItem, int>("OrderNo", e => e.OrderNo, e => e.OrderNo, (e, v) => e.OrderNo = v),
+                new PropertyEntry<LineItem, int>("LineNo", e => e.LineNo, e => e.LineNo, (e, v) => e.LineNo = v),
+                new PropertyEntry<LineItem, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
             ],
             []),
-        new GraphQLEntitySet<Memo>(
+        new EntitySetEntry<Memo>(
             "Memos",
             () => new Memo(),
             () => new Memo(),
             [
-                new GraphQLProperty<Memo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
-                new GraphQLProperty<Memo, DateTimeOffset>("Touched", e => e.Touched, e => e.Touched, (e, v) => e.Touched = v),
-                new GraphQLProperty<Memo, int>("Priority", e => e.Priority, e => e.Priority, (e, v) => e.Priority = v),
+                new PropertyEntry<Memo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new PropertyEntry<Memo, DateTimeOffset>("Touched", e => e.Touched, e => e.Touched, (e, v) => e.Touched = v),
+                new PropertyEntry<Memo, int>("Priority", e => e.Priority, e => e.Priority, (e, v) => e.Priority = v),
             ],
             []),
-        new GraphQLEntitySet<SavingsAccount>(
+        new EntitySetEntry<SavingsAccount>(
             "SavingsAccounts",
             () => new SavingsAccount(),
             () => new SavingsAccount(),
             [
-                new GraphQLProperty<SavingsAccount, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<SavingsAccount, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new GraphQLProperty<SavingsAccount, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
-                new GraphQLProperty<SavingsAccount, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
-                new GraphQLProperty<SavingsAccount, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
-                new GraphQLProperty<SavingsAccount, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
-                new GraphQLProperty<SavingsAccount, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
-                new GraphQLProperty<SavingsAccount, int>("Rate", e => e.Rate, e => e.Rate, (e, v) => e.Rate = v),
+                new PropertyEntry<SavingsAccount, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<SavingsAccount, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<SavingsAccount, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
+                new PropertyEntry<SavingsAccount, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
+                new PropertyEntry<SavingsAccount, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new PropertyEntry<SavingsAccount, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new PropertyEntry<SavingsAccount, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
+                new PropertyEntry<SavingsAccount, int>("Rate", e => e.Rate, e => e.Rate, (e, v) => e.Rate = v),
             ],
-            [new GraphQLCollection<SavingsAccount, Posting>("Postings", e => e.Postings, e => e.Postings)]),
-        new GraphQLEntitySet<Branch>(
+            [new CollectionEntry<SavingsAccount, Posting>("Postings", e => e.Postings, e => e.Postings)]),
+        new EntitySetEntry<Branch>(
             "Branches",
             () => new Branch(),
             () => new Branch(),
             [
-                new GraphQLProperty<Branch, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new GraphQLProperty<Branch, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Branch, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Branch, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
             ],
-            [new GraphQLCollection<Branch, Account>("Accounts", e => e.Accounts, e => e.Accounts)]),
+            [new CollectionEntry<Branch, Account>("Accounts", e => e.Accounts, e => e.Accounts)]),
     ];
+
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, GraphQLProtocol.Instance);
+
+    /// <summary>
+    /// Gets <see cref="Sets"/> with a <c>Balance</c> descriptor that has no setter, as the generator gives a property
+    /// whose setter is not public: an output field no input writes, which a projection still sets.
+    /// </summary>
+    public static IReadOnlyList<EntitySetEntry> WithReadOnlyBalanceEntries { get; } =
+    [
+        new EntitySetEntry<Account>(
+            "Accounts",
+            () => new Account(),
+            () => new Account(),
+            [
+                new PropertyEntry<Account, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Account, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Account, string?>("Note", e => e.Note, e => e.Note, (e, v) => e.Note = v),
+                new PropertyEntry<Account, int>("Balance", e => e.Balance, e => e.Balance, null),
+                new PropertyEntry<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new PropertyEntry<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new PropertyEntry<Account, string?>("InternalNote", e => e.InternalNote, e => e.InternalNote, (e, v) => e.InternalNote = v),
+            ],
+            [new CollectionEntry<Account, Posting>("Postings", e => e.Postings, e => e.Postings)]),
+        .. Entries.Skip(1),
+    ];
+
+    public static IReadOnlyList<EntitySet> WithReadOnlyBalance { get; } = EntitySets.Build(WithReadOnlyBalanceEntries, GraphQLProtocol.Instance);
 }
 
 /// <summary>

@@ -73,7 +73,7 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.Services.AddScoped<AccountVersionStamp>();
         builder.Services.AddScoped<PostingStamp>();
         builder.Services.AddScoped<HiddenAccountFilter>();
-        builder.Services.AddOData<LedgerContext>(() => LedgerOData.Sets);
+        builder.Services.AddOData<LedgerContext>(() => LedgerOData.Entries);
         services?.Invoke(builder.Services);
 
         var app = builder.Build();

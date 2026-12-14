@@ -54,7 +54,7 @@ internal static class MutationPayloads
         => context => ReadResolvers.ResolveAsync(context, logger, async state =>
         {
             var values = context.Parent<Payload>().Key;
-            IReadOnlyList<(IGraphQLProperty, object?)> key = [.. entity.Keys.Select((k, i) => (k.Descriptor, values[i]))];
+            IReadOnlyList<(EntityProperty, object?)> key = [.. entity.Keys.Select((k, i) => (k.Descriptor, values[i]))];
             var selection = SelectionBuilder.Build(entity, context.Selection, context, schema.Options.MaxSelectionDepth);
             var caller = state.Caller(context.Path);
             return await ReadResolvers.FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);

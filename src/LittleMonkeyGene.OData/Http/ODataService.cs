@@ -20,7 +20,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     internal const string LogCategory = "LittleMonkeyGene.OData";
 
     private readonly IServiceScopeFactory _scopes;
-    private readonly Func<IReadOnlyList<ODataEntitySet>> _sets;
+    private readonly Func<IReadOnlyList<EntitySet>> _sets;
     private readonly OperationTable<TContext>? _operations;
     private readonly Lazy<Task<ODataSchema>> _schema;
 
@@ -30,13 +30,13 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     /// <param name="scopes">Creates the scope the schema's context is resolved in.</param>
     /// <param name="model">The hook table.</param>
     /// <param name="loggers">Creates the adapter's logger.</param>
-    /// <param name="sets">Gives the entity set descriptors.</param>
+    /// <param name="sets">Gives Core's entity sets, built with <see cref="ODataProtocol"/>.</param>
     /// <param name="operations">The operation table, or <see langword="null"/> when none is registered, which leaves every operation out.</param>
     internal ODataService(
         IServiceScopeFactory scopes,
         ApiModel model,
         ILoggerFactory loggers,
-        Func<IReadOnlyList<ODataEntitySet>> sets,
+        Func<IReadOnlyList<EntitySet>> sets,
         OperationTable<TContext>? operations)
     {
         _scopes = scopes;

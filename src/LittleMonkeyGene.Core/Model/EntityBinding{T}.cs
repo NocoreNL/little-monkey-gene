@@ -295,8 +295,9 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         int cap,
         string operationName,
         bool asArray,
+        (EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection,
         CancellationToken cancellationToken)
-        => EntityReread<T>.RunAsync(this, model, items, scope, cap, operationName, asArray, cancellationToken);
+        => EntityReread<T>.RunAsync(this, model, items, scope, cap, operationName, asArray, projection, cancellationToken);
 
     internal override IQueryable ApplyFilters(IQueryable source, object predicates)
     {

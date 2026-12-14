@@ -195,38 +195,41 @@ public sealed class DerivedBindingTests
 
         public HttpClient Client { get; }
 
-        private static IReadOnlyList<ODataEntitySet> Sets { get; } =
+        private static IReadOnlyList<EntitySetEntry> Entries { get; } =
         [
-            new ODataEntitySet<Owner>(
+            new EntitySetEntry<Owner>(
                 "Owners",
                 () => new Owner(),
+                null,
                 [
-                    new ODataProperty<Owner, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                    new ODataProperty<Owner, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    new PropertyEntry<Owner, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new PropertyEntry<Owner, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
                 ],
                 [
-                    new ODataCollection<Owner, Dog>("Dogs", e => e.Dogs),
+                    new CollectionEntry<Owner, Dog>("Dogs", e => e.Dogs, e => e.Dogs),
                 ]),
-            new ODataEntitySet<Animal>(
+            new EntitySetEntry<Animal>(
                 "Animals",
                 () => new Animal(),
+                null,
                 [
-                    new ODataProperty<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                    new ODataProperty<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                    new ODataProperty<Animal, int>("Fed", e => e.Fed, e => e.Fed, (e, v) => e.Fed = v),
+                    new PropertyEntry<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new PropertyEntry<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    new PropertyEntry<Animal, int>("Fed", e => e.Fed, e => e.Fed, (e, v) => e.Fed = v),
                 ],
                 []),
-            new ODataEntitySet<Dog>(
+            new EntitySetEntry<Dog>(
                 "Dogs",
                 () => new Dog(),
+                null,
                 [
-                    new ODataProperty<Dog, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                    new ODataProperty<Dog, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                    new ODataProperty<Dog, int>("Fed", e => e.Fed, e => e.Fed, (e, v) => e.Fed = v),
-                    new ODataProperty<Dog, int?>("OwnerId", e => e.OwnerId, e => e.OwnerId, (e, v) => e.OwnerId = v),
+                    new PropertyEntry<Dog, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                    new PropertyEntry<Dog, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                    new PropertyEntry<Dog, int>("Fed", e => e.Fed, e => e.Fed, (e, v) => e.Fed = v),
+                    new PropertyEntry<Dog, int?>("OwnerId", e => e.OwnerId, e => e.OwnerId, (e, v) => e.OwnerId = v),
                 ],
                 [
-                    new ODataReference<Dog, Owner>("Owner", e => e.Owner),
+                    new ReferenceEntry<Dog, Owner>("Owner", e => e.Owner, e => e.Owner),
                 ]),
         ];
 
@@ -253,7 +256,7 @@ public sealed class DerivedBindingTests
                 new OperationEntry<NoArgs>("Describe", typeof(Describe), typeof(Animal), [], [], false, _ => NoArgs.Value),
                 new OperationEntry<NoArgs>("FeedAll", typeof(FeedAll), typeof(Animal), [], [], false, _ => NoArgs.Value),
             ]));
-            builder.Services.AddOData<PetContext>(() => Sets);
+            builder.Services.AddOData<PetContext>(() => Entries);
             var app = builder.Build();
             app.MapOData<PetContext>("odata");
             try

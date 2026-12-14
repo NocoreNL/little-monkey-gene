@@ -1,5 +1,4 @@
 using System.Globalization;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
@@ -21,7 +20,6 @@ internal static class ExpandReader
     /// ends before the first entity that, with its expansions, would take the response over
     /// <see cref="ODataOptions.MaxEntitiesPerResponse"/>, and its next link then skips only the entities written.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the collection.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
@@ -29,8 +27,7 @@ internal static class ExpandReader
     /// <param name="ordered">The collection with its <c>$filter</c> and <c>$orderby</c>, for the page.</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The first entity alone is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities.</exception>
-    internal static async Task WriteCollectionAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> filtered, ApiQuery<T> ordered)
-        where TContext : DbContext
+    internal static async Task WriteCollectionAsync<T>(ODataRequest request, ExpandTree tree, ApiQuery<T> filtered, ApiQuery<T> ordered)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -74,7 +71,6 @@ internal static class ExpandReader
     /// <summary>
     /// Writes one entity with its expansions, or has the caller answer when no visible entity is there.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
@@ -82,8 +78,7 @@ internal static class ExpandReader
     /// <param name="notFound">Writes the answer when the query yields no visible entity: <c>404</c> for a key, <c>204</c> for a reference.</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The entity is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities with its expansions.</exception>
-    internal static async Task WriteSingleAsync<TContext, T>(ODataRequest<TContext> request, ExpandTree tree, ApiQuery<T> query, Func<Task> notFound)
-        where TContext : DbContext
+    internal static async Task WriteSingleAsync<T>(ODataRequest request, ExpandTree tree, ApiQuery<T> query, Func<Task> notFound)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -97,11 +92,7 @@ internal static class ExpandReader
         }
         else if (result.Value is { } item)
         {
-            // A single entity is never cut, only refused: Fit throws when the one entity does not fit, and its
-            // result is then always one.
-            _ = Fit(request.Options, tree.Root, [item], ExpandPages.Plan(tree.Root, [item], links: null));
-            var pages = ExpandPages.Plan(tree.Root, [item], Links(request, tree.Root, requestIsCollection: false));
-            await ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages).ConfigureAwait(false);
+            await WriteEntityAsync(request, tree, item).ConfigureAwait(false);
         }
         else
         {
@@ -110,17 +101,39 @@ internal static class ExpandReader
     }
 
     /// <summary>
+    /// Writes one entity already read with its expansions: the entity a read by key or reference found, or the one a
+    /// function returned.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="request">The request.</param>
+    /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
+    /// <param name="item">The entity, as the projection built it.</param>
+    /// <returns>A task that completes when the response is written.</returns>
+    /// <exception cref="ODataRequestException">The entity is more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities with its expansions.</exception>
+    internal static Task WriteEntityAsync<T>(ODataRequest request, ExpandTree tree, T item)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(item);
+
+        // A single entity is never cut, only refused: Fit throws when the one entity does not fit, and its result is
+        // then always one.
+        _ = Fit(request.Options, tree.Root, [item], ExpandPages.Plan(tree.Root, [item], links: null));
+        var pages = ExpandPages.Plan(tree.Root, [item], Links(request, tree.Root, requestIsCollection: false));
+        return ResourceWriter.WriteExpandedEntityAsync(request.Http, request.Schema, request.ParsedUri(), tree.Root, item, pages);
+    }
+
+    /// <summary>
     /// Writes a list of entities already read with their expansions, in the order given, as one page without a next
     /// link: the list of entities a function returned, which cannot be paged.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="tree">The translated <c>$select</c> and <c>$expand</c>.</param>
     /// <param name="rows">The entities, as the projection built them.</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The entities with their expansions are more than <see cref="ODataOptions.MaxEntitiesPerResponse"/> entities.</exception>
-    internal static Task WriteListAsync<TContext>(ODataRequest<TContext> request, ExpandTree tree, IReadOnlyList<object> rows)
-        where TContext : DbContext
+    internal static Task WriteListAsync(ODataRequest request, ExpandTree tree, IReadOnlyList<object> rows)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(tree);
@@ -211,8 +224,7 @@ internal static class ExpandReader
     /// Makes the builder of the next links of the request's expanded collections, from the request's own path. The
     /// result of an operation is addressed through its entity set instead, since no key can follow an operation.
     /// </summary>
-    private static ExpandLinks Links<TContext>(ODataRequest<TContext> request, ExpandLevel root, bool requestIsCollection)
-        where TContext : DbContext
+    private static ExpandLinks Links(ODataRequest request, ExpandLevel root, bool requestIsCollection)
     {
         var serviceRoot = request.Parser.ServiceRoot;
         if (request.Path.Any(s => s is OperationSegment or OperationImportSegment))

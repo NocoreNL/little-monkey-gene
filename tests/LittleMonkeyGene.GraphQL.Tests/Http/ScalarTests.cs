@@ -175,7 +175,7 @@ public sealed class ScalarTests
     {
         // UUID and Boolean are not offered in order, but a key of either type ends every ordering.
         await using var host = await StartAsync();
-        var set = (GraphQLEntitySet<Sample>)SampleGraphQL.Sets[0];
+        var set = (EntitySet<Sample>)SampleGraphQL.Sets[0];
         await using var scope = host.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<SampleContext>();
 
@@ -368,7 +368,7 @@ public sealed class ScalarTests
         builder.Services.AddSingleton(new ApiModelBuilder().Entity<Sample>("Samples", _ => { }).Build());
         builder.Services.AddInProcessApi<SampleContext>();
         builder.Services.AddDbContext<SampleContext>(o => db.Use(o));
-        builder.Services.AddGraphQLApi<SampleContext>(() => SampleGraphQL.Sets).DisableIntrospection(false);
+        builder.Services.AddGraphQLApi<SampleContext>(() => SampleGraphQL.Entries).DisableIntrospection(false);
         var app = builder.Build();
         app.MapGraphQLApi<SampleContext>("graphql");
         try

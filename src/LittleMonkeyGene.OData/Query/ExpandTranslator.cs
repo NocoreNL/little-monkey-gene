@@ -56,7 +56,7 @@ internal static class ExpandTranslator
     internal static ExpandTree Translate<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         ODataSchema schema,
         ODataOptions options,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySetBase edmSet,
         SelectExpandClause clause,
         bool limitInDatabase,
@@ -144,7 +144,7 @@ internal static class ExpandTranslator
     /// </summary>
     private static (EntitySelection Selection, ExpandLevel Level) Level<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         Context context,
-        ODataEntitySet<T> set,
+        EntitySet<T> set,
         IEdmEntitySetBase edmSet,
         SelectExpandClause? clause,
         int depth,
@@ -194,7 +194,7 @@ internal static class ExpandTranslator
             }
 
             var name = segment.NavigationProperty.Name;
-            var navigation = schema.Navigation(set, name) as ODataNavigation<T>
+            var navigation = schema.Navigation(set, name) as EntityNavigation<T>
                 ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is in the EDM model but has no descriptor.");
             var target = item.NavigationSource as IEdmEntitySetBase
                 ?? throw new InvalidOperationException($"The navigation '{name}' of '{set.Name}' is not bound to an entity set.");
@@ -226,7 +226,7 @@ internal static class ExpandTranslator
         var versioned = schema.HasConcurrency(set);
         return (
             new EntitySelection(create, [.. properties.Select(p => p.Template)], navigations, versioned),
-            new ExpandLevel(set, edmSet, [.. properties.Select(p => new WritableProperty(p.Name, p.GetBoxed))], branches, versioned));
+            new ExpandLevel(set, edmSet, [.. properties.Select(p => new WritableProperty(p.Name, p.GetValue))], branches, versioned));
     }
 
     /// <summary>
@@ -234,22 +234,22 @@ internal static class ExpandTranslator
     /// </summary>
     /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>
     private sealed class BranchBuilder<TParent>(Context context, IEdmEntitySetBase edmSet, ExpandedNavigationSelectItem item, int depth, string path)
-        : IODataNavigationVisitor<TParent, ExpandBranch>
+        : IEntityNavigationVisitor<TParent, ExpandBranch>
         where TParent : class
     {
-        public ExpandBranch VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataReference<TParent, TChild> reference)
+        public ExpandBranch VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(EntityReference<TParent, TChild> reference)
             where TChild : class
             => Branch<TChild>(reference, isCollection: false);
 
-        public ExpandBranch VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataCollection<TParent, TChild> collection)
+        public ExpandBranch VisitCollection<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(EntityCollection<TParent, TChild> collection)
             where TChild : class
             => Branch<TChild>(collection, isCollection: true);
 
-        private ExpandBranch Branch<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ODataNavigation<TParent> descriptor, bool isCollection)
+        private ExpandBranch Branch<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(EntityNavigation<TParent> descriptor, bool isCollection)
             where TChild : class
         {
             var name = descriptor.Name;
-            var set = context.Schema.FindSet(typeof(TChild)) as ODataEntitySet<TChild>
+            var set = context.Schema.FindSet(typeof(TChild)) as EntitySet<TChild>
                 ?? throw new InvalidOperationException($"{typeof(TChild).Name} has no entity set.");
             if (!isCollection && HasCollectionOptions(item))
             {
@@ -271,14 +271,14 @@ internal static class ExpandTranslator
                 Count = item.CountOption == true,
             };
             navigation = navigation with { LimitInDatabase = context.LimitInDatabase || !ProjectionBuilder.NeedsLateralJoin(navigation) };
-            return new ExpandBranch(name, isCollection, level, navigation, item, pageSize, descriptor.GetBoxed);
+            return new ExpandBranch(name, isCollection, level, navigation, item, pageSize, descriptor.GetValue);
         }
 
         /// <summary>
         /// Checks a nested filter against the limits and the grammar of every filter, spends its navigations from the
         /// request's budget, and gives the predicate for Core to combine with the hook filters of the child type.
         /// </summary>
-        private Expression<Func<TChild, bool>> CheckFilter<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(FilterClause filter, ODataEntitySet<TChild> set)
+        private Expression<Func<TChild, bool>> CheckFilter<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(FilterClause filter, EntitySet<TChild> set)
             where TChild : class
         {
             if (FilterDepth.Of(filter.Expression) > context.Options.MaxFilterDepth)
@@ -286,7 +286,7 @@ internal static class ExpandTranslator
                 throw ODataRequestException.BadRequest($"The $filter is nested deeper than {context.Options.MaxFilterDepth} levels.");
             }
 
-            return FilterTranslator.Translate(filter, set, context.Schema, context.Options.MaxFilterNodeCount, context.Budget, nested: true);
+            return FilterTranslator.Translate(filter, set, context.Schema, context.Options.MaxFilterNodes, context.Budget, nested: true);
         }
     }
 

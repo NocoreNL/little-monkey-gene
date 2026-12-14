@@ -261,11 +261,11 @@ public sealed class ExpandCapTests
         return ExpandTranslator.Translate(
             schema,
             options,
-            (ODataEntitySet<Customer>)schema.FindSet(typeof(Customer))!,
+            (EntitySet<Customer>)schema.FindSet(typeof(Customer))!,
             schema.Model.EntityContainer.FindEntitySet("Customers"),
             clause,
             limitInDatabase: true,
-            new FilterBudget(options.MaxFilterNavigationCount));
+            new FilterBudget(options.MaxFilterNavigations));
     }
 
     private static async Task<string> MessageOf(HttpResponseMessage response)

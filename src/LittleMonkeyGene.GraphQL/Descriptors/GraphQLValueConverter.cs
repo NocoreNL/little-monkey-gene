@@ -8,51 +8,8 @@ namespace LittleMonkeyGene;
 internal static class GraphQLValueConverter
 {
     /// <summary>
-    /// Converts a value to <typeparamref name="TValue"/>.
-    /// </summary>
-    /// <typeparam name="TValue">The CLR type of the property.</typeparam>
-    /// <param name="value">The value.</param>
-    /// <param name="result">The converted value.</param>
-    /// <returns>Whether the value fits <typeparamref name="TValue"/>.</returns>
-    internal static bool TryConvert<TValue>(object? value, out TValue result)
-    {
-        result = default!;
-        if (value is null)
-        {
-            // Reference types and nullable value types accept null.
-            return default(TValue) is null;
-        }
-
-        if (value is TValue typed)
-        {
-            result = typed;
-            return true;
-        }
-
-        var target = Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue);
-        object? converted;
-        if (target.IsEnum)
-        {
-            converted = ToEnum(value, target);
-        }
-        else
-        {
-            NumberConversion.TryConvert(value, target, out converted);
-        }
-
-        if (converted is null)
-        {
-            return false;
-        }
-
-        // A boxed T unboxes to T and to T?.
-        result = (TValue)converted;
-        return true;
-    }
-
-    /// <summary>
-    /// Converts a value to a type known only at run time, with the same rules as
-    /// <see cref="TryConvert{TValue}(object?, out TValue)"/>.
+    /// Converts a value to a type known only at run time, as a property's (through <see cref="GraphQLProtocol"/>), an
+    /// operation parameter's or a cursor column's type is.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <param name="type">The CLR type of the property, possibly <see cref="Nullable{T}"/>.</param>

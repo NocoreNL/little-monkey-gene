@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore.Metadata;
 using static LittleMonkeyGene.GraphQLSchemaModel;
 
@@ -13,7 +14,7 @@ namespace LittleMonkeyGene;
 internal sealed partial class GraphQLSchemaBuilder
 {
     private readonly IModel _model;
-    private readonly IReadOnlyList<GraphQLEntitySet> _sets;
+    private readonly IReadOnlyList<EntitySet> _sets;
     private readonly Func<Type, string, Type, bool, bool>? _canNavigate;
     private readonly ApiModel? _configured;
     private readonly List<string> _warnings = [];
@@ -24,7 +25,7 @@ internal sealed partial class GraphQLSchemaBuilder
     /// Initializes a new instance of the <see cref="GraphQLSchemaBuilder"/> class.
     /// </summary>
     /// <param name="model">The EF Core model.</param>
-    /// <param name="sets">The entity set descriptors.</param>
+    /// <param name="sets">Core's entity sets, built with <see cref="GraphQLProtocol"/>.</param>
     /// <param name="canNavigate">
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
     /// is a collection; a navigation it cannot follow is left out with a warning. <see langword="null"/> accepts all.
@@ -35,7 +36,7 @@ internal sealed partial class GraphQLSchemaBuilder
     /// </param>
     internal GraphQLSchemaBuilder(
         IModel model,
-        IReadOnlyList<GraphQLEntitySet> sets,
+        IReadOnlyList<EntitySet> sets,
         Func<Type, string, Type, bool, bool>? canNavigate,
         ApiModel? configured)
     {
@@ -70,7 +71,7 @@ internal sealed partial class GraphQLSchemaBuilder
 
         // First every entity type, so that navigations can lead to any of them afterwards. The rules reserved the enum
         // type names while the pass met them.
-        var entities = new List<(Entity Entity, ExposedEntity<IGraphQLProperty, IGraphQLNavigation> Exposed)>();
+        var entities = new List<(Entity Entity, ExposedEntity<EntityProperty, EntityNavigation> Exposed)>();
         foreach (var exposedEntity in exposed.Entities)
         {
             ReserveTypeName(exposedEntity.Set.ClrType);
@@ -228,8 +229,8 @@ internal sealed partial class GraphQLSchemaBuilder
 
     private static List<Navigation> BuildNavigations(
         Entity entity,
-        ExposedEntity<IGraphQLProperty, IGraphQLNavigation> exposed,
-        Dictionary<ExposedEntity<IGraphQLProperty, IGraphQLNavigation>, Entity> entities)
+        ExposedEntity<EntityProperty, EntityNavigation> exposed,
+        Dictionary<ExposedEntity<EntityProperty, EntityNavigation>, Entity> entities)
     {
         var fields = new HashSet<string>(entity.Scalars.Select(s => s.FieldName), StringComparer.Ordinal);
         var result = new List<Navigation>();
@@ -244,7 +245,7 @@ internal sealed partial class GraphQLSchemaBuilder
         return result;
     }
 
-    private Entity BuildEntity(ExposedEntity<IGraphQLProperty, IGraphQLNavigation> exposed)
+    private Entity BuildEntity(ExposedEntity<EntityProperty, EntityNavigation> exposed)
     {
         var entity = exposed.EntityType.ClrType.Name;
         var scalars = new List<Scalar>();
@@ -258,16 +259,16 @@ internal sealed partial class GraphQLSchemaBuilder
             AddField(fields, entity, property.Property.Name, scalar.FieldName);
             scalars.Add(scalar);
 
-            // The database or a host hook supplies a concurrency token, and the database always sets a generated key and
-            // a property it generates on insert and update or computes, so an insert takes none of them. It takes a
-            // property with a database default, which applies when the input leaves it out, and one generated on update.
-            if (property.Descriptor.CanWrite && !property.IsSetByServer && !tokens.Contains(scalar.Name))
+            // An insert takes neither a concurrency token, which the database or a host hook supplies, nor a value the
+            // database always sets; it takes a property with a database default, which applies when the input leaves
+            // it out, and one generated on update. An update also leaves out the primary key and every generated
+            // property, which the core refuses to change.
+            if (property.CanInsert)
             {
                 inserts.Add(scalar);
             }
 
-            // The core refuses to change a key, a concurrency token or a generated property, so an update takes none.
-            if (property.Descriptor.CanWrite && !property.IsKey && !scalar.IsGenerated && !tokens.Contains(scalar.Name))
+            if (property.CanUpdate)
             {
                 updates.Add(scalar);
             }
@@ -275,18 +276,19 @@ internal sealed partial class GraphQLSchemaBuilder
 
         var keys = exposed.Keys.Select(k => scalars.Single(s => s.Name == k.Property.Name)).ToList();
 
-        // The adapter passes only its own sets to the exposed-model pass, so the cast cannot fail.
-        return new Entity((GraphQLEntitySet)exposed.Set, keys, scalars, inserts, updates, tokens) { NestedOnly = exposed.NestedOnly };
+        // The adapter passes only Core's entity sets to the exposed-model pass, so the cast cannot fail.
+        var set = (EntitySet)exposed.Set;
+        return new Entity(set, set.Accept(new AccessBuilder()), keys, scalars, inserts, updates, tokens) { NestedOnly = exposed.NestedOnly };
     }
 
-    private Scalar BuildScalar(ExposedProperty<IGraphQLProperty> exposed)
+    private Scalar BuildScalar(ExposedProperty<EntityProperty> exposed)
     {
         // The rules refused every property without a GraphQL scalar or enum, so each one has one here.
         var property = exposed.Property;
         var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         var enumType = type.IsEnum ? _rules.EnumOf(type)! : null;
-        var typeName = enumType?.Name ?? GraphQLNames.ScalarOf(type)!;
-        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, property.ValueGenerated != ValueGenerated.Never, exposed.Descriptor);
+        var typeName = enumType?.Name ?? GraphQLScalars.Of(type)!.Name;
+        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, exposed.Descriptor);
     }
 
     private void WarnAboutUnfilterableMembers(List<Entity> entities)
@@ -362,4 +364,17 @@ internal sealed partial class GraphQLSchemaBuilder
     /// <param name="What">The owner as the message names it, such as <c>entity type Product</c>.</param>
     /// <param name="Rename">What to rename to free the name, such as <c>the record</c>.</param>
     private sealed record TypeOwner(string What, string Rename);
+
+    /// <summary>
+    /// Builds the GraphQL access to an entity set at its entity type, once per entity type of the schema.
+    /// </summary>
+    private sealed class AccessBuilder : IEntitySetVisitor<GraphQLSetAccess>
+    {
+        // The visit only closes T.
+
+        /// <inheritdoc/>
+        public GraphQLSetAccess Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
+            where T : class
+            => new GraphQLSetAccess<T>();
+    }
 }

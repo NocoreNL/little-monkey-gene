@@ -84,6 +84,21 @@ public sealed class ReadTests
     }
 
     [Fact]
+    public async Task Composite_key_in_any_order_reads_the_same_row()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var inOrder = await host.Client.GetAsync("/odata/LineItems(OrderNo=1,LineNo=2)", Ct);
+        var reordered = await host.Client.GetAsync("/odata/LineItems(LineNo=2,OrderNo=1)", Ct);
+
+        inOrder.StatusCode.Should().Be(HttpStatusCode.OK);
+        reordered.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await inOrder.Content.ReadAsStringAsync(Ct);
+        body.Should().Contain("\"Text\":\"1-2\"");
+        (await reordered.Content.ReadAsStringAsync(Ct)).Should().Be(body);
+    }
+
+    [Fact]
     public async Task Composite_key()
     {
         await using var shop = await ShopFactory.StartAsync();

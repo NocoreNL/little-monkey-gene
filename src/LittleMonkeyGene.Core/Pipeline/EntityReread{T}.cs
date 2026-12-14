@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
@@ -8,7 +7,9 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Reads the entities an operation returned again, by their keys and through the root filters, as
 /// <see cref="EntityBinding.RereadAsync"/> describes: each entity read leaves the operation for its caller, so its
-/// hidden properties are reset in place, after its token is attached, which keeps the token with the entity.
+/// hidden properties are reset in place, after its token is attached, which keeps the token with the entity. With a
+/// projection each entity is read projected instead, and the projection does both: it reads the tokens when its
+/// selection does, and holds no hidden property.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
 internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
@@ -27,6 +28,10 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
     /// <param name="cap">The largest number of items that may be read again.</param>
     /// <param name="operationName">The name of the operation, for the message.</param>
     /// <param name="asArray">Whether to give the entities as an array of <typeparamref name="T"/> instead of a list.</param>
+    /// <param name="projection">
+    /// The selection of <typeparamref name="T"/>, the prepared guard session it was analysed with at the root, and the
+    /// most elements of every collection it reaches; <see langword="null"/> to read whole entities.
+    /// </param>
     /// <param name="cancellationToken">Signals cancellation.</param>
     /// <returns>
     /// The entities read, in the order of the items, as a list of <typeparamref name="T"/>, or an array of it when
@@ -43,6 +48,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         int cap,
         string operationName,
         bool asArray,
+        (EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection,
         CancellationToken cancellationToken)
     {
         if (items.Count > cap)
@@ -67,12 +73,21 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         var keys = items.Select(item => item is null ? null : KeyOf(item, key)).ToList();
 
         var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+        var projected = projection is var (selection, session, limit)
+            ? ProjectionBuilder.Build<T>(selection, session, [], model, limit)
+            : null;
         var found = new Dictionary<object?[], EntityRow<T>>(KeyComparer.Instance);
         foreach (var chunk in keys.OfType<object?[]>().Distinct(KeyComparer.Instance).Chunk(ChunkSize))
         {
             var query = (IQueryable<T>)binding.ApplyFilters(binding.Query(db), filters);
-            query = QueryOperators.Where(query, AnyOf(key, chunk));
-            foreach (var row in await QueryOperators.ToListAsync(EntityRow<T>.Select(query, tokens), cancellationToken).ConfigureAwait(false))
+            query = QueryOperators.Where(query, KeyPredicate.AnyOf([.. chunk.Select(values => KeyPredicate.For<T>(key, values!))]));
+
+            // A projected row carries its key, which the selection must name, and its tokens when the selection reads them.
+            var rows = projected is null
+                ? await QueryOperators.ToListAsync(EntityRow<T>.Select(query, tokens), cancellationToken).ConfigureAwait(false)
+                : (await QueryOperators.ToListAsync(QueryOperators.Select(query, projected), cancellationToken).ConfigureAwait(false))
+                    .ConvertAll(item => new EntityRow<T>(item, null));
+            foreach (var row in rows)
             {
                 found[KeyOf(row.Item, key)] = row;
             }
@@ -82,13 +97,17 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         {
             if (itemKey is not null && found.TryGetValue(itemKey, out var row))
             {
-                if (tokens.Count > 0)
+                if (projected is null)
                 {
-                    TokenTable.Attach(row.Item, row.Tokens);
+                    if (tokens.Count > 0)
+                    {
+                        TokenTable.Attach(row.Item, row.Tokens);
+                    }
+
+                    // A key the operation returned twice finds the same row twice; resetting it again changes nothing.
+                    hidden?.Reset(db, row.Item, type);
                 }
 
-                // A key the operation returned twice finds the same row twice; resetting it again changes nothing.
-                hidden?.Reset(db, row.Item, type);
                 result.Add(row.Item);
             }
         }
@@ -98,23 +117,6 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
 
     private static object?[] KeyOf(object entity, IReadOnlyList<IProperty> key)
         => [.. key.Select(p => p.GetGetter().GetClrValue(entity))];
-
-    // e => key(e) == k1 || key(e) == k2 || ..., one equality per key over one shared parameter.
-    private static Expression<Func<T, bool>> AnyOf(IReadOnlyList<IProperty> key, IReadOnlyList<object?[]> keys)
-    {
-        Expression<Func<T, bool>>? result = null;
-        foreach (var values in keys)
-        {
-            var predicate = KeyPredicate.For<T>(key, values!);
-            result = result is null
-                ? predicate
-                : Expression.Lambda<Func<T, bool>>(
-                    Expression.OrElse(result.Body, ParameterReplacer.Inline(predicate, result.Parameters[0])),
-                    result.Parameters);
-        }
-
-        return result!;
-    }
 
     /// <summary>
     /// Compares keys by their values, part by part.

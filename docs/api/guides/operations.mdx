@@ -158,7 +158,7 @@ public sealed partial class Discontinue(ILogger<Discontinue> logger) : IBoundAct
 
 The update goes through `context.Api`, so the product's update hooks run, and they see `Discontinue` as their `Invocation`. The sample's `DiscontinuedOnlyThroughAction` hook uses that to make this action the only update that can change `Discontinued`; see [Hooks](/guides/hooks#invocation). It covers updates through the pipeline only: an insert, and a direct write through `ctx.Db`, are not checked. The reason is logged only once the change has committed.
 
-An entity result, like the product here, is read again through the filters after the commit, without the invocation. So a filter that relaxes inside the action does not relax what the caller gets back.
+An entity result, like the product here, is read again through the filters after the commit, without the invocation. So a filter that relaxes inside the action does not relax what the caller gets back. With OData `$expand` or GraphQL navigations, this same read loads what is selected, and the result is not read a second time.
 
 `ArchiveDiscontinued` is bound to the product collection. It deletes in the database and returns the count:
 
@@ -281,7 +281,7 @@ An operation takes [`NoArgs`](/api-reference/LittleMonkeyGene/NoArgs), or a non-
 
 ### Results
 
-- **Entities.** An entity result is the entity, `IReadOnlyList<TEntity>`, `List<TEntity>`, `IEnumerable<TEntity>` or `TEntity[]`. It is read again through the filters, by key, and keeps the order the body returned. An in-process caller gets it, and the rows of a composable function, with the default in every hidden property; OData and GraphQL never write one. Don't `Update` such a result through EF Core: it would store the defaults.
+- **Entities.** An entity result is the entity, `IReadOnlyList<TEntity>`, `List<TEntity>`, `IEnumerable<TEntity>` or `TEntity[]`. It is read again through the filters, by key, and keeps the order the body returned. An in-process caller gets it, and the rows of a composable function, with the default in every hidden property; OData and GraphQL never write one. Don't `Update` such a result through EF Core: it would store the defaults. With OData `$expand` or GraphQL navigations, this same read loads what is selected, and the result is not read a second time.
 - **Values.** Anything else is a value: a primitive, an enum, a record of those, or a list of them. Generated code is held to what the adapters describe, `IReadOnlyList<T>` and arrays as lists (LMG024). An operation registered by hand on a [hand-built table](/guides/hooks#hand-built-tables) may also return other collection shapes as a value, such as `List<T>`, `ICollection<T>`, `HashSet<T>` or a dictionary.
 - **Order.** A set, such as a `HashSet<T>`, has no order: OData, GraphQL and the in-process caller see its elements in whatever order the set enumerates them.
 

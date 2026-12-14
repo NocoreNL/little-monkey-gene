@@ -37,11 +37,11 @@ internal static class MutationInputs
     /// <param name="input">The input object.</param>
     /// <returns>The key properties with their values, each of its property's type.</returns>
     /// <exception cref="GraphQLBadRequestException">A key field is missing, null or not a value of its type.</exception>
-    internal static IReadOnlyList<(IGraphQLProperty Property, object? Value)> Key(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
+    internal static IReadOnlyList<(EntityProperty Property, object? Value)> Key(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(input);
-        var key = new List<(IGraphQLProperty, object?)>(entity.Keys.Count);
+        var key = new List<(EntityProperty, object?)>(entity.Keys.Count);
         foreach (var scalar in entity.Keys)
         {
             var literal = input.Fields.FirstOrDefault(f => f.Name.Value == scalar.FieldName)?.Value;
@@ -69,11 +69,11 @@ internal static class MutationInputs
     /// A field is not a field of the update input type, is <c>null</c> for a property that cannot be null, or is not a
     /// value of its type.
     /// </exception>
-    internal static IReadOnlyList<(IGraphQLProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
+    internal static IReadOnlyList<(EntityProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(input);
-        var values = new List<(IGraphQLProperty, object?)>();
+        var values = new List<(EntityProperty, object?)>();
         foreach (var field in input.Fields)
         {
             var name = field.Name.Value;

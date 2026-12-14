@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Microsoft.OData;
@@ -40,13 +39,19 @@ internal sealed class ExpandLinks(ODataOptions options, Uri serviceRoot, string 
     /// <param name="entity">The entity, an instance of the set's type.</param>
     /// <returns>The parenthesised key, percent-encoded where a path segment needs it.</returns>
     /// <exception cref="InvalidOperationException">A key property has no descriptor.</exception>
-    internal static string KeySegment(ODataEntitySet set, IEdmEntityType type, object entity)
+    internal static string KeySegment(EntitySet set, IEdmEntityType type, object entity)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(entity);
-        var keys = type.Key().ToList();
-        var parts = keys.Select(key => (key.Name, Literal: Literal(key, set.Accept(new KeyValue(entity, key.Name))))).ToList();
+        var parts = new List<(string Name, string Literal)>();
+        foreach (var key in type.Key())
+        {
+            var descriptor = set.Descriptor(key.Name)
+                ?? throw new InvalidOperationException($"The key property '{key.Name}' of '{set.Name}' has no descriptor.");
+            parts.Add((key.Name, Literal(key, descriptor.GetValue(entity))));
+        }
+
         var text = parts.Count == 1
             ? parts[0].Literal
             : string.Join(',', parts.Select(part => $"{part.Name}={part.Literal}"));
@@ -271,16 +276,5 @@ internal sealed class ExpandLinks(ODataOptions options, Uri serviceRoot, string 
             rewritten.Body = body;
             return rewritten;
         }
-    }
-
-    /// <summary>
-    /// Reads one key property of an entity through its set's typed descriptor.
-    /// </summary>
-    private sealed class KeyValue(object entity, string property) : IODataSetVisitor<object?>
-    {
-        public object? Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(ODataEntitySet<T> set)
-            where T : class
-            => (set.FindProperty(property)
-                ?? throw new InvalidOperationException($"The key property '{property}' of '{set.Name}' has no descriptor.")).GetBoxed(entity);
     }
 }

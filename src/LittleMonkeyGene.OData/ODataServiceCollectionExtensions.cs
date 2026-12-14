@@ -43,26 +43,26 @@ public static class ODataServiceCollectionExtensions
             var table = sp.GetService<EntityTable<TContext>>()
                 ?? throw new InvalidOperationException(
                     $"No descriptor table is registered for {typeof(TContext).Name}. Call the generated Add{GeneratedNames.Of(typeof(TContext))}Api() (or Add{GeneratedNames.Of(typeof(TContext))}OData()) first.");
-            return () => ODataDescriptorBuilder.Build(table.Sets);
+            return () => EntitySets.Build(table.Sets, ODataProtocol.Instance);
         });
     }
 
     /// <summary>
-    /// Registers what the OData endpoints of <typeparamref name="TContext"/> share, with entity sets built by hand
-    /// rather than from the entity table, for the adapter's tests.
+    /// Registers what the OData endpoints of <typeparamref name="TContext"/> share, with entity set entries written by
+    /// hand rather than taken from the entity table, for the adapter's tests.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Gives the entity set descriptors; called once.</param>
+    /// <param name="entries">Gives the entity set entries the descriptors are built from; called once, at the host's start.</param>
     /// <returns>The same services, for chaining.</returns>
     internal static IServiceCollection AddOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IServiceCollection services,
-        Func<IReadOnlyList<ODataEntitySet>> sets)
+        Func<IReadOnlyList<EntitySetEntry>> entries)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(sets);
-        return AddODataCore<TContext>(services, _ => sets);
+        ArgumentNullException.ThrowIfNull(entries);
+        return AddODataCore<TContext>(services, _ => () => EntitySets.Build(entries(), ODataProtocol.Instance));
     }
 
     /// <summary>
@@ -70,11 +70,11 @@ public static class ODataServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
-    /// <param name="sets">Reads from the application's services where the entity set descriptors come from.</param>
+    /// <param name="sets">Reads from the application's services where Core's entity sets come from.</param>
     /// <returns>The same services, for chaining.</returns>
     private static IServiceCollection AddODataCore<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         IServiceCollection services,
-        Func<IServiceProvider, Func<IReadOnlyList<ODataEntitySet>>> sets)
+        Func<IServiceProvider, Func<IReadOnlyList<EntitySet>>> sets)
         where TContext : DbContext
     {
         if (services.Any(d => d.ServiceType == typeof(ODataService<TContext>)))

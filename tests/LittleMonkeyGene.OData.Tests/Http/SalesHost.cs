@@ -142,7 +142,7 @@ public sealed class SalesHost : IAsyncDisposable
         }
 
         services?.Invoke(builder.Services);
-        builder.Services.AddOData<SalesContext>(() => SalesOData.Sets);
+        builder.Services.AddOData<SalesContext>(() => SalesOData.Entries);
 
         var app = builder.Build();
         app.MapOData<SalesContext>("odata", configure: options);

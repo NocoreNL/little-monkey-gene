@@ -82,14 +82,12 @@ public sealed class EdmModelFactoryTests
     [Fact]
     public void Generated_keys_are_computed()
     {
-        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
-        var stock = Build(ModelOf.Build<StockContext>(), StockOData.Sets);
+        var shop = ModelOf.Build<ShopContext>();
+        var stock = ModelOf.Build<StockContext>();
 
-        var products = shop.FindSet(typeof(Product))!;
-        shop.IsComputed(products, "Id").Should().BeTrue();
-        shop.IsComputed(products, "Name").Should().BeFalse();
-        var levels = stock.FindSet(typeof(StockLevel))!;
-        stock.IsComputed(levels, "ProductId").Should().BeFalse("a composite key is not generated");
+        IsComputed(shop, ShopOData.Sets, typeof(Product), "Id").Should().BeTrue();
+        IsComputed(shop, ShopOData.Sets, typeof(Product), "Name").Should().BeFalse();
+        IsComputed(stock, StockOData.Sets, typeof(StockLevel), "ProductId").Should().BeFalse("a composite key is not generated");
     }
 
     [Fact]
@@ -133,12 +131,12 @@ public sealed class EdmModelFactoryTests
     [Fact]
     public void Exposed_descriptors_are_those_in_the_model()
     {
-        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
-        var links = (ODataEntitySet<Link>)LinkOData.Sets[0];
+        var notes = (EntitySet<Note>)NoteOData.Sets[0];
+        var links = (EntitySet<Link>)LinkOData.Sets[0];
         var ignored = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
         var unsupported = Build(ModelOf.Build<LinkContext>(), LinkOData.Sets);
         var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
-        var products = (ODataEntitySet<Product>)ShopOData.Sets[1];
+        var products = (EntitySet<Product>)ShopOData.Sets[1];
 
         ignored.ExposedProperties(notes).Select(p => p.Name).Should().Equal("Id");
         ignored.IsExposed(notes, "Text").Should().BeFalse();
@@ -152,10 +150,10 @@ public sealed class EdmModelFactoryTests
     [Fact]
     public void Schema_lookups_return_exposed_descriptors_only()
     {
-        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
+        var notes = (EntitySet<Note>)NoteOData.Sets[0];
         var ignored = Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets);
         var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
-        var products = (ODataEntitySet<Product>)ShopOData.Sets[1];
+        var products = (EntitySet<Product>)ShopOData.Sets[1];
 
         shop.Property(products, "Price").Should().NotBeNull();
         ignored.Property(notes, "Text").Should().BeNull();
@@ -331,8 +329,8 @@ public sealed class EdmModelFactoryTests
         Concurrency("Memos").Should().BeNull();
         var accounts = schema.FindSet(typeof(Account))!;
         schema.HasConcurrency(accounts).Should().BeTrue();
-        schema.IsComputed(accounts, "Version").Should().BeTrue();
-        schema.IsComputed(accounts, "Name").Should().BeFalse();
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Account), "Version").Should().BeTrue();
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Account), "Name").Should().BeFalse();
         schema.HasConcurrency(schema.FindSet(typeof(Memo))!).Should().BeFalse();
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
@@ -381,11 +379,13 @@ public sealed class EdmModelFactoryTests
         Terms("Memo", "Id").Should().Equal("Org.OData.Core.V1.Computed");
         Terms("Branch", "Region").Should().BeEmpty("a client cannot provide a value for a property without a setter, database default or not");
         var memos = schema.FindSet(typeof(Memo))!;
-        schema.IsComputed(memos, "Priority").Should().BeFalse("an insert takes a value for a database default");
-        schema.IsComputed(memos, "Stamped").Should().BeFalse("an insert takes a value generated only on update");
-        schema.IsIgnoredOnUpdate(memos, "Priority").Should().BeTrue();
-        schema.IsIgnoredOnUpdate(memos, "Stamped").Should().BeTrue();
-        schema.IsIgnoredOnUpdate(memos, "Text").Should().BeFalse();
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Memo), "Priority").Should().BeFalse("an insert takes a value for a database default");
+        IsComputed(ModelOf.Build<LedgerContext>(), LedgerOData.Sets, typeof(Memo), "Stamped").Should().BeFalse("an insert takes a value generated only on update");
+        schema.CanInsert(memos, "Priority").Should().BeTrue();
+        schema.CanInsert(memos, "Stamped").Should().BeTrue();
+        schema.CanUpdate(memos, "Priority").Should().BeFalse();
+        schema.CanUpdate(memos, "Stamped").Should().BeFalse();
+        schema.CanUpdate(memos, "Text").Should().BeTrue();
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
 
@@ -537,9 +537,9 @@ public sealed class EdmModelFactoryTests
     private static OperationEntry Entry(string name, Type operationType, Type? boundType, IReadOnlyList<ParameterEntry> parameters, IReadOnlyList<RecordEntry> records)
         => new OperationEntry<NoArgs>(name, operationType, boundType, parameters, records, false, _ => NoArgs.Value);
 
-    private static List<ODataEntitySet> CategoriesOnly() => [.. ShopOData.Sets.Where(s => s.Name == "Categories")];
+    private static List<EntitySet> CategoriesOnly() => [.. ShopOData.Sets.Where(s => s.Name == "Categories")];
 
-    private static ODataSchema BuildWith(Action<ApiModelBuilder> operations, OperationEntry entry, IReadOnlyList<ODataEntitySet>? sets = null)
+    private static ODataSchema BuildWith(Action<ApiModelBuilder> operations, OperationEntry entry, IReadOnlyList<EntitySet>? sets = null)
     {
         var api = new ApiModelBuilder().Entity<Category>("Categories", _ => { }).Entity<Product>("Products", _ => { });
         operations(api);
@@ -572,7 +572,15 @@ public sealed class EdmModelFactoryTests
         return XDocument.Load(stream);
     }
 
-    private static ODataSchema Build(IModel model, IReadOnlyList<ODataEntitySet> sets)
+    // Asks the static rule of the exposed property, as the factory does, of the exposed model the schema is built from.
+    private static bool IsComputed(IModel model, IReadOnlyList<EntitySet> sets, Type entity, string property)
+    {
+        var probe = new EdmTypes(new EdmModel(), "LittleMonkeyGene.OData.Tests.Models", clrType => clrType.Name);
+        var exposed = ExposedModelBuilder.Build(model, sets, new ODataExposureRules(probe), null);
+        return ODataSchema.IsComputed(exposed.Find(entity)!.Properties.Single(p => p.Property.Name == property));
+    }
+
+    private static ODataSchema Build(IModel model, IReadOnlyList<EntitySet> sets)
         => EdmModelFactory.Build(model, sets, NullLogger.Instance, "LittleMonkeyGene.OData.Tests.Models");
 }
 

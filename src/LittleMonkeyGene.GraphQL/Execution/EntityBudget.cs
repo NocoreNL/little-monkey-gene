@@ -108,7 +108,7 @@ internal sealed class EntityBudget(int max)
     /// <param name="wanted">The entities to reserve: one more than a page, or one.</param>
     /// <param name="count">
     /// Counts the entities in a list of loaded entities, nested ones included, as
-    /// <see cref="ReadResolvers.CheckEntityCount"/> does for the field's entity type and selection.
+    /// <see cref="ReadResolvers.CountEntities"/> does for the field's entity type and selection.
     /// </param>
     /// <param name="fieldMax">The field's cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
     /// <param name="load">
@@ -160,5 +160,5 @@ internal sealed class EntityBudget(int max)
 
     private static string RequestCapMessage(int max)
         => $"The request loads more than {max} entities, the most one request may load; select fewer root fields or "
-            + $"nested lists, or ask for fewer with '{ReadResolvers.First}'.";
+            + $"nested lists, or ask for fewer with '{GraphQLArguments.First}'.";
 }

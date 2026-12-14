@@ -1,4 +1,3 @@
-using HotChocolate.Resolvers;
 using HotChocolate.Types;
 using LittleMonkeyGene.Samples.Shop;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +9,7 @@ public sealed class ParallelTests
 {
     // A list and a lookup of products and a list of categories: three operations, each passing the overlap probe once.
     private const string ThreeRootFields =
-        "{ a: products { nodes { id name } } b: product(id: 1) { name } c: categories { nodes { id name } } sharesContext }";
+        "{ a: products { nodes { id name } } b: product(id: 1) { name } c: categories { nodes { id name } } }";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -29,7 +28,6 @@ public sealed class ParallelTests
             Nodes(response.Data, "a").Should().HaveCount(2);
             response.Data.GetProperty("b").GetProperty("name").GetString().Should().Be("Hammer");
             Nodes(response.Data, "c").Should().HaveCount(2);
-            response.Data.GetProperty("sharesContext").GetBoolean().Should().BeTrue();
         }
 
         probe.Calls.Should().Be(60, "every root field ran one operation through the probe");
@@ -37,7 +35,7 @@ public sealed class ParallelTests
     }
 
     [Fact]
-    public async Task With_a_context_factory_operations_get_their_own_context_and_share_the_hook_instance()
+    public async Task With_a_context_factory_operations_run_side_by_side_and_share_the_hook_instance()
     {
         var probe = new OverlapProbe();
         await using var host = await StartAsync(probe, factory: true);
@@ -51,10 +49,10 @@ public sealed class ParallelTests
             Nodes(response.Data, "a").Should().HaveCount(2);
             response.Data.GetProperty("b").GetProperty("name").GetString().Should().Be("Hammer");
             Nodes(response.Data, "c").Should().HaveCount(2);
-            response.Data.GetProperty("sharesContext").GetBoolean().Should().BeFalse("each operation gets its own context");
         }
 
         probe.Calls.Should().Be(30, "every root field ran through the same singleton hook");
+        probe.MaxInside.Should().BeInRange(2, 3, "each operation has its own context, so the three run side by side");
     }
 
     [Theory]
@@ -230,7 +228,7 @@ public sealed class ParallelTests
         await using var host = await StartAsync(probe, factory, o => o.MaxRootFieldsPerRequest = 3);
         var aliases = new[] { "a", "b", "c", "d", "e" };
         var query = "{ a: products { nodes { id } } b: product(id: 1) { name } c: categories { nodes { id } } "
-            + "d: products { nodes { id } } e: product(id: 1) { name } sharesContext }";
+            + "d: products { nodes { id } } e: product(id: 1) { name } hostPing }";
 
         var response = await host.Client(tenant: "1").QueryAsync(query, cancellationToken: Ct);
 
@@ -239,7 +237,15 @@ public sealed class ParallelTests
         response.ErrorCodes.Should().Equal("INVALID_ARGUMENT", "INVALID_ARGUMENT");
         response.ErrorList.Should().AllSatisfy(e => e.GetProperty("message").GetString().Should().Contain("more than 3 root fields"));
         probe.Calls.Should().Be(3, "the refused fields ran no operation");
-        response.Data.GetProperty("sharesContext").GetBoolean().Should().Be(!factory, "the host's own fields do not count");
+        response.Data.GetProperty("hostPing").GetString().Should().Be("pong", "the host's own fields do not count");
+        if (factory)
+        {
+            probe.MaxInside.Should().BeInRange(2, 3, "with a factory the admitted fields run side by side");
+        }
+        else
+        {
+            probe.MaxInside.Should().Be(1, "the operations of a request sharing its context never overlap");
+        }
     }
 
     private static Task<GraphQLTestHost> StartAsync(OverlapProbe probe, bool factory, Action<GraphQLOptions>? options = null)
@@ -248,7 +254,7 @@ public sealed class ParallelTests
             products: p => p.Authorize<OverlapAuthorizer>(),
             services: s => s.AddSingleton(probe).AddSingleton<OverlapAuthorizer>(),
             options: options,
-            schema: s => s.AddTypeExtension<LockField>(),
+            schema: s => s.AddTypeExtension<HostPingField>(),
             factory: factory);
 
     /// <summary>
@@ -305,16 +311,15 @@ public sealed class ParallelTests
     }
 
     /// <summary>
-    /// A host field that tells whether the request's operations share its context.
+    /// A host root field that answers a fixed value, so that a test can tell it apart from the API's root fields.
     /// </summary>
     [ExtendObjectType("Query")]
-    public sealed class LockField
+    public sealed class HostPingField
     {
         /// <summary>
-        /// Tells whether the operations of the request share its context.
+        /// Answers <c>pong</c>.
         /// </summary>
-        /// <param name="context">The resolver context.</param>
-        /// <returns>Whether the operations of the request run one after another.</returns>
-        public bool SharesContext(IResolverContext context) => GraphQLRequestState.Get(context).SharesContext;
+        /// <returns>Always <c>pong</c>.</returns>
+        public string HostPing() => "pong";
     }
 }

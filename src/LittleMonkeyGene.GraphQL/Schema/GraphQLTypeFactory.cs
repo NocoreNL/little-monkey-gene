@@ -124,28 +124,28 @@ internal static class GraphQLTypeFactory
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(entity);
         field.Arguments.Add(new ArgumentConfiguration(
-            WhereTranslator.Argument,
+            GraphQLArguments.Where,
             $"Conditions the {entity.Set.Name} must meet; through navigations they see only what the caller may see.",
             TypeReference.Parse(entity.FilterTypeName)));
         if (SortInputFactory.CanOrder(entity))
         {
             field.Arguments.Add(new ArgumentConfiguration(
-                SortInputFactory.Argument,
+                GraphQLArguments.Order,
                 $"The order of the {entity.Set.Name}, by their own properties; the key breaks ties.",
                 TypeReference.Parse($"[{entity.SortTypeName}!]")));
         }
 
         field.Arguments.Add(new ArgumentConfiguration(
-            ReadResolvers.First,
+            GraphQLArguments.First,
             $"The most entities to return; at most and by default {schema.Options.PageSize}.",
             TypeReference.Parse("Int")));
         field.Arguments.Add(new ArgumentConfiguration(
-            ReadResolvers.After,
+            GraphQLArguments.After,
             "The cursor of the entity after which the page starts, from a page with the same order.",
             TypeReference.Parse("String")));
         field.Directives.Add(new DirectiveConfiguration(new DirectiveNode(
             "listSize",
-            new ArgumentNode("slicingArguments", new ListValueNode(new StringValueNode(ReadResolvers.First))),
+            new ArgumentNode("slicingArguments", new ListValueNode(new StringValueNode(GraphQLArguments.First))),
             new ArgumentNode("slicingArgumentDefaultValue", schema.Options.PageSize),
             new ArgumentNode("sizedFields", new ListValueNode(new StringValueNode(SelectionBuilder.Edges), new StringValueNode(SelectionBuilder.Nodes))),
             new ArgumentNode("requireOneSlicingArgument", false))));

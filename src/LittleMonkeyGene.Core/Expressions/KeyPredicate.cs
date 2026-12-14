@@ -76,6 +76,39 @@ internal static class KeyPredicate
         return Expression.Lambda<Func<T, bool>>(body!, entity);
     }
 
+    /// <summary>
+    /// Builds <c>e =&gt; a1(e) || a2(e) || ...</c>: every alternative inlined onto one shared parameter and joined with
+    /// <c>OrElse</c> as a balanced tree, level by level, so that the depth is the base-2 logarithm of the number of
+    /// alternatives, rounded up, instead of the number itself. A deep tree would overflow the stack when EF visits it.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="alternatives">The predicates to join, such as one <see cref="For{T}"/> per key.</param>
+    /// <returns>The predicate.</returns>
+    /// <exception cref="ArgumentException">There are no alternatives.</exception>
+    internal static Expression<Func<T, bool>> AnyOf<T>(IReadOnlyList<Expression<Func<T, bool>>> alternatives)
+    {
+        ArgumentNullException.ThrowIfNull(alternatives);
+        if (alternatives.Count == 0)
+        {
+            throw new ArgumentException("There are no alternatives.", nameof(alternatives));
+        }
+
+        var entity = Expression.Parameter(typeof(T), "e");
+        var level = alternatives.Select(alternative => ParameterReplacer.Inline(alternative, entity)).ToList();
+        while (level.Count > 1)
+        {
+            var next = new List<Expression>((level.Count + 1) / 2);
+            for (var i = 0; i < level.Count; i += 2)
+            {
+                next.Add(i + 1 < level.Count ? Expression.OrElse(level[i], level[i + 1]) : level[i]);
+            }
+
+            level = next;
+        }
+
+        return Expression.Lambda<Func<T, bool>>(level[0], entity);
+    }
+
     // The body of () => value: the compiler captures the value in a closure, so the body reads a field of a constant,
     // which EF parameterises instead of inlining (Literals.Of does the same for a statically known type).
     private static MemberExpression Captured(object value)

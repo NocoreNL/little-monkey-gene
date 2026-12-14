@@ -158,11 +158,11 @@ public sealed class ExpandPagingTests
         var tree = ExpandTranslator.Translate(
             schema,
             options,
-            (ODataEntitySet<Order>)schema.FindSet(typeof(Order))!,
+            (EntitySet<Order>)schema.FindSet(typeof(Order))!,
             schema.Model.EntityContainer.FindEntitySet("Orders"),
             new ODataUriParser(schema.Model, root, new Uri(root, "Orders?$expand=Lines")).ParseSelectAndExpand(),
             limitInDatabase: true,
-            new FilterBudget(options.MaxFilterNavigationCount));
+            new FilterBudget(options.MaxFilterNavigations));
 
         // $this inside an 'in', which FilterTranslator refuses with 400 before any read, so no request gets here.
         var clause = new ODataUriParser(schema.Model, root, new Uri(root, $"Orders?$expand=Lines($filter={Uri.EscapeDataString("$this/Id in (1,2)")})"))
@@ -422,17 +422,20 @@ public sealed class ExpandPagingTests
     /// </summary>
     private static class KeyedWidgetOData
     {
-        public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+        public static IReadOnlyList<EntitySetEntry> Entries { get; } =
         [
-            new ODataEntitySet<Widget>(
+            new EntitySetEntry<Widget>(
                 "Widgets",
                 () => new Widget(),
+                null,
                 [
-                    new ODataProperty<Widget, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
-                    new ODataProperty<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
+                    new PropertyEntry<Widget, string>("Code", e => e.Code, e => e.Code, (e, v) => e.Code = v),
+                    new PropertyEntry<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
                 ],
                 []),
         ];
+
+        public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
     }
 
     /// <summary>

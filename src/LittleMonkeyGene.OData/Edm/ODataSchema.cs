@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore.Metadata;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -10,8 +10,8 @@ namespace LittleMonkeyGene;
 internal sealed class ODataSchema
 {
     private readonly ExposedModel<IPropertyDescriptor, INavigationDescriptor> _exposed;
-    private readonly Dictionary<string, ODataEntitySet> _byName;
-    private readonly Dictionary<Type, ODataEntitySet> _byType;
+    private readonly Dictionary<string, EntitySet> _byName;
+    private readonly Dictionary<Type, EntitySet> _byType;
     private readonly Dictionary<(Type EntityType, string Navigation), string> _projectionProblems = [];
     private readonly Dictionary<IEdmOperation, ODataOperation> _operations;
     private readonly Dictionary<IEdmOperationImport, ODataOperation> _imports;
@@ -46,9 +46,9 @@ internal sealed class ODataSchema
         _operationNames = new HashSet<string>(operations.Select(o => o.Edm.Name), StringComparer.OrdinalIgnoreCase);
         _metadata = new Lazy<byte[]>(() => ODataDocuments.Csdl(model), LazyThreadSafetyMode.ExecutionAndPublication);
 
-        // The exposed model holds the sets the factory was given, which are all OData's own: the adapter passes only its
-        // own sets to the exposed-model pass, so the cast cannot fail.
-        var sets = exposed.Entities.Select(e => (ODataEntitySet)e.Set).ToList();
+        // The exposed model holds the sets the factory was given, which are all Core's entity sets built with the
+        // adapter's protocol: the adapter passes only those to the exposed-model pass, so the cast cannot fail.
+        var sets = exposed.Entities.Select(e => (EntitySet)e.Set).ToList();
         _byName = sets.ToDictionary(s => s.Name, StringComparer.Ordinal);
         _byType = sets.ToDictionary(s => s.ClrType);
         _nestedOnly = new HashSet<string>(exposed.Entities.Where(e => e.NestedOnly).Select(e => e.Set.Name), StringComparer.Ordinal);
@@ -94,24 +94,11 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
-    /// Decides whether an update ignores a value a body gives an exposed property, because the core refuses to change
-    /// it: a computed property, or one the database generates on insert only (a database default) or on update only.
-    /// A key is ignored too, but for another reason: the URL gives it.
-    /// </summary>
-    /// <param name="property">An exposed property.</param>
-    /// <returns>Whether an update ignores the property's value.</returns>
-    internal static bool IsIgnoredOnUpdate(ExposedProperty<IPropertyDescriptor> property)
-    {
-        ArgumentNullException.ThrowIfNull(property);
-        return IsComputed(property) || property.Property.ValueGenerated != ValueGenerated.Never;
-    }
-
-    /// <summary>
     /// Finds the descriptor of an EDM entity set.
     /// </summary>
     /// <param name="set">The EDM entity set.</param>
     /// <returns>The descriptor, or <see langword="null"/> if the set is not in this model.</returns>
-    internal ODataEntitySet? FindSet(IEdmEntitySet set)
+    internal EntitySet? FindSet(IEdmEntitySet set)
     {
         ArgumentNullException.ThrowIfNull(set);
         return set.Container == Model.EntityContainer ? _byName.GetValueOrDefault(set.Name) : null;
@@ -179,7 +166,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>The EDM entity set.</returns>
     /// <exception cref="InvalidOperationException">The set is not in the EDM model.</exception>
-    internal IEdmEntitySet EdmSet(ODataEntitySet set)
+    internal IEdmEntitySet EdmSet(EntitySet set)
     {
         ArgumentNullException.ThrowIfNull(set);
         return Model.EntityContainer.FindEntitySet(set.Name)
@@ -191,21 +178,23 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="clrType">The entity type.</param>
     /// <returns>The descriptor, or <see langword="null"/> if the type has no entity set in this model.</returns>
-    internal ODataEntitySet? FindSet(Type clrType)
+    internal EntitySet? FindSet(Type clrType)
     {
         ArgumentNullException.ThrowIfNull(clrType);
         return _byType.GetValueOrDefault(clrType);
     }
 
     /// <summary>
-    /// Finds the descriptor of a property of a set that is in the EDM model.
+    /// Finds the descriptor of a property of a set that is in the EDM model. This lookup returns only exposed
+    /// descriptors, unlike <see cref="EntitySet.Descriptor"/>, which finds every descriptor of the entry; request
+    /// handling must use this lookup.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="name">The name of the property.</param>
     /// <returns>
     /// The descriptor, or <see langword="null"/> if the property is not in the model or the set is not in this schema.
     /// </returns>
-    internal IPropertyDescriptor? Property(ODataEntitySet set, string name)
+    internal IPropertyDescriptor? Property(EntitySet set, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         return Entity(set)?.Property(name);
@@ -239,7 +228,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="name">The name of the navigation.</param>
     /// <returns>The reason, or <see langword="null"/> when the navigation can be expanded or was not checked.</returns>
-    internal string? ProjectionProblem(ODataEntitySet set, string name)
+    internal string? ProjectionProblem(EntitySet set, string name)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(name);
@@ -247,7 +236,9 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
-    /// Finds the descriptor of a navigation of a set that is in the EDM model.
+    /// Finds the descriptor of a navigation of a set that is in the EDM model. This lookup returns only exposed
+    /// descriptors, unlike <see cref="EntitySet.NavigationDescriptor"/>, which finds every descriptor of the entry;
+    /// request handling must use this lookup.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="name">The name of the navigation.</param>
@@ -255,7 +246,7 @@ internal sealed class ODataSchema
     /// The descriptor, or <see langword="null"/> if the navigation is not in the model or the set is not in this
     /// schema.
     /// </returns>
-    internal INavigationDescriptor? Navigation(ODataEntitySet set, string name)
+    internal INavigationDescriptor? Navigation(EntitySet set, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         return Entity(set)?.Navigation(name);
@@ -269,7 +260,7 @@ internal sealed class ODataSchema
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>The exposed property descriptors; empty if the set is not in the model.</returns>
-    internal IReadOnlyList<ODataProperty<T>> ExposedProperties<T>(ODataEntitySet<T> set)
+    internal IReadOnlyList<EntityProperty<T>> ExposedProperties<T>(EntitySet<T> set)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
@@ -282,7 +273,7 @@ internal sealed class ODataSchema
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>The exposed navigation descriptors; empty if the set is not in the model.</returns>
-    internal IReadOnlyList<ODataNavigation<T>> ExposedNavigations<T>(ODataEntitySet<T> set)
+    internal IReadOnlyList<EntityNavigation<T>> ExposedNavigations<T>(EntitySet<T> set)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
@@ -295,40 +286,46 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="member">The name of the property or navigation.</param>
     /// <returns>Whether the member is in the model.</returns>
-    internal bool IsExposed(ODataEntitySet set, string member)
+    internal bool IsExposed(EntitySet set, string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         return Entity(set) is { } entity && (entity.Property(member) is not null || entity.Navigation(member) is not null);
     }
 
     /// <summary>
-    /// Decides whether a property of a set is computed by the service, which <c>$metadata</c> marks with
-    /// <c>Core.Computed</c>: a concurrency token, a key the database generates, or a property the database generates
-    /// on insert and update, or computes. OData 4.01 §11.4.2 has a client omit it from an insert, and the service ignore
-    /// a value the body gives it.
+    /// Decides whether an insert takes the value a body gives a property of a set (OData 4.01 §11.4.2): the property
+    /// can be written, the database does not always set it, and it is not a concurrency token. The service ignores
+    /// the value of any other property.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="property">The name of the property.</param>
-    /// <returns>Whether the property is computed; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool IsComputed(ODataEntitySet set, string property)
+    /// <returns>
+    /// Whether an insert takes the value; <see langword="false"/> if the set is not in this schema or the property is
+    /// not exposed.
+    /// </returns>
+    internal bool CanInsert(EntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return Find(set, property) is { } exposed && IsComputed(exposed);
+        return Find(set, property) is { CanInsert: true };
     }
 
     /// <summary>
-    /// Decides whether an update ignores a value a body gives a property of a set (OData 4.01 §11.4.3): a computed
-    /// property, or one the database generates on insert only (marked <c>Core.ComputedDefaultValue</c> and
-    /// <c>Core.Immutable</c>) or on update only (marked <c>Core.Immutable</c>), which the core refuses to change. Keys,
-    /// which the URL gives, are the caller's to leave out.
+    /// Decides whether an update takes the value a body gives a property of a set (OData 4.01 §11.4.3): an insert
+    /// would take it, and it is neither part of the key, which the URL gives, nor generated by the database at all
+    /// (marked <c>Core.ComputedDefaultValue</c> and <c>Core.Immutable</c> for a database default, <c>Core.Immutable</c>
+    /// for a value generated on update). The service ignores the value of any other property. An alternate key is
+    /// taken, and the core refuses to change it.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <param name="property">The name of the property.</param>
-    /// <returns>Whether an update ignores the value; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool IsIgnoredOnUpdate(ODataEntitySet set, string property)
+    /// <returns>
+    /// Whether an update takes the value; <see langword="false"/> if the set is not in this schema or the property is
+    /// not exposed.
+    /// </returns>
+    internal bool CanUpdate(EntitySet set, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return Find(set, property) is { } exposed && IsIgnoredOnUpdate(exposed);
+        return Find(set, property) is { CanUpdate: true };
     }
 
     /// <summary>
@@ -337,61 +334,64 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>Whether the set has a concurrency token; <see langword="false"/> if the set is not in this schema.</returns>
-    internal bool HasConcurrency(ODataEntitySet set)
+    internal bool HasConcurrency(EntitySet set)
         => Entity(set) is { } entity && ConcurrencyTokens.Of(entity.EntityType).Count > 0;
 
     /// <summary>
-    /// Gives a parsed key as the core takes it: each part converted to the CLR type of its property, in the order of
-    /// the EF Core primary key, matched by name, so that a key written in another order addresses the same entity.
+    /// Gives the exposed properties of a set that an update takes (<see cref="CanUpdate"/>), in descriptor order, as
+    /// <see cref="ExposedProperties{T}(EntitySet{T})"/> gives them.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="set">An entity set of this schema.</param>
-    /// <param name="key">The key, parsed against this schema's model.</param>
-    /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
-    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
-    /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
-    internal object KeyOf<T>(ODataEntitySet<T> set, KeySegment key)
-        where T : class
+    /// <returns>The descriptors; empty if the set is not in this schema.</returns>
+    internal IReadOnlyList<EntityProperty> UpdatableProperties(EntitySet set)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        var entity = Entity(set)
-            ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
-        var properties = entity.EntityType.FindPrimaryKey()!.Properties;
-        var parts = new object[properties.Count];
-        for (var i = 0; i < parts.Length; i++)
+        ArgumentNullException.ThrowIfNull(set);
+        if (Entity(set) is not { } entity)
         {
-            var name = properties[i].Name;
-            var descriptor = set.FindProperty(name)
-                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
-            var value = key.Keys.FirstOrDefault(k => string.Equals(k.Key, name, StringComparison.Ordinal)).Value;
-            parts[i] = descriptor.ClrValue(value)
-                ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{name}'.");
+            return [];
         }
 
-        return parts.Length == 1 ? parts[0] : parts;
+        var updatable = entity.Properties.Where(p => p.CanUpdate).Select(p => p.Property.Name).ToHashSet(StringComparer.Ordinal);
+        return [.. set.Accept(PropertyList.Instance).Where(p => updatable.Contains(p.Name))];
     }
 
     /// <summary>
-    /// Gives the key of a read entity as the core takes it, in the order of the EF Core primary key.
+    /// Gives the parts of a parsed key in the order of the EF Core primary key, each matched by name and with its value
+    /// as parsed, so that a key written in another order gives the same parts.
     /// </summary>
-    /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="set">An entity set of this schema.</param>
-    /// <param name="entity">An entity read through the set.</param>
-    /// <returns>The single value of a one-part key; an <see cref="object"/> array in key order otherwise.</returns>
-    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
-    internal object KeyOf<T>(ODataEntitySet<T> set, T entity)
-        where T : class
+    /// <param name="key">The key, parsed against this schema's model.</param>
+    /// <returns>Each key property with its value, in primary-key order.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key property has no descriptor.</exception>
+    internal IReadOnlyList<(EntityProperty Property, object? Value)> KeyParts(EntitySet set, KeySegment key)
     {
-        ArgumentNullException.ThrowIfNull(entity);
-        var exposed = Entity(set)
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(key);
+        var entity = Entity(set)
             ?? throw new InvalidOperationException($"The entity set '{set.Name}' is not in this schema.");
-        var parts = exposed.EntityType.FindPrimaryKey()!.Properties
-            .Select(p => (set.FindProperty(p.Name)
-                    ?? throw new InvalidOperationException($"The key property '{p.Name}' of '{set.Name}' has no descriptor.")).Get(entity)
-                ?? throw new InvalidOperationException($"The key of '{set.Name}' has no value for '{p.Name}'."))
-            .ToArray();
-        return parts.Length == 1 ? parts[0] : parts;
+        var parts = new List<(EntityProperty Property, object? Value)>(entity.Keys.Count);
+        foreach (var exposed in entity.Keys)
+        {
+            var name = exposed.Property.Name;
+            var descriptor = exposed.Descriptor as EntityProperty
+                ?? throw new InvalidOperationException($"The key property '{name}' of '{set.Name}' has no descriptor.");
+            parts.Add((descriptor, key.Keys.FirstOrDefault(k => string.Equals(k.Key, name, StringComparison.Ordinal)).Value));
+        }
+
+        return parts;
     }
+
+    /// <summary>
+    /// Gives a parsed key as the core takes it: the parts of <see cref="KeyParts"/>, in primary-key order, packed with
+    /// <see cref="EntityKeys.Pack"/>, so that a key written in another order addresses the same entity.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="key">The key, parsed against this schema's model.</param>
+    /// <returns>The single value of a one-part key; an <see cref="object"/> array in primary-key order otherwise.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this schema, or a key part has no descriptor or no value.</exception>
+    /// <exception cref="ODataRequestException">A key value does not fit its property.</exception>
+    internal object KeyOf(EntitySet set, KeySegment key)
+        => EntityKeys.Pack(KeyParts(set, key), set.Name);
 
     /// <summary>
     /// Finds an exposed property of a set by name.
@@ -399,7 +399,7 @@ internal sealed class ODataSchema
     /// <param name="set">An entity set.</param>
     /// <param name="property">The name of the property.</param>
     /// <returns>The exposed property, or <see langword="null"/> if it or the set is not in this schema.</returns>
-    private ExposedProperty<IPropertyDescriptor>? Find(ODataEntitySet set, string property)
+    private ExposedProperty<IPropertyDescriptor>? Find(EntitySet set, string property)
         => Entity(set)?.Properties.FirstOrDefault(p => string.Equals(p.Property.Name, property, StringComparison.Ordinal));
 
     /// <summary>
@@ -408,9 +408,25 @@ internal sealed class ODataSchema
     /// </summary>
     /// <param name="set">An entity set.</param>
     /// <returns>The exposed entity, or <see langword="null"/> if the set is not in this schema.</returns>
-    private ExposedEntity<IPropertyDescriptor, INavigationDescriptor>? Entity(ODataEntitySet set)
+    private ExposedEntity<IPropertyDescriptor, INavigationDescriptor>? Entity(EntitySet set)
     {
         ArgumentNullException.ThrowIfNull(set);
         return FindSet(set.ClrType) == set ? _exposed.Find(set.ClrType) : null;
+    }
+
+    /// <summary>
+    /// Gives the property descriptors of a set, in descriptor order, with the entity type of the set closed.
+    /// </summary>
+    private sealed class PropertyList : IEntitySetVisitor<IReadOnlyList<EntityProperty>>
+    {
+        /// <summary>
+        /// Gets the one instance, which holds no state.
+        /// </summary>
+        internal static PropertyList Instance { get; } = new();
+
+        /// <inheritdoc/>
+        public IReadOnlyList<EntityProperty> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
+            where T : class
+            => set.Properties;
     }
 }

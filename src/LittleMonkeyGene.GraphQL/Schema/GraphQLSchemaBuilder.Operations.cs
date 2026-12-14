@@ -43,7 +43,7 @@ internal sealed partial class GraphQLSchemaBuilder
     {
         // A function's composable result takes the list field's arguments beside the parameters.
         var listArguments = operation.Shape == ResultShape.Query
-            ? new[] { WhereTranslator.Argument, SortInputFactory.Argument, ReadResolvers.First, ReadResolvers.After }
+            ? new[] { GraphQLArguments.Where, GraphQLArguments.Order, GraphQLArguments.First, GraphQLArguments.After }
             : [];
         var fields = new HashSet<string>(StringComparer.Ordinal);
         foreach (var argument in arguments)

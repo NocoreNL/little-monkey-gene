@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 
@@ -70,15 +69,13 @@ internal static class ODataQueryOptions
     /// <summary>
     /// Works out which properties <c>$select</c> asks for; the key is always among them.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <typeparam name="T">The entity type of the set.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="set">The set's descriptor.</param>
     /// <param name="type">The entity type in the EDM model.</param>
     /// <returns>The properties to write.</returns>
     /// <exception cref="ODataRequestException">The selection is not supported.</exception>
-    internal static IReadOnlyList<ODataProperty<T>> Selection<TContext, T>(ODataRequest<TContext> request, ODataEntitySet<T> set, IEdmEntityType type)
-        where TContext : DbContext
+    internal static IReadOnlyList<EntityProperty<T>> Selection<T>(ODataRequest request, EntitySet<T> set, IEdmEntityType type)
         where T : class
         => Selection(request.Schema, set, type, request.Parser.ParseSelectAndExpand());
 
@@ -96,7 +93,7 @@ internal static class ODataQueryOptions
     /// <param name="clause">The clause, or <see langword="null"/> when the request has none.</param>
     /// <returns>The properties to write.</returns>
     /// <exception cref="ODataRequestException">The selection is not supported.</exception>
-    internal static IReadOnlyList<ODataProperty<T>> Selection<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType type, SelectExpandClause? clause)
+    internal static IReadOnlyList<EntityProperty<T>> Selection<T>(ODataSchema schema, EntitySet<T> set, IEdmEntityType type, SelectExpandClause? clause)
         where T : class
     {
         var exposed = schema.ExposedProperties(set);

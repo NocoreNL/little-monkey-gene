@@ -155,70 +155,77 @@ public sealed class HiddenAccountFilter : IFilter<Account>
 }
 
 /// <summary>
-/// The descriptors <see cref="ODataDescriptorBuilder"/> would build from the entity table of
+/// The entity sets <see cref="EntitySets"/> builds for OData from the entity table of
 /// <see cref="LedgerContext"/>, except that <c>Account.Note</c> is left out, so that OData does not expose it.
 /// </summary>
 internal static class LedgerOData
 {
-    public static IReadOnlyList<ODataEntitySet> Sets { get; } =
+    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
     [
-        new ODataEntitySet<Account>(
+        new EntitySetEntry<Account>(
             "Accounts",
             () => new Account(),
+            null,
             [
-                new ODataProperty<Account, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Account, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new ODataProperty<Account, int?>("Limit", e => e.Limit, e => e.Limit, (e, v) => e.Limit = v),
-                new ODataProperty<Account, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
-                new ODataProperty<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
-                new ODataProperty<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
+                new PropertyEntry<Account, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Account, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Account, int?>("Limit", e => e.Limit, e => e.Limit, (e, v) => e.Limit = v),
+                new PropertyEntry<Account, int>("Balance", e => e.Balance, e => e.Balance, (e, v) => e.Balance = v),
+                new PropertyEntry<Account, Guid>("Version", e => e.Version, e => e.Version, (e, v) => e.Version = v),
+                new PropertyEntry<Account, int?>("BranchId", e => e.BranchId, e => e.BranchId, (e, v) => e.BranchId = v),
             ],
             [
-                new ODataCollection<Account, Posting>("Postings", e => e.Postings),
+                new CollectionEntry<Account, Posting>("Postings", e => e.Postings, e => e.Postings),
             ]),
-        new ODataEntitySet<Posting>(
+        new EntitySetEntry<Posting>(
             "Postings",
             () => new Posting(),
+            null,
             [
-                new ODataProperty<Posting, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Posting, int>("AccountId", e => e.AccountId, e => e.AccountId, (e, v) => e.AccountId = v),
-                new ODataProperty<Posting, int>("Amount", e => e.Amount, e => e.Amount, (e, v) => e.Amount = v),
+                new PropertyEntry<Posting, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Posting, int>("AccountId", e => e.AccountId, e => e.AccountId, (e, v) => e.AccountId = v),
+                new PropertyEntry<Posting, int>("Amount", e => e.Amount, e => e.Amount, (e, v) => e.Amount = v),
             ],
             [
-                new ODataReference<Posting, Account>("Account", e => e.Account),
+                new ReferenceEntry<Posting, Account>("Account", e => e.Account, e => e.Account),
             ]),
-        new ODataEntitySet<LineItem>(
+        new EntitySetEntry<LineItem>(
             "LineItems",
             () => new LineItem(),
+            null,
             [
-                new ODataProperty<LineItem, int>("OrderNo", e => e.OrderNo, e => e.OrderNo, (e, v) => e.OrderNo = v),
-                new ODataProperty<LineItem, int>("LineNo", e => e.LineNo, e => e.LineNo, (e, v) => e.LineNo = v),
-                new ODataProperty<LineItem, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new PropertyEntry<LineItem, int>("OrderNo", e => e.OrderNo, e => e.OrderNo, (e, v) => e.OrderNo = v),
+                new PropertyEntry<LineItem, int>("LineNo", e => e.LineNo, e => e.LineNo, (e, v) => e.LineNo = v),
+                new PropertyEntry<LineItem, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
             ],
             []),
-        new ODataEntitySet<Memo>(
+        new EntitySetEntry<Memo>(
             "Memos",
             () => new Memo(),
+            null,
             [
-                new ODataProperty<Memo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
-                new ODataProperty<Memo, int?>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
-                new ODataProperty<Memo, DateTimeOffset?>("Stamped", e => e.Stamped, e => e.Stamped, (e, v) => e.Stamped = v),
-                new ODataProperty<Memo, int>("Priority", e => e.Priority, e => e.Priority, (e, v) => e.Priority = v),
+                new PropertyEntry<Memo, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Memo, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
+                new PropertyEntry<Memo, int?>("Revision", e => e.Revision, e => e.Revision, (e, v) => e.Revision = v),
+                new PropertyEntry<Memo, DateTimeOffset?>("Stamped", e => e.Stamped, e => e.Stamped, (e, v) => e.Stamped = v),
+                new PropertyEntry<Memo, int>("Priority", e => e.Priority, e => e.Priority, (e, v) => e.Priority = v),
             ],
             []),
-        new ODataEntitySet<Branch>(
+        new EntitySetEntry<Branch>(
             "Branches",
             () => new Branch(),
+            null,
             [
-                new ODataProperty<Branch, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new ODataProperty<Branch, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-                new ODataProperty<Branch, string>("Region", e => e.Region, e => e.Region, null),
+                new PropertyEntry<Branch, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
+                new PropertyEntry<Branch, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
+                new PropertyEntry<Branch, string>("Region", e => e.Region, e => e.Region, null),
             ],
             [
-                new ODataCollection<Branch, Account>("Accounts", e => e.Accounts),
+                new CollectionEntry<Branch, Account>("Accounts", e => e.Accounts, e => e.Accounts),
             ]),
     ];
+
+    public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 /// <summary>

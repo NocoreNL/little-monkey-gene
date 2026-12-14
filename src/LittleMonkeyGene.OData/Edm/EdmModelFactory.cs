@@ -8,7 +8,7 @@ using Microsoft.OData.Edm.Vocabularies.V1;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Builds the EDM model from EF Core's <see cref="IModel"/> and the entity set descriptors. Core's
+/// Builds the EDM model from EF Core's <see cref="IModel"/> and Core's entity sets, built with <see cref="ODataProtocol"/>. Core's
 /// <see cref="ExposedModelBuilder"/> decides what is exposed, leaving out with a warning whatever has no descriptor or,
 /// by <see cref="ODataExposureRules"/>, no EDM type; this class maps what it keeps to EDM types, sets and bindings, and
 /// states what each set supports (<see cref="CapabilityAnnotations"/>).
@@ -43,7 +43,7 @@ internal sealed class EdmModelFactory
     /// Builds the EDM model.
     /// </summary>
     /// <param name="model">The EF Core model.</param>
-    /// <param name="sets">The entity set descriptors, one per <c>DbSet</c>.</param>
+    /// <param name="sets">Core's entity sets, one per <c>DbSet</c>, built with <see cref="ODataProtocol"/>.</param>
     /// <param name="logger">Receives one warning per thing left out of the model.</param>
     /// <param name="schemaNamespace">The EDM namespace, normally the context's CLR namespace; <c>Default</c> if none.</param>
     /// <param name="canNavigate">
@@ -67,7 +67,7 @@ internal sealed class EdmModelFactory
     /// </exception>
     internal static ODataSchema Build(
         IModel model,
-        IReadOnlyList<ODataEntitySet> sets,
+        IReadOnlyList<EntitySet> sets,
         ILogger logger,
         string? schemaNamespace = null,
         Func<Type, string, Type, bool, bool>? canNavigate = null,
@@ -98,7 +98,7 @@ internal sealed class EdmModelFactory
 
     private ODataSchema Build(
         IModel model,
-        IReadOnlyList<ODataEntitySet> sets,
+        IReadOnlyList<EntitySet> sets,
         IReadOnlyList<OperationBinding> operations,
         IReadOnlyList<OperationEntry> entries)
     {

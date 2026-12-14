@@ -3,14 +3,14 @@ using System.Linq.Expressions;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// What a root list field reads its pages and its count from: an entity set (<see cref="GraphQLEntitySet"/>), or the
-/// query of a composable function over one (<see cref="GraphQLComposedSet{T}"/>), so that both page, filter and order
-/// the same way.
+/// What a root list field reads its pages and its count from: an entity set (through <see cref="GraphQLSetAccess"/>),
+/// or the query of a composable function over one (<see cref="GraphQLComposedSet{T}"/>), so that both page, filter
+/// and order the same way.
 /// </summary>
 internal interface IGraphQLListSource
 {
     /// <summary>
-    /// Reads a page as one operation of the caller, as <see cref="GraphQLEntitySet.ListAsync"/> describes.
+    /// Reads a page as one operation of the caller, as <see cref="GraphQLSetAccess.ListAsync"/> describes.
     /// </summary>
     /// <param name="caller">The request's caller.</param>
     /// <param name="predicate">The predicate of <c>where</c>, or <see langword="null"/> for every entity.</param>
@@ -25,7 +25,7 @@ internal interface IGraphQLListSource
     Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         IApiCaller caller,
         LambdaExpression? predicate,
-        IReadOnlyList<(IGraphQLProperty Property, bool Descending)> columns,
+        IReadOnlyList<(EntityProperty Property, bool Descending)> columns,
         int ordered,
         IReadOnlyList<object?>? after,
         EntitySelection selection,

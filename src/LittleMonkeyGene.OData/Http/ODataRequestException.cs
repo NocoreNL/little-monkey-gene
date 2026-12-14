@@ -74,6 +74,17 @@ internal sealed class ODataRequestException : Exception
         => new(StatusCodes.Status400BadRequest, "BadRequest", message);
 
     /// <summary>
+    /// Makes the exception that refuses an insert into a set whose entities cannot be created: <c>400</c>.
+    /// </summary>
+    /// <param name="set">The set, which has no factory of new entities.</param>
+    /// <returns>The exception.</returns>
+    internal static ODataRequestException CannotCreate(EntitySet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return BadRequest($"Entity set '{set.Name}' cannot be created over OData: {set.ClrType.Name} has no constructor without parameters that the generated code can call.");
+    }
+
+    /// <summary>
     /// Makes the exception for a request that cannot be translated or is malformed: <c>400</c>.
     /// </summary>
     /// <param name="message">The message, naming the construct; safe to return to the client.</param>

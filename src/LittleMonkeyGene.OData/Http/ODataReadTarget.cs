@@ -41,7 +41,7 @@ internal enum ODataReadEnd
 /// <param name="Anchor">The existence check of the deepest single entity before the end; <see langword="null"/> for a set and for a set by key.</param>
 /// <param name="Navigations">The number of navigation segments in the request path.</param>
 internal sealed record ODataReadTarget<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-    ODataEntitySet<T> Set,
+    EntitySet<T> Set,
     IEdmEntitySetBase EdmSet,
     ApiQuery<T> Query,
     ODataReadEnd End,

@@ -1,7 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Extensions;
-using Microsoft.EntityFrameworkCore;
 
 namespace LittleMonkeyGene;
 
@@ -16,12 +15,10 @@ internal readonly record struct ODataWindow(int Skip, int? Top, bool Count)
     /// <summary>
     /// Reads the paging options of a request.
     /// </summary>
-    /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="request">The request.</param>
     /// <returns>The window.</returns>
     /// <exception cref="ODataRequestException">An option is greater than an int can hold.</exception>
-    internal static ODataWindow From<TContext>(ODataRequest<TContext> request)
-        where TContext : DbContext
+    internal static ODataWindow From(ODataRequest request)
         => new(
             Fit(request.Parser.ParseSkip(), "$skip") ?? 0,
             Fit(request.Parser.ParseTop(), "$top"),

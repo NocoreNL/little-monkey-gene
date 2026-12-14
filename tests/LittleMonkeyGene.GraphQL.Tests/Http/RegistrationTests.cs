@@ -87,7 +87,7 @@ public sealed class RegistrationTests
         builder.Services.AddGraphQLApi<WidgetContext>(() =>
         {
             setsAsked++;
-            return WidgetGraphQL.Sets;
+            return WidgetGraphQL.Entries;
         });
         await using var app = builder.Build();
         app.MapGraphQLApi<WidgetContext>("graphql");

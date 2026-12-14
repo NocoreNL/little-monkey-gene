@@ -254,6 +254,22 @@ public sealed class UpdateTests
     }
 
     [Fact]
+    public async Task Alternate_key_is_an_update_input_field_refused_as_part_of_the_key()
+    {
+        await using var host = await LedgerHost.StartAsync();
+
+        var input = await host.QueryAsync("""{ __type(name: "UpdateMemoInput") { inputFields { name } } }""");
+        var response = await host.QueryAsync("""mutation { updateMemo(input: { id: 1, text: "Other" }) { id } }""");
+
+        // Only the primary key leaves the update input; the core refuses to change an alternate key.
+        input.ErrorList.Should().BeEmpty();
+        input.Data.GetProperty("__type").GetProperty("inputFields").EnumerateArray().Select(f => f.GetProperty("name").GetString())
+            .Should().Contain("text");
+        response.ErrorCodes.Should().Equal("INVALID");
+        response.ErrorList[0].GetProperty("message").GetString().Should().Contain("it is part of the key");
+    }
+
+    [Fact]
     public async Task Database_default_and_update_only_generated_properties_are_insert_input_fields_only()
     {
         await using var host = await LedgerHost.StartAsync();

@@ -16,16 +16,6 @@ namespace LittleMonkeyGene;
 internal static class ReadResolvers
 {
     /// <summary>
-    /// The argument of a root list field that sets the page size.
-    /// </summary>
-    internal const string First = "first";
-
-    /// <summary>
-    /// The argument of a root list field that takes the cursor after which the page starts.
-    /// </summary>
-    internal const string After = "after";
-
-    /// <summary>
     /// The field of a connection that counts the entities of all its pages.
     /// </summary>
     internal const string TotalCount = "totalCount";
@@ -44,7 +34,7 @@ internal static class ReadResolvers
         => context => ResolveAsync(context, logger, state =>
         {
             state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-            return PageAsync(context, state, schema, entity, entity.Set);
+            return PageAsync(context, state, schema, entity, entity.Access);
         });
 
     /// <summary>
@@ -58,7 +48,7 @@ internal static class ReadResolvers
     /// <param name="state">The request's state.</param>
     /// <param name="schema">The schema model, whose options apply.</param>
     /// <param name="entity">The field's entity type, of <typeparamref name="T"/>.</param>
-    /// <param name="set">The entity type's set.</param>
+    /// <param name="access">The adapter's access to the entity type's set.</param>
     /// <param name="root">Starts the query on the request's caller.</param>
     /// <returns>The <see cref="ConnectionPage"/>.</returns>
     /// <exception cref="GraphQLException">An operation was stopped by a problem.</exception>
@@ -68,10 +58,10 @@ internal static class ReadResolvers
         GraphQLRequestState state,
         GraphQLSchemaModel schema,
         GraphQLSchemaModel.Entity entity,
-        GraphQLEntitySet<T> set,
+        GraphQLSetAccess<T> access,
         Func<IApiCaller, ApiQuery<T>> root)
         where T : class
-        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(set, root, context.Selection.Field.Name));
+        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(access, root, context.Selection.Field.Name));
 
     /// <summary>
     /// Gives the resolver of a root lookup field: the entity whose key the arguments give, one argument per key
@@ -87,7 +77,7 @@ internal static class ReadResolvers
             var options = schema.Options;
             state.EnterRootField(options.MaxRootFieldsPerRequest);
             var caller = state.Caller(context.Path);
-            IReadOnlyList<(IGraphQLProperty, object?)> key =
+            IReadOnlyList<(EntityProperty, object?)> key =
                 [.. entity.Keys.Select(k => (k.Descriptor, context.ArgumentValue<object?>(k.FieldName)))];
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
             return await FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);
@@ -112,7 +102,7 @@ internal static class ReadResolvers
         GraphQLRequestState state,
         GraphQLSchemaModel.Entity entity,
         IApiCaller caller,
-        IReadOnlyList<(IGraphQLProperty Property, object? Value)> key,
+        IReadOnlyList<(EntityProperty Property, object? Value)> key,
         EntitySelection selection,
         GraphQLSchemaModel schema,
         IResolverContext context)
@@ -122,7 +112,7 @@ internal static class ReadResolvers
             state,
             () => state.Entities.LoadAsync(
                 1,
-                items => CheckEntityCount(entity, selection, items, int.MaxValue),
+                items => CountEntities(entity, selection, items),
                 options.MaxEntitiesPerField,
                 async () =>
                 {
@@ -196,18 +186,17 @@ internal static class ReadResolvers
     }
 
     /// <summary>
-    /// Counts the entities a field loaded, at every level, and refuses the field when they are more than the cap.
+    /// Counts the entities a field loaded, at every level. The field's cap is checked against the count by
+    /// <see cref="EntityBudget"/>.
     /// </summary>
     /// <param name="entity">The field's entity type.</param>
     /// <param name="selection">What the field loaded of each entity.</param>
     /// <param name="items">The entities the field loaded.</param>
-    /// <param name="max">The cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
     /// <returns>The number of entities.</returns>
-    /// <exception cref="GraphQLBadRequestException">The field loaded more than <paramref name="max"/> entities.</exception>
-    internal static int CheckEntityCount(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items, int max)
+    internal static int CountEntities(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items)
     {
         var count = 0;
-        Count(entity, selection, items, ref count, max);
+        Count(entity, selection, items, ref count);
         return count;
     }
 
@@ -217,7 +206,7 @@ internal static class ReadResolvers
     /// <param name="max">The field's cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
     /// <returns>The exception to throw.</returns>
     internal static GraphQLBadRequestException FieldCapExceeded(int max)
-        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{First}'.");
+        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{GraphQLArguments.First}'.");
 
     /// <summary>
     /// Gives the most elements the database reads of each nested list, per parent, when the schema limits nested lists
@@ -244,23 +233,23 @@ internal static class ReadResolvers
         IGraphQLListSource source)
     {
         var options = schema.Options;
-        var first = context.ArgumentValue<int?>(First);
+        var first = context.ArgumentValue<int?>(GraphQLArguments.First);
         if (first < 0)
         {
-            throw new GraphQLBadRequestException($"The argument '{First}' must not be negative.");
+            throw new GraphQLBadRequestException($"The argument '{GraphQLArguments.First}' must not be negative.");
         }
 
         var size = Math.Min(first ?? options.PageSize, options.PageSize);
         var caller = state.Caller(context.Path);
 
         // Every argument is read before the operation runs, so that a refused one reaches no hook.
-        var where = context.ArgumentLiteral<IValueNode>(WhereTranslator.Argument);
-        var predicate = where is NullValueNode ? null : entity.Set.Where(entity, where, options);
+        var where = context.ArgumentLiteral<IValueNode>(GraphQLArguments.Where);
+        var predicate = where is NullValueNode ? null : entity.Access.Where(entity, where, options);
         var (columns, ordered) = SortInputFactory.Read(
             entity,
-            SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(SortInputFactory.Argument) : NullValueNode.Default);
+            SortInputFactory.CanOrder(entity) ? context.ArgumentLiteral<IValueNode>(GraphQLArguments.Order) : NullValueNode.Default);
         var signature = CursorCodec.Signature(columns.Select(c => (c.Column.FieldName, c.Descending)));
-        var after = context.ArgumentValue<string?>(After) is { } cursor
+        var after = context.ArgumentValue<string?>(GraphQLArguments.After) is { } cursor
             ? CursorCodec.Decode(cursor, signature, [.. columns.Select(c => c.Column.Descriptor.ValueType)])
             : null;
 
@@ -277,7 +266,7 @@ internal static class ReadResolvers
             state,
             () => state.Entities.LoadAsync(
                 take,
-                items => CheckEntityCount(entity, selection, items, int.MaxValue),
+                items => CountEntities(entity, selection, items),
                 options.MaxEntitiesPerField,
                 async () =>
                 {
@@ -328,27 +317,25 @@ internal static class ReadResolvers
             total);
     }
 
-    private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count, int max)
+    private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count)
     {
+        var navigations = selection.Navigations
+            .Select(selected => (Selected: selected, Navigation: entity.Navigations.First(n => n.Name == selected.Name)))
+            .ToList();
         foreach (var item in items)
         {
-            if (++count > max)
+            count++;
+            foreach (var (selected, navigation) in navigations)
             {
-                throw FieldCapExceeded(max);
-            }
-
-            foreach (var selected in selection.Navigations)
-            {
-                var navigation = entity.Navigations.First(n => n.Name == selected.Name);
                 switch (navigation.Descriptor.GetValue(item))
                 {
                     case null:
                         break;
                     case IEnumerable children when navigation.IsCollection:
-                        Count(navigation.Target, selected.Child, children, ref count, max);
+                        Count(navigation.Target, selected.Child, children, ref count);
                         break;
                     case { } child:
-                        Count(navigation.Target, selected.Child, new[] { child }, ref count, max);
+                        Count(navigation.Target, selected.Child, new[] { child }, ref count);
                         break;
                 }
             }

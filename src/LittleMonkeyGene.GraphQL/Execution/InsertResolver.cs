@@ -54,10 +54,10 @@ internal static class InsertResolver
     /// Reads the input's fields as the properties they set, refusing <c>null</c> for a property that cannot be null.
     /// A field left out is not set, so the property keeps the value the entity's constructor gave it.
     /// </summary>
-    private static List<(IGraphQLProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, IValueNode input)
+    private static List<(EntityProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, IValueNode input)
     {
         var fields = MutationInputs.Object(entity, input, entity.InsertInputTypeName);
-        var values = new List<(IGraphQLProperty, object?)>();
+        var values = new List<(EntityProperty, object?)>();
         foreach (var field in fields.Fields)
         {
             var name = field.Name.Value;

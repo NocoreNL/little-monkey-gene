@@ -11,16 +11,13 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal static class ExposedModelBuilder
 {
-    // RelationalAnnotationNames.ComputedColumnSql; the relational package is not referenced for one name.
-    private const string ComputedColumnSqlAnnotation = "Relational:ComputedColumnSql";
-
     /// <summary>
     /// Builds the exposed model.
     /// </summary>
     /// <typeparam name="TProperty">The adapter's property descriptor type.</typeparam>
     /// <typeparam name="TNavigation">The adapter's navigation descriptor type.</typeparam>
     /// <param name="model">The EF Core model.</param>
-    /// <param name="sets">The entity set descriptors, one per <c>DbSet</c>.</param>
+    /// <param name="sets">Core's entity sets, one per <c>DbSet</c>, which the adapter built from the table with its own protocol.</param>
     /// <param name="rules">What the adapter's protocol cannot expose.</param>
     /// <param name="canNavigate">
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
@@ -197,7 +194,7 @@ internal static class ExposedModelBuilder
                 continue;
             }
 
-            properties.Add(new ExposedProperty<TProperty>(property, descriptor!, property.IsPrimaryKey(), IsSetByServer(property)));
+            properties.Add(Expose(property, descriptor!));
         }
 
         // Owned types are left out in this version: nothing gives typed access to their members.
@@ -318,16 +315,15 @@ internal static class ExposedModelBuilder
         }
     }
 
-    /// <summary>
-    /// Decides whether the database always sets a property's value on insert, so that an insert takes none: a key it
-    /// generates, or a property it generates on insert and update or computes. A property it generates only on insert
-    /// that is not a key has a database default, which applies when the insert gives no value; one it generates only
-    /// on update takes the insert's value.
-    /// </summary>
-    private static bool IsSetByServer(IProperty property)
-        => (property.IsPrimaryKey() && (property.ValueGenerated & ValueGenerated.OnAdd) != 0)
-            || (property.ValueGenerated & ValueGenerated.OnAddOrUpdate) == ValueGenerated.OnAddOrUpdate
-            || property.FindAnnotation(ComputedColumnSqlAnnotation)?.Value is not null;
+    private static ExposedProperty<TProperty> Expose<TProperty>(IProperty property, TProperty descriptor)
+        where TProperty : class, IPropertyDescriptor
+    {
+        var isKey = property.IsPrimaryKey();
+        var isSetByServer = WriteRules.IsSetByServer(property);
+        var canInsert = descriptor.CanWrite && !isSetByServer && !property.IsConcurrencyToken;
+        var canUpdate = canInsert && !isKey && property.ValueGenerated == ValueGenerated.Never;
+        return new ExposedProperty<TProperty>(property, descriptor, isKey, isSetByServer, canInsert, canUpdate);
+    }
 
     private static bool IsOwnership(INavigation navigation) => navigation.ForeignKey.IsOwnership && !navigation.IsOnDependent;
 }

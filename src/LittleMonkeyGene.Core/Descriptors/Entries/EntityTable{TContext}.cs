@@ -4,7 +4,7 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// The neutral descriptor table of one context: its entity sets with their properties and navigations. The Core
-/// generator emits it; each adapter builds its own descriptors from it. Generic in the context so that the tables of
+/// generator emits it; each adapter builds Core's entity sets from it with its own protocol. Generic in the context so that the tables of
 /// two contexts do not collide.
 /// </summary>
 /// <typeparam name="TContext">The database context.</typeparam>

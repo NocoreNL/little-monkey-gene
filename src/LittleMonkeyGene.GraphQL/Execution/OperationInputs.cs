@@ -42,7 +42,7 @@ internal static class OperationInputs
             argument = name => input.Fields.FirstOrDefault(f => f.Name.Value == name)?.Value;
             if (bound is not null)
             {
-                key = KeyOf(MutationInputs.Key(bound, input));
+                key = EntityKeys.Pack(MutationInputs.Key(bound, input), bound.Set.Name);
             }
         }
         else
@@ -50,7 +50,7 @@ internal static class OperationInputs
             argument = name => context.ArgumentLiteral<IValueNode>(name);
             if (bound is not null)
             {
-                var parts = new List<(IGraphQLProperty, object?)>(bound.Keys.Count);
+                var parts = new List<(EntityProperty, object?)>(bound.Keys.Count);
                 foreach (var scalar in bound.Keys)
                 {
                     var literal = argument(scalar.FieldName);
@@ -62,7 +62,7 @@ internal static class OperationInputs
                     parts.Add((scalar.Descriptor, scalar.Descriptor.ClrValue(InputLiterals.Read(bound, scalar, literal))));
                 }
 
-                key = KeyOf(parts);
+                key = EntityKeys.Pack(parts, bound.Set.Name);
             }
         }
 
@@ -100,9 +100,6 @@ internal static class OperationInputs
             throw new GraphQLBadRequestException(e.Message);
         }
     }
-
-    private static object KeyOf(IReadOnlyList<(IGraphQLProperty Property, object? Value)> key)
-        => key.Count == 1 ? key[0].Value! : key.Select(k => k.Value!).ToArray();
 
     /// <summary>
     /// Converts a literal to the CLR value a parameter or a record member takes; <see langword="null"/> for a null

@@ -108,6 +108,23 @@ public sealed class QuerySourceTests : IDisposable
     }
 
     [Fact]
+    public async Task Selected_function_result_is_read_from_the_set_not_its_source()
+    {
+        // The source hides the cheap Hammer from reads; a result is read again from the set, selected or not.
+        var caller = Caller(p => p.Source<ExpensiveOnly>(), b => b.Function<HammerList, NoArgs, IReadOnlyList<Product>>("HammerList"));
+        var selection = new EntitySelection(
+            SalesSelections.Create(() => new Product()),
+            [SalesSelections.M((Product p) => p.Id), SalesSelections.M((Product p) => p.Name)],
+            []);
+
+        var selected = await Invoke(caller, "HammerList", null, c => c with { Selection = selection });
+        var unselected = await Invoke(caller, "HammerList", null);
+
+        selected.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>().Which.Select(p => p.Name).Should().Equal("Hammer");
+        unselected.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>().Which.Select(p => p.Name).Should().Equal("Hammer");
+    }
+
+    [Fact]
     public async Task Source_is_not_used_through_navigations()
     {
         var caller = Caller(p => p.Source<ExpensiveOnly>());
@@ -288,6 +305,7 @@ public sealed class QuerySourceTests : IDisposable
         services.AddScoped<NamesAsync>();
         services.AddScoped<CollectionNames>();
         services.AddScoped<ReturnHammer>();
+        services.AddScoped<HammerList>();
         services.AddScoped<ProductName>();
         services.AddScoped<CountCollection>();
         services.AddSingleton(new ForeignContexts(() =>
@@ -414,6 +432,11 @@ public sealed class QuerySourceTests : IDisposable
     {
         // Re-read by key from the set, through the filters: the source, which hides the Hammer, is not consulted.
         public Product Invoke(NoArgs args, FunctionContext context) => new() { Id = Hammer };
+    }
+
+    private sealed class HammerList : IFunction<NoArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context) => [new Product { Id = Hammer }];
     }
 
     private sealed class ProductName : IBoundFunction<Product, NoArgs, string>

@@ -158,7 +158,10 @@ internal abstract class EntityBinding
     /// <see langword="null"/> items, are dropped; the others keep their order. Each entity read carries its
     /// concurrency token in the <see cref="TokenTable"/>, as a read with <see cref="ApiQuery{T}.WithConcurrencyTokens"/>
     /// gives it, and has its hidden properties reset in place (<see cref="HiddenValues"/>), since it leaves the
-    /// operation for its caller.
+    /// operation for its caller. With a <paramref name="projection"/> each entity is instead read as a new entity that
+    /// carries only what the selection names, its navigations guarded by the filters the session collected
+    /// (<see cref="ProjectionBuilder"/>); it carries its tokens only when the selection reads them, and holds no hidden
+    /// property, since a selection cannot name one.
     /// </summary>
     /// <param name="model">The hook table, whose configuration says which properties are hidden.</param>
     /// <param name="items">The entities the operation returned; only their keys are read.</param>
@@ -166,6 +169,10 @@ internal abstract class EntityBinding
     /// <param name="cap">The largest number of items that may be read again.</param>
     /// <param name="operationName">The name of the operation, for the message.</param>
     /// <param name="asArray">Whether to give the entities as an array of the entity type, for a result declared as one.</param>
+    /// <param name="projection">
+    /// The selection of the entity type to read, the guard session it was analysed with at the root and prepared, and
+    /// the most elements of every collection it reaches; <see langword="null"/> to read whole entities.
+    /// </param>
     /// <param name="cancellationToken">Signals cancellation.</param>
     /// <returns>
     /// The entities read, as a <see cref="List{T}"/> of the entity type, or an array of it when
@@ -179,6 +186,7 @@ internal abstract class EntityBinding
         int cap,
         string operationName,
         bool asArray,
+        (EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection,
         CancellationToken cancellationToken);
 
     internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);

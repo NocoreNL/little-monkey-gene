@@ -129,6 +129,174 @@ public sealed class FunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Selected_list_result_is_projected_in_the_order_of_the_body()
+    {
+        var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
+
+        var result = await Invoke(caller, "ByIds", null, new IdsArgs([Saw, Drill, Hammer]), c => c with { Selection = WithCategory() });
+
+        var products = result.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>().Subject;
+        products.Select(p => p.Name).Should().Equal("Saw", "Hammer");
+        products.Should().OnlyContain(p => p.Category.Name == "Tools" && p.Price == 0);
+    }
+
+    [Fact]
+    public async Task Selected_list_result_keeps_an_entity_returned_twice()
+    {
+        var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
+
+        var result = await Invoke(caller, "ByIds", null, new IdsArgs([Hammer, Hammer]), c => c with { Selection = WithCategory() });
+
+        result.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>()
+            .Which.Select(p => p.Name).Should().Equal("Hammer", "Hammer");
+    }
+
+    [Fact]
+    public async Task Selected_entity_result_hidden_by_the_filters_is_null()
+    {
+        var caller = Caller(b => b.Function<ById, IdArgs, Product>("ById"));
+
+        var hidden = await Invoke(caller, "ById", null, new IdArgs(Drill), c => c with { Selection = WithCategory() });
+        var visible = await Invoke(caller, "ById", null, new IdArgs(Hammer), c => c with { Selection = WithCategory() });
+
+        hidden.IsSuccess.Should().BeTrue();
+        hidden.Value.Value.Should().BeNull();
+        visible.Value.Value.Should().BeOfType<Product>().Which.Category.Name.Should().Be("Tools");
+    }
+
+    [Fact]
+    public async Task Selected_list_over_one_chunk_comes_back_complete_and_in_order()
+    {
+        var sql = new List<string>();
+        using var shop = ShopDb.CreateSeeded(sql.Add);
+        using (var context = shop.NewContext(logged: false))
+        {
+            // With the Hammer and the Saw, tenant 1 sees 250 products: three chunks of keys.
+            context.Products.AddRange(Enumerable.Range(1, 248).Select(i => new Product { Name = $"P{i}", TenantId = 1, Price = i, CategoryId = 1 }));
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var caller = Caller(b => b.Function<Descending, NoArgs, IReadOnlyList<Product>>("Descending"), shop: shop);
+        int[] expected;
+        using (var context = shop.NewContext(logged: false))
+        {
+            expected = [.. context.Products.Where(p => p.TenantId == 1).Select(p => p.Id).OrderByDescending(id => id)];
+        }
+
+        sql.Clear();
+        var result = await Invoke(
+            caller,
+            "Descending",
+            null,
+            NoArgs.Value,
+            c => c with { Selection = ProductSelection([SalesSelections.M((Product p) => p.Id), SalesSelections.M((Product p) => p.Name)]) });
+
+        expected.Should().HaveCount(250);
+        result.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>().Which.Select(p => p.Id).Should().Equal(expected);
+        sql.Count(s => s.Contains("Products", StringComparison.Ordinal)).Should().Be(4, "the body reads once and the result is read in three chunks");
+    }
+
+    [Fact]
+    public async Task Selected_result_limits_its_collections()
+    {
+        var caller = Caller(b => b.Function<ToolsCategory, NoArgs, Category>("Tools"));
+        var selection = CategorySelection(
+            [SalesSelections.M((Category c) => c.Id), SalesSelections.M((Category c) => c.Name)],
+            new NavigationSelection("Products", ProductSelection([SalesSelections.M((Product p) => p.Id)])));
+
+        var limited = await Invoke(caller, "Tools", null, NoArgs.Value, c => c with { Selection = selection, CollectionLimit = 1 });
+        var whole = await Invoke(caller, "Tools", null, NoArgs.Value, c => c with { Selection = selection });
+
+        limited.Value.Value.Should().BeOfType<Category>().Which.Products.Should().ContainSingle();
+        whole.Value.Value.Should().BeOfType<Category>().Which.Products.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Selected_result_of_a_type_the_caller_may_not_read_fails_the_function()
+    {
+        var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"), category: c => c.Authorize<DenyCategories>());
+
+        var selected = await Invoke(caller, "ByIds", null, new IdsArgs([Hammer]), c => c with { Selection = WithCategory() });
+        var unselected = await Invoke(caller, "ByIds", null, new IdsArgs([Hammer]));
+
+        selected.IsSuccess.Should().BeFalse();
+        selected.Problem!.Message.Should().Be("No categories for you");
+        unselected.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Selected_result_without_entities_reads_nothing_and_authorizes_no_navigated_type()
+    {
+        var caller = Caller(
+            b => b
+                .Function<NoProduct, NoArgs, Product>("NoProduct")
+                .Function<NoProducts, NoArgs, IReadOnlyList<Product>>("NoProducts"),
+            category: c => c.Authorize<DenyCategories>());
+
+        var none = await Invoke(caller, "NoProduct", null, NoArgs.Value, c => c with { Selection = WithCategory() });
+        var empty = await Invoke(caller, "NoProducts", null, NoArgs.Value, c => c with { Selection = WithCategory() });
+
+        none.IsSuccess.Should().BeTrue();
+        none.Value.Value.Should().BeNull();
+        empty.IsSuccess.Should().BeTrue();
+        empty.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>().Which.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Negative_collection_limit_is_refused()
+    {
+        var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
+
+        var call = () => Invoke(caller, "ByIds", null, new IdsArgs([Hammer]), c => c with { Selection = WithCategory(), CollectionLimit = -1 });
+
+        await call.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task Selected_result_reads_tokens_only_when_the_selection_does()
+    {
+        using var ledger = LedgerDb.CreateSeeded();
+        var services = new ServiceCollection();
+        services.AddScoped(_ => ledger.NewContext());
+        services.AddScoped<FirstAccount>();
+        services.AddSingleton(new ApiModelBuilder()
+            .Entity<Account>("Accounts", _ => { })
+            .Function<FirstAccount, NoArgs, IReadOnlyList<Account>>("FirstAccount")
+            .Build());
+        services.AddInProcessApi<LedgerContext>();
+        await using var provider = services.BuildServiceProvider();
+        var api = (IApiCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+        var call = new OperationCall(api.Model.FindOperation("FirstAccount", null)!, NoArgs.Value);
+
+        var withTokens = await api.InvokeAsync(call with { Selection = AccountSelection(readsTokens: true) }, Ct);
+        var withoutTokens = await api.InvokeAsync(call with { Selection = AccountSelection(readsTokens: false) }, Ct);
+
+        var read = withTokens.Value.Value.Should().BeAssignableTo<IReadOnlyList<Account>>().Which.Single();
+        read.Name.Should().Be("First");
+        TokenTable.Find(read).Should().Be(ConcurrencyToken.From([LedgerDb.FirstVersion]));
+        TokenTable.Find(withoutTokens.Value.Value.Should().BeAssignableTo<IReadOnlyList<Account>>().Which.Single()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Selection_for_a_result_that_is_not_entities_is_refused()
+    {
+        var caller = Caller(b => b
+            .AsyncFunction<CheapFunction, PriceArgs, int>("Cheap")
+            .Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
+
+        var onValue = () => Invoke(caller, "Cheap", null, new PriceArgs(100), c => c with { Selection = WithCategory() });
+        var ofAnotherType = () => Invoke(
+            caller,
+            "ByIds",
+            null,
+            new IdsArgs([Hammer]),
+            c => c with { Selection = CategorySelection([SalesSelections.M((Category c) => c.Id)]) });
+
+        await onValue.Should().ThrowAsync<ArgumentException>();
+        await ofAnotherType.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
     public async Task Entity_list_over_the_cap_throws()
     {
         var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
@@ -397,13 +565,36 @@ public sealed class FunctionTests : IDisposable
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }
 
+    private static EntitySelection ProductSelection(LambdaExpression[] members, params NavigationSelection[] navigations)
+        => new(SalesSelections.Create(() => new Product()), members, navigations);
+
+    private static EntitySelection CategorySelection(LambdaExpression[] members, params NavigationSelection[] navigations)
+        => new(SalesSelections.Create(() => new Category()), members, navigations);
+
+    private static EntitySelection AccountSelection(bool readsTokens)
+        => new(
+            SalesSelections.Create(() => new Account()),
+            [SalesSelections.M((Account a) => a.Id), SalesSelections.M((Account a) => a.Name)],
+            [],
+            readsTokens);
+
+    // Id, Name and Category { Id, Name } of a product.
+    private static EntitySelection WithCategory()
+        => ProductSelection(
+            [SalesSelections.M((Product p) => p.Id), SalesSelections.M((Product p) => p.Name)],
+            new NavigationSelection(
+                "Category",
+                CategorySelection([SalesSelections.M((Category c) => c.Id), SalesSelections.M((Category c) => c.Name)])));
+
     private ApiCaller<ShopContext> Caller(
         Action<ApiModelBuilder> operations,
         Action<EntityBuilder<Product>>? product = null,
-        bool tenantFilter = true)
+        bool tenantFilter = true,
+        Action<EntityBuilder<Category>>? category = null,
+        ShopDb? shop = null)
     {
         var builder = new ApiModelBuilder()
-            .Entity<Category>("Categories", _ => { })
+            .Entity<Category>("Categories", c => category?.Invoke(c))
             .Entity<Product>("Products", p =>
             {
                 if (tenantFilter)
@@ -413,13 +604,15 @@ public sealed class FunctionTests : IDisposable
 
                 product?.Invoke(p);
             })
+            .Reference<Product, Category>("Category", p => p.Category)
+            .Collection<Category, Product>("Products", c => c.Products)
             .CallerContext<ShopTenant, CountingTenantContext>();
         operations(builder);
         var model = builder.Build();
 
         var services = new ServiceCollection();
         services.AddLogging(b => b.AddProvider(_logs).SetMinimumLevel(LogLevel.Debug));
-        services.AddScoped(_ => _shop.NewContext());
+        services.AddScoped(_ => (shop ?? _shop).NewContext());
         services.AddScoped<MutableTenant>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
         services.AddScoped<CountingTenantContext>();
@@ -447,6 +640,11 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<ReadById>();
         services.AddScoped<ReadAll>();
         services.AddScoped<RelaxedInsideOperation>();
+        services.AddScoped<Descending>();
+        services.AddScoped<NoProduct>();
+        services.AddScoped<NoProducts>();
+        services.AddScoped<ToolsCategory>();
+        services.AddScoped<DenyCategories>();
         services.AddSingleton(_recorder);
         services.AddSingleton(model);
         services.AddInProcessApi<ShopContext>();
@@ -632,6 +830,35 @@ public sealed class FunctionTests : IDisposable
             recorder.Events.Add($"relaxed {context.Invocation?.Name ?? "none"}");
             return context.Invocation is not null ? p => true : p => p.Id != Drill;
         }
+    }
+
+    private sealed class Descending : IFunction<NoArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context)
+            => [.. context.Query.Set<Product>().OrderByDescending(p => p.Id)];
+    }
+
+    private sealed class NoProduct : IFunction<NoArgs, Product>
+    {
+        public Product Invoke(NoArgs args, FunctionContext context) => null!;
+    }
+
+    private sealed class NoProducts : IFunction<NoArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context) => [];
+    }
+
+    private sealed class ToolsCategory : IFunction<NoArgs, Category>
+    {
+        public Category Invoke(NoArgs args, FunctionContext context) => new() { Id = 1, Name = "In memory" };
+    }
+
+    private sealed class DenyCategories : IAuthorize<Category>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context)
+            => context.Operation == Operation.Read
+                ? HookResult.Reject(ProblemKind.Forbidden, "No categories for you")
+                : HookResult.Continue;
     }
 
     private sealed class FirstAccount : IFunction<NoArgs, IReadOnlyList<Account>>

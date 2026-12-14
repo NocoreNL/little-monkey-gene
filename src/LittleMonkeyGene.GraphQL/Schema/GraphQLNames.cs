@@ -28,13 +28,6 @@ internal static class GraphQLNames
         StringComparer.Ordinal);
 
     /// <summary>
-    /// Gives the Hot Chocolate scalar of a CLR type.
-    /// </summary>
-    /// <param name="clrType">The CLR type, not <see cref="Nullable{T}"/>.</param>
-    /// <returns>The scalar's name, or <see langword="null"/> if the type has none.</returns>
-    internal static string? ScalarOf(Type clrType) => GraphQLScalars.Of(clrType)?.Name;
-
-    /// <summary>
     /// Gives the name of the input type of the operations (<c>eq</c>, <c>gt</c>, ...) on a scalar or enum.
     /// </summary>
     /// <param name="typeName">The scalar's or enum's GraphQL name, such as <c>Int</c>.</param>

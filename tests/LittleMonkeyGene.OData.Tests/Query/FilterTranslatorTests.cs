@@ -53,9 +53,9 @@ public sealed class FilterTranslatorTests
         { EdmPrimitiveTypeKind.Binary, true, null, typeof(byte[]) },
     };
 
-    private static ODataEntitySet<Category> Categories => (ODataEntitySet<Category>)ShopOData.Sets[0];
+    private static EntitySet<Category> Categories => (EntitySet<Category>)ShopOData.Sets[0];
 
-    private static ODataEntitySet<Product> Products => (ODataEntitySet<Product>)ShopOData.Sets[1];
+    private static EntitySet<Product> Products => (EntitySet<Product>)ShopOData.Sets[1];
 
     [Fact]
     public void Comparison_on_double_with_int_literal()
@@ -281,7 +281,8 @@ public sealed class FilterTranslatorTests
     [Fact]
     public void Set_must_belong_to_the_schema()
     {
-        var other = new ODataEntitySet<Product>("Products", () => new Product(), [], []);
+        Expression<Func<Product>> create = () => new Product();
+        var other = new EntitySet<Product>("Products", create, create.Compile(), [], []);
 
         var act = () => FilterTranslator.Translate(Parse("Products", "Id eq 1"), other, Schema);
 
@@ -293,7 +294,7 @@ public sealed class FilterTranslatorTests
     {
         // Each filter is parsed against a model that has the member, and translated against a schema that leaves it
         // out: Note.Text is ignored by EF, and no navigation of the shop is registered in the API model.
-        var notes = (ODataEntitySet<Note>)NoteOData.Sets[0];
+        var notes = (EntitySet<Note>)NoteOData.Sets[0];
         var mapped = EdmModelFactory.Build(ModelOf.Build<ShadowContext>(), NoteOData.Sets, NullLogger.Instance);
         var ignored = EdmModelFactory.Build(ModelOf.Build<IgnoredContext>(), NoteOData.Sets, NullLogger.Instance);
         var unregistered = EdmModelFactory.Build(
@@ -384,7 +385,7 @@ public sealed class FilterTranslatorTests
     public void Default_navigation_limit_is_the_option_default()
     {
         // Category and Products/any, then p/Category and Products/any once per level: well over the default.
-        var limit = new ODataOptions().MaxFilterNavigationCount;
+        var limit = new ODataOptions().MaxFilterNavigations;
         var filter = "Category/Products/any(p0: "
             + string.Concat(Enumerable.Range(1, limit).Select(i => $"p{i - 1}/Category/Products/any(p{i}: "))
             + $"p{limit}/Name eq 'x'" + new string(')', limit + 1);
@@ -401,7 +402,7 @@ public sealed class FilterTranslatorTests
 
         var act = () => Translate(Products, filter);
 
-        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *{new ODataOptions().MaxFilterNodeCount} nodes*");
+        act.Should().Throw<ODataRequestException>().WithMessage($"$filter: *{new ODataOptions().MaxFilterNodes} nodes*");
     }
 
     [Theory]
@@ -475,7 +476,7 @@ public sealed class FilterTranslatorTests
     private static List<string> InMemory(Expression<Func<Product, bool>> predicate)
         => [.. FilterDatabase.Products.AsQueryable().Where(predicate).Select(p => p.Name)];
 
-    private static Expression<Func<T, bool>> Translate<T>(ODataEntitySet<T> set, string filter)
+    private static Expression<Func<T, bool>> Translate<T>(EntitySet<T> set, string filter)
         where T : class
         => FilterTranslator.Translate(Parse(set.Name, filter), set, Schema);
 

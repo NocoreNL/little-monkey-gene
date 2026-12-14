@@ -61,12 +61,19 @@ public sealed class LedgerHost : IAsyncDisposable
     /// <param name="operations">The entries of an operation table to register, or <see langword="null"/> for none.</param>
     /// <param name="services">Registers the test's own services, such as its operation classes.</param>
     /// <param name="accounts">Adds hooks to <see cref="Account"/>, such as steps, after the ledger's own.</param>
+    /// <param name="postings">Adds hooks to <see cref="Posting"/>, after the ledger's own.</param>
+    /// <param name="readOnlyBalance">
+    /// Serves <see cref="LedgerGraphQL.WithReadOnlyBalance"/>, whose <c>Balance</c> descriptor has no setter, instead of
+    /// <see cref="LedgerGraphQL.Sets"/>.
+    /// </param>
     /// <returns>The started host.</returns>
     public static async Task<LedgerHost> StartAsync(
         Action<ApiModelBuilder>? model = null,
         IReadOnlyList<OperationEntry>? operations = null,
         Action<IServiceCollection>? services = null,
-        Action<EntityBuilder<Account>>? accounts = null)
+        Action<EntityBuilder<Account>>? accounts = null,
+        Action<EntityBuilder<Posting>>? postings = null,
+        bool readOnlyBalance = false)
     {
         var db = await TestDatabase.CreateAsync();
 
@@ -79,7 +86,11 @@ public sealed class LedgerHost : IAsyncDisposable
                 a.BeforeUpdate<AccountVersionStamp>().Filter<HiddenAccountFilter>();
                 accounts?.Invoke(a);
             })
-            .Entity<Posting>("Postings", p => p.BeforeUpdate<PostingStamp>())
+            .Entity<Posting>("Postings", p =>
+            {
+                p.BeforeUpdate<PostingStamp>();
+                postings?.Invoke(p);
+            })
             .Entity<LineItem>("LineItems", _ => { })
             .Entity<Memo>("Memos", _ => { })
             .Entity<SavingsAccount>("SavingsAccounts", _ => { })
@@ -111,7 +122,7 @@ public sealed class LedgerHost : IAsyncDisposable
         builder.Services.AddScoped<HiddenAccountFilter>();
         services?.Invoke(builder.Services);
         builder.Services.AddInProcessApi<LedgerContext>();
-        builder.Services.AddGraphQLApi<LedgerContext>(() => LedgerGraphQL.Sets).DisableIntrospection(false);
+        builder.Services.AddGraphQLApi<LedgerContext>(() => readOnlyBalance ? LedgerGraphQL.WithReadOnlyBalanceEntries : LedgerGraphQL.Entries).DisableIntrospection(false);
 
         var app = builder.Build();
         app.MapGraphQLApi<LedgerContext>("graphql");

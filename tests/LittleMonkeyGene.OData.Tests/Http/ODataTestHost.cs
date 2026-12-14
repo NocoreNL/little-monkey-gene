@@ -147,7 +147,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         Action<ODataOptions>? configure = null,
         bool requireAuthorization = false,
         Action<EntityBuilder<Category>>? categories = null,
-        IReadOnlyList<ODataEntitySet>? sets = null,
+        IReadOnlyList<EntitySetEntry>? entries = null,
         Action<EntityBuilder<Product>>? products = null,
         IReadOnlyList<OperationEntry>? operations = null,
         Action<IServiceCollection>? services = null,
@@ -185,7 +185,7 @@ public sealed class ODataTestHost : IAsyncDisposable
         }
 
         services?.Invoke(builder.Services);
-        builder.Services.AddOData<ShopContext>(() => sets ?? ShopOData.Sets);
+        builder.Services.AddOData<ShopContext>(() => entries ?? ShopOData.Entries);
         if (requireAuthorization)
         {
             builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, NoUserHandler>("Test", null);
