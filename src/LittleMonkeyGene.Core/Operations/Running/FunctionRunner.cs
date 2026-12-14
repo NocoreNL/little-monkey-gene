@@ -229,9 +229,11 @@ internal static class FunctionRunner
     /// Shapes what the body returned: a value is checked and returned as is, and an entity or a list of entities is
     /// read again through the filters, after the read of its type is authorized (unless the caller already did). With
     /// a <see cref="OperationCall.Selection"/> the entities are read once, projected by it, after the read of every
-    /// type it reaches through a navigation is authorized and their filters are collected; a denial, or a problem
-    /// thrown while preparing or reading, fails a function, and an action, which has committed, answers the entities
-    /// read without the selection with that problem as <see cref="OperationOutcome.SelectionProblem"/>.
+    /// type it reaches through a navigation is authorized and their filters are collected; a result without an entity
+    /// (<see langword="null"/>, or an empty list) is answered as without the selection, and authorizes none of those
+    /// types. A denial, or a problem thrown while preparing or reading, fails a function, and an action, which has
+    /// committed, answers the entities read without the selection with that problem as
+    /// <see cref="OperationOutcome.SelectionProblem"/>.
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="scope">The scope to read on, without the invocation.</param>
@@ -288,7 +290,9 @@ internal static class FunctionRunner
                 : [.. sequence.Take(call.ResultCap < int.MaxValue ? call.ResultCap + 1 : int.MaxValue)];
         }
 
-        if (call.Selection is not { } selection)
+        // Without an entity to read nothing is read with the selection, so the types it reaches are not authorized: a
+        // null or empty result is answered as it is without one.
+        if (call.Selection is not { } selection || items.All(item => item is null))
         {
             return ApiResult<OperationOutcome>.Success(await ReadAsync(null).ConfigureAwait(false));
         }

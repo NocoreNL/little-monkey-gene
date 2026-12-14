@@ -225,6 +225,34 @@ public sealed class FunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task Selected_result_without_entities_reads_nothing_and_authorizes_no_navigated_type()
+    {
+        var caller = Caller(
+            b => b
+                .Function<NoProduct, NoArgs, Product>("NoProduct")
+                .Function<NoProducts, NoArgs, IReadOnlyList<Product>>("NoProducts"),
+            category: c => c.Authorize<DenyCategories>());
+
+        var none = await Invoke(caller, "NoProduct", null, NoArgs.Value, c => c with { Selection = WithCategory() });
+        var empty = await Invoke(caller, "NoProducts", null, NoArgs.Value, c => c with { Selection = WithCategory() });
+
+        none.IsSuccess.Should().BeTrue();
+        none.Value.Value.Should().BeNull();
+        empty.IsSuccess.Should().BeTrue();
+        empty.Value.Value.Should().BeAssignableTo<IReadOnlyList<Product>>().Which.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Negative_collection_limit_is_refused()
+    {
+        var caller = Caller(b => b.Function<ByIds, IdsArgs, IReadOnlyList<Product>>("ByIds"));
+
+        var call = () => Invoke(caller, "ByIds", null, new IdsArgs([Hammer]), c => c with { Selection = WithCategory(), CollectionLimit = -1 });
+
+        await call.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public async Task Selected_result_reads_tokens_only_when_the_selection_does()
     {
         using var ledger = LedgerDb.CreateSeeded();
@@ -613,6 +641,8 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<ReadAll>();
         services.AddScoped<RelaxedInsideOperation>();
         services.AddScoped<Descending>();
+        services.AddScoped<NoProduct>();
+        services.AddScoped<NoProducts>();
         services.AddScoped<ToolsCategory>();
         services.AddScoped<DenyCategories>();
         services.AddSingleton(_recorder);
@@ -806,6 +836,16 @@ public sealed class FunctionTests : IDisposable
     {
         public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context)
             => [.. context.Query.Set<Product>().OrderByDescending(p => p.Id)];
+    }
+
+    private sealed class NoProduct : IFunction<NoArgs, Product>
+    {
+        public Product Invoke(NoArgs args, FunctionContext context) => null!;
+    }
+
+    private sealed class NoProducts : IFunction<NoArgs, IReadOnlyList<Product>>
+    {
+        public IReadOnlyList<Product> Invoke(NoArgs args, FunctionContext context) => [];
     }
 
     private sealed class ToolsCategory : IFunction<NoArgs, Category>

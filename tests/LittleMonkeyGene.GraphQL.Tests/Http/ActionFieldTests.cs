@@ -501,6 +501,23 @@ public abstract class ActionFieldTests : HostScenarios
     }
 
     [Fact]
+    public async Task Committed_empty_list_with_a_denied_navigation_answers_no_error()
+    {
+        // Nothing is read with the selection, so a navigated type the caller may not read answers no error.
+        await using var host = await StartHostAsync(
+            categories: c => c.Authorize<DenyCategoryReads>(),
+            services: s => s.AddScoped<Exclaim>().AddScoped<DenyCategoryReads>(),
+            model: m => m.CollectionAction<Exclaim, Product, NoArgs, IReadOnlyList<Product>>("Exclaim"),
+            operations: [new OperationEntry<NoArgs>("Exclaim", typeof(Exclaim), typeof(Product), [], [], false, _ => NoArgs.Value)]);
+
+        // Tenant 99 sees no products.
+        var response = await host.Client(tenant: "99").QueryAsync("mutation { exclaimProducts { name category { name } } }", cancellationToken: Ct);
+
+        response.ErrorList.Should().BeEmpty();
+        response.Data.GetProperty("exclaimProducts").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
     public async Task Forbidden_signed_in_caller_is_AUTH_NOT_AUTHORIZED()
     {
         await using var host = await StartRenameSupplierAsync(forBob: true);

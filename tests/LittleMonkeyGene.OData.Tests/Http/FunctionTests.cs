@@ -108,6 +108,15 @@ public sealed class DenyProductReads : IAuthorize<Product>
 }
 
 /// <summary>
+/// Denies every read of categories.
+/// </summary>
+public sealed class DenyCategoryReads : IAuthorize<Category>
+{
+    public ValueTask<HookResult> Authorize(AuthorizeContext context)
+        => context.Operation == Operation.Read ? HookResult.Reject(ProblemKind.Forbidden, "No reading categories.") : HookResult.Continue;
+}
+
+/// <summary>
 /// An unbound function with an entity result whose type has a concurrency token.
 /// </summary>
 public sealed class FirstAccount : IFunction<NoArgs, Account?>
@@ -847,6 +856,21 @@ public sealed class FunctionTests
         OperationPrefix.Split("Suppliers('a/b')/x").Should().Equal("Suppliers('a/b')", "x");
     }
 
+    [Fact]
+    public async Task Expanded_result_without_entities_authorizes_no_expanded_type()
+    {
+        // Nothing is read with the expansion, so a type the caller may not read answers no denial.
+        await using var host = await ShapesHostAsync(categories: c => c.Authorize<DenyCategoryReads>());
+
+        var none = await host.Client.GetAsync("/odata/ProductNamed(name='Nothing')?$expand=Category", Ct);
+        var empty = await host.Client.GetAsync("/odata/Pricey(minPrice=1000)?$expand=Category", Ct);
+
+        none.StatusCode.Should().Be(HttpStatusCode.NoContent, await none.Content.ReadAsStringAsync(Ct));
+        empty.StatusCode.Should().Be(HttpStatusCode.OK, await empty.Content.ReadAsStringAsync(Ct));
+        using var json = await Json(empty);
+        json.RootElement.GetProperty("value").GetArrayLength().Should().Be(0);
+    }
+
     private static Task<ODataTestHost> TallyHostAsync()
     {
         var span = SpanEntry();
@@ -886,7 +910,8 @@ public sealed class FunctionTests
     private static async Task<ODataTestHost> ShapesHostAsync(
         Action<EntityBuilder<Product>>? products = null,
         int bulk = 0,
-        Action<ODataOptions>? configure = null)
+        Action<ODataOptions>? configure = null,
+        Action<EntityBuilder<Category>>? categories = null)
     {
         var span = SpanEntry();
         var report = new RecordEntry<Digest>(
@@ -918,6 +943,7 @@ public sealed class FunctionTests
                 p.Filter<RetiredHiddenOutsideOperations>();
                 products?.Invoke(p);
             },
+            categories: categories,
             operations:
             [
                 new OperationEntry<NameArgs>(
@@ -963,7 +989,8 @@ public sealed class FunctionTests
                 .AddScoped<Spans>()
                 .AddScoped<Summary>()
                 .AddScoped<RetiredHiddenOutsideOperations>()
-                .AddScoped<DenyProductReads>());
+                .AddScoped<DenyProductReads>()
+                .AddScoped<DenyCategoryReads>());
         await using (var scope = host.Services.CreateAsyncScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<ShopContext>();

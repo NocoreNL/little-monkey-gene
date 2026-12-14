@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
@@ -348,6 +349,9 @@ internal static class OperationHandler
                 return;
             }
 
+            // SelectionProblem is set only for an action with a selection, and an action refuses $expand before it is
+            // invoked (ODataQueryOptions.RefuseAll), so its tree is null and no outcome here carries one.
+            Debug.Assert(result.Value.SelectionProblem is null, "An action with a selection reached the OData entity result.");
             var value = result.Value.Value;
             IReadOnlyList<T> items = value switch
             {
