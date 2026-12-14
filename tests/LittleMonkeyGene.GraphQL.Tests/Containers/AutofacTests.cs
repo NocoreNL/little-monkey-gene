@@ -71,21 +71,33 @@ public sealed class AutofacTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task GraphQL_operations_share_the_context_only_without_a_context_factory_under_Autofac(bool contextFactory)
+    public async Task GraphQL_operations_run_side_by_side_only_with_a_context_factory_under_Autofac(bool contextFactory)
     {
+        // The probe sees how many operations are inside the authorizer at once: one at a time when they share the
+        // request's context, side by side (four at most, the default) when a factory gives each its own.
+        var probe = new ParallelTests.OverlapProbe();
         await using var host = await GraphQLTestHost.StartAsync(
-            schema: s => s.AddTypeExtension<ParallelTests.LockField>(),
+            categories: c => c.Authorize<ParallelTests.OverlapAuthorizer>(),
+            products: p => p.Authorize<ParallelTests.OverlapAuthorizer>(),
+            services: s => s.AddSingleton(probe).AddSingleton<ParallelTests.OverlapAuthorizer>(),
             factory: contextFactory,
             container: TestContainer.Autofac);
+        var aliases = Enumerable.Range(0, 12).Select(i => i % 2 == 0 ? $"p{i}: products {{ nodes {{ id }} }}" : $"c{i}: categories {{ nodes {{ id }} }}");
 
-        var response = await host.Client().QueryAsync(
-            "{ a: products { nodes { id } } b: categories { nodes { id } } sharesContext }",
-            cancellationToken: Ct);
+        var response = await host.Client().QueryAsync("{ " + string.Join(" ", aliases) + " }", cancellationToken: Ct);
 
         response.ErrorList.Should().BeEmpty();
-        response.Data.GetProperty("a").GetProperty("nodes").GetArrayLength().Should().Be(2);
-        response.Data.GetProperty("b").GetProperty("nodes").GetArrayLength().Should().Be(2);
-        response.Data.GetProperty("sharesContext").GetBoolean().Should().Be(!contextFactory);
+        response.Data.GetProperty("p0").GetProperty("nodes").GetArrayLength().Should().Be(2);
+        response.Data.GetProperty("c1").GetProperty("nodes").GetArrayLength().Should().Be(2);
+        probe.Calls.Should().Be(12, "every root field ran one operation through the probe");
+        if (contextFactory)
+        {
+            probe.MaxInside.Should().BeInRange(2, 4, "with a factory the operations run side by side, four at most");
+        }
+        else
+        {
+            probe.MaxInside.Should().Be(1, "the operations of a request sharing its context never overlap");
+        }
     }
 }
 
