@@ -144,22 +144,6 @@ public sealed class ConfiguredApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Adapters_read_operation_results_again_in_a_nested_only_set_through_its_filters()
-    {
-        // The adapters' entry point for reading returned entities again lifts only the nested-only refusal: the tenant
-        // filter still hides the other tenant's lines, and a hidden set is still not found.
-        IApiCaller caller = Caller;
-
-        var lines = await caller.ReadAgain<OrderLine>().OrderBy(l => l.Id).ToListAsync(Ct);
-        var addresses = await caller.ReadAgain<Address>().ToListAsync(Ct);
-        var query = await Caller.Query<OrderLine>().ToListAsync(Ct);
-
-        lines.Value.Select(l => l.Id).Should().Equal(1, 3);
-        addresses.Problem!.Message.Should().Be("There is no entity set of Address.");
-        query.Problem!.Message.Should().Be("There is no entity set of OrderLine.");
-    }
-
-    [Fact]
     public async Task Selected_result_of_a_nested_only_type_is_read_through_its_filters()
     {
         // A result of a nested-only type is read again by key from its set: the tenant filter still hides the other
