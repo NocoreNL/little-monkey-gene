@@ -58,13 +58,6 @@ internal static class FilterInputFactory
     }
 
     /// <summary>
-    /// Tells whether the values of a scalar have an order that <c>gt</c>, <c>gte</c>, <c>lt</c> and <c>lte</c> compare.
-    /// </summary>
-    /// <param name="typeName">The scalar's or enum's GraphQL name.</param>
-    /// <returns>Whether the operation input of the type has the orderings.</returns>
-    internal static bool HasOrder(string typeName) => GraphQLScalars.HasOrder(typeName);
-
-    /// <summary>
     /// Tells whether a member's field takes a name the filter input of its entity type already uses.
     /// </summary>
     /// <param name="fieldName">The member's GraphQL field name.</param>
@@ -126,7 +119,7 @@ internal static class FilterInputFactory
         var type = new InputObjectTypeConfiguration(GraphQLNames.OperationFilter(typeName), $"Conditions on a value of type {typeName}.");
         type.Fields.Add(Field(WhereTranslator.Eq, "Equal to the value; null only on a property that can be null.", typeName));
         type.Fields.Add(Field(WhereTranslator.Neq, "Not equal to the value; null only on a property that can be null.", typeName));
-        if (HasOrder(typeName))
+        if (GraphQLScalars.HasOrder(typeName))
         {
             type.Fields.Add(Field(WhereTranslator.Gt, "Greater than the value.", typeName));
             type.Fields.Add(Field(WhereTranslator.Gte, "Greater than or equal to the value.", typeName));

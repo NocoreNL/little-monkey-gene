@@ -85,7 +85,7 @@ internal sealed class GraphQLExposureRules : ExposureRules<IGraphQLProperty, IGr
                 return $"has type {type.Name}, {problem}";
             }
         }
-        else if (GraphQLNames.ScalarOf(type) is null)
+        else if (GraphQLScalars.Of(type) is null)
         {
             return $"has type {TypeNames.Of(property.ClrType)}, which has no GraphQL scalar";
         }

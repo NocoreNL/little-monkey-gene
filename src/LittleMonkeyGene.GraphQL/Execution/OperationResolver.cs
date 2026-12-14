@@ -167,7 +167,7 @@ internal static class OperationResolver
                 state,
                 () => state.Entities.LoadAsync(
                     1,
-                    items => ReadResolvers.CheckEntityCount(entity, selection, items, int.MaxValue),
+                    items => ReadResolvers.CountEntities(entity, selection, items),
                     options.MaxEntitiesPerField,
                     async () =>
                     {

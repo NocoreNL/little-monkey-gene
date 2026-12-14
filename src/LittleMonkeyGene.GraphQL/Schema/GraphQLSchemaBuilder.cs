@@ -285,7 +285,7 @@ internal sealed partial class GraphQLSchemaBuilder
         var property = exposed.Property;
         var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         var enumType = type.IsEnum ? _rules.EnumOf(type)! : null;
-        var typeName = enumType?.Name ?? GraphQLNames.ScalarOf(type)!;
+        var typeName = enumType?.Name ?? GraphQLScalars.Of(type)!.Name;
         return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, property.ValueGenerated != ValueGenerated.Never, exposed.Descriptor);
     }
 

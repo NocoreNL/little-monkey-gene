@@ -1,6 +1,7 @@
 using HotChocolate.Resolvers;
 using HotChocolate.Types;
 using LittleMonkeyGene.Samples.Shop;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static LittleMonkeyGene.GraphQL.Tests.Http.ReadTests;
 
@@ -311,10 +312,12 @@ public sealed class ParallelTests
     public sealed class LockField
     {
         /// <summary>
-        /// Tells whether the operations of the request share its context.
+        /// Tells whether the operations of the request share its context: they do when the request's services resolve
+        /// no context factory, the lookup the adapter makes when the request arrives.
         /// </summary>
         /// <param name="context">The resolver context.</param>
-        /// <returns>Whether the operations of the request run one after another.</returns>
-        public bool SharesContext(IResolverContext context) => GraphQLRequestState.Get(context).SharesContext;
+        /// <returns>Whether the operations of the request share its context.</returns>
+        public bool SharesContext(IResolverContext context)
+            => context.Services.GetService<IDbContextFactory<ShopContext>>() is null;
     }
 }

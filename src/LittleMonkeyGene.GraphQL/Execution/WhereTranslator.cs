@@ -285,7 +285,7 @@ internal static class WhereTranslator
                     var operand = Literal(entity, scalar, literal);
                     condition = name == Eq ? Expression.Equal(access, operand) : Expression.NotEqual(access, operand);
                     break;
-                case Gt or Gte or Lt or Lte when FilterInputFactory.HasOrder(scalar.TypeName):
+                case Gt or Gte or Lt or Lte when GraphQLScalars.HasOrder(scalar.TypeName):
                     condition = Order(entity, scalar, name, access, NotNull(entity, scalar, name, literal));
                     break;
                 case Contains or StartsWith or EndsWith when access.Type == typeof(string):
