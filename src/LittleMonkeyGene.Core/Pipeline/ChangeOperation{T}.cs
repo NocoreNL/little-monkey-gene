@@ -267,19 +267,9 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
             return MemberRefusals.NotPartOfTheApi(current.ClrType, last);
         }
 
-        if (property.IsKey())
+        if (WriteRules.UpdateRefusal(property) is { } refusal)
         {
-            return "it is part of the key";
-        }
-
-        if (property.IsConcurrencyToken)
-        {
-            return "it is a concurrency token";
-        }
-
-        if (property.ValueGenerated != ValueGenerated.Never)
-        {
-            return "its value is generated";
+            return refusal;
         }
 
         if (property.PropertyInfo?.SetMethod is null)

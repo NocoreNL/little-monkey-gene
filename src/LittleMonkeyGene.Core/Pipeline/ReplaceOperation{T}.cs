@@ -115,9 +115,7 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
     {
         foreach (var property in type.GetProperties())
         {
-            if (!property.IsKey()
-                && !property.IsConcurrencyToken
-                && property.ValueGenerated == ValueGenerated.Never
+            if (WriteRules.UpdateRefusal(property) is null
                 && !property.IsShadowProperty()
                 && property.PropertyInfo?.SetMethod is not null
                 && !model.IsHiddenProperty(type.ClrType, property.Name))

@@ -115,6 +115,9 @@ public class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(
         modelBuilder.Entity<Posting>().Property<long>("Stamp").IsConcurrencyToken();
         modelBuilder.Entity<Memo>(memo =>
         {
+            // The one alternate key of the GraphQL tests: no test changes a memo's text, and the inserts give each
+            // memo a text of its own.
+            memo.HasAlternateKey(m => m.Text);
             memo.Property(m => m.Touched).ValueGeneratedOnUpdate();
             memo.Property(m => m.Priority).HasDefaultValue(3);
         });

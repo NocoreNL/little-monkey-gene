@@ -211,7 +211,7 @@ internal static class ResourceReader
 
             // An ignored value is not read at all, so a null or a value of another shape does not refuse the body
             // (OData 4.01 §11.4.2, §11.4.3: the service MUST ignore it).
-            if (!IsIgnored(schema, set, edmType, descriptor, update))
+            if (!IsIgnored(schema, set, name, update))
             {
                 values.Add((descriptor, descriptor.ClrValue(Value(name, property.Value, edmProperty.Type))));
             }
@@ -221,16 +221,12 @@ internal static class ResourceReader
     }
 
     /// <summary>
-    /// Decides whether the service ignores a property's value in a body (OData 4.01 §11.4.2, §11.4.3): a read-only
-    /// property; in an insert a computed one; in an update a key, which the URL gives, and every property the database
-    /// generates, which the core refuses to change.
+    /// Decides whether the service ignores a property's value in a body (OData 4.01 §11.4.2, §11.4.3): every value an
+    /// insert or an update does not take, such as a read-only property's, a computed one's, and in an update a key's,
+    /// which the URL gives, or a generated one's, which the core refuses to change.
     /// </summary>
-    private static bool IsIgnored<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntityType edmType, ODataProperty<T> property, bool update)
-        where T : class
-        => !property.CanWrite
-            || (update
-                ? schema.IsIgnoredOnUpdate(set, property.Name) || edmType.Key().Any(k => string.Equals(k.Name, property.Name, StringComparison.Ordinal))
-                : schema.IsComputed(set, property.Name));
+    private static bool IsIgnored(ODataSchema schema, ODataEntitySet set, string property, bool update)
+        => !(update ? schema.CanUpdate(set, property) : schema.CanInsert(set, property));
 
     private static object? Value(string name, object? value, IEdmTypeReference type)
     {

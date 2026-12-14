@@ -258,16 +258,16 @@ internal sealed partial class GraphQLSchemaBuilder
             AddField(fields, entity, property.Property.Name, scalar.FieldName);
             scalars.Add(scalar);
 
-            // The database or a host hook supplies a concurrency token, and the database always sets a generated key and
-            // a property it generates on insert and update or computes, so an insert takes none of them. It takes a
-            // property with a database default, which applies when the input leaves it out, and one generated on update.
-            if (property.Descriptor.CanWrite && !property.IsSetByServer && !tokens.Contains(scalar.Name))
+            // An insert takes neither a concurrency token, which the database or a host hook supplies, nor a value the
+            // database always sets; it takes a property with a database default, which applies when the input leaves
+            // it out, and one generated on update. An update also leaves out the primary key and every generated
+            // property, which the core refuses to change.
+            if (property.CanInsert)
             {
                 inserts.Add(scalar);
             }
 
-            // The core refuses to change a key, a concurrency token or a generated property, so an update takes none.
-            if (property.Descriptor.CanWrite && !property.IsKey && !scalar.IsGenerated && !tokens.Contains(scalar.Name))
+            if (property.CanUpdate)
             {
                 updates.Add(scalar);
             }
@@ -286,7 +286,7 @@ internal sealed partial class GraphQLSchemaBuilder
         var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         var enumType = type.IsEnum ? _rules.EnumOf(type)! : null;
         var typeName = enumType?.Name ?? GraphQLScalars.Of(type)!.Name;
-        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, property.ValueGenerated != ValueGenerated.Never, exposed.Descriptor);
+        return new Scalar(property.Name, GraphQLNames.ToCamelCase(property.Name), property.ClrType, property.IsNullable, typeName, enumType, exposed.Descriptor);
     }
 
     private void WarnAboutUnfilterableMembers(List<Entity> entities)

@@ -207,7 +207,7 @@ internal sealed class GraphQLSchemaModel
         /// <param name="keys">The key properties, in the order of the EF Core key.</param>
         /// <param name="scalars">The scalar properties, keys included, in the order of the EF Core model.</param>
         /// <param name="insertInputs">The properties an insert takes.</param>
-        /// <param name="updateInputs">The properties an update can change.</param>
+        /// <param name="updateInputs">The properties an update takes.</param>
         /// <param name="concurrencyTokenNames">
         /// The names of the entity type's concurrency-token properties in the EF Core model, shadow ones included.
         /// </param>
@@ -400,9 +400,10 @@ internal sealed class GraphQLSchemaModel
         internal bool CanUpdate => UpdateInputs.Count > 0;
 
         /// <summary>
-        /// Gets the properties an update can change: those the descriptor can write that are not part of the key, not a
-        /// concurrency token, and whose value the database never generates (the core refuses to change a property
-        /// generated on insert or on update, or a computed one).
+        /// Gets the properties an update takes (<see cref="ExposedProperty{TProperty}.CanUpdate"/>): those an insert takes
+        /// that are not part of the primary key and whose value the database never generates (the core refuses to
+        /// change a property generated on insert or on update, or a computed one). An alternate key is taken, and the
+        /// core refuses to change it.
         /// </summary>
         internal IReadOnlyList<Scalar> UpdateInputs { get; }
 
@@ -434,15 +435,11 @@ internal sealed class GraphQLSchemaModel
     /// <param name="IsNullable">Whether the EF Core model allows null.</param>
     /// <param name="TypeName">The name of the Hot Chocolate scalar or of the GraphQL enum.</param>
     /// <param name="Enum">The enum type, if the property is an enum.</param>
-    /// <param name="IsGenerated">
-    /// Whether the database generates the property's value, on insert, on update or both (EF Core's <c>ValueGenerated</c>
-    /// is not <c>Never</c>); the core refuses to change such a property in an update.
-    /// </param>
     /// <param name="Descriptor">
     /// The property's descriptor, through which every read, comparison and write of the property goes, so that a
     /// property the schema left out can never be reached.
     /// </param>
-    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum, bool IsGenerated, IGraphQLProperty Descriptor);
+    internal sealed record Scalar(string Name, string FieldName, Type ClrType, bool IsNullable, string TypeName, EnumModel? Enum, IGraphQLProperty Descriptor);
 
     /// <summary>
     /// A navigation in the schema.

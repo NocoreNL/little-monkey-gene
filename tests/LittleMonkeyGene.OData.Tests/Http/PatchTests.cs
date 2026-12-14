@@ -285,6 +285,20 @@ public sealed class PatchTests
     }
 
     [Fact]
+    public async Task Alternate_key_in_the_body_is_refused_as_part_of_the_key()
+    {
+        await using var host = await SalesHost.StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/odata/Customers(1)") { Content = Body("""{"Name":"Other"}""") };
+
+        var response = await host.Client.SendAsync(request, Ct);
+
+        // The EDM key is the primary key, so an alternate key is no part of it: the body's value reaches the core,
+        // which refuses to change any key.
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ErrorOf(response)).Message.Should().Contain("it is part of the key");
+    }
+
+    [Fact]
     public async Task Database_default_and_update_only_generated_values_are_ignored_on_update()
     {
         await using var host = await LedgerHost.StartAsync();

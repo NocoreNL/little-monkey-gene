@@ -240,18 +240,59 @@ public class ExposedModelTests
     [InlineData("Total", true)]
     public void Set_by_server_is_what_the_database_always_sets_on_insert(string property, bool setByServer)
     {
+        // A generated key, a property generated on insert and update, and a computed column are always set by the
+        // database; a non-key database default and a property generated only on update take an insert's value.
+        GaugeProperty(property).IsSetByServer.Should().Be(setByServer);
+    }
+
+    [Theory]
+    [InlineData("Id", false, false)]
+    [InlineData("Plain", true, true)]
+    [InlineData("Defaulted", true, false)]
+    [InlineData("Stamped", true, false)]
+    [InlineData("Revision", false, false)]
+    [InlineData("Total", false, false)]
+    [InlineData("Version", false, false)]
+    [InlineData("Frozen", false, false)]
+    [InlineData("Pinned", false, false)]
+    [InlineData("Code", true, true)]
+    public void Insert_and_update_take_what_the_write_rules_allow(string property, bool canInsert, bool canUpdate)
+    {
+        var exposed = GaugeProperty(property);
+
+        exposed.CanInsert.Should().Be(canInsert);
+        exposed.CanUpdate.Should().Be(canUpdate);
+    }
+
+    [Theory]
+    [InlineData("Id", "it is part of the key")]
+    [InlineData("Code", "it is part of the key")]
+    [InlineData("Version", "it is a concurrency token")]
+    [InlineData("Stamped", "its value is generated")]
+    [InlineData("Plain", null)]
+    public void Update_refusal_names_the_rule(string property, string? reason)
+    {
+        using var context = new GaugeContext();
+
+        WriteRules.UpdateRefusal(context.Model.FindEntityType(typeof(Gauge))!.FindProperty(property)!).Should().Be(reason);
+    }
+
+    private static ExposedProperty<TestProperty> GaugeProperty(string property)
+    {
         var gauges = new TestSet(
             "Gauges",
             typeof(Gauge),
-            [new("Id", typeof(int)), new("Plain", typeof(int)), new("Defaulted", typeof(int)), new("Stamped", typeof(int)), new("Revision", typeof(int)), new("Total", typeof(int))],
+            [
+                new("Id", typeof(int)), new("Plain", typeof(int)), new("Defaulted", typeof(int)), new("Stamped", typeof(int)),
+                new("Revision", typeof(int)), new("Total", typeof(int)), new("Version", typeof(int)),
+                new("Frozen", typeof(int), CanWrite: false), new("Pinned", typeof(int)), new("Code", typeof(int)),
+            ],
             []);
         using var context = new GaugeContext();
 
         var exposed = ExposedModelBuilder.Build(context.Model, [gauges], new TestRules([], []), null);
 
-        // A generated key, a property generated on insert and update, and a computed column are always set by the
-        // database; a non-key database default and a property generated only on update take an insert's value.
-        exposed.Find(typeof(Gauge))!.Properties.Single(p => p.Property.Name == property).IsSetByServer.Should().Be(setByServer);
+        return exposed.Find(typeof(Gauge))!.Properties.Single(p => p.Property.Name == property);
     }
 
     private static ExposedModel<TestProperty, TestNavigation> Build(
@@ -346,6 +387,14 @@ public class ExposedModelTests
         public int Revision { get; set; }
 
         public int Total { get; set; }
+
+        public int Version { get; set; }
+
+        public int Frozen { get; set; }
+
+        public int Pinned { get; set; }
+
+        public int Code { get; set; }
     }
 
     // Model only: no query reaches the database, so the provider does not matter.
@@ -360,6 +409,9 @@ public class ExposedModelTests
                 gauge.Property(g => g.Stamped).ValueGeneratedOnUpdate();
                 gauge.Property(g => g.Revision).ValueGeneratedOnAddOrUpdate();
                 gauge.Property(g => g.Total).HasComputedColumnSql("Plain * 2");
+                gauge.Property(g => g.Version).IsConcurrencyToken();
+                gauge.Property(g => g.Pinned).HasComputedColumnSql("Plain + 1").ValueGeneratedNever();
+                gauge.HasAlternateKey(g => g.Code);
             });
     }
 

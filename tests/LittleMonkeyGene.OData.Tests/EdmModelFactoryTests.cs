@@ -383,9 +383,11 @@ public sealed class EdmModelFactoryTests
         var memos = schema.FindSet(typeof(Memo))!;
         schema.IsComputed(memos, "Priority").Should().BeFalse("an insert takes a value for a database default");
         schema.IsComputed(memos, "Stamped").Should().BeFalse("an insert takes a value generated only on update");
-        schema.IsIgnoredOnUpdate(memos, "Priority").Should().BeTrue();
-        schema.IsIgnoredOnUpdate(memos, "Stamped").Should().BeTrue();
-        schema.IsIgnoredOnUpdate(memos, "Text").Should().BeFalse();
+        schema.CanInsert(memos, "Priority").Should().BeTrue();
+        schema.CanInsert(memos, "Stamped").Should().BeTrue();
+        schema.CanUpdate(memos, "Priority").Should().BeFalse();
+        schema.CanUpdate(memos, "Stamped").Should().BeFalse();
+        schema.CanUpdate(memos, "Text").Should().BeTrue();
         schema.Model.Validate(out var errors).Should().BeTrue(string.Join("; ", errors));
     }
 

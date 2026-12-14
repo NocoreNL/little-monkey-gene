@@ -74,7 +74,7 @@ internal static class UpdateHandler
         var changes = values.Select(v => (v.Property.Name, v.Value)).ToList();
         if (replace)
         {
-            AddDefaults(schema, set, edmSet, key, changes);
+            AddDefaults(schema, set, edmSet, changes);
         }
 
         var result = await request.Caller.UpdateAsync<T>(
@@ -135,22 +135,19 @@ internal static class UpdateHandler
     }
 
     /// <summary>
-    /// Adds, for a <c>PUT</c>, every exposed property the body left out that the core may change: <see langword="null"/>
+    /// Adds, for a <c>PUT</c>, every exposed property the body left out that an update takes: <see langword="null"/>
     /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys, concurrency tokens, generated properties
     /// (database defaults and values generated on update included) and properties without a setter keep their values,
     /// as do those OData does not expose.
     /// </summary>
-    private static void AddDefaults<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntitySet edmSet, KeySegment key, List<(string Name, object? Value)> changes)
+    private static void AddDefaults<T>(ODataSchema schema, ODataEntitySet<T> set, IEdmEntitySet edmSet, List<(string Name, object? Value)> changes)
         where T : class
     {
         var given = changes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var property in schema.ExposedProperties(set))
         {
             var name = property.Name;
-            if (given.Contains(name)
-                || !property.CanWrite
-                || key.Keys.Any(k => string.Equals(k.Key, name, StringComparison.Ordinal))
-                || schema.IsIgnoredOnUpdate(set, name))
+            if (given.Contains(name) || !schema.CanUpdate(set, name))
             {
                 continue;
             }
