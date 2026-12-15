@@ -421,7 +421,7 @@ public sealed class ApiQuery<T>
         };
     }
 
-    private ApiQuery<TChild> Hop<TChild>(LambdaExpression navigation, bool collection, string method)
+    private ApiQuery<TChild> Hop<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(LambdaExpression navigation, bool collection, string method)
         where TChild : class
     {
         ArgumentNullException.ThrowIfNull(navigation);

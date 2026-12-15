@@ -72,15 +72,14 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         var hidden = model.HiddenValues.MayHide(type) ? model.HiddenValues : null;
         var keys = items.Select(item => item is null ? null : KeyOf(item, key)).ToList();
 
-        var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+        var filtered = await binding.FilteredAsync(binding.Query(db), [], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
         var projected = projection is var (selection, session, limit)
             ? ProjectionBuilder.Build<T>(selection, session, [], model, limit)
             : null;
         var found = new Dictionary<object?[], EntityRow<T>>(KeyComparer.Instance);
         foreach (var chunk in keys.OfType<object?[]>().Distinct(KeyComparer.Instance).Chunk(ChunkSize))
         {
-            var query = (IQueryable<T>)binding.ApplyFilters(binding.Query(db), filters);
-            query = QueryOperators.Where(query, KeyPredicate.AnyOf([.. chunk.Select(values => KeyPredicate.For<T>(key, values!))]));
+            var query = QueryOperators.Where(filtered, KeyPredicate.AnyOf([.. chunk.Select(values => KeyPredicate.For<T>(key, values!))]));
 
             // A projected row carries its key, which the selection must name, and its tokens when the selection reads them.
             var rows = projected is null

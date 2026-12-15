@@ -108,67 +108,62 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return null;
     }
 
-    internal override async ValueTask<object> CollectFiltersAsync(
+    /// <summary>
+    /// Applies the filters that apply at a place to a query, each as its own <c>Where</c>: the synchronous filters
+    /// first, then the asynchronous ones, awaited one at a time.
+    /// </summary>
+    /// <param name="source">The query to filter.</param>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <param name="cancellationToken">Signals cancellation; the filters see it on their context.</param>
+    /// <returns>The filtered query.</returns>
+    internal async ValueTask<IQueryable<T>> FilteredAsync(
+        IQueryable<T> source,
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope,
+        CancellationToken cancellationToken)
+        => WhereEach(source, await PredicatesAsync(path, operation, scope, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
+    /// Applies the synchronous filters that apply at a place to a query, each as its own <c>Where</c>, for a caller
+    /// that cannot await.
+    /// </summary>
+    /// <param name="source">The query to filter.</param>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <returns>The filtered query.</returns>
+    /// <exception cref="InvalidOperationException">An asynchronous filter applies at the place.</exception>
+    internal IQueryable<T> Filtered(
+        IQueryable<T> source,
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope)
+        => WhereEach(source, CollectSyncFilters(path, operation, scope));
+
+    internal override async ValueTask<LambdaExpression?> CombinedFilterAsync(
         IReadOnlyList<NavigationHop> path,
         Operation operation,
         OperationScope scope,
         CancellationToken cancellationToken)
     {
-        var predicates = new List<Expression<Func<T, bool>>>();
-        if (Filters.Count == 0)
+        var predicates = await PredicatesAsync(path, operation, scope, cancellationToken).ConfigureAwait(false);
+        if (predicates.Count <= 1)
         {
-            return predicates;
+            return predicates.Count == 0 ? null : predicates[0];
         }
 
-        var context = NewReadContext(path, operation, scope, cancellationToken);
-
-        // Synchronous filters first, then the asynchronous ones, awaited one at a time.
-        foreach (var isAsync in SyncThenAsync)
+        // Every predicate is kept and joined with AND over one shared parameter; none can replace another.
+        var parameter = predicates[0].Parameters[0];
+        var body = predicates[0].Body;
+        foreach (var predicate in predicates.Skip(1))
         {
-            foreach (var filter in Filters)
-            {
-                if (filter.IsAsync == isAsync && filter.Scope.Applies(path))
-                {
-                    predicates.Add(await filter.GetPredicate(scope.Services, context).ConfigureAwait(false));
-                }
-            }
+            body = Expression.AndAlso(body, ParameterReplacer.Inline(predicate, parameter));
         }
 
-        return predicates;
-    }
-
-    /// <summary>
-    /// Collects the predicates of the synchronous filters that apply at a place, for a caller that cannot await.
-    /// </summary>
-    /// <param name="path">The place; empty at the root.</param>
-    /// <param name="operation">The operation the filters see.</param>
-    /// <param name="scope">The services, database context and caller of the operation.</param>
-    /// <returns>The predicates, for <see cref="ApplyFilters"/>.</returns>
-    /// <exception cref="InvalidOperationException">An asynchronous filter applies at the place.</exception>
-    internal List<Expression<Func<T, bool>>> CollectSyncFilters(
-        IReadOnlyList<NavigationHop> path,
-        Operation operation,
-        OperationScope scope)
-    {
-        var applying = Filters.Where(f => f.Scope.Applies(path)).ToList();
-        if (applying.Any(f => f.IsAsync))
-        {
-            throw new InvalidOperationException(
-                $"{typeof(T).Name} has asynchronous filters; use SetAsync<{typeof(T).Name}>().");
-        }
-
-        var context = NewReadContext(path, operation, scope, CancellationToken.None);
-        var predicates = new List<Expression<Func<T, bool>>>();
-        foreach (var filter in applying)
-        {
-            // A synchronous filter's predicate is always complete: it is wrapped, never awaited.
-            var predicate = filter.GetPredicate(scope.Services, context);
-            predicates.Add(predicate.IsCompletedSuccessfully
-                ? predicate.Result
-                : throw new InvalidOperationException($"The filter {filter.HookType.Name} did not complete synchronously."));
-        }
-
-        return predicates;
+        return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
 
     internal override Task<WriteResult> InsertAsync(object item, OperationScope scope, ILogger? logger, CancellationToken cancellationToken)
@@ -216,7 +211,9 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     /// Nor does it load the navigations the model auto-includes, which would pass their targets' filters and read
     /// authorization by.
     /// </summary>
-    internal override IQueryable Query(DbContext dbContext)
+    /// <param name="dbContext">The database context of the operation.</param>
+    /// <returns>The query.</returns>
+    internal IQueryable<T> Query(DbContext dbContext)
         => QueryOperators.AsNoTracking(QueryOperators.IgnoreAutoIncludes(dbContext.Set<T>()));
 
     /// <summary>
@@ -261,7 +258,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     {
         if (Source is not { } resolve || !topLevelRead)
         {
-            return (IQueryable<T>)Query(scope.DbContext);
+            return Query(scope.DbContext);
         }
 
         var hook = SourceType!.Name;
@@ -299,35 +296,16 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         CancellationToken cancellationToken)
         => EntityReread<T>.RunAsync(this, model, items, scope, cap, operationName, asArray, projection, cancellationToken);
 
-    internal override IQueryable ApplyFilters(IQueryable source, object predicates)
+    private static IQueryable<T> WhereEach(IQueryable<T> source, List<Expression<Func<T, bool>>> predicates)
     {
-        var query = (IQueryable<T>)source;
-        foreach (var predicate in (List<Expression<Func<T, bool>>>)predicates)
+        var query = source;
+        foreach (var predicate in predicates)
         {
             // One Where per predicate: the provider combines them with AND, and no predicate can replace another.
             query = QueryOperators.Where(query, predicate);
         }
 
         return query;
-    }
-
-    internal override LambdaExpression? CombineFilters(object predicates)
-    {
-        var list = (List<Expression<Func<T, bool>>>)predicates;
-        if (list.Count <= 1)
-        {
-            return list.Count == 0 ? null : list[0];
-        }
-
-        // Every predicate is kept and joined with AND over one shared parameter; none can replace another.
-        var parameter = list[0].Parameters[0];
-        var body = list[0].Body;
-        foreach (var predicate in list.Skip(1))
-        {
-            body = Expression.AndAlso(body, ParameterReplacer.Inline(predicate, parameter));
-        }
-
-        return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
 
     private static ReadContext NewReadContext(
@@ -349,4 +327,76 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     private static Type? FirstOf<THook>(OrderedHooks<THook> hooks)
         => hooks.Entries.Select(static entry => entry.HookType).FirstOrDefault();
+
+    /// <summary>
+    /// Collects the predicates of the filters that apply at a place: the synchronous filters first, then the
+    /// asynchronous ones, awaited one at a time.
+    /// </summary>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <param name="cancellationToken">Signals cancellation; the filters see it on their context.</param>
+    /// <returns>The predicates.</returns>
+    private async ValueTask<List<Expression<Func<T, bool>>>> PredicatesAsync(
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope,
+        CancellationToken cancellationToken)
+    {
+        var predicates = new List<Expression<Func<T, bool>>>();
+        if (Filters.Count == 0)
+        {
+            return predicates;
+        }
+
+        var context = NewReadContext(path, operation, scope, cancellationToken);
+
+        // Synchronous filters first, then the asynchronous ones, awaited one at a time.
+        foreach (var isAsync in SyncThenAsync)
+        {
+            foreach (var filter in Filters)
+            {
+                if (filter.IsAsync == isAsync && filter.Scope.Applies(path))
+                {
+                    predicates.Add(await filter.GetPredicate(scope.Services, context).ConfigureAwait(false));
+                }
+            }
+        }
+
+        return predicates;
+    }
+
+    /// <summary>
+    /// Collects the predicates of the synchronous filters that apply at a place, for a caller that cannot await.
+    /// </summary>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <returns>The predicates, in registration order.</returns>
+    /// <exception cref="InvalidOperationException">An asynchronous filter applies at the place.</exception>
+    private List<Expression<Func<T, bool>>> CollectSyncFilters(
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope)
+    {
+        var applying = Filters.Where(f => f.Scope.Applies(path)).ToList();
+        if (applying.Any(f => f.IsAsync))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} has asynchronous filters; use SetAsync<{typeof(T).Name}>().");
+        }
+
+        var context = NewReadContext(path, operation, scope, CancellationToken.None);
+        var predicates = new List<Expression<Func<T, bool>>>();
+        foreach (var filter in applying)
+        {
+            // A synchronous filter's predicate is always complete: it is wrapped, never awaited.
+            var predicate = filter.GetPredicate(scope.Services, context);
+            predicates.Add(predicate.IsCompletedSuccessfully
+                ? predicate.Result
+                : throw new InvalidOperationException($"The filter {filter.HookType.Name} did not complete synchronously."));
+        }
+
+        return predicates;
+    }
 }

@@ -92,6 +92,24 @@ public sealed class ApiModelRegistrationTests
         binding.HasDeleteHooks.Should().BeTrue();
     }
 
+    [Fact]
+    public void FindEntity_of_T_returns_the_typed_binding()
+    {
+        var model = new ApiModelBuilder().Entity<Product>("Products", _ => { }).Build();
+
+        var binding = model.FindEntity<Product>();
+
+        binding.Should().BeSameAs(model.FindEntity(typeof(Product))).And.BeOfType<EntityBinding<Product>>();
+    }
+
+    [Fact]
+    public void FindEntity_of_T_of_an_unregistered_type_is_null()
+    {
+        var model = new ApiModelBuilder().Entity<Product>("Products", _ => { }).Build();
+
+        model.FindEntity<Category>().Should().BeNull();
+    }
+
     private static ApiModel Empty() => new ApiModelBuilder().Build();
 
     private sealed class UpdateA : IBeforeUpdate<Product>, IAroundUpdate<Product>, IAfterUpdate<Product>, IAfterUpdateCommitted<Product>

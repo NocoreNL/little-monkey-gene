@@ -20,10 +20,11 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
         where T : class
     {
         state.ThrowIfUnusable();
-        var binding = Find<T>();
-        var filters = binding.CollectSyncFilters([], Operation.Read, scope);
+        var binding = model.FindEntity<T>()
+            ?? throw new InvalidOperationException($"There is no entity set of {typeof(T).Name}.");
+        var query = binding.Filtered(binding.StartQuery(scope, topLevelRead: true), [], Operation.Read, scope);
         Touch(binding);
-        return (IQueryable<T>)binding.ApplyFilters(binding.StartQuery(scope, topLevelRead: true), filters);
+        return query;
     }
 
     /// <inheritdoc/>
@@ -32,10 +33,13 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
         where T : class
     {
         state.ThrowIfUnusable();
-        var binding = Find<T>();
-        var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+        var binding = model.FindEntity<T>()
+            ?? throw new InvalidOperationException($"There is no entity set of {typeof(T).Name}.");
+        var query = await binding
+            .FilteredAsync(binding.StartQuery(scope, topLevelRead: true, cancellationToken), [], Operation.Read, scope, cancellationToken)
+            .ConfigureAwait(false);
         Touch(binding);
-        return (IQueryable<T>)binding.ApplyFilters(binding.StartQuery(scope, topLevelRead: true, cancellationToken), filters);
+        return query;
     }
 
     /// <summary>
@@ -49,11 +53,6 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
             return [.. _touched];
         }
     }
-
-    private EntityBinding<T> Find<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
-        where T : class
-        => model.FindEntity(typeof(T)) as EntityBinding<T>
-            ?? throw new InvalidOperationException($"There is no entity set of {typeof(T).Name}.");
 
     private void Touch(EntityBinding binding)
     {

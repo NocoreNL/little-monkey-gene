@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,7 +9,7 @@ namespace LittleMonkeyGene;
 /// (<see cref="QueryStep{T}"/>) are guarded at <see cref="Path"/>.
 /// </summary>
 /// <typeparam name="T">The entity type the source yields.</typeparam>
-internal abstract class QuerySource<T>
+internal abstract class QuerySource<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
     where T : class
 {
     /// <summary>
@@ -100,13 +101,12 @@ internal abstract class QuerySource<T>
             GuardSession session,
             CancellationToken cancellationToken)
         {
-            var binding = model.FindEntity(typeof(T)) as EntityBinding<T>
+            var binding = model.FindEntity<T>()
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
-            var filters = await binding.CollectFiltersAsync([], PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
 
             // A read starts from the entity's query source; an action's collection is located through the set.
             var start = binding.StartQuery(scope, topLevelRead: PlaceOperation == Operation.Read, cancellationToken);
-            return (IQueryable<T>)binding.ApplyFilters(start, filters);
+            return await binding.FilteredAsync(start, [], PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -205,15 +205,18 @@ internal abstract class QuerySource<T>
                         $"The function {_call.Operation.Name} returns a query with IgnoreQueryFilters; the host's query filters apply to every read of the API.");
             }
 
-            var binding = model.FindEntity(typeof(T))
+            var binding = model.FindEntity<T>()
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
-            var filters = await binding.CollectFiltersAsync([], Operation.Read, scope with { Invocation = null }, cancellationToken)
-                .ConfigureAwait(false);
 
             // The navigations the model auto-includes stay unloaded, as in every read of the API.
-            return (IQueryable<T>)binding.ApplyFilters(
-                QueryOperators.AsNoTracking(QueryOperators.IgnoreAutoIncludes(returned)),
-                filters);
+            return await binding
+                .FilteredAsync(
+                    QueryOperators.AsNoTracking(QueryOperators.IgnoreAutoIncludes(returned)),
+                    [],
+                    Operation.Read,
+                    scope with { Invocation = null },
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
 
         /// <inheritdoc/>
@@ -320,10 +323,9 @@ internal abstract class QuerySource<T>
             if (PlaceOperation != Operation.Read)
             {
                 // The session collected the place's filters for a read; this place is filtered for its own operation.
-                var binding = model.FindEntity(typeof(T))
+                var binding = model.FindEntity<T>()
                     ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
-                var filters = await binding.CollectFiltersAsync(_path, PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
-                return (IQueryable<T>)binding.ApplyFilters(targets, filters);
+                return await binding.FilteredAsync(targets, _path, PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
             }
 
             // The session's binding of T combined the filters over T, so the combined filter is a predicate over T.

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace LittleMonkeyGene;
@@ -93,6 +94,15 @@ public sealed class ApiModel
     internal EntityBinding? FindEntity(string setName) => _bySet.GetValueOrDefault(setName);
 
     internal EntityBinding? FindEntity(Type entityType) => _byType.GetValueOrDefault(entityType);
+
+    /// <summary>
+    /// Finds the binding of an entity type, typed.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <returns>The binding, or <see langword="null"/> when the type is not registered.</returns>
+    internal EntityBinding<T>? FindEntity<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>()
+        where T : class
+        => FindEntity(typeof(T)) as EntityBinding<T>;
 
     /// <summary>
     /// Tells whether an entity type is reachable only through navigations: in-process callers, like the external

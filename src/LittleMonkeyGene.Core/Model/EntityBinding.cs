@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
@@ -62,7 +61,16 @@ internal abstract class EntityBinding
 
     internal abstract ValueTask<Problem?> AuthorizeAsync(Operation operation, OperationScope scope, CancellationToken cancellationToken);
 
-    internal abstract ValueTask<object> CollectFiltersAsync(
+    /// <summary>
+    /// Collects the predicates of the filters that apply at a place, the synchronous ones first, and combines them into
+    /// one predicate that ANDs them all.
+    /// </summary>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <param name="cancellationToken">Signals cancellation; the filters see it on their context.</param>
+    /// <returns>A predicate over the entity type, or <see langword="null"/> when no filter applies.</returns>
+    internal abstract ValueTask<LambdaExpression?> CombinedFilterAsync(
         IReadOnlyList<NavigationHop> path,
         Operation operation,
         OperationScope scope,
@@ -142,8 +150,6 @@ internal abstract class EntityBinding
         ILogger? logger,
         CancellationToken ct);
 
-    internal abstract IQueryable Query(DbContext dbContext);
-
     /// <summary>
     /// Calls the visitor with the entity type closed.
     /// </summary>
@@ -188,13 +194,4 @@ internal abstract class EntityBinding
         bool asArray,
         (EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection,
         CancellationToken cancellationToken);
-
-    internal abstract IQueryable ApplyFilters(IQueryable source, object predicates);
-
-    /// <summary>
-    /// Combines the predicates collected by <see cref="CollectFiltersAsync"/> into one predicate that ANDs them all.
-    /// </summary>
-    /// <param name="predicates">The predicates, as returned by <see cref="CollectFiltersAsync"/>.</param>
-    /// <returns>A predicate over the entity type, or <see langword="null"/> when there are no predicates.</returns>
-    internal abstract LambdaExpression? CombineFilters(object predicates);
 }

@@ -69,9 +69,9 @@ public sealed class InvocationContextTests : IDisposable
             operationScope = operationScope with { Invocation = invocation };
         }
 
-        var binding = model.FindEntity(typeof(Product))!;
+        var binding = model.FindEntity<Product>()!;
         (await binding.AuthorizeAsync(Operation.Read, operationScope, Ct)).Should().BeNull();
-        await binding.CollectFiltersAsync([], Operation.Read, operationScope, Ct);
+        await binding.FilteredAsync(binding.Query(context), [], Operation.Read, operationScope, Ct);
         var changes = new Changes<Product>();
         changes.Set(p => p.Price, 11);
         var result = await binding.UpdateAsync(1, changes.List, null, operationScope, null, Ct);
