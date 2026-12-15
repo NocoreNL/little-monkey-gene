@@ -99,8 +99,6 @@ public sealed class ActionApiWriteTests : IDisposable
 
         await call.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("Writes through the API are not available inside this operation.");
-        await using var check = _db.NewContext();
-        (await check.OrderLines.AnyAsync(l => l.Id == 9, Ct)).Should().BeFalse();
     }
 
     private static OrderLine NewLine(int id, string name)

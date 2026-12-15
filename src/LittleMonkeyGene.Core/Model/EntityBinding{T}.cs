@@ -151,25 +151,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     }
 
     /// <summary>
-    /// Applies the synchronous filters that apply at a place to a query, each as its own <c>Where</c>, for a caller
-    /// that cannot await. The source is already built, so whatever building it ran ran before the filters; a caller
-    /// that starts the query from its source uses
-    /// <see cref="Filtered(Func{IQueryable{T}}, IReadOnlyList{NavigationHop}, Operation, OperationScope)"/>.
-    /// </summary>
-    /// <param name="source">The query to filter.</param>
-    /// <param name="path">The place; empty at the root.</param>
-    /// <param name="operation">The operation the filters see.</param>
-    /// <param name="scope">The services, database context and caller of the operation.</param>
-    /// <returns>The filtered query.</returns>
-    /// <exception cref="InvalidOperationException">An asynchronous filter applies at the place.</exception>
-    internal IQueryable<T> Filtered(
-        IQueryable<T> source,
-        IReadOnlyList<NavigationHop> path,
-        Operation operation,
-        OperationScope scope)
-        => WhereEach(source, CollectSyncFilters(path, operation, scope));
-
-    /// <summary>
     /// Collects the synchronous filters that apply at a place, for a caller that cannot await, and only then starts the
     /// query and applies each filter to it as its own <c>Where</c>. The filters thus run before the code that starts the
     /// query, such as an <see cref="IQuerySource{T}"/>; and when an asynchronous filter applies, the read is refused

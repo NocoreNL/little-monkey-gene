@@ -247,8 +247,9 @@ internal static class OperationResolver
         public Task<object?> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntitySet<T> set)
             where T : class
 
-            // The visit only closes T, for the cast of entity.Access. The page starts every read on the request's
-            // caller, the one composed on here, which the list reads as a caller of queries only.
-            => ReadResolvers.ListAsync(context, state, schema, entity, (GraphQLSetAccess<T>)entity.Access, _ => state.Caller(context.Path).Compose<T>(call));
+            // The visit only closes T, for the cast of entity.Access. The page starts every read on the caller it is
+            // given, which is always the request's ApiCaller, the same instance state.Caller returns, and which the list
+            // reads as a caller of queries only.
+            => ReadResolvers.ListAsync(context, state, schema, entity, (GraphQLSetAccess<T>)entity.Access, caller => ((IOperationCaller)caller).Compose<T>(call));
     }
 }
