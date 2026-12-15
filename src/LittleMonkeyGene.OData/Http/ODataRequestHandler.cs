@@ -598,7 +598,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         return new Uri(UriHelper.BuildAbsolute(request.Scheme, request.Host, request.PathBase, new PathString(root + "/")));
     }
 
-    private IApiCaller Caller(HttpContext http)
+    private IOperationCaller Caller(HttpContext http)
     {
         // The user is taken before the host's callback runs, so the callback cannot change it through HttpContext.User.
         var user = http.User;

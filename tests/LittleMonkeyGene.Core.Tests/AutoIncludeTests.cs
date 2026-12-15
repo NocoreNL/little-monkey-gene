@@ -95,7 +95,7 @@ public sealed class AutoIncludeTests : IDisposable
     [Fact]
     public async Task Composable_function_result_does_not_load_an_auto_included_navigation()
     {
-        var api = (IApiCaller)Caller();
+        var api = (IOperationCaller)Caller();
 
         var products = await api.Compose<Product>(new OperationCall(api.Model.FindOperation("All", null)!, NoArgs.Value))
             .ToListAsync(Ct);
@@ -109,7 +109,7 @@ public sealed class AutoIncludeTests : IDisposable
         object args,
         Func<OperationCall, OperationCall>? configure = null)
     {
-        var api = (IApiCaller)Caller();
+        var api = (IOperationCaller)Caller();
         var call = new OperationCall(api.Model.FindOperation(name, boundType)!, args);
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }

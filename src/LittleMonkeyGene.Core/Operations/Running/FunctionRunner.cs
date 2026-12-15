@@ -29,7 +29,7 @@ internal static class FunctionRunner
     /// <exception cref="InvalidOperationException">
     /// A list result holds more entities than <see cref="OperationCall.ResultCap"/>, or the context was used after the body returned.
     /// </exception>
-    internal static async Task<ApiResult<OperationOutcome>> RunAsync(IApiCaller outer, OperationCall call, CancellationToken cancellationToken)
+    internal static async Task<ApiResult<OperationOutcome>> RunAsync(IOperationCaller outer, OperationCall call, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outer);
         ArgumentNullException.ThrowIfNull(call);
@@ -445,18 +445,8 @@ internal static class FunctionRunner
     }
 
     /// <summary>
-    /// Reads the entities an operation returned again, with the result's entity type closed: by their keys, untracked,
-    /// through the root filters (<see cref="Operation.Read"/>), so that what an operation returns is what the database
-    /// holds and the caller may see (<see cref="EntityReread{T}"/>).
+    /// Closes the result's entity type for <see cref="EntityReread{T}"/>, which reads the entities again.
     /// </summary>
-    /// <param name="model">The hook table, whose configuration says which properties are hidden.</param>
-    /// <param name="items">The entities the operation returned; only their keys are read.</param>
-    /// <param name="scope">The scope to read in; its filters see its <see cref="OperationScope.Invocation"/>.</param>
-    /// <param name="cap">The largest number of items that may be read again.</param>
-    /// <param name="operationName">The name of the operation, for the message.</param>
-    /// <param name="asArray">Whether to give the entities as an array of the entity type, for a result declared as one.</param>
-    /// <param name="projection">The selection to read, its guard session and its collection limit; <see langword="null"/> to read whole entities.</param>
-    /// <param name="ct">Signals cancellation.</param>
     private sealed class Reread(
         ApiModel model,
         IReadOnlyList<object?> items,

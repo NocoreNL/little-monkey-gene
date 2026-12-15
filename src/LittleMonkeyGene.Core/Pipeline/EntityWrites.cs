@@ -7,8 +7,9 @@ namespace LittleMonkeyGene;
 /// arguments, builds its write operation and runs it through the <see cref="WriteRunner"/>, on the scope the host
 /// gives it, and answers as the in-process API does.
 /// </summary>
+/// <param name="model">The hook table, which checks the items a write is given.</param>
 /// <param name="host">The caller the writes run for.</param>
-internal sealed class EntityWrites(IWriteHost host)
+internal sealed class EntityWrites(ApiModel model, IWriteHost host)
 {
     /// <summary>
     /// Inserts one item through the insert hooks.
@@ -27,7 +28,7 @@ internal sealed class EntityWrites(IWriteHost host)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(item);
-        host.Model.RequireOwnType(typeof(T), item, "insert");
+        model.RequireOwnType(typeof(T), item, "insert");
         var result = await host.RunWriteAsync<T>(
             (binding, scope, logger, ct) => WriteRunner.RunAsync(new InsertOperation<T>(binding, item), scope, logger, ct),
             cancellationToken).ConfigureAwait(false);
@@ -81,7 +82,7 @@ internal sealed class EntityWrites(IWriteHost host)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(item);
-        host.Model.RequireOwnType(typeof(T), item, "replace");
+        model.RequireOwnType(typeof(T), item, "replace");
         var result = await host.RunWriteAsync<T>(
             (binding, scope, logger, ct) => WriteRunner.RunAsync(new ReplaceOperation<T>(binding, item, expected), scope, logger, ct),
             cancellationToken).ConfigureAwait(false);

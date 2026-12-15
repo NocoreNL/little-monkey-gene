@@ -10,11 +10,6 @@ namespace LittleMonkeyGene;
 internal interface IWriteHost
 {
     /// <summary>
-    /// Gets the hook table, which checks the items a write is given.
-    /// </summary>
-    ApiModel Model { get; }
-
-    /// <summary>
     /// Runs one write on the binding of <typeparamref name="T"/>: the host finds the binding, refuses an entity set it
     /// may not write with <see cref="ProblemKind.NotFound"/>, and otherwise calls <paramref name="write"/> on its
     /// scope, with its logger.

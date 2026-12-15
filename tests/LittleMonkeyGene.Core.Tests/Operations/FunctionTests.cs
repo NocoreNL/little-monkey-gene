@@ -139,7 +139,7 @@ public sealed class FunctionTests : IDisposable
             .Build());
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
-        var api = (IApiCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+        var api = (IOperationCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
 
         var result = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("FirstAccount", null)!, NoArgs.Value), Ct);
 
@@ -285,7 +285,7 @@ public sealed class FunctionTests : IDisposable
             .Build());
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
-        var api = (IApiCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+        var api = (IOperationCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
         var call = new OperationCall(api.Model.FindOperation("FirstAccount", null)!, NoArgs.Value);
 
         var withTokens = await api.InvokeAsync(call with { Selection = AccountSelection(readsTokens: true) }, Ct);
@@ -580,7 +580,7 @@ public sealed class FunctionTests : IDisposable
         object args,
         Func<OperationCall, OperationCall>? configure = null)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         var call = new OperationCall(api.Model.FindOperation(name, boundType)!, args);
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }

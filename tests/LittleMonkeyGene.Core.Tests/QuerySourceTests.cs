@@ -265,7 +265,7 @@ public sealed class QuerySourceTests : IDisposable
 
     private static ApiQuery<Product> Compose(ApiCaller<ShopContext> caller, string name)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         return api.Compose<Product>(new OperationCall(api.Model.FindOperation(name, null)!, NoArgs.Value));
     }
 
@@ -275,7 +275,7 @@ public sealed class QuerySourceTests : IDisposable
         Type? boundType,
         Func<OperationCall, OperationCall>? configure = null)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         var call = new OperationCall(api.Model.FindOperation(name, boundType)!, NoArgs.Value);
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }

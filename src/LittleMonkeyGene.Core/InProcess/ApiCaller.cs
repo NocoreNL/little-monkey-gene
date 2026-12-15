@@ -12,7 +12,7 @@ namespace LittleMonkeyGene;
 /// scope, which the caller context classes registered for these values fill.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext> : IApiCaller, IWriteHost
+public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext> : IOperationCaller, IWriteHost
     where TContext : DbContext
 {
     private readonly OperationRunner<TContext> _runner;
@@ -25,17 +25,14 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         _runner = runner;
         _user = user;
         _values = values;
-        _writes = new EntityWrites(this);
+        _writes = new EntityWrites(runner.Model, this);
     }
 
     /// <inheritdoc/>
     ApiModel IApiCaller.Model => _runner.Model;
 
     /// <inheritdoc/>
-    ILogger? IApiCaller.Logger => _runner.Logger;
-
-    /// <inheritdoc/>
-    ApiModel IWriteHost.Model => _runner.Model;
+    ILogger? IOperationCaller.Logger => _runner.Logger;
 
     /// <summary>
     /// Adds a value that caller context classes turn into scoped state, such as the current tenant. Only the value
@@ -270,7 +267,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         => _runner.RunAsync(_user, _values, analyse, execute, cancellationToken);
 
     /// <inheritdoc/>
-    Task<ApiResult<OperationOutcome>> IApiCaller.InvokeAsync(OperationCall call, CancellationToken cancellationToken)
+    Task<ApiResult<OperationOutcome>> IOperationCaller.InvokeAsync(OperationCall call, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(call);
         return call.Operation.Kind == OperationKind.Function
@@ -279,7 +276,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     }
 
     /// <inheritdoc/>
-    ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call)
+    ApiQuery<T> IOperationCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call)
         => new(this, new QuerySource<T>.Invoked(call, nestedOnlyAllowed: true));
 
     /// <inheritdoc/>
@@ -343,7 +340,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
             return ApiResult<TResult>.Failure(refused);
         }
 
-        var result = await ((IApiCaller)this).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
+        var result = await ((IOperationCaller)this).InvokeAsync(call, cancellationToken).ConfigureAwait(false);
         return result.IsSuccess
             ? ApiResult<TResult>.Success((TResult)result.Value.Value!)
             : ApiResult<TResult>.Failure(result.Problem!);

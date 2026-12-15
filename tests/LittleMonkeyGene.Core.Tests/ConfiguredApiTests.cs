@@ -148,7 +148,7 @@ public sealed class ConfiguredApiTests : IDisposable
     {
         // A result of a nested-only type is read again by key from its set: the tenant filter still hides the other
         // tenant's lines.
-        var api = (IApiCaller)Caller;
+        var api = (IOperationCaller)Caller;
         var selection = SalesSelections.Lines(
             [SalesSelections.M((OrderLine l) => l.Id)],
             new NavigationSelection("Order", SalesSelections.Orders([SalesSelections.M((Order o) => o.Id)])));
@@ -164,7 +164,7 @@ public sealed class ConfiguredApiTests : IDisposable
     [Fact]
     public async Task Nested_only_type_is_addressable_at_the_root_inside_an_operation()
     {
-        var api = (IApiCaller)Caller;
+        var api = (IOperationCaller)Caller;
         var call = new OperationCall(api.Model.FindOperation("CountLines", null)!, NoArgs.Value);
 
         var result = await api.InvokeAsync(call, Ct);
@@ -204,7 +204,7 @@ public sealed class ConfiguredApiTests : IDisposable
     [Fact]
     public async Task Nested_only_type_is_readable_through_ctx_Query_and_writable_through_ctx_Api_inside_an_operation()
     {
-        var api = (IApiCaller)Caller;
+        var api = (IOperationCaller)Caller;
 
         var read = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("ReadLines", null)!, NoArgs.Value), Ct);
         var write = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("AddLine", null)!, NoArgs.Value), Ct);
@@ -219,7 +219,7 @@ public sealed class ConfiguredApiTests : IDisposable
     [Fact]
     public async Task Hidden_type_is_not_found_through_ctx_Api_and_ctx_Query()
     {
-        var api = (IApiCaller)Caller;
+        var api = (IOperationCaller)Caller;
 
         var viaApi = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("QueryAddresses", null)!, NoArgs.Value), Ct);
         var viaQuery = () => api.InvokeAsync(new OperationCall(api.Model.FindOperation("SetOfAddresses", null)!, NoArgs.Value), Ct);

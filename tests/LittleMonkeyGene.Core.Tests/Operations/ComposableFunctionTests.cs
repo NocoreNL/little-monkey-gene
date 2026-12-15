@@ -223,7 +223,7 @@ public sealed class ComposableFunctionTests : IDisposable
     [Fact]
     public void Compose_refuses_a_function_that_is_not_composable_or_of_another_type()
     {
-        var api = (IApiCaller)Caller(b => b
+        var api = (IOperationCaller)Caller(b => b
             .Function<Cheap, PriceArgs, IQueryable<Product>>("Cheap")
             .Function<CountCheap, PriceArgs, int>("CountCheap"));
         var cheap = new OperationCall(api.Model.FindOperation("Cheap", null)!, new PriceArgs(1));
@@ -235,7 +235,7 @@ public sealed class ComposableFunctionTests : IDisposable
 
     private static ApiQuery<Product> Compose(ApiCaller<ShopContext> caller, string name, object args)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         return api.Compose<Product>(new OperationCall(api.Model.FindOperation(name, null)!, args));
     }
 

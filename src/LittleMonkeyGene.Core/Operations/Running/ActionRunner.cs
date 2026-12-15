@@ -39,7 +39,7 @@ internal static class ActionRunner
     /// The context has pending changes the host staged, or a list result holds more entities than
     /// <see cref="OperationCall.ResultCap"/>.
     /// </exception>
-    internal static async Task<ApiResult<OperationOutcome>> RunAsync(IApiCaller outer, OperationCall call, CancellationToken cancellationToken)
+    internal static async Task<ApiResult<OperationOutcome>> RunAsync(IOperationCaller outer, OperationCall call, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outer);
         ArgumentNullException.ThrowIfNull(call);

@@ -20,7 +20,7 @@ internal sealed record ODataRequest(
     ODataSchema Schema,
     ODataUriParser Parser,
     ODataPath Path,
-    IApiCaller Caller,
+    IOperationCaller Caller,
     ODataOptions Options,
     ILogger Logger)
 {

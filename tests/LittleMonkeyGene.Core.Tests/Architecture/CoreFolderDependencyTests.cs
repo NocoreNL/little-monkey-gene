@@ -91,12 +91,14 @@ public sealed class CoreFolderDependencyTests
         // ApiModel runs ApiModelValidator.
         [new("Model", "Validation")] = ["ApiModel -> ApiModelValidationException", "ApiModel -> ApiModelValidator"],
 
-        // Actions and functions call back through IApiCaller, ApiQuery and ApiResult.
+        // Actions and functions run on IOperationCaller and call back through IApiCaller, ApiQuery and ApiResult.
         [new("Operations", "InProcess")] =
         [
             "ActionRunner -> IApiCaller",
+            "ActionRunner -> IOperationCaller",
             "FunctionRunner -> ApiQuery`1",
             "FunctionRunner -> IApiCaller",
+            "FunctionRunner -> IOperationCaller",
             "IFunctionApi -> ApiQuery`1",
             "UnitCaller -> ApiQuery`1",
             "UnitCaller -> IApiCaller",
