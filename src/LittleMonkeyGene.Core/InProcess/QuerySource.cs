@@ -105,8 +105,14 @@ internal abstract class QuerySource<[DynamicallyAccessedMembers(Trimming.EntityM
                 ?? throw new InvalidOperationException($"{typeof(T).Name} is not registered in the API model.");
 
             // A read starts from the entity's query source; an action's collection is located through the set.
-            var start = binding.StartQuery(scope, topLevelRead: PlaceOperation == Operation.Read, cancellationToken);
-            return await binding.FilteredAsync(start, [], PlaceOperation, scope, cancellationToken).ConfigureAwait(false);
+            return await binding
+                .FilteredAsync(
+                    () => binding.StartQuery(scope, topLevelRead: PlaceOperation == Operation.Read, cancellationToken),
+                    [],
+                    PlaceOperation,
+                    scope,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

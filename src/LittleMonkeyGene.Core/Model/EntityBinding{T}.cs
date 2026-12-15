@@ -110,7 +110,9 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     /// <summary>
     /// Applies the filters that apply at a place to a query, each as its own <c>Where</c>: the synchronous filters
-    /// first, then the asynchronous ones, awaited one at a time.
+    /// first, then the asynchronous ones, awaited one at a time. The source is already built, so whatever building it
+    /// ran, such as an <see cref="IQuerySource{T}"/>, ran before the filters; a caller that starts the query from its
+    /// source uses <see cref="FilteredAsync(Func{IQueryable{T}}, IReadOnlyList{NavigationHop}, Operation, OperationScope, CancellationToken)"/>.
     /// </summary>
     /// <param name="source">The query to filter.</param>
     /// <param name="path">The place; empty at the root.</param>
@@ -127,8 +129,33 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         => WhereEach(source, await PredicatesAsync(path, operation, scope, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
+    /// Collects the filters that apply at a place, the synchronous ones first, then the asynchronous ones, awaited one
+    /// at a time, and only then starts the query and applies each filter to it as its own <c>Where</c>. The filters thus
+    /// run before the code that starts the query, such as an <see cref="IQuerySource{T}"/>, which sees what they left
+    /// in the operation's items; and a filter that fails stops the read before that code runs.
+    /// </summary>
+    /// <param name="source">Starts the query to filter; called once, after the filters are collected.</param>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <param name="cancellationToken">Signals cancellation; the filters see it on their context.</param>
+    /// <returns>The filtered query.</returns>
+    internal async ValueTask<IQueryable<T>> FilteredAsync(
+        Func<IQueryable<T>> source,
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope,
+        CancellationToken cancellationToken)
+    {
+        var predicates = await PredicatesAsync(path, operation, scope, cancellationToken).ConfigureAwait(false);
+        return WhereEach(source(), predicates);
+    }
+
+    /// <summary>
     /// Applies the synchronous filters that apply at a place to a query, each as its own <c>Where</c>, for a caller
-    /// that cannot await.
+    /// that cannot await. The source is already built, so whatever building it ran ran before the filters; a caller
+    /// that starts the query from its source uses
+    /// <see cref="Filtered(Func{IQueryable{T}}, IReadOnlyList{NavigationHop}, Operation, OperationScope)"/>.
     /// </summary>
     /// <param name="source">The query to filter.</param>
     /// <param name="path">The place; empty at the root.</param>
@@ -142,6 +169,28 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         Operation operation,
         OperationScope scope)
         => WhereEach(source, CollectSyncFilters(path, operation, scope));
+
+    /// <summary>
+    /// Collects the synchronous filters that apply at a place, for a caller that cannot await, and only then starts the
+    /// query and applies each filter to it as its own <c>Where</c>. The filters thus run before the code that starts the
+    /// query, such as an <see cref="IQuerySource{T}"/>; and when an asynchronous filter applies, the read is refused
+    /// before that code runs.
+    /// </summary>
+    /// <param name="source">Starts the query to filter; called once, after the filters are collected.</param>
+    /// <param name="path">The place; empty at the root.</param>
+    /// <param name="operation">The operation the filters see.</param>
+    /// <param name="scope">The services, database context and caller of the operation.</param>
+    /// <returns>The filtered query.</returns>
+    /// <exception cref="InvalidOperationException">An asynchronous filter applies at the place.</exception>
+    internal IQueryable<T> Filtered(
+        Func<IQueryable<T>> source,
+        IReadOnlyList<NavigationHop> path,
+        Operation operation,
+        OperationScope scope)
+    {
+        var predicates = CollectSyncFilters(path, operation, scope);
+        return WhereEach(source(), predicates);
+    }
 
     internal override async ValueTask<LambdaExpression?> CombinedFilterAsync(
         IReadOnlyList<NavigationHop> path,

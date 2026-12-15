@@ -423,8 +423,10 @@ internal static class FunctionRunner
             {
                 case null:
                     // A function reads its collection from the entity's query source; an action's is located through the set.
-                    var start = binding.StartQuery(scope, topLevelRead: !action, ct);
-                    return (null, Track(await binding.FilteredAsync(start, [], place, scope, ct).ConfigureAwait(false)));
+                    var filtered = await binding
+                        .FilteredAsync(() => binding.StartQuery(scope, topLevelRead: !action, ct), [], place, scope, ct)
+                        .ConfigureAwait(false);
+                    return (null, Track(filtered));
                 case ApiQuery<T> collection:
                     var built = await collection.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
                     return built.IsSuccess ? (null, Track(built.Value)) : (built.Problem, null);

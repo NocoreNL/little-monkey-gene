@@ -22,9 +22,15 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
         state.ThrowIfUnusable();
         var binding = model.FindEntity<T>()
             ?? throw new InvalidOperationException($"There is no entity set of {typeof(T).Name}.");
-        var query = binding.Filtered(binding.StartQuery(scope, topLevelRead: true), [], Operation.Read, scope);
-        Touch(binding);
-        return query;
+        return binding.Filtered(
+            () =>
+            {
+                Touch(binding);
+                return binding.StartQuery(scope, topLevelRead: true);
+            },
+            [],
+            Operation.Read,
+            scope);
     }
 
     /// <inheritdoc/>
@@ -35,11 +41,18 @@ internal sealed class ApiQuerySource(ApiModel model, OperationScope scope, Opera
         state.ThrowIfUnusable();
         var binding = model.FindEntity<T>()
             ?? throw new InvalidOperationException($"There is no entity set of {typeof(T).Name}.");
-        var query = await binding
-            .FilteredAsync(binding.StartQuery(scope, topLevelRead: true, cancellationToken), [], Operation.Read, scope, cancellationToken)
+        return await binding
+            .FilteredAsync(
+                () =>
+                {
+                    Touch(binding);
+                    return binding.StartQuery(scope, topLevelRead: true, cancellationToken);
+                },
+                [],
+                Operation.Read,
+                scope,
+                cancellationToken)
             .ConfigureAwait(false);
-        Touch(binding);
-        return query;
     }
 
     /// <summary>
