@@ -208,14 +208,6 @@ public sealed class ReplacePipelineTests : IDisposable
         result.Item.Should().NotBeSameAs(item);
     }
 
-    [Fact]
-    public async Task Replace_with_an_item_of_another_type_is_invalid()
-    {
-        var result = await Replace(_ => { }, new Category { Id = 1, Name = "Tools" });
-
-        result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "An item for 'Products' must be a Product."));
-    }
-
     private static Product SawWith(string name = "Saw", double price = 20)
         => new() { Id = Saw, Name = name, Price = price, Discontinued = false, TenantId = 1, CategoryId = 1 };
 
@@ -229,7 +221,7 @@ public sealed class ReplacePipelineTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         await using var context = sales.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        return await model.FindEntity(typeof(Sales.Customer))!.ReplaceAsync(item, null, operation, null, Ct);
+        return await TestWrites.ReplaceAsync(model.FindEntity(typeof(Sales.Customer))!, item, null, operation, null, Ct);
     }
 
     private Product Stored(int id)
@@ -248,7 +240,7 @@ public sealed class ReplacePipelineTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         await using var context = _db.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        var result = await model.FindEntity(typeof(Product))!.ReplaceAsync(item, null, operation, null, Ct);
+        var result = await TestWrites.ReplaceAsync(model.FindEntity(typeof(Product))!, item, null, operation, null, Ct);
         inspect?.Invoke(context);
         return result;
     }
@@ -264,7 +256,7 @@ public sealed class ReplacePipelineTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         await using var context = _ledger.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        return await model.FindEntity(item.GetType())!.ReplaceAsync(item, null, operation, null, Ct);
+        return await TestWrites.ReplaceAsync(model.FindEntity(item.GetType())!, item, null, operation, null, Ct);
     }
 
     /// <summary>
@@ -277,7 +269,7 @@ public sealed class ReplacePipelineTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         await using var context = _ledger.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        var result = await model.FindEntity(typeof(Account))!.ReplaceAsync(item, null, operation, null, Ct);
+        var result = await TestWrites.ReplaceAsync(model.FindEntity(typeof(Account))!, item, null, operation, null, Ct);
         inspect?.Invoke(context);
         return result;
     }

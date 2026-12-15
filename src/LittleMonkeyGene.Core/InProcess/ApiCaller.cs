@@ -12,18 +12,20 @@ namespace LittleMonkeyGene;
 /// scope, which the caller context classes registered for these values fill.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
-public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext> : IApiCaller
+public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext> : IApiCaller, IWriteHost
     where TContext : DbContext
 {
     private readonly OperationRunner<TContext> _runner;
     private readonly ClaimsPrincipal _user;
     private readonly (Type Type, object Value)[] _values;
+    private readonly EntityWrites _writes;
 
     internal ApiCaller(OperationRunner<TContext> runner, ClaimsPrincipal user, (Type Type, object Value)[] values)
     {
         _runner = runner;
         _user = user;
         _values = values;
+        _writes = new EntityWrites(this);
     }
 
     /// <inheritdoc/>
@@ -31,6 +33,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
 
     /// <inheritdoc/>
     ILogger? IApiCaller.Logger => _runner.Logger;
+
+    /// <inheritdoc/>
+    ApiModel IWriteHost.Model => _runner.Model;
 
     /// <summary>
     /// Adds a value that caller context classes turn into scoped state, such as the current tenant. Only the value
@@ -107,16 +112,9 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// The item's runtime type, or a type between it and <typeparamref name="T"/>, has an entity registration of its
     /// own, whose hooks an insert as <typeparamref name="T"/> would skip.
     /// </exception>
-    public async Task<ApiResult<T>> InsertAsync<T>(T item, CancellationToken cancellationToken = default)
+    public Task<ApiResult<T>> InsertAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(T item, CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        _runner.Model.RequireOwnType(typeof(T), item, "insert");
-        var result = await WriteAsync<T>(
-            (binding, scope, ct) => binding.InsertAsync(item, scope, _runner.Logger, ct),
-            cancellationToken).ConfigureAwait(false);
-        return result.ToItem<T>();
-    }
+        => _writes.InsertAsync(item, cancellationToken);
 
     /// <summary>
     /// Updates the entity of <typeparamref name="T"/> with the given key as one operation, running the update hooks of
@@ -154,21 +152,13 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// A change does not name a property as a chain of members, or names one twice; the key does not match the
     /// entity's key in arity or type; or a token is expected of an entity type without concurrency tokens.
     /// </exception>
-    public async Task<ApiResult<Versioned<T>>> UpdateAsync<T>(
+    public Task<ApiResult<Versioned<T>>> UpdateAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         object key,
         Action<Changes<T>> changes,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(changes);
-        var list = new Changes<T>();
-        changes(list);
-        return (await WriteAsync<T>(
-            (binding, scope, ct) => binding.UpdateAsync(key, list.List, expected, scope, _runner.Logger, ct),
-            cancellationToken).ConfigureAwait(false)).ToVersioned<T>();
-    }
+        => _writes.UpdateAsync(key, changes, expected, cancellationToken);
 
     /// <summary>
     /// Replaces the entity of <typeparamref name="T"/> that has the item's key as one operation, running the update
@@ -206,18 +196,12 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// own, whose hooks a replace as <typeparamref name="T"/> would skip; or a token is expected of an entity type
     /// without concurrency tokens.
     /// </exception>
-    public async Task<ApiResult<Versioned<T>>> ReplaceAsync<T>(
+    public Task<ApiResult<Versioned<T>>> ReplaceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         T item,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        _runner.Model.RequireOwnType(typeof(T), item, "replace");
-        return (await WriteAsync<T>(
-            (binding, scope, ct) => binding.ReplaceAsync(item, expected, scope, _runner.Logger, ct),
-            cancellationToken).ConfigureAwait(false)).ToVersioned<T>();
-    }
+        => _writes.ReplaceAsync(item, expected, cancellationToken);
 
     /// <summary>
     /// Deletes the entity of <typeparamref name="T"/> with the given key as one operation, running the delete hooks of
@@ -243,18 +227,12 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// The key does not match the entity's key in arity or type, or a token is expected of an entity type without
     /// concurrency tokens.
     /// </exception>
-    public async Task<ApiResult> DeleteAsync<T>(
+    public Task<ApiResult> DeleteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         object key,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(key);
-        var result = await WriteAsync<T>(
-            (binding, scope, ct) => binding.DeleteAsync(key, expected, scope, _runner.Logger, ct),
-            cancellationToken).ConfigureAwait(false);
-        return result.ToDeleted();
-    }
+        => _writes.DeleteAsync<T>(key, expected, cancellationToken);
 
     /// <summary>
     /// Gives the concurrency token of an entity from its own properties, without touching the database, for an entity
@@ -303,6 +281,25 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
     /// <inheritdoc/>
     ApiQuery<T> IApiCaller.Compose<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(OperationCall call)
         => new(this, new QuerySource<T>.Invoked(call, nestedOnlyAllowed: true));
+
+    /// <inheritdoc/>
+    async Task<WriteResult> IWriteHost.RunWriteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        Func<EntityBinding<T>, OperationScope, ILogger?, CancellationToken, Task<WriteResult>> write,
+        CancellationToken cancellationToken)
+    {
+        // A write as one operation: an entity type that is not exposed, or exposed only through navigations, is not
+        // found; otherwise the write runs on the operation's scope, with the runner's logger.
+        // A write that the runner stops (a denial) and one its pipeline stops both come back as the result's problem.
+        var result = await _runner.RunAsync(
+            _user,
+            _values,
+            static (model, _) => model.FindEntity(typeof(T)) is not { NestedOnly: false }
+                ? new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.")
+                : null,
+            (model, scope, _, ct) => write(model.FindEntity<T>()!, scope, _runner.Logger, ct),
+            cancellationToken).ConfigureAwait(false);
+        return result.IsSuccess ? result.Value : new WriteResult(result.Problem, null);
+    }
 
     /// <summary>
     /// Invokes a function or an action by name as one operation. The typed methods the LittleMonkeyGene generator
@@ -395,23 +392,4 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         => boundType is null
             ? $"There is no operation {name}."
             : $"There is no operation {name} bound to {_runner.Model.FindEntity(boundType)?.SetName ?? boundType.Name}.";
-
-    // A write as one operation: an entity type that is not exposed, or exposed only through navigations, is not found;
-    // otherwise the binding runs the write.
-    // A write that the runner stops (a denial) and one its pipeline stops both come back as the result's problem.
-    private async Task<WriteResult> WriteAsync<T>(
-        Func<EntityBinding, OperationScope, CancellationToken, Task<WriteResult>> write,
-        CancellationToken cancellationToken)
-        where T : class
-    {
-        var result = await _runner.RunAsync(
-            _user,
-            _values,
-            static (model, _) => model.FindEntity(typeof(T)) is not { NestedOnly: false }
-                ? new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.")
-                : null,
-            (model, scope, _, ct) => write(model.FindEntity(typeof(T))!, scope, ct),
-            cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? result.Value : new WriteResult(result.Problem, null);
-    }
 }

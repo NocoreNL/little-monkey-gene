@@ -82,18 +82,8 @@ public sealed class CoreFolderDependencyTests
             "ApiModelBuilder -> OperationKind",
         ],
 
-        // EntityBinding<T> builds the writes and runs them (#37).
-        [new("Model", "Pipeline")] =
-        [
-            "EntityBinding -> WriteResult",
-            "EntityBinding`1 -> DeleteOperation`1",
-            "EntityBinding`1 -> EntityReread`1",
-            "EntityBinding`1 -> InsertOperation`1",
-            "EntityBinding`1 -> ReplaceOperation`1",
-            "EntityBinding`1 -> UpdateOperation`1",
-            "EntityBinding`1 -> WriteResult",
-            "EntityBinding`1 -> WriteRunner",
-        ],
+        // EntityBinding<T> reads entities again with EntityReread<T> (#37).
+        [new("Model", "Pipeline")] = ["EntityBinding`1 -> EntityReread`1"],
 
         // The bindings select with EntitySelection; NavigationBinding shapes collections with CollectionShape and
         // OrderingTerm.

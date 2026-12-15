@@ -74,7 +74,7 @@ public sealed class InvocationContextTests : IDisposable
         await binding.FilteredAsync(binding.Query(context), [], Operation.Read, operationScope, Ct);
         var changes = new Changes<Product>();
         changes.Set(p => p.Price, 11);
-        var result = await binding.UpdateAsync(1, changes.List, null, operationScope, null, Ct);
+        var result = await TestWrites.UpdateAsync(binding, 1, changes.List, null, operationScope, null, Ct);
         result.Problem.Should().BeNull();
     }
 

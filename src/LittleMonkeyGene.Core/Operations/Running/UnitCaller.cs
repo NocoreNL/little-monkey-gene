@@ -15,8 +15,10 @@ namespace LittleMonkeyGene;
 /// <param name="state">
 /// The state of the operation's context; once the operation has returned, or a save of its unit has failed, every call throws.
 /// </param>
-internal sealed class UnitCaller(ApiModel model, OperationScope scope, OperationState state) : IApiCaller, IActionApi
+internal sealed class UnitCaller(ApiModel model, OperationScope scope, OperationState state) : IApiCaller, IActionApi, IWriteHost
 {
+    private EntityWrites? _writes;
+
     /// <inheritdoc/>
     ApiModel IApiCaller.Model => model;
 
@@ -25,6 +27,11 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
     /// Always <see langword="null"/>: inside a unit the after-commit hooks are queued, and the unit's owner logs their failures.
     /// </remarks>
     ILogger? IApiCaller.Logger => null;
+
+    /// <inheritdoc/>
+    ApiModel IWriteHost.Model => model;
+
+    private EntityWrites Writes => _writes ??= new EntityWrites(this);
 
     /// <summary>
     /// Starts a query at the entity set of <typeparamref name="T"/>, run as a step of the operation.
@@ -52,13 +59,9 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
     /// The operation is a function, it has returned, or its unit is poisoned.
     /// </exception>
     /// <exception cref="ArgumentException">The item's runtime type has an entity registration of its own.</exception>
-    public async Task<ApiResult<T>> InsertAsync<T>(T item, CancellationToken cancellationToken = default)
+    public Task<ApiResult<T>> InsertAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(T item, CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        model.RequireOwnType(typeof(T), item, "insert");
-        return (await WriteAsync<T>(b => b.InsertAsync(item, scope, null, cancellationToken)).ConfigureAwait(false)).ToItem<T>();
-    }
+        => Writes.InsertAsync(item, cancellationToken);
 
     /// <summary>
     /// Updates one entity through the update hooks, inside the action's unit of work.
@@ -72,20 +75,13 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
     /// <exception cref="InvalidOperationException">
     /// The operation is a function, it has returned, or its unit is poisoned.
     /// </exception>
-    public async Task<ApiResult<Versioned<T>>> UpdateAsync<T>(
+    public Task<ApiResult<Versioned<T>>> UpdateAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         object key,
         Action<Changes<T>> changes,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(changes);
-        var list = new Changes<T>();
-        changes(list);
-        return (await WriteAsync<T>(b => b.UpdateAsync(key, list.List, expected, scope, null, cancellationToken)).ConfigureAwait(false))
-            .ToVersioned<T>();
-    }
+        => Writes.UpdateAsync(key, changes, expected, cancellationToken);
 
     /// <summary>
     /// Replaces one entity through the update hooks, inside the action's unit of work.
@@ -99,17 +95,12 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
     /// The operation is a function, it has returned, or its unit is poisoned.
     /// </exception>
     /// <exception cref="ArgumentException">The item's runtime type has an entity registration of its own.</exception>
-    public async Task<ApiResult<Versioned<T>>> ReplaceAsync<T>(
+    public Task<ApiResult<Versioned<T>>> ReplaceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         T item,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        model.RequireOwnType(typeof(T), item, "replace");
-        return (await WriteAsync<T>(b => b.ReplaceAsync(item, expected, scope, null, cancellationToken)).ConfigureAwait(false))
-            .ToVersioned<T>();
-    }
+        => Writes.ReplaceAsync(item, expected, cancellationToken);
 
     /// <summary>
     /// Deletes one entity through the delete hooks, inside the action's unit of work.
@@ -122,15 +113,12 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
     /// <exception cref="InvalidOperationException">
     /// The operation is a function, it has returned, or its unit is poisoned.
     /// </exception>
-    public async Task<ApiResult> DeleteAsync<T>(
+    public Task<ApiResult> DeleteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         object key,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)
         where T : class
-    {
-        ArgumentNullException.ThrowIfNull(key);
-        return (await WriteAsync<T>(b => b.DeleteAsync(key, expected, scope, null, cancellationToken)).ConfigureAwait(false)).ToDeleted();
-    }
+        => Writes.DeleteAsync<T>(key, expected, cancellationToken);
 
     /// <inheritdoc/>
     ConcurrencyToken IApiCaller.ConcurrencyTokenOf<T>(T entity)
@@ -168,19 +156,22 @@ internal sealed class UnitCaller(ApiModel model, OperationScope scope, Operation
         return ApiResult<TResult>.Failure(problem);
     }
 
-    // A write as a step of the action: an entity type that is not exposed is not found; otherwise the binding runs the
-    // write on the unit's scope, which keeps it in the unit's transaction and queues its after-commit hooks.
-    private Task<WriteResult> WriteAsync<T>(Func<EntityBinding, Task<WriteResult>> write)
-        where T : class
+    /// <inheritdoc/>
+    Task<WriteResult> IWriteHost.RunWriteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        Func<EntityBinding<T>, OperationScope, ILogger?, CancellationToken, Task<WriteResult>> write,
+        CancellationToken cancellationToken)
     {
+        // A write as a step of the action: an entity type that is not exposed is not found; otherwise the write runs
+        // on the unit's scope, which keeps it in the unit's transaction and queues its after-commit hooks, without a
+        // logger, since the unit's owner logs their failures.
         state.ThrowIfUnusable();
         if (scope.Unit is null)
         {
             throw new InvalidOperationException("Writes through the API are not available inside this operation.");
         }
 
-        return model.FindEntity(typeof(T)) is { } binding
-            ? write(binding)
+        return model.FindEntity<T>() is { } binding
+            ? write(binding, scope, null, cancellationToken)
             : Task.FromResult(new WriteResult(new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}."), null));
     }
 }

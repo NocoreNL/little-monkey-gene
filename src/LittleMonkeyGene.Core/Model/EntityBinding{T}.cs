@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -214,45 +213,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
-
-    internal override Task<WriteResult> InsertAsync(object item, OperationScope scope, ILogger? logger, CancellationToken cancellationToken)
-    {
-        if (item is not T entity)
-        {
-            return Task.FromResult(new WriteResult(
-                new Problem(ProblemKind.Invalid, $"An item for '{SetName}' must be a {typeof(T).Name}."),
-                null));
-        }
-
-        return WriteRunner.RunAsync(new InsertOperation<T>(this, entity), scope, logger, cancellationToken);
-    }
-
-    internal override Task<WriteResult> UpdateAsync(
-        object key,
-        IReadOnlyList<PropertyChange> changes,
-        ConcurrencyToken? expected,
-        OperationScope scope,
-        ILogger? logger,
-        CancellationToken ct)
-        => WriteRunner.RunAsync(new UpdateOperation<T>(this, key, changes, expected), scope, logger, ct);
-
-    internal override Task<WriteResult> ReplaceAsync(
-        object item,
-        ConcurrencyToken? expected,
-        OperationScope scope,
-        ILogger? logger,
-        CancellationToken ct)
-        => item is T entity
-            ? WriteRunner.RunAsync(new ReplaceOperation<T>(this, entity, expected), scope, logger, ct)
-            : Task.FromResult(new WriteResult(new Problem(ProblemKind.Invalid, $"An item for '{SetName}' must be a {typeof(T).Name}."), null));
-
-    internal override Task<WriteResult> DeleteAsync(
-        object key,
-        ConcurrencyToken? expected,
-        OperationScope scope,
-        ILogger? logger,
-        CancellationToken ct)
-        => WriteRunner.RunAsync(new DeleteOperation<T>(this, key, expected), scope, logger, ct);
 
     /// <summary>
     /// Starts a query at the entity set without tracking: the context may already track entities this operation's

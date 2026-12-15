@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -17,7 +19,7 @@ public interface IActionApi : IFunctionApi
     /// <param name="item">The item to insert.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The inserted item; or the problem that stopped the insert.</returns>
-    Task<ApiResult<T>> InsertAsync<T>(T item, CancellationToken cancellationToken = default)
+    Task<ApiResult<T>> InsertAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(T item, CancellationToken cancellationToken = default)
         where T : class;
 
     /// <summary>
@@ -29,7 +31,7 @@ public interface IActionApi : IFunctionApi
     /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The updated entity with its concurrency token; or the problem that stopped the update.</returns>
-    Task<ApiResult<Versioned<T>>> UpdateAsync<T>(
+    Task<ApiResult<Versioned<T>>> UpdateAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         object key,
         Action<Changes<T>> changes,
         ConcurrencyToken? expected = null,
@@ -44,7 +46,7 @@ public interface IActionApi : IFunctionApi
     /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The replaced entity with its concurrency token; or the problem that stopped the replace.</returns>
-    Task<ApiResult<Versioned<T>>> ReplaceAsync<T>(
+    Task<ApiResult<Versioned<T>>> ReplaceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         T item,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)
@@ -58,7 +60,7 @@ public interface IActionApi : IFunctionApi
     /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>A success; or the problem that stopped the delete.</returns>
-    Task<ApiResult> DeleteAsync<T>(
+    Task<ApiResult> DeleteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
         object key,
         ConcurrencyToken? expected = null,
         CancellationToken cancellationToken = default)

@@ -34,7 +34,7 @@ internal interface IApiCaller
     /// <param name="item">The entity to insert.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The inserted entity with its database-generated values, or the problem that stopped the insert.</returns>
-    Task<ApiResult<T>> InsertAsync<T>(T item, CancellationToken cancellationToken)
+    Task<ApiResult<T>> InsertAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(T item, CancellationToken cancellationToken)
         where T : class;
 
     /// <summary>
@@ -46,7 +46,7 @@ internal interface IApiCaller
     /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The updated entity with its concurrency token, or the problem that stopped the update.</returns>
-    Task<ApiResult<Versioned<T>>> UpdateAsync<T>(object key, Action<Changes<T>> changes, ConcurrencyToken? expected, CancellationToken cancellationToken)
+    Task<ApiResult<Versioned<T>>> UpdateAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(object key, Action<Changes<T>> changes, ConcurrencyToken? expected, CancellationToken cancellationToken)
         where T : class;
 
     /// <summary>
@@ -57,7 +57,7 @@ internal interface IApiCaller
     /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The replaced entity with its concurrency token, or the problem that stopped the replace.</returns>
-    Task<ApiResult<Versioned<T>>> ReplaceAsync<T>(T item, ConcurrencyToken? expected, CancellationToken cancellationToken)
+    Task<ApiResult<Versioned<T>>> ReplaceAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(T item, ConcurrencyToken? expected, CancellationToken cancellationToken)
         where T : class;
 
     /// <summary>
@@ -68,7 +68,7 @@ internal interface IApiCaller
     /// <param name="expected">The concurrency token the entity was read with, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>A success, or the problem that stopped the delete.</returns>
-    Task<ApiResult> DeleteAsync<T>(object key, ConcurrencyToken? expected, CancellationToken cancellationToken)
+    Task<ApiResult> DeleteAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(object key, ConcurrencyToken? expected, CancellationToken cancellationToken)
         where T : class;
 
     /// <summary>
