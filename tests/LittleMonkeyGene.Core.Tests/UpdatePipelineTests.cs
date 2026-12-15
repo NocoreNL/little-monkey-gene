@@ -177,8 +177,8 @@ public sealed class UpdatePipelineTests : IDisposable
         await using var context = _ledger.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
 
-        var result = await model.FindEntity(typeof(Account))!.UpdateAsync(
-            1, new Changes<Account>().Set(a => a.Name, "Renamed").List, null, operation, null, Ct);
+        var result = await TestWrites.UpdateAsync(
+            model.FindEntity(typeof(Account))!, 1, new Changes<Account>().Set(a => a.Name, "Renamed").List, null, operation, null, Ct);
 
         result.Problem.Should().BeNull();
         context.ChangeTracker.Entries().Should().OnlyContain(e => e.State == EntityState.Unchanged);
@@ -433,7 +433,7 @@ public sealed class UpdatePipelineTests : IDisposable
         await using var context = _db.NewContext(retrying: retrying);
         arrange?.Invoke(context);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        var result = await model.FindEntity(typeof(Product))!.UpdateAsync(key, changes, null, operation, null, Ct);
+        var result = await TestWrites.UpdateAsync(model.FindEntity(typeof(Product))!, key, changes, null, operation, null, Ct);
         inspect?.Invoke(context);
         return result;
     }
@@ -455,7 +455,7 @@ public sealed class UpdatePipelineTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         await using var context = _ledger.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        var result = await model.FindEntity(type)!.UpdateAsync(key, changes, null, operation, null, Ct);
+        var result = await TestWrites.UpdateAsync(model.FindEntity(type)!, key, changes, null, operation, null, Ct);
         inspect?.Invoke(context);
         return result;
     }

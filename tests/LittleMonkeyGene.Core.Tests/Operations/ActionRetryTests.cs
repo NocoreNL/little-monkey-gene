@@ -120,7 +120,7 @@ public sealed class ActionRetryTests : IDisposable
 
     private static Task<ApiResult<OperationOutcome>> Invoke(ApiCaller<ShopContext> caller, string name, Type? boundType, object? key)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         return api.InvokeAsync(new OperationCall(api.Model.FindOperation(name, boundType)!, NoArgs.Value) { Key = key }, Ct);
     }
 

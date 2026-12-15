@@ -683,7 +683,7 @@ public sealed class ActionTests : IDisposable
         object args,
         Func<OperationCall, OperationCall>? configure = null)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         var call = new OperationCall(api.Model.FindOperation(name, boundType)!, args);
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }
@@ -699,7 +699,7 @@ public sealed class ActionTests : IDisposable
                     new EntitySelection(SalesSelections.Create(() => new Branch()), [SalesSelections.M((Branch b) => b.Id), SalesSelections.M((Branch b) => b.Name)], [])),
             ]);
 
-    private IApiCaller LedgerCaller(LedgerDb ledger, Action<EntityBuilder<Branch>>? branch = null)
+    private IOperationCaller LedgerCaller(LedgerDb ledger, Action<EntityBuilder<Branch>>? branch = null)
     {
         Revise.Ran = false;
         var services = new ServiceCollection();
@@ -717,7 +717,7 @@ public sealed class ActionTests : IDisposable
         services.AddInProcessApi<LedgerContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
-        return (IApiCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+        return (IOperationCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
     }
 
     private async Task<double> StoredPrice(int id)

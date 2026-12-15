@@ -14,6 +14,7 @@ See `docs/release-process.md` for how a release is cut.
 - GraphQL: a property with computed SQL whose `ValueGenerated` was reset to `Never` is left out of `Update{T}Input`, as OData already leaves it out ([issue 35](https://github.com/NocoreNL/little-monkey-gene/issues/35)).
 - OData: the parts of a composite key are taken in primary-key order ([issue 35](https://github.com/NocoreNL/little-monkey-gene/issues/35)).
 - OData: `ODataOptions.MaxFilterNodeCount` and `MaxFilterNavigationCount` are renamed to `MaxFilterNodes` and `MaxFilterNavigations`, the names GraphQL uses. The rename only affects code written against the alpha previews ([issue 31](https://github.com/NocoreNL/little-monkey-gene/issues/31)).
+- Core: the type parameter `T` of `InsertAsync`, `UpdateAsync`, `ReplaceAsync` and `DeleteAsync` on `ApiCaller<TContext>` and `IActionApi` carries `[DynamicallyAccessedMembers]`, as `Query<T>` already does. A trimmed or Native AOT app that calls them from its own generic code with an unannotated `T` gets warning IL2091, and a class of your own that implements `IActionApi`, such as a test fake, needs the same annotation on these methods (IL2092/IL2095) ([issue 37](https://github.com/NocoreNL/little-monkey-gene/issues/37)).
 
 ## 0.1.0
 

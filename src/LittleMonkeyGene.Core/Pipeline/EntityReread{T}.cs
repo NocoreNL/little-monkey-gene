@@ -5,11 +5,13 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Reads the entities an operation returned again, by their keys and through the root filters, as
-/// <see cref="EntityBinding.RereadAsync"/> describes: each entity read leaves the operation for its caller, so its
-/// hidden properties are reset in place, after its token is attached, which keeps the token with the entity. With a
-/// projection each entity is read projected instead, and the projection does both: it reads the tokens when its
-/// selection does, and holds no hidden property.
+/// Reads the entities an operation returned again, by their keys, untracked, through the root filters
+/// (<see cref="Operation.Read"/>), so that what an operation returns is what the database holds and the caller may
+/// see. Entities the filters hide, and <see langword="null"/> items, are dropped; the others keep their order. Each
+/// entity read carries its concurrency token in the <see cref="TokenTable"/>, and leaves the operation for its caller,
+/// so its hidden properties are reset in place (<see cref="HiddenValues"/>), after its token is attached, which keeps
+/// the token with the entity. With a projection each entity is read projected instead, and the projection does both:
+/// it reads the tokens when its selection does, and holds no hidden property.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
 internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
@@ -72,15 +74,14 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         var hidden = model.HiddenValues.MayHide(type) ? model.HiddenValues : null;
         var keys = items.Select(item => item is null ? null : KeyOf(item, key)).ToList();
 
-        var filters = await binding.CollectFiltersAsync([], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+        var filtered = await binding.FilteredAsync(binding.Query(db), [], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
         var projected = projection is var (selection, session, limit)
             ? ProjectionBuilder.Build<T>(selection, session, [], model, limit)
             : null;
         var found = new Dictionary<object?[], EntityRow<T>>(KeyComparer.Instance);
         foreach (var chunk in keys.OfType<object?[]>().Distinct(KeyComparer.Instance).Chunk(ChunkSize))
         {
-            var query = (IQueryable<T>)binding.ApplyFilters(binding.Query(db), filters);
-            query = QueryOperators.Where(query, KeyPredicate.AnyOf([.. chunk.Select(values => KeyPredicate.For<T>(key, values!))]));
+            var query = QueryOperators.Where(filtered, KeyPredicate.AnyOf([.. chunk.Select(values => KeyPredicate.For<T>(key, values!))]));
 
             // A projected row carries its key, which the selection must name, and its tokens when the selection reads them.
             var rows = projected is null

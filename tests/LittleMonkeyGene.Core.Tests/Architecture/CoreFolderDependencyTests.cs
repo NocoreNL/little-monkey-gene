@@ -40,11 +40,9 @@ public sealed class CoreFolderDependencyTests
         // ApiModel holds HiddenValues.
         [new("Model", "Exposure")] = ["ApiModel -> HiddenValues"],
 
-        // The bindings guard their navigations with GuardSession.
+        // NavigationBinding guards its navigations with GuardSession.
         [new("Model", "Guards")] =
         [
-            "EntityBinding -> GuardSession",
-            "EntityBinding`1 -> GuardSession",
             "NavigationBinding -> GuardSession",
             "NavigationBinding`2 -> GuardSession",
         ],
@@ -82,25 +80,9 @@ public sealed class CoreFolderDependencyTests
             "ApiModelBuilder -> OperationKind",
         ],
 
-        // EntityBinding<T> builds the writes and runs them (#37).
-        [new("Model", "Pipeline")] =
-        [
-            "EntityBinding -> WriteResult",
-            "EntityBinding`1 -> DeleteOperation`1",
-            "EntityBinding`1 -> EntityReread`1",
-            "EntityBinding`1 -> InsertOperation`1",
-            "EntityBinding`1 -> ReplaceOperation`1",
-            "EntityBinding`1 -> UpdateOperation`1",
-            "EntityBinding`1 -> WriteResult",
-            "EntityBinding`1 -> WriteRunner",
-        ],
-
-        // The bindings select with EntitySelection; NavigationBinding shapes collections with CollectionShape and
-        // OrderingTerm.
+        // NavigationBinding shapes collections with CollectionShape and OrderingTerm.
         [new("Model", "Projection")] =
         [
-            "EntityBinding -> EntitySelection",
-            "EntityBinding`1 -> EntitySelection",
             "NavigationBinding -> CollectionShape",
             "NavigationBinding`2 -> CollectionShape",
             "NavigationBinding`2 -> OrderingTerm",
@@ -109,12 +91,14 @@ public sealed class CoreFolderDependencyTests
         // ApiModel runs ApiModelValidator.
         [new("Model", "Validation")] = ["ApiModel -> ApiModelValidationException", "ApiModel -> ApiModelValidator"],
 
-        // Actions and functions call back through IApiCaller, ApiQuery and ApiResult.
+        // Actions and functions run on IOperationCaller and call back through IApiCaller, ApiQuery and ApiResult.
         [new("Operations", "InProcess")] =
         [
             "ActionRunner -> IApiCaller",
+            "ActionRunner -> IOperationCaller",
             "FunctionRunner -> ApiQuery`1",
             "FunctionRunner -> IApiCaller",
+            "FunctionRunner -> IOperationCaller",
             "IFunctionApi -> ApiQuery`1",
             "UnitCaller -> ApiQuery`1",
             "UnitCaller -> IApiCaller",

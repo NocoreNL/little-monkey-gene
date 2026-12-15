@@ -24,8 +24,8 @@ public sealed class BaseHookTests : IDisposable
     {
         var model = Model(c => c.BaseBeforeInsert<IAuditable, AuditStamp>(), p => p.BaseBeforeInsert<IAuditable, AuditStamp>());
 
-        var category = await Run(model, typeof(Category), (b, s) => b.InsertAsync(new Category { Name = "Garden" }, s, null, Ct));
-        var product = await Run(model, typeof(Product), (b, s) => b.InsertAsync(NewProduct("Nail"), s, null, Ct));
+        var category = await Run(model, typeof(Category), (b, s) => TestWrites.InsertAsync(b, new Category { Name = "Garden" }, s, null, Ct));
+        var product = await Run(model, typeof(Product), (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, null, Ct));
 
         category.Problem.Should().BeNull();
         product.Problem.Should().BeNull();
@@ -40,7 +40,7 @@ public sealed class BaseHookTests : IDisposable
     {
         var model = Model(c => c.BaseValidate<IAuditable, NameRequired>(), _ => { });
 
-        var result = await Run(model, typeof(Category), (b, s) => b.InsertAsync(new Category { Name = " " }, s, null, Ct));
+        var result = await Run(model, typeof(Category), (b, s) => TestWrites.InsertAsync(b, new Category { Name = " " }, s, null, Ct));
 
         result.Problem.Should().Be(new Problem(ProblemKind.Invalid, "A Category needs a name."));
         using var context = _db.NewContext(logged: false);
@@ -52,7 +52,7 @@ public sealed class BaseHookTests : IDisposable
     {
         var model = Model(_ => { }, p => p.BaseAroundDelete<ISoftDeletable, SoftDelete>().AfterDelete<DelAfter>().AfterDeleteCommitted<DelCommitted>());
 
-        var result = await Run(model, typeof(Product), (b, s) => b.DeleteAsync(Hammer, null, s, null, Ct));
+        var result = await Run(model, typeof(Product), (b, s) => TestWrites.DeleteAsync(b, Hammer, null, s, null, Ct));
 
         result.Problem.Should().BeNull();
         _recorder.Events.Should().Equal(["soft-delete", "after", "committed"]);
@@ -67,7 +67,7 @@ public sealed class BaseHookTests : IDisposable
         var model = Model(_ => { }, p => p.BaseAfterUpdateCommitted<IAuditable, AuditCommittedUpdate>().AfterUpdate<UpdAfter>());
         var changes = new Changes<Product>().Set(p => p.Name, "Mallet").List;
 
-        var result = await Run(model, typeof(Product), (b, s) => b.UpdateAsync(Hammer, changes, null, s, null, Ct));
+        var result = await Run(model, typeof(Product), (b, s) => TestWrites.UpdateAsync(b, Hammer, changes, null, s, null, Ct));
 
         result.Problem.Should().BeNull();
         _recorder.Events.Should().Equal(["after", "audit-committed:Mallet:transaction=False"]);
@@ -78,7 +78,7 @@ public sealed class BaseHookTests : IDisposable
     {
         var model = Model(_ => { }, p => p.Authorize<AllowProducts>().BaseAuthorize<ITenantOwned, DenyTenantDeletes>().BeforeDelete<DelBefore>());
 
-        var result = await Run(model, typeof(Product), (b, s) => b.DeleteAsync(Hammer, null, s, null, Ct));
+        var result = await Run(model, typeof(Product), (b, s) => TestWrites.DeleteAsync(b, Hammer, null, s, null, Ct));
 
         result.Problem.Should().Be(new Problem(ProblemKind.Forbidden, "Tenant-owned rows are never deleted."));
         _recorder.Events.Should().Equal(["allow", "deny:Product"]);
@@ -91,7 +91,7 @@ public sealed class BaseHookTests : IDisposable
     {
         var model = Model(_ => { }, p => p.BaseAuthorize<ITenantOwned, DenyTenantDeletes>().Authorize<AllowProducts>());
 
-        var result = await Run(model, typeof(Product), (b, s) => b.DeleteAsync(Hammer, null, s, null, Ct));
+        var result = await Run(model, typeof(Product), (b, s) => TestWrites.DeleteAsync(b, Hammer, null, s, null, Ct));
 
         result.Problem!.Kind.Should().Be(ProblemKind.Forbidden);
         _recorder.Events.Should().Equal(["deny:Product"]);
@@ -103,7 +103,7 @@ public sealed class BaseHookTests : IDisposable
         var model = Model(_ => { }, p => p.BaseBeforeUpdate<IAuditable, ContextViewRecorder>().BeforeUpdate<DirectContextKeeper>(order: -1));
         var changes = new Changes<Product>().Set(p => p.Name, "Mallet").List;
 
-        var result = await Run(model, typeof(Product), (b, s) => b.UpdateAsync(Hammer, changes, null, s, null, Ct));
+        var result = await Run(model, typeof(Product), (b, s) => TestWrites.UpdateAsync(b, Hammer, changes, null, s, null, Ct));
 
         result.Problem.Should().BeNull();
         _recorder.Events.Should().Equal([
@@ -129,7 +129,7 @@ public sealed class BaseHookTests : IDisposable
             .BeforeInsert<A>()
             .BeforeInsert<ZFirst>(order: -1));
 
-        await Run(model, typeof(Product), (b, s) => b.InsertAsync(NewProduct("Nail"), s, null, Ct));
+        await Run(model, typeof(Product), (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, null, Ct));
 
         _recorder.Events.Should().Equal(["ZFirst", "A", "audit:Product:Nail", "B"]);
     }
@@ -142,7 +142,7 @@ public sealed class BaseHookTests : IDisposable
             .BeforeInsert<B>(order: 2)
             .BaseBeforeInsert<IAuditable, AuditStamp>(order: 1));
 
-        await Run(model, typeof(Product), (b, s) => b.InsertAsync(NewProduct("Nail"), s, null, Ct));
+        await Run(model, typeof(Product), (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, null, Ct));
 
         _recorder.Events.Should().Equal(["A", "audit:Product:Nail", "B"]);
     }
@@ -159,8 +159,8 @@ public sealed class BaseHookTests : IDisposable
             .BeforeInsert<DirectAndBaseStamp>()
             .BaseBeforeInsert<ITenantOwned, DirectAndBaseStamp>());
 
-        var first = await Run(baseFirst, typeof(Product), (b, s) => b.InsertAsync(NewProduct("Nail"), s, null, Ct));
-        var second = await Run(directFirst, typeof(Product), (b, s) => b.InsertAsync(NewProduct("Screw"), s, null, Ct));
+        var first = await Run(baseFirst, typeof(Product), (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, null, Ct));
+        var second = await Run(directFirst, typeof(Product), (b, s) => TestWrites.InsertAsync(b, NewProduct("Screw"), s, null, Ct));
 
         first.Problem.Should().BeNull();
         second.Problem.Should().BeNull();

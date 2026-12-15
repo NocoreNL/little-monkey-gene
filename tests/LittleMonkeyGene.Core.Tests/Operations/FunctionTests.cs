@@ -66,6 +66,26 @@ public sealed class FunctionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_set_whose_source_throws_is_authorized_when_the_body_catches_the_failure()
+    {
+        var caller = Caller(
+            b => b
+                .Function<CatchesFailedSet, NoArgs, int>("CatchesFailedSet")
+                .AsyncFunction<CatchesFailedSetAsync, NoArgs, int>("CatchesFailedSetAsync"),
+            p => p.Source<ThrowingSource>().Authorize<DenyProducts>());
+
+        var sync = await Invoke(caller, "CatchesFailedSet", null, NoArgs.Value);
+        var async = await Invoke(caller, "CatchesFailedSetAsync", null, NoArgs.Value);
+
+        // The set was handed out before its source failed, so its read authorization still decides the call.
+        sync.IsSuccess.Should().BeFalse();
+        async.IsSuccess.Should().BeFalse();
+        sync.Problem!.Message.Should().Be("No products for you");
+        async.Problem!.Message.Should().Be("No products for you");
+        _recorder.Events.Should().Equal("caught", "caught");
+    }
+
+    [Fact]
     public async Task Query_set_with_async_filter_throws_and_SetAsync_works()
     {
         var caller = Caller(
@@ -119,7 +139,7 @@ public sealed class FunctionTests : IDisposable
             .Build());
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
-        var api = (IApiCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+        var api = (IOperationCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
 
         var result = await api.InvokeAsync(new OperationCall(api.Model.FindOperation("FirstAccount", null)!, NoArgs.Value), Ct);
 
@@ -265,7 +285,7 @@ public sealed class FunctionTests : IDisposable
             .Build());
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
-        var api = (IApiCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
+        var api = (IOperationCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
         var call = new OperationCall(api.Model.FindOperation("FirstAccount", null)!, NoArgs.Value);
 
         var withTokens = await api.InvokeAsync(call with { Selection = AccountSelection(readsTokens: true) }, Ct);
@@ -560,7 +580,7 @@ public sealed class FunctionTests : IDisposable
         object args,
         Func<OperationCall, OperationCall>? configure = null)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         var call = new OperationCall(api.Model.FindOperation(name, boundType)!, args);
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }
@@ -627,6 +647,9 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<ThrowsOnFailedRead>();
         services.AddScoped<SetCount>();
         services.AddScoped<AsyncSetCount>();
+        services.AddScoped<ThrowingSource>();
+        services.AddScoped<CatchesFailedSet>();
+        services.AddScoped<CatchesFailedSetAsync>();
         services.AddScoped<ById>();
         services.AddScoped<ByIds>();
         services.AddScoped<ProductName>();
@@ -716,6 +739,43 @@ public sealed class FunctionTests : IDisposable
         {
             recorder.Events.Add("SetCount ran");
             return context.Query.Set<Product>().Count();
+        }
+    }
+
+    private sealed class ThrowingSource : IQuerySource<Product>
+    {
+        public IQueryable<Product> Source(ReadContext context) => throw new InvalidOperationException("The source failed.");
+    }
+
+    private sealed class CatchesFailedSet(Recorder recorder) : IFunction<NoArgs, int>
+    {
+        public int Invoke(NoArgs args, FunctionContext context)
+        {
+            try
+            {
+                return context.Query.Set<Product>().Count();
+            }
+            catch (InvalidOperationException)
+            {
+                recorder.Events.Add("caught");
+                return -1;
+            }
+        }
+    }
+
+    private sealed class CatchesFailedSetAsync(Recorder recorder) : IAsyncFunction<NoArgs, int>
+    {
+        public async ValueTask<int> InvokeAsync(NoArgs args, FunctionContext context, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await (await context.Query.SetAsync<Product>(cancellationToken)).CountAsync(cancellationToken);
+            }
+            catch (InvalidOperationException)
+            {
+                recorder.Events.Add("caught");
+                return -1;
+            }
         }
     }
 

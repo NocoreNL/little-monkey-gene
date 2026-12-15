@@ -29,7 +29,7 @@ internal static class FunctionRunner
     /// <exception cref="InvalidOperationException">
     /// A list result holds more entities than <see cref="OperationCall.ResultCap"/>, or the context was used after the body returned.
     /// </exception>
-    internal static async Task<ApiResult<OperationOutcome>> RunAsync(IApiCaller outer, OperationCall call, CancellationToken cancellationToken)
+    internal static async Task<ApiResult<OperationOutcome>> RunAsync(IOperationCaller outer, OperationCall call, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outer);
         ArgumentNullException.ThrowIfNull(call);
@@ -327,14 +327,14 @@ internal static class FunctionRunner
             {
                 var read = items.Count == 0
                     ? []
-                    : await binding.RereadAsync(model, items, scope, 1, operation.Name, asArray: false, projection, ct).ConfigureAwait(false);
+                    : await binding.Accept(new Reread(model, items, scope, 1, operation.Name, asArray: false, projection, ct)).ConfigureAwait(false);
                 return new OperationOutcome(read.Count == 0 ? null : read[0]);
             }
 
             return value is null
                 ? new OperationOutcome(null)
                 : new OperationOutcome(await binding
-                    .RereadAsync(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, projection, ct)
+                    .Accept(new Reread(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, projection, ct))
                     .ConfigureAwait(false));
         }
     }
@@ -423,9 +423,10 @@ internal static class FunctionRunner
             {
                 case null:
                     // A function reads its collection from the entity's query source; an action's is located through the set.
-                    var filters = await binding.CollectFiltersAsync([], place, scope, ct).ConfigureAwait(false);
-                    var start = binding.StartQuery(scope, topLevelRead: !action, ct);
-                    return (null, Track((IQueryable<T>)binding.ApplyFilters(start, filters)));
+                    var filtered = await binding
+                        .FilteredAsync(() => binding.StartQuery(scope, topLevelRead: !action, ct), [], place, scope, ct)
+                        .ConfigureAwait(false);
+                    return (null, Track(filtered));
                 case ApiQuery<T> collection:
                     var built = await collection.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
                     return built.IsSuccess ? (null, Track(built.Value)) : (built.Problem, null);
@@ -441,5 +442,24 @@ internal static class FunctionRunner
         private IQueryable<T> Track<T>(IQueryable<T> collection)
             where T : class
             => call.Operation.Kind == OperationKind.Action ? QueryOperators.AsTracking(collection) : collection;
+    }
+
+    /// <summary>
+    /// Closes the result's entity type for <see cref="EntityReread{T}"/>, which reads the entities again.
+    /// </summary>
+    private sealed class Reread(
+        ApiModel model,
+        IReadOnlyList<object?> items,
+        OperationScope scope,
+        int cap,
+        string operationName,
+        bool asArray,
+        (EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection,
+        CancellationToken ct)
+        : IEntityBindingVisitor<Task<IReadOnlyList<object>>>
+    {
+        public Task<IReadOnlyList<object>> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntityBinding<T> binding)
+            where T : class
+            => EntityReread<T>.RunAsync(binding, model, items, scope, cap, operationName, asArray, projection, ct);
     }
 }

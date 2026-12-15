@@ -263,11 +263,11 @@ public sealed class UnitWriteTests : IDisposable
         {
             var list = new Changes<Product>();
             changes(list);
-            return model.FindEntity(typeof(Product))!.UpdateAsync(key, list.List, null, operation, null, Ct);
+            return TestWrites.UpdateAsync(model.FindEntity(typeof(Product))!, key, list.List, null, operation, null, Ct);
         }
 
         public Task<WriteResult> Insert(object item)
-            => model.FindEntity(item.GetType())!.InsertAsync(item, operation, null, Ct);
+            => TestWrites.InsertAsync(model.FindEntity(item.GetType())!, item, operation, null, Ct);
 
         public async ValueTask DisposeAsync()
         {

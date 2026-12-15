@@ -231,6 +231,26 @@ public sealed class QuerySourceTests : IDisposable
     }
 
     [Fact]
+    public async Task Filters_are_collected_before_the_source_starts()
+    {
+        // The filter leaves a value in the operation's items; the source takes it, so each start needs its own filter run.
+        var caller = Caller(
+            p => p.Source<StampTaker>().Filter<Stamping>(),
+            b => b
+                .Function<AllProductsList, NoArgs, List<Product>>("AllProductsList")
+                .AsyncFunction<NamesAsync, NoArgs, string[]>("NamesAsync")
+                .CollectionFunction<CollectionNames, Product, NoArgs, string[]>("CollectionNames"));
+
+        await caller.Query<Product>().ToListAsync(Ct);
+        await Invoke(caller, "AllProductsList", null);
+        await Invoke(caller, "NamesAsync", null);
+        await Invoke(caller, "CollectionNames", typeof(Product));
+
+        _recorder.Events.Where(e => e.StartsWith("source saw", StringComparison.Ordinal)).Should()
+            .Equal("source saw stamp", "source saw stamp", "source saw stamp", "source saw stamp");
+    }
+
+    [Fact]
     public void Source_of_a_hidden_set_is_dropped_with_its_binding()
     {
         var model = new ApiModelBuilder()
@@ -245,7 +265,7 @@ public sealed class QuerySourceTests : IDisposable
 
     private static ApiQuery<Product> Compose(ApiCaller<ShopContext> caller, string name)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         return api.Compose<Product>(new OperationCall(api.Model.FindOperation(name, null)!, NoArgs.Value));
     }
 
@@ -255,7 +275,7 @@ public sealed class QuerySourceTests : IDisposable
         Type? boundType,
         Func<OperationCall, OperationCall>? configure = null)
     {
-        var api = (IApiCaller)caller;
+        var api = (IOperationCaller)caller;
         var call = new OperationCall(api.Model.FindOperation(name, boundType)!, NoArgs.Value);
         return api.InvokeAsync(configure is null ? call : configure(call), Ct);
     }
@@ -300,6 +320,8 @@ public sealed class QuerySourceTests : IDisposable
         services.AddScoped<ThenIncluding>();
         services.AddScoped<Unfiltered>();
         services.AddScoped<ForeignContextSource>();
+        services.AddScoped<Stamping>();
+        services.AddScoped<StampTaker>();
         services.AddScoped<AllProducts>();
         services.AddScoped<AllProductsList>();
         services.AddScoped<NamesAsync>();
@@ -395,6 +417,24 @@ public sealed class QuerySourceTests : IDisposable
     private sealed class ForeignContextSource(ForeignContexts contexts) : IQuerySource<Product>
     {
         public IQueryable<Product> Source(ReadContext context) => contexts.Create().Products;
+    }
+
+    private sealed class StampTaker(Recorder recorder) : IQuerySource<Product>
+    {
+        public IQueryable<Product> Source(ReadContext context)
+        {
+            recorder.Events.Add($"source saw {(context.Items.Remove("stamp", out var stamp) ? stamp : "nothing")}");
+            return context.DbContext.Set<Product>();
+        }
+    }
+
+    private sealed class Stamping : IFilter<Product>
+    {
+        public Expression<Func<Product, bool>> Filter(ReadContext context)
+        {
+            context.Items["stamp"] = "stamp";
+            return p => true;
+        }
     }
 
     private sealed class ActiveOutsideAllProducts(Recorder recorder) : IFilter<Product>

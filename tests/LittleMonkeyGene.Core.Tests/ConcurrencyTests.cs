@@ -26,7 +26,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Matching_token_updates()
     {
-        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => b.UpdateAsync(1, Rename("Renamed"), First, s, null, Ct));
+        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => TestWrites.UpdateAsync(b, 1, Rename("Renamed"), First, s, null, Ct));
 
         result.Problem.Should().BeNull();
         result.Token.Should().NotBeNull().And.NotBe(First);
@@ -36,7 +36,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Stale_token_is_precondition_failed_before_any_hook()
     {
-        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => b.UpdateAsync(1, Rename("Renamed"), Stale, s, null, Ct));
+        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => TestWrites.UpdateAsync(b, 1, Rename("Renamed"), Stale, s, null, Ct));
 
         result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         result.Item.Should().BeNull();
@@ -49,7 +49,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Matching_token_replaces()
     {
-        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => b.ReplaceAsync(Item("Replaced"), First, s, null, Ct));
+        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => TestWrites.ReplaceAsync(b, Item("Replaced"), First, s, null, Ct));
 
         result.Problem.Should().BeNull();
         result.Token.Should().NotBeNull().And.NotBe(First);
@@ -59,7 +59,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Stale_token_on_replace_is_precondition_failed_before_any_hook()
     {
-        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => b.ReplaceAsync(Item("Replaced"), Stale, s, null, Ct));
+        var result = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => TestWrites.ReplaceAsync(b, Item("Replaced"), Stale, s, null, Ct));
 
         result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         _recorder.Events.Should().BeEmpty();
@@ -69,7 +69,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Matching_token_deletes()
     {
-        var result = await Run(p => p.BeforeDelete<RenewAccount>(), (b, s) => b.DeleteAsync(1, First, s, null, Ct));
+        var result = await Run(p => p.BeforeDelete<RenewAccount>(), (b, s) => TestWrites.DeleteAsync(b, 1, First, s, null, Ct));
 
         result.Problem.Should().BeNull();
         result.Token.Should().BeNull();
@@ -80,7 +80,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Stale_token_on_delete_is_precondition_failed_before_any_hook()
     {
-        var result = await Run(p => p.BeforeDelete<RenewAccount>(), (b, s) => b.DeleteAsync(1, Stale, s, null, Ct));
+        var result = await Run(p => p.BeforeDelete<RenewAccount>(), (b, s) => TestWrites.DeleteAsync(b, 1, Stale, s, null, Ct));
 
         result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         _recorder.Events.Should().BeEmpty();
@@ -93,8 +93,8 @@ public sealed class ConcurrencyTests : IDisposable
     {
         var changes = new Changes<Posting>().Set(p => p.Amount, 61).List;
 
-        var stale = await RunPosting((b, s) => b.UpdateAsync(1, changes, ConcurrencyToken.From([99L]), s, null, Ct));
-        var matching = await RunPosting((b, s) => b.UpdateAsync(1, changes, ConcurrencyToken.From([100L]), s, null, Ct));
+        var stale = await RunPosting((b, s) => TestWrites.UpdateAsync(b, 1, changes, ConcurrencyToken.From([99L]), s, null, Ct));
+        var matching = await RunPosting((b, s) => TestWrites.UpdateAsync(b, 1, changes, ConcurrencyToken.From([100L]), s, null, Ct));
 
         stale.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         _recorder.Events.Should().Equal(["before"]);
@@ -109,8 +109,8 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Token_from_an_update_is_accepted_by_the_next()
     {
-        var first = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => b.UpdateAsync(1, Rename("Once"), First, s, null, Ct));
-        var second = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => b.UpdateAsync(1, Rename("Twice"), first.Token, s, null, Ct));
+        var first = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => TestWrites.UpdateAsync(b, 1, Rename("Once"), First, s, null, Ct));
+        var second = await Run(p => p.BeforeUpdate<RenewAccount>(), (b, s) => TestWrites.UpdateAsync(b, 1, Rename("Twice"), first.Token, s, null, Ct));
 
         first.Problem.Should().BeNull();
         second.Problem.Should().BeNull();
@@ -130,8 +130,8 @@ public sealed class ConcurrencyTests : IDisposable
         var expected = ConcurrencyToken.From([(await reader.Journals.AsNoTracking().SingleAsync(j => j.Id == 1, Ct)).Stamp]);
         var changes = new Changes<Journal>().Set(j => j.Text, "Once").List;
 
-        var first = await RunLedger(typeof(Journal), model, (b, s) => b.UpdateAsync(1, changes, expected, s, null, Ct));
-        var second = await RunLedger(typeof(Journal), model, (b, s) => b.UpdateAsync(1, changes, first.Token, s, null, Ct));
+        var first = await RunLedger(typeof(Journal), model, (b, s) => TestWrites.UpdateAsync(b, 1, changes, expected, s, null, Ct));
+        var second = await RunLedger(typeof(Journal), model, (b, s) => TestWrites.UpdateAsync(b, 1, changes, first.Token, s, null, Ct));
 
         first.Problem.Should().BeNull();
         second.Problem.Should().BeNull();
@@ -147,7 +147,7 @@ public sealed class ConcurrencyTests : IDisposable
 
         // The context retries transient failures; a concurrency failure at save is not one.
         var result = await RunLedger(
-            typeof(Account), model, (b, s) => b.UpdateAsync(1, Rename("Renamed"), First, s, null, Ct), retrying: true);
+            typeof(Account), model, (b, s) => TestWrites.UpdateAsync(b, 1, Rename("Renamed"), First, s, null, Ct), retrying: true);
 
         result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         _recorder.Events.Should().Equal(["concurrent"]);
@@ -158,7 +158,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Soft_delete_checks_the_token()
     {
-        var result = await Run(p => p.AroundDelete<SoftDeleteAccount>(), (b, s) => b.DeleteAsync(1, Stale, s, null, Ct));
+        var result = await Run(p => p.AroundDelete<SoftDeleteAccount>(), (b, s) => TestWrites.DeleteAsync(b, 1, Stale, s, null, Ct));
 
         result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         _recorder.Events.Should().BeEmpty();
@@ -169,7 +169,7 @@ public sealed class ConcurrencyTests : IDisposable
     [Fact]
     public async Task Base_soft_delete_checks_the_token()
     {
-        var result = await Run(p => p.BaseAroundDelete<object, SoftDeleteAnything>(), (b, s) => b.DeleteAsync(1, Stale, s, null, Ct));
+        var result = await Run(p => p.BaseAroundDelete<object, SoftDeleteAnything>(), (b, s) => TestWrites.DeleteAsync(b, 1, Stale, s, null, Ct));
 
         result.Problem.Should().Be(new Problem(ProblemKind.PreconditionFailed, Changed));
         _recorder.Events.Should().BeEmpty();
@@ -181,7 +181,7 @@ public sealed class ConcurrencyTests : IDisposable
     {
         var result = await Run(
             p => p.BaseAroundDelete<object, SoftDeleteAnything>().BeforeDelete<RenewAccount>(),
-            (b, s) => b.DeleteAsync(1, First, s, null, Ct));
+            (b, s) => TestWrites.DeleteAsync(b, 1, First, s, null, Ct));
 
         result.Problem.Should().BeNull();
         _recorder.Events.Should().Equal(["before", "soft-delete:Account"]);
@@ -202,7 +202,7 @@ public sealed class ConcurrencyTests : IDisposable
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         var changes = new Changes<Product>().Set(p => p.Price, 11).List;
 
-        var act = () => model.FindEntity(typeof(Product))!.UpdateAsync(1, changes, First, operation, null, Ct);
+        var act = () => TestWrites.UpdateAsync(model.FindEntity(typeof(Product))!, 1, changes, First, operation, null, Ct);
 
         (await act.Should().ThrowAsync<ArgumentException>())
             .Which.Message.Should().StartWith("The entities of 'Products' have no concurrency token");

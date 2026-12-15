@@ -108,9 +108,8 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
         foreach (var occurrence in _occurrences)
         {
             var binding = Binding(occurrence.EntityType);
-            var predicates = await binding.CollectFiltersAsync(occurrence.Path, Operation.Read, scope, cancellationToken)
+            _filters[occurrence] = await binding.CombinedFilterAsync(occurrence.Path, Operation.Read, scope, cancellationToken)
                 .ConfigureAwait(false);
-            _filters[occurrence] = binding.CombineFilters(predicates);
         }
 
         return null;

@@ -30,7 +30,7 @@ internal sealed class GraphQLRequestState
     /// </summary>
     internal const string InternalMessage = "The server could not process the request.";
 
-    private readonly IApiCaller? _caller;
+    private readonly IOperationCaller? _caller;
     private readonly IError? _failure;
 
     // The adapter's root fields the request has started, changed atomically for the same reason.
@@ -38,7 +38,7 @@ internal sealed class GraphQLRequestState
 
     private GraphQLRequestState(
         ClaimsPrincipal user,
-        IApiCaller? caller,
+        IOperationCaller? caller,
         IError? failure,
         SemaphoreSlim? operationLock,
         int maxEntities)
@@ -135,7 +135,7 @@ internal sealed class GraphQLRequestState
     /// <c>INTERNAL</c> when applying the caller context classes failed, for example for a missing required value. The
     /// error carries <paramref name="path"/>.
     /// </exception>
-    internal IApiCaller Caller(Path path)
+    internal IOperationCaller Caller(Path path)
     {
         ArgumentNullException.ThrowIfNull(path);
         return _caller ?? throw new GraphQLException(ErrorBuilder.FromError(_failure!).SetPath(path).Build());
