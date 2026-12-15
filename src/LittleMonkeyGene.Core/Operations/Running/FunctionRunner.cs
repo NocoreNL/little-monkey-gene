@@ -327,14 +327,14 @@ internal static class FunctionRunner
             {
                 var read = items.Count == 0
                     ? []
-                    : await binding.RereadAsync(model, items, scope, 1, operation.Name, asArray: false, projection, ct).ConfigureAwait(false);
+                    : await binding.Accept(new Reread(model, items, scope, 1, operation.Name, asArray: false, projection, ct)).ConfigureAwait(false);
                 return new OperationOutcome(read.Count == 0 ? null : read[0]);
             }
 
             return value is null
                 ? new OperationOutcome(null)
                 : new OperationOutcome(await binding
-                    .RereadAsync(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, projection, ct)
+                    .Accept(new Reread(model, items, scope, call.ResultCap, operation.Name, operation.ResultType.IsArray, projection, ct))
                     .ConfigureAwait(false));
         }
     }
@@ -442,5 +442,34 @@ internal static class FunctionRunner
         private IQueryable<T> Track<T>(IQueryable<T> collection)
             where T : class
             => call.Operation.Kind == OperationKind.Action ? QueryOperators.AsTracking(collection) : collection;
+    }
+
+    /// <summary>
+    /// Reads the entities an operation returned again, with the result's entity type closed: by their keys, untracked,
+    /// through the root filters (<see cref="Operation.Read"/>), so that what an operation returns is what the database
+    /// holds and the caller may see (<see cref="EntityReread{T}"/>).
+    /// </summary>
+    /// <param name="model">The hook table, whose configuration says which properties are hidden.</param>
+    /// <param name="items">The entities the operation returned; only their keys are read.</param>
+    /// <param name="scope">The scope to read in; its filters see its <see cref="OperationScope.Invocation"/>.</param>
+    /// <param name="cap">The largest number of items that may be read again.</param>
+    /// <param name="operationName">The name of the operation, for the message.</param>
+    /// <param name="asArray">Whether to give the entities as an array of the entity type, for a result declared as one.</param>
+    /// <param name="projection">The selection to read, its guard session and its collection limit; <see langword="null"/> to read whole entities.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    private sealed class Reread(
+        ApiModel model,
+        IReadOnlyList<object?> items,
+        OperationScope scope,
+        int cap,
+        string operationName,
+        bool asArray,
+        (EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection,
+        CancellationToken ct)
+        : IEntityBindingVisitor<Task<IReadOnlyList<object>>>
+    {
+        public Task<IReadOnlyList<object>> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntityBinding<T> binding)
+            where T : class
+            => EntityReread<T>.RunAsync(binding, model, items, scope, cap, operationName, asArray, projection, ct);
     }
 }

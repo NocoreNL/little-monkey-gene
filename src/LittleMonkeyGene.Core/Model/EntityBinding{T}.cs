@@ -294,17 +294,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     internal override TResult Accept<TResult>(IEntityBindingVisitor<TResult> visitor) => visitor.Visit(this);
 
-    internal override Task<IReadOnlyList<object>> RereadAsync(
-        ApiModel model,
-        IReadOnlyList<object?> items,
-        OperationScope scope,
-        int cap,
-        string operationName,
-        bool asArray,
-        (EntitySelection Selection, GuardSession Session, int? CollectionLimit)? projection,
-        CancellationToken cancellationToken)
-        => EntityReread<T>.RunAsync(this, model, items, scope, cap, operationName, asArray, projection, cancellationToken);
-
     private static IQueryable<T> WhereEach(IQueryable<T> source, List<Expression<Func<T, bool>>> predicates)
     {
         var query = source;

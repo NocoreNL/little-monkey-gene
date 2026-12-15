@@ -40,11 +40,9 @@ public sealed class CoreFolderDependencyTests
         // ApiModel holds HiddenValues.
         [new("Model", "Exposure")] = ["ApiModel -> HiddenValues"],
 
-        // The bindings guard their navigations with GuardSession.
+        // NavigationBinding guards its navigations with GuardSession.
         [new("Model", "Guards")] =
         [
-            "EntityBinding -> GuardSession",
-            "EntityBinding`1 -> GuardSession",
             "NavigationBinding -> GuardSession",
             "NavigationBinding`2 -> GuardSession",
         ],
@@ -82,15 +80,9 @@ public sealed class CoreFolderDependencyTests
             "ApiModelBuilder -> OperationKind",
         ],
 
-        // EntityBinding<T> reads entities again with EntityReread<T> (#37).
-        [new("Model", "Pipeline")] = ["EntityBinding`1 -> EntityReread`1"],
-
-        // The bindings select with EntitySelection; NavigationBinding shapes collections with CollectionShape and
-        // OrderingTerm.
+        // NavigationBinding shapes collections with CollectionShape and OrderingTerm.
         [new("Model", "Projection")] =
         [
-            "EntityBinding -> EntitySelection",
-            "EntityBinding`1 -> EntitySelection",
             "NavigationBinding -> CollectionShape",
             "NavigationBinding`2 -> CollectionShape",
             "NavigationBinding`2 -> OrderingTerm",

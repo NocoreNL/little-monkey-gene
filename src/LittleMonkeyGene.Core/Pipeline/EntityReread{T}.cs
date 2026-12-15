@@ -5,11 +5,13 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Reads the entities an operation returned again, by their keys and through the root filters, as
-/// <see cref="EntityBinding.RereadAsync"/> describes: each entity read leaves the operation for its caller, so its
-/// hidden properties are reset in place, after its token is attached, which keeps the token with the entity. With a
-/// projection each entity is read projected instead, and the projection does both: it reads the tokens when its
-/// selection does, and holds no hidden property.
+/// Reads the entities an operation returned again, by their keys, untracked, through the root filters
+/// (<see cref="Operation.Read"/>), so that what an operation returns is what the database holds and the caller may
+/// see. Entities the filters hide, and <see langword="null"/> items, are dropped; the others keep their order. Each
+/// entity read carries its concurrency token in the <see cref="TokenTable"/>, and leaves the operation for its caller,
+/// so its hidden properties are reset in place (<see cref="HiddenValues"/>), after its token is attached, which keeps
+/// the token with the entity. With a projection each entity is read projected instead, and the projection does both:
+/// it reads the tokens when its selection does, and holds no hidden property.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
 internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
