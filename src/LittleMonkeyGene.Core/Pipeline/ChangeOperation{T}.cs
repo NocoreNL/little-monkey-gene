@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -35,6 +34,9 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
 
     /// <inheritdoc/>
     internal override bool Validates => true;
+
+    /// <inheritdoc/>
+    internal override WriteHooks<T> Hooks => Binding.UpdateHooks;
 
     /// <summary>
     /// Gets the concurrency token the caller read the entity with, if any.
@@ -152,16 +154,8 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
     }
 
     /// <inheritdoc/>
-    internal override ValueTask<HookResult> BeforeAsync(T target, WriteContext<T> context, IServiceProvider services)
-        => RunAsync(Binding.BeforeUpdate, services, hook => hook.BeforeUpdate(target, context));
-
-    /// <inheritdoc/>
     /// <remarks>The target is tracked and already changed; saving writes it.</remarks>
     internal override HookResult StageInnermost(T target, DbContext db) => HookResult.Continue;
-
-    /// <inheritdoc/>
-    internal override WriteStep Wrap(T target, WriteContext<T> context, IServiceProvider services, WriteStep innermost)
-        => Nest(Binding.AroundUpdate, services, (wrapper, next) => wrapper.AroundUpdate(target, context, next), innermost);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -192,14 +186,6 @@ internal abstract class ChangeOperation<[DynamicallyAccessedMembers(Trimming.Ent
             loaded.State = EntityState.Unchanged;
         }
     }
-
-    /// <inheritdoc/>
-    internal override ValueTask<HookResult> AfterAsync(T target, WriteContext<T> context, IServiceProvider services)
-        => RunAsync(Binding.AfterUpdate, services, hook => hook.AfterUpdate(target, context));
-
-    /// <inheritdoc/>
-    internal override Task CommittedAsync(T target, WriteContext<T> context, IServiceProvider services, ILogger? logger)
-        => RunCommittedAsync(Binding.AfterUpdateCommitted, services, hook => hook.AfterUpdateCommitted(target, context), logger);
 
     /// <summary>
     /// Gives the entity type whose properties the changes name: <typeparamref name="T"/>, unless the write is about a

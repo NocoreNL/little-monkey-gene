@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -30,6 +29,9 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
 
     /// <inheritdoc/>
     internal override bool Validates => true;
+
+    /// <inheritdoc/>
+    internal override WriteHooks<T> Hooks => Binding.InsertHooks;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -77,27 +79,11 @@ internal sealed class InsertOperation<[DynamicallyAccessedMembers(Trimming.Entit
     }
 
     /// <inheritdoc/>
-    internal override ValueTask<HookResult> BeforeAsync(T target, WriteContext<T> context, IServiceProvider services)
-        => RunAsync(Binding.BeforeInsert, services, hook => hook.BeforeInsert(target, context));
-
-    /// <inheritdoc/>
     internal override HookResult StageInnermost(T target, DbContext db)
     {
         db.Set<T>().Add(target);
         return HookResult.Continue;
     }
-
-    /// <inheritdoc/>
-    internal override WriteStep Wrap(T target, WriteContext<T> context, IServiceProvider services, WriteStep innermost)
-        => Nest(Binding.AroundInsert, services, (wrapper, next) => wrapper.AroundInsert(target, context, next), innermost);
-
-    /// <inheritdoc/>
-    internal override ValueTask<HookResult> AfterAsync(T target, WriteContext<T> context, IServiceProvider services)
-        => RunAsync(Binding.AfterInsert, services, hook => hook.AfterInsert(target, context));
-
-    /// <inheritdoc/>
-    internal override Task CommittedAsync(T target, WriteContext<T> context, IServiceProvider services, ILogger? logger)
-        => RunCommittedAsync(Binding.AfterInsertCommitted, services, hook => hook.AfterInsertCommitted(target, context), logger);
 
     private void ResetGenerated(DbContext db)
     {

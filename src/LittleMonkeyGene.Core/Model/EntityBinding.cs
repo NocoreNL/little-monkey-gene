@@ -31,30 +31,19 @@ internal abstract class EntityBinding
     }
 
     /// <summary>
-    /// Gets a value indicating whether any update hook is registered for the entity.
+    /// Gets the hooks of the entity's inserts.
     /// </summary>
-    internal abstract bool HasUpdateHooks { get; }
+    internal abstract WriteHooks InsertHooks { get; }
 
     /// <summary>
-    /// Gets a value indicating whether any delete hook is registered for the entity.
+    /// Gets the hooks of the entity's updates and replaces.
     /// </summary>
-    internal abstract bool HasDeleteHooks { get; }
+    internal abstract WriteHooks UpdateHooks { get; }
 
     /// <summary>
-    /// Gets a value indicating whether an insert step is registered for the entity: an <see cref="IBeforeInsert{T}"/>
-    /// or an <see cref="IAroundInsert{T}"/>, for the entity or for one of its base types or interfaces.
+    /// Gets the hooks of the entity's deletes.
     /// </summary>
-    internal abstract bool HasInsertSteps { get; }
-
-    /// <summary>
-    /// Gets the first registered update hook class, or <see langword="null"/> when there is none.
-    /// </summary>
-    internal abstract Type? FirstUpdateHookType { get; }
-
-    /// <summary>
-    /// Gets the first registered delete hook class, or <see langword="null"/> when there is none.
-    /// </summary>
-    internal abstract Type? FirstDeleteHookType { get; }
+    internal abstract WriteHooks DeleteHooks { get; }
 
     internal abstract IEnumerable<(Type HookType, Type FilteredType, ScopeDefinition Scope)> FilterScopes { get; }
 

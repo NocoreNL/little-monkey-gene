@@ -590,7 +590,7 @@ public sealed class ConfiguredApiTests : IDisposable
         // count; with Addresses hidden, their registrations go with the set, as direct ones do.
         using var context = Db.NewContext();
         var unconfigured = SalesModel.Build(address: BaseHooksOnAddresses);
-        unconfigured.FindEntity(typeof(Address))!.HasDeleteHooks.Should().BeTrue();
+        unconfigured.FindEntity(typeof(Address))!.DeleteHooks.Any.Should().BeTrue();
         var validateUnconfigured = () => ApiModelValidator.Validate(unconfigured, context.Model);
         validateUnconfigured.Should().Throw<ApiModelValidationException>().Which.Errors.Should().ContainSingle()
             .Which.Should().Contain("does not lead to Address");

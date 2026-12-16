@@ -258,7 +258,7 @@ public static class ApiModelValidator
     {
         foreach (var entity in model.Entities.OrderBy(e => e.SetName, StringComparer.Ordinal))
         {
-            if (entity.HasInsertSteps || entity.EntityType.IsAbstract || entityTypes.GetValueOrDefault(entity.EntityType) is not { } entityType)
+            if (entity.InsertHooks.HasSteps || entity.EntityType.IsAbstract || entityTypes.GetValueOrDefault(entity.EntityType) is not { } entityType)
             {
                 continue;
             }
@@ -304,7 +304,7 @@ public static class ApiModelValidator
 
                 var dependent = entityType.ClrType;
                 var binding = model.FindEntity(dependent);
-                var hookType = cascades ? binding?.FirstDeleteHookType : binding?.FirstUpdateHookType;
+                var hookType = cascades ? binding?.DeleteHooks.FirstHookType : binding?.UpdateHooks.FirstHookType;
                 if (hookType is null)
                 {
                     continue;

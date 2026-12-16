@@ -13,35 +13,17 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 {
     private static readonly bool[] SyncThenAsync = [false, true];
 
-    internal List<Func<IServiceProvider, IAuthorize<T>>> Authorizers { get; } = [];
+    /// <summary>
+    /// Gets the authorizers of the entity, in registration order.
+    /// </summary>
+    internal Authorizers Authorizers { get; } = new();
 
     internal List<FilterEntry<T>> Filters { get; } = [];
 
-    internal OrderedHooks<IBeforeInsert<T>> BeforeInsert { get; } = new();
-
-    internal OrderedHooks<IValidate<T>> Validators { get; } = new();
-
-    internal OrderedHooks<IAroundInsert<T>> AroundInsert { get; } = new();
-
-    internal OrderedHooks<IAfterInsert<T>> AfterInsert { get; } = new();
-
-    internal OrderedHooks<IAfterInsertCommitted<T>> AfterInsertCommitted { get; } = new();
-
-    internal OrderedHooks<IBeforeUpdate<T>> BeforeUpdate { get; } = new();
-
-    internal OrderedHooks<IAroundUpdate<T>> AroundUpdate { get; } = new();
-
-    internal OrderedHooks<IAfterUpdate<T>> AfterUpdate { get; } = new();
-
-    internal OrderedHooks<IAfterUpdateCommitted<T>> AfterUpdateCommitted { get; } = new();
-
-    internal OrderedHooks<IBeforeDelete<T>> BeforeDelete { get; } = new();
-
-    internal OrderedHooks<IAroundDelete<T>> AroundDelete { get; } = new();
-
-    internal OrderedHooks<IAfterDelete<T>> AfterDelete { get; } = new();
-
-    internal OrderedHooks<IAfterDeleteCommitted<T>> AfterDeleteCommitted { get; } = new();
+    /// <summary>
+    /// Gets the validators of the entity, in run order; they apply to every kind of write.
+    /// </summary>
+    internal OrderedHooks<WriteHook<T>> Validators { get; } = new();
 
     /// <summary>
     /// Gets the resolver of the entity's <see cref="IQuerySource{T}"/>, or <see langword="null"/> when its top-level
@@ -56,56 +38,25 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
     internal override string SetName { get; } = setName;
 
-    internal override bool HasUpdateHooks
-        => BeforeUpdate.Count + AroundUpdate.Count + AfterUpdate.Count + AfterUpdateCommitted.Count > 0;
+    /// <inheritdoc/>
+    internal override WriteHooks<T> InsertHooks { get; } = new();
 
-    internal override bool HasDeleteHooks
-        => BeforeDelete.Count + AroundDelete.Count + AfterDelete.Count + AfterDeleteCommitted.Count > 0;
+    /// <inheritdoc/>
+    internal override WriteHooks<T> UpdateHooks { get; } = new();
 
-    internal override bool HasInsertSteps => BeforeInsert.Count + AroundInsert.Count > 0;
-
-    internal override Type? FirstUpdateHookType
-        => FirstOf(BeforeUpdate) ?? FirstOf(AroundUpdate) ?? FirstOf(AfterUpdate) ?? FirstOf(AfterUpdateCommitted);
-
-    internal override Type? FirstDeleteHookType
-        => FirstOf(BeforeDelete) ?? FirstOf(AroundDelete) ?? FirstOf(AfterDelete) ?? FirstOf(AfterDeleteCommitted);
+    /// <inheritdoc/>
+    internal override WriteHooks<T> DeleteHooks { get; } = new();
 
     internal override Type EntityType => typeof(T);
 
     internal override IEnumerable<(Type HookType, Type FilteredType, ScopeDefinition Scope)> FilterScopes
         => Filters.Select(f => (f.HookType, f.FilteredType, f.Scope));
 
-    internal override async ValueTask<Problem?> AuthorizeAsync(
+    internal override ValueTask<Problem?> AuthorizeAsync(
         Operation operation,
         OperationScope scope,
         CancellationToken cancellationToken)
-    {
-        if (Authorizers.Count == 0)
-        {
-            return null;
-        }
-
-        var context = new AuthorizeContext
-        {
-            User = scope.User,
-            DbContext = scope.DbContext,
-            EntityType = typeof(T),
-            CancellationToken = cancellationToken,
-            Items = scope.Items,
-            Invocation = scope.Invocation,
-            Operation = operation,
-        };
-        foreach (var resolve in Authorizers)
-        {
-            var result = await resolve(scope.Services).Authorize(context).ConfigureAwait(false);
-            if (result.IsRejected)
-            {
-                return result.Problem;
-            }
-        }
-
-        return null;
-    }
+        => Authorizers.RunAsync(typeof(T), operation, scope, cancellationToken);
 
     /// <summary>
     /// Applies the filters that apply at a place to a query, each as its own <c>Where</c>: the synchronous filters
@@ -252,7 +203,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         }
 
         var hook = SourceType!.Name;
-        var source = resolve(scope.Services).Source(NewReadContext([], Operation.Read, scope, cancellationToken))
+        var source = resolve(scope.Services).Source(HookContexts.Read(scope, typeof(T), [], Operation.Read, cancellationToken))
             ?? throw new InvalidOperationException($"The query source {hook} of {typeof(T).Name} returned no query.");
 
         // A query over another context would run outside the operation's connection, transaction and caller context,
@@ -287,26 +238,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
         return query;
     }
 
-    private static ReadContext NewReadContext(
-        IReadOnlyList<NavigationHop> path,
-        Operation operation,
-        OperationScope scope,
-        CancellationToken cancellationToken)
-        => new()
-        {
-            User = scope.User,
-            DbContext = scope.DbContext,
-            EntityType = typeof(T),
-            CancellationToken = cancellationToken,
-            Items = scope.Items,
-            Invocation = scope.Invocation,
-            Path = path,
-            Operation = operation,
-        };
-
-    private static Type? FirstOf<THook>(OrderedHooks<THook> hooks)
-        => hooks.Entries.Select(static entry => entry.HookType).FirstOrDefault();
-
     /// <summary>
     /// Collects the predicates of the filters that apply at a place: the synchronous filters first, then the
     /// asynchronous ones, awaited one at a time.
@@ -328,7 +259,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
             return predicates;
         }
 
-        var context = NewReadContext(path, operation, scope, cancellationToken);
+        var context = HookContexts.Read(scope, typeof(T), path, operation, cancellationToken);
 
         // Synchronous filters first, then the asynchronous ones, awaited one at a time.
         foreach (var isAsync in SyncThenAsync)
@@ -365,7 +296,7 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
                 $"{typeof(T).Name} has asynchronous filters; use SetAsync<{typeof(T).Name}>().");
         }
 
-        var context = NewReadContext(path, operation, scope, CancellationToken.None);
+        var context = HookContexts.Read(scope, typeof(T), path, operation, CancellationToken.None);
         var predicates = new List<Expression<Func<T, bool>>>();
         foreach (var filter in applying)
         {

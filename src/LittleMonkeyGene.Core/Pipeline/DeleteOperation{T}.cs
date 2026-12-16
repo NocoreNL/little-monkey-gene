@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -33,6 +32,9 @@ internal sealed class DeleteOperation<[DynamicallyAccessedMembers(Trimming.Entit
     internal override bool Validates => false;
 
     /// <inheritdoc/>
+    internal override WriteHooks<T> Hooks => Binding.DeleteHooks;
+
+    /// <inheritdoc/>
     internal override Task<(Problem? Problem, T? Target)> LocateAsync(WriteContext<T> context, OperationScope scope, CancellationToken ct)
         => TargetLocator<T>.LocateAsync(Binding, _key, _expected, [], Operation.Delete, scope, Binding.Model, ct);
 
@@ -45,25 +47,9 @@ internal sealed class DeleteOperation<[DynamicallyAccessedMembers(Trimming.Entit
         => context.SetChanges(context.DbContext.Entry(target).OriginalValues.Clone(), new HashSet<string>(StringComparer.Ordinal));
 
     /// <inheritdoc/>
-    internal override ValueTask<HookResult> BeforeAsync(T target, WriteContext<T> context, IServiceProvider services)
-        => RunAsync(Binding.BeforeDelete, services, hook => hook.BeforeDelete(target, context));
-
-    /// <inheritdoc/>
     internal override HookResult StageInnermost(T target, DbContext db)
     {
         db.Remove(target);
         return HookResult.Continue;
     }
-
-    /// <inheritdoc/>
-    internal override WriteStep Wrap(T target, WriteContext<T> context, IServiceProvider services, WriteStep innermost)
-        => Nest(Binding.AroundDelete, services, (wrapper, next) => wrapper.AroundDelete(target, context, next), innermost);
-
-    /// <inheritdoc/>
-    internal override ValueTask<HookResult> AfterAsync(T target, WriteContext<T> context, IServiceProvider services)
-        => RunAsync(Binding.AfterDelete, services, hook => hook.AfterDelete(target, context));
-
-    /// <inheritdoc/>
-    internal override Task CommittedAsync(T target, WriteContext<T> context, IServiceProvider services, ILogger? logger)
-        => RunCommittedAsync(Binding.AfterDeleteCommitted, services, hook => hook.AfterDeleteCommitted(target, context), logger);
 }
