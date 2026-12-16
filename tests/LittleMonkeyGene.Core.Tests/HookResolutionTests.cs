@@ -67,32 +67,40 @@ public sealed class HookResolutionTests : IDisposable
         _recorder.Events.Should().Equal("A..ctor", "B..ctor", "A.Around", "B.Around");
     }
 
-    [Fact]
-    public async Task A_base_committed_hook_that_throws_is_logged_with_its_class_name_and_the_next_one_runs()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_committed_hook_that_throws_is_logged_with_its_class_name_and_the_next_one_runs(bool viaBase)
     {
-        var model = Model(p => p.BaseAfterInsertCommitted<IAuditable, Throwing>().BaseAfterInsertCommitted<IAuditable, Recording>(order: 1));
+        var model = Model(viaBase
+            ? p => p.BaseAfterInsertCommitted<IAuditable, Throwing>().BaseAfterInsertCommitted<IAuditable, Recording>(order: 1)
+            : p => p.AfterInsertCommitted<DirectThrowing>().AfterInsertCommitted<DirectRecording>(order: 1));
         var logger = new RecordingLogger();
 
-        var result = await Run(model, (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, logger, Ct), typeof(Throwing), typeof(Recording));
+        var result = await Run(model, (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, logger, Ct), typeof(Throwing), typeof(Recording), typeof(DirectThrowing), typeof(DirectRecording));
 
         result.Problem.Should().BeNull();
         var failure = logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which;
-        failure.Message.Should().Contain("Throwing");
-        _recorder.Events.Should().Contain("Recording.AfterInsertCommitted");
+        failure.Message.Should().Contain(viaBase ? "Throwing" : "DirectThrowing");
+        _recorder.Events.Should().Equal(viaBase ? "Recording.AfterInsertCommitted" : "DirectRecording.AfterInsertCommitted");
     }
 
-    [Fact]
-    public async Task A_committed_hook_that_cannot_be_constructed_is_logged_and_skipped()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_committed_hook_that_cannot_be_constructed_is_logged_and_skipped(bool viaBase)
     {
-        var model = Model(p => p.AfterInsertCommitted<ThrowingConstructor>().AfterInsertCommitted<DirectRecording>(order: 1));
+        var model = Model(viaBase
+            ? p => p.BaseAfterInsertCommitted<IAuditable, BaseThrowingConstructor>().BaseAfterInsertCommitted<IAuditable, Recording>(order: 1)
+            : p => p.AfterInsertCommitted<ThrowingConstructor>().AfterInsertCommitted<DirectRecording>(order: 1));
         var logger = new RecordingLogger();
 
-        var result = await Run(model, (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, logger, Ct), typeof(ThrowingConstructor), typeof(DirectRecording));
+        var result = await Run(model, (b, s) => TestWrites.InsertAsync(b, NewProduct("Nail"), s, logger, Ct), typeof(ThrowingConstructor), typeof(DirectRecording), typeof(BaseThrowingConstructor), typeof(Recording));
 
         result.Problem.Should().BeNull();
         var failure = logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error).Which;
-        failure.Message.Should().Contain("ThrowingConstructor");
-        _recorder.Events.Should().Equal("DirectRecording.AfterInsertCommitted");
+        failure.Message.Should().Contain(viaBase ? "BaseThrowingConstructor" : "ThrowingConstructor");
+        _recorder.Events.Should().Equal(viaBase ? "Recording.AfterInsertCommitted" : "DirectRecording.AfterInsertCommitted");
     }
 
     [Fact]
@@ -317,6 +325,19 @@ public sealed class HookResolutionTests : IDisposable
     {
         public ValueTask AfterInsertCommitted(IAuditable item, WriteContext<IAuditable> context)
             => throw new InvalidOperationException("The hook fails.");
+    }
+
+    private sealed class DirectThrowing : IAfterInsertCommitted<Product>
+    {
+        public ValueTask AfterInsertCommitted(Product item, WriteContext<Product> context)
+            => throw new InvalidOperationException("The hook fails.");
+    }
+
+    private sealed class BaseThrowingConstructor : IAfterInsertCommitted<IAuditable>
+    {
+        public BaseThrowingConstructor() => throw new InvalidOperationException("The hook cannot be constructed.");
+
+        public ValueTask AfterInsertCommitted(IAuditable item, WriteContext<IAuditable> context) => ValueTask.CompletedTask;
     }
 
     private sealed class Recording(Recorder recorder) : IAfterInsertCommitted<IAuditable>
