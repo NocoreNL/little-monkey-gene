@@ -18,6 +18,9 @@ internal sealed class OperationBinding<TOp>(
     : OperationBinding(name, typeof(TOp), kind, binding, boundType, argsType, resultType)
     where TOp : class
 {
+    /// <summary>
+    /// Gets the authorizers of the operation, in registration order.
+    /// </summary>
     internal Authorizers Authorizers { get; } = new();
 
     internal override bool HasAuthorizers => Authorizers.Count > 0;

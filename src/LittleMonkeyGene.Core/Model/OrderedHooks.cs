@@ -5,7 +5,7 @@ namespace LittleMonkeyGene;
 /// order is deterministic and independent of registration order. Registrations of one hook class with the same order
 /// (a class registered for the entity and for one of its base types, say) keep the order they were registered in.
 /// </summary>
-/// <typeparam name="THook">The hook interface of the stage.</typeparam>
+/// <typeparam name="THook">The delegate type the stage stores.</typeparam>
 internal sealed class OrderedHooks<THook>
 {
     private readonly List<(int Order, string Name, int Index, Type HookType, Func<IServiceProvider, THook> Resolve)> _hooks = [];
