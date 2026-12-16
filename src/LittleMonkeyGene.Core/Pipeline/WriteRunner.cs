@@ -228,7 +228,7 @@ internal static class WriteRunner
         // From here on the write's hooks run: inside a unit, a rejection fails the unit.
         operation.Apply(target, context);
 
-        var before = await operation.BeforeAsync(target, context, services).ConfigureAwait(false);
+        var before = await operation.Hooks.BeforeAsync(target, context, services).ConfigureAwait(false);
         if (before.IsRejected)
         {
             return Rejected(before);
@@ -245,7 +245,7 @@ internal static class WriteRunner
 
         // Wrappers nest around the staging of the change; the first in order is the outermost.
         var reached = false;
-        var step = operation.Wrap(
+        var step = operation.Hooks.Wrap(
             target,
             context,
             services,
@@ -267,7 +267,7 @@ internal static class WriteRunner
 
         await SaveAsync(db, unit, operation.Binding.SetName, ct).ConfigureAwait(false);
 
-        var after = await operation.AfterAsync(target, context, services).ConfigureAwait(false);
+        var after = await operation.Hooks.AfterAsync(target, context, services).ConfigureAwait(false);
         if (after.IsRejected)
         {
             return Rejected(after);
@@ -379,7 +379,7 @@ internal static class WriteRunner
                 return new WriteResult(rejected, null);
             }
 
-            unit.AfterCommit.Add(log => operation.CommittedAsync(target!, context, scope.Services, log));
+            unit.AfterCommit.Add(log => operation.Hooks.CommittedAsync(target!, context, scope.Services, log));
 
             // The unit saves again after this write (its direct changes, its later writes), and its after-commit hooks
             // see the real value: the entity is handed back only once all of that is done.
@@ -436,7 +436,7 @@ internal static class WriteRunner
         }
 
         // The last committed hook has seen the real value; only now is the entity handed back.
-        await operation.CommittedAsync(written!, context, scope.Services, logger).ConfigureAwait(false);
+        await operation.Hooks.CommittedAsync(written!, context, scope.Services, logger).ConfigureAwait(false);
         Leave(operation, db, written!);
         return new WriteResult(null, written, writtenToken);
     }

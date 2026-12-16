@@ -69,16 +69,16 @@ public sealed class ApiModelRegistrationTests
 
         var binding = (EntityBinding<Product>)model.FindEntity("Products")!;
 
-        binding.BeforeUpdate.Entries.Select(e => e.HookType).Should().Equal(typeof(UpdateA), typeof(UpdateB));
-        binding.AroundUpdate.Count.Should().Be(1);
-        binding.AfterUpdate.Count.Should().Be(1);
-        binding.AfterUpdateCommitted.Count.Should().Be(1);
-        binding.BeforeDelete.Count.Should().Be(1);
-        binding.AroundDelete.Count.Should().Be(1);
-        binding.AfterDelete.Count.Should().Be(1);
-        binding.AfterDeleteCommitted.Count.Should().Be(1);
-        binding.HasUpdateHooks.Should().BeTrue();
-        binding.HasDeleteHooks.Should().BeTrue();
+        binding.UpdateHooks.Before.Entries.Select(e => e.HookType).Should().Equal(typeof(UpdateA), typeof(UpdateB));
+        binding.UpdateHooks.Around.Count.Should().Be(1);
+        binding.UpdateHooks.After.Count.Should().Be(1);
+        binding.UpdateHooks.Committed.Count.Should().Be(1);
+        binding.DeleteHooks.Before.Count.Should().Be(1);
+        binding.DeleteHooks.Around.Count.Should().Be(1);
+        binding.DeleteHooks.After.Count.Should().Be(1);
+        binding.DeleteHooks.Committed.Count.Should().Be(1);
+        binding.UpdateHooks.Any.Should().BeTrue();
+        binding.DeleteHooks.Any.Should().BeTrue();
     }
 
     [Fact]
@@ -88,8 +88,8 @@ public sealed class ApiModelRegistrationTests
 
         var binding = model.FindEntity("Products")!;
 
-        binding.HasUpdateHooks.Should().BeFalse();
-        binding.HasDeleteHooks.Should().BeTrue();
+        binding.UpdateHooks.Any.Should().BeFalse();
+        binding.DeleteHooks.Any.Should().BeTrue();
     }
 
     [Fact]
