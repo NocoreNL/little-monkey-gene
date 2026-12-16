@@ -22,7 +22,7 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
     public EntityBuilder<T> Authorize<THook>()
         where THook : class, IAuthorize<T>
     {
-        _binding.Authorizers.Add(static services => services.GetRequiredService<THook>());
+        _binding.Authorizers.Add(static services => services.GetRequiredService<THook>().Authorize);
         return this;
     }
 
@@ -39,7 +39,7 @@ public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMem
         where THook : class, IAuthorize<TBase>
     {
         EnsureAssignableTo<TBase>(typeof(THook));
-        _binding.Authorizers.Add(static services => new BaseAuthorize<T, TBase>(services.GetRequiredService<THook>()));
+        _binding.Authorizers.Add(static services => services.GetRequiredService<THook>().Authorize);
         return this;
     }
 

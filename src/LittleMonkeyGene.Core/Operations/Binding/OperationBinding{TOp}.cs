@@ -18,38 +18,12 @@ internal sealed class OperationBinding<TOp>(
     : OperationBinding(name, typeof(TOp), kind, binding, boundType, argsType, resultType)
     where TOp : class
 {
-    internal List<Func<IServiceProvider, IAuthorize<TOp>>> Authorizers { get; } = [];
+    internal Authorizers Authorizers { get; } = new();
 
     internal override bool HasAuthorizers => Authorizers.Count > 0;
 
-    internal override async ValueTask<Problem?> AuthorizeAsync(OperationScope scope, CancellationToken cancellationToken)
-    {
-        if (Authorizers.Count == 0)
-        {
-            return null;
-        }
-
-        var context = new AuthorizeContext
-        {
-            User = scope.User,
-            DbContext = scope.DbContext,
-            EntityType = OperationType,
-            CancellationToken = cancellationToken,
-            Items = scope.Items,
-            Invocation = scope.Invocation,
-            Operation = Operation.Invoke,
-        };
-        foreach (var resolve in Authorizers)
-        {
-            var result = await resolve(scope.Services).Authorize(context).ConfigureAwait(false);
-            if (result.IsRejected)
-            {
-                return result.Problem;
-            }
-        }
-
-        return null;
-    }
+    internal override ValueTask<Problem?> AuthorizeAsync(OperationScope scope, CancellationToken cancellationToken)
+        => Authorizers.RunAsync(OperationType, Operation.Invoke, scope, cancellationToken);
 
     internal override ValueTask<object?> InvokeAsync(
         IServiceProvider services,

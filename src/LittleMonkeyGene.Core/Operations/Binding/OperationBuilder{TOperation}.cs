@@ -22,7 +22,7 @@ public sealed class OperationBuilder<TOperation>
     public OperationBuilder<TOperation> Authorize<THook>()
         where THook : class, IAuthorize<TOperation>
     {
-        _binding.Authorizers.Add(static services => services.GetRequiredService<THook>());
+        _binding.Authorizers.Add(static services => services.GetRequiredService<THook>().Authorize);
         return this;
     }
 

@@ -144,6 +144,12 @@ internal sealed class WriteHooks<[DynamicallyAccessedMembers(Trimming.EntityMemb
         }
     }
 
+    /// <summary>
+    /// Gets the class of the first hook of a stage.
+    /// </summary>
+    /// <typeparam name="THook">The delegate type the stage stores.</typeparam>
+    /// <param name="entries">The entries of the stage, in run order.</param>
+    /// <returns>The first hook's class, or <see langword="null"/> when the stage is empty.</returns>
     private static Type? FirstOf<THook>(IEnumerable<(Type HookType, Func<IServiceProvider, THook> Resolve)> entries)
         => entries.Select(static entry => entry.HookType).FirstOrDefault();
 }

@@ -342,16 +342,7 @@ internal static class WriteRunner
             return new WriteResult(denied, null);
         }
 
-        var context = new WriteContext<T>
-        {
-            User = scope.User,
-            DbContext = db,
-            EntityType = typeof(T),
-            CancellationToken = ct,
-            Items = scope.Items,
-            Invocation = scope.Invocation,
-            Operation = operation.Operation,
-        };
+        var context = HookContexts.Write<T>(scope, operation.Operation, ct);
 
         if (unit is not null)
         {
