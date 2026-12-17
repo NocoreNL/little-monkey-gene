@@ -132,6 +132,59 @@ internal static class WriteRunner
     }
 
     /// <summary>
+    /// Runs one write inside a unit of work (<see cref="OperationScope.Unit"/>), whose owner holds the transaction:
+    /// the write up to its commit, with the tracker put back as it found it when the write stops or throws, and its
+    /// after-commit hook and its leave queued on the unit.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="operation">The write to run.</param>
+    /// <param name="context">The context of the write.</param>
+    /// <param name="scope">The scope of the operation, with the unit.</param>
+    /// <param name="ct">The cancellation token of the unit's attempt.</param>
+    /// <returns>The written item and its token, or why the write was stopped.</returns>
+    internal static async Task<WriteResult> RunInUnitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
+        WriteOperation<T> operation,
+        WriteContext<T> context,
+        OperationScope scope,
+        CancellationToken ct)
+        where T : class
+    {
+        var db = scope.DbContext;
+        var unit = scope.Unit!;
+
+        // The unit owns the transaction, the execution strategy and the attempt's snapshot; it commits, and runs the
+        // queued after-commit hooks, once its work has succeeded. This write still puts the tracker back as it found
+        // it (all unchanged, after any flush) when it stops or throws: otherwise the next write's flush would save
+        // what this one applied or staged, without its hooks. What an after-step rejection already saved stays in the
+        // transaction; the unit is failed, and its owner rolls it back.
+        var unitTracked = TrackerSnapshot.Take(db);
+        (Problem? Problem, T? Target, ConcurrencyToken? Token) attempt;
+        try
+        {
+            attempt = await RunUntilCommitAsync(operation, context, scope, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            unitTracked.Restore();
+            throw;
+        }
+
+        var (rejected, target, token) = attempt;
+        if (rejected is not null)
+        {
+            unitTracked.Restore();
+            return new WriteResult(rejected, null);
+        }
+
+        unit.AfterCommit.Add(log => operation.Hooks.CommittedAsync(target!, context, scope.Services, log));
+
+        // The unit saves again after this write (its direct changes, its later writes), and its after-commit hooks see
+        // the real value: the entity is handed back only once all of that is done.
+        unit.Leaving.Add(() => Leave(operation, db, target!));
+        return new WriteResult(null, target, token);
+    }
+
+    /// <summary>
     /// Saves the changes of the context. Inside a unit, a save that throws poisons the unit, whatever the exception:
     /// the database may have aborted or doomed the unit's transaction. The exception leaves unconverted; the unit's
     /// owner decides what it becomes.
@@ -164,8 +217,8 @@ internal static class WriteRunner
 
     /// <summary>
     /// Runs one attempt of the write up to its commit: locate, apply, before-steps, validators, wrappers around the
-    /// staging, save, after-steps and their save, and the committed token. The caller owns the transaction: the
-    /// <see cref="WriteRunner"/> for a write of its own, or the unit of work the write runs inside.
+    /// staging, save, after-steps and their save, and the committed token. The owner of the unit the write runs inside
+    /// holds the transaction: an action's, or the <see cref="WriteTransaction{T}"/> of a write of its own.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="operation">The write to run.</param>
@@ -308,93 +361,17 @@ internal static class WriteRunner
         }
 
         var context = HookContexts.Write<T>(scope, operation.Operation, ct);
-
         if (unit is not null)
         {
-            // The unit owns the transaction, the execution strategy and the attempt's snapshot; it commits, and runs
-            // the queued after-commit hooks, once its body has succeeded. This write still puts the tracker back as it
-            // found it (all unchanged, after the flush) when it stops or throws: otherwise the next write's flush would
-            // save what this one applied or staged, without its hooks. What an after-step rejection already saved stays
-            // in the transaction; the unit is failed, and its owner rolls it back.
-            var unitTracked = TrackerSnapshot.Take(db);
-            (Problem? Problem, T? Target, ConcurrencyToken? Token) attempt;
-            try
-            {
-                attempt = await RunUntilCommitAsync(operation, context, scope, ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                unitTracked.Restore();
-                throw;
-            }
-
-            var (rejected, target, token) = attempt;
-            if (rejected is not null)
-            {
-                unitTracked.Restore();
-                return new WriteResult(rejected, null);
-            }
-
-            unit.AfterCommit.Add(log => operation.Hooks.CommittedAsync(target!, context, scope.Services, log));
-
-            // The unit saves again after this write (its direct changes, its later writes), and its after-commit hooks
-            // see the real value: the entity is handed back only once all of that is done.
-            unit.Leaving.Add(() => Leave(operation, db, target!));
-            return new WriteResult(null, target, token);
+            return await RunInUnitAsync(operation, context, scope, ct).ConfigureAwait(false);
         }
 
-        // What the context tracked before the write, all unchanged: a failed attempt restores exactly this.
-        var tracked = TrackerSnapshot.Take(db);
-
-        // The execution strategy may run this more than once, so everything before the commit must be repeatable.
-        (Problem? Problem, T? Target, ConcurrencyToken? Token) outcome;
-        try
-        {
-            outcome = await db.Database.CreateExecutionStrategy().ExecuteAsync(
-                async Task<(Problem? Problem, T? Target, ConcurrencyToken? Token)> (attemptCt) =>
-                {
-                    var transaction = await db.Database.BeginTransactionAsync(attemptCt).ConfigureAwait(false);
-                    await using (transaction.ConfigureAwait(false))
-                    {
-                        try
-                        {
-                            var (rejected, target, token) = await RunUntilCommitAsync(operation, context, scope, attemptCt).ConfigureAwait(false);
-                            if (rejected is null)
-                            {
-                                await transaction.CommitAsync(attemptCt).ConfigureAwait(false);
-                                return (null, target, token);
-                            }
-
-                            await transaction.RollbackAsync(attemptCt).ConfigureAwait(false);
-                            tracked.Restore();
-                            return (rejected, default(T), null);
-                        }
-                        catch
-                        {
-                            tracked.Restore();
-                            throw;
-                        }
-                    }
-                },
-                ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateException e)
-        {
-            // Only now, once the strategy has given up: a transient fault wrapped in it is retried first. The
-            // tracker was restored by the attempt and the transaction rolled back.
-            return new WriteResult(SaveFailed(e, operation.Binding.SetName, logger), null);
-        }
-
-        var (problem, written, writtenToken) = outcome;
-        if (problem is not null)
-        {
-            return new WriteResult(problem, null);
-        }
-
-        // The last committed hook has seen the real value; only now is the entity handed back.
-        await operation.Hooks.CommittedAsync(written!, context, scope.Services, logger).ConfigureAwait(false);
-        Leave(operation, db, written!);
-        return new WriteResult(null, written, writtenToken);
+        // A write of its own is a unit of one write: the unit owns the transaction, the execution strategy and the
+        // retries, and runs the write's after-commit hooks, then hands its entity back, once it has committed.
+        var own = new UnitOfWork(operation.Binding.SetName);
+        var (problem, written) = await new WriteTransaction<T>(operation, context, scope with { Unit = own }, logger, own)
+            .RunAsync(ct).ConfigureAwait(false);
+        return problem is null ? written! : new WriteResult(problem, null);
     }
 
     /// <summary>
