@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
@@ -83,7 +82,7 @@ internal static class ActionRunner
         }
 
         // What the context tracked before the action, all unchanged: every attempt starts from exactly this.
-        var tracked = WriteRunner.Snapshot(db);
+        var tracked = TrackerSnapshot.Take(db);
 
         // What leaves the action is authorized and read on the outer scope, without the invocation and outside the
         // unit, so a filter that relaxes inside the action relaxes only what the action reads.
@@ -164,7 +163,7 @@ internal static class ActionRunner
         OperationScope resultScope,
         OperationCall call,
         EntityBinding? bound,
-        List<(EntityEntry Entry, PropertyValues Values)> tracked,
+        TrackerSnapshot tracked,
         CancellationToken ct)
     {
         var unit = scope.Unit!;
@@ -172,7 +171,7 @@ internal static class ActionRunner
 
         // A retry starts from what the host had, never from what a failed attempt left: the tracker restored first,
         // so that the items an earlier attempt inserted are no longer tracked when their generated values are reset.
-        WriteRunner.Restore(db, tracked);
+        tracked.Restore();
         unit.ResetAttempt();
 
         var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -199,7 +198,7 @@ internal static class ActionRunner
                 if (problem is not null)
                 {
                     await transaction.RollbackAsync(ct).ConfigureAwait(false);
-                    WriteRunner.Restore(db, tracked);
+                    tracked.Restore();
                     return new Attempt(problem, null, null, []);
                 }
 
@@ -217,7 +216,7 @@ internal static class ActionRunner
             }
             catch
             {
-                WriteRunner.Restore(db, tracked);
+                tracked.Restore();
                 throw;
             }
         }

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
@@ -93,40 +92,6 @@ internal static class WriteRunner
         return exception is DbUpdateConcurrencyException
             ? ChangedSinceRead
             : new Problem(ProblemKind.Conflict, "The change conflicts with data the database holds, such as a duplicate key or a row that still refers to this one.");
-    }
-
-    /// <summary>
-    /// Takes what the context tracks, with the current values of each entry, for <see cref="Restore"/>.
-    /// </summary>
-    /// <param name="db">The database context of the operation.</param>
-    /// <returns>The tracked entries with their values now.</returns>
-    internal static List<(EntityEntry Entry, PropertyValues Values)> Snapshot(DbContext db)
-        => db.ChangeTracker.Entries().Select(e => (Entry: e, Values: e.CurrentValues.Clone())).ToList();
-
-    /// <summary>
-    /// Undoes what a failed write attempt did to the change tracker: entities it began tracking are detached, and
-    /// those tracked before it get back their values and the unchanged state, even if a hook saved changes to them
-    /// in the rolled-back transaction.
-    /// </summary>
-    /// <param name="db">The database context of the operation.</param>
-    /// <param name="tracked">The entries tracked before the write, with their values then.</param>
-    internal static void Restore(DbContext db, List<(EntityEntry Entry, PropertyValues Values)> tracked)
-    {
-        var before = tracked.Select(t => t.Entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
-        foreach (var entry in db.ChangeTracker.Entries().ToList())
-        {
-            if (!before.Contains(entry.Entity))
-            {
-                entry.State = EntityState.Detached;
-            }
-        }
-
-        foreach (var (entry, values) in tracked)
-        {
-            entry.CurrentValues.SetValues(values);
-            entry.OriginalValues.SetValues(values);
-            entry.State = EntityState.Unchanged;
-        }
     }
 
     /// <summary>
@@ -351,7 +316,7 @@ internal static class WriteRunner
             // found it (all unchanged, after the flush) when it stops or throws: otherwise the next write's flush would
             // save what this one applied or staged, without its hooks. What an after-step rejection already saved stays
             // in the transaction; the unit is failed, and its owner rolls it back.
-            var unitTracked = Snapshot(db);
+            var unitTracked = TrackerSnapshot.Take(db);
             (Problem? Problem, T? Target, ConcurrencyToken? Token) attempt;
             try
             {
@@ -359,14 +324,14 @@ internal static class WriteRunner
             }
             catch
             {
-                Restore(db, unitTracked);
+                unitTracked.Restore();
                 throw;
             }
 
             var (rejected, target, token) = attempt;
             if (rejected is not null)
             {
-                Restore(db, unitTracked);
+                unitTracked.Restore();
                 return new WriteResult(rejected, null);
             }
 
@@ -379,7 +344,7 @@ internal static class WriteRunner
         }
 
         // What the context tracked before the write, all unchanged: a failed attempt restores exactly this.
-        var tracked = Snapshot(db);
+        var tracked = TrackerSnapshot.Take(db);
 
         // The execution strategy may run this more than once, so everything before the commit must be repeatable.
         (Problem? Problem, T? Target, ConcurrencyToken? Token) outcome;
@@ -401,12 +366,12 @@ internal static class WriteRunner
                             }
 
                             await transaction.RollbackAsync(attemptCt).ConfigureAwait(false);
-                            Restore(db, tracked);
+                            tracked.Restore();
                             return (rejected, default(T), null);
                         }
                         catch
                         {
-                            Restore(db, tracked);
+                            tracked.Restore();
                             throw;
                         }
                     }
