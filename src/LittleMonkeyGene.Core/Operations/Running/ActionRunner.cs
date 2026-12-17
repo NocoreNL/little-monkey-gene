@@ -47,6 +47,15 @@ internal static class ActionRunner
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Runs the action's body in its unit and shapes what leaves it.
+    /// </summary>
+    /// <param name="model">The hook table.</param>
+    /// <param name="outerScope">The operation's scope, outside the action's invocation and unit.</param>
+    /// <param name="call">The call of the action.</param>
+    /// <param name="logger">Receives failures that must not change the result.</param>
+    /// <param name="ct">Signals cancellation.</param>
+    /// <returns>The outcome of the action, or its problem.</returns>
     private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(
         ApiModel model,
         OperationScope outerScope,

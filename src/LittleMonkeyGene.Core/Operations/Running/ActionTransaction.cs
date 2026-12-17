@@ -142,6 +142,7 @@ internal sealed class ActionTransaction : UnitTransaction<ActionTransaction.Body
     /// <param name="ct">Signals cancellation.</param>
     private sealed class CommittedToken(DbContext db, object target, CancellationToken ct) : IEntityBindingVisitor<Task<ConcurrencyToken?>>
     {
+        /// <inheritdoc/>
         public Task<ConcurrencyToken?> Visit<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(EntityBinding<T> binding)
             where T : class
             => WriteRunner.ReadTokenAsync(db, (T)target, ct);
