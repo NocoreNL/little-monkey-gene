@@ -94,12 +94,12 @@ public sealed class CoreFolderDependencyTests
         // Actions and functions run on IOperationCaller and call back through IApiCaller, ApiQuery and ApiResult.
         [new("Operations", "InProcess")] =
         [
-            "ActionRunner -> IApiCaller",
             "ActionRunner -> IOperationCaller",
-            "FunctionRunner -> ApiQuery`1",
-            "FunctionRunner -> IApiCaller",
             "FunctionRunner -> IOperationCaller",
             "IFunctionApi -> ApiQuery`1",
+            "OperationSteps -> ApiQuery`1",
+            "OperationSteps -> IApiCaller",
+            "OperationSteps -> IOperationCaller",
             "UnitCaller -> ApiQuery`1",
             "UnitCaller -> IApiCaller",
             "UnitCaller -> QuerySource`1",

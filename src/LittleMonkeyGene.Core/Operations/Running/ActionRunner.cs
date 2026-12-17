@@ -41,20 +41,13 @@ internal static class ActionRunner
     internal static async Task<ApiResult<OperationOutcome>> RunAsync(IOperationCaller outer, OperationCall call, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outer);
-        ArgumentNullException.ThrowIfNull(call);
-        if (call.Operation.Kind != OperationKind.Action)
-        {
-            throw new ArgumentException($"The operation {call.Operation.Name} is not an action.", nameof(call));
-        }
-
-        call.Validate();
-
         var logger = outer.Logger;
-        var result = await outer.RunAsync(
-            static (_, _) => null,
-            (model, scope, _, ct) => ExecuteAsync(model, scope, call, logger, ct),
+        return await OperationSteps.RunAsync(
+            outer,
+            call,
+            OperationKind.Action,
+            (model, scope, ct) => ExecuteAsync(model, scope, call, logger, ct),
             cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? result.Value : ApiResult<OperationOutcome>.Failure(result.Problem!);
     }
 
     private static async Task<ApiResult<OperationOutcome>> ExecuteAsync(
@@ -67,7 +60,7 @@ internal static class ActionRunner
         var operation = call.Operation;
         var unit = new UnitOfWork(operation.Name);
         var scope = outerScope with { Invocation = new Invocation(operation.OperationType, operation.Name), Unit = unit };
-        var (denied, bound) = await FunctionRunner.AuthorizeAsync(model, scope, operation, Operation.Update, ct).ConfigureAwait(false);
+        var (denied, bound) = await OperationSteps.AuthorizeAsync(model, scope, operation, OperationMode.Action.Place, ct).ConfigureAwait(false);
         if (denied is not null)
         {
             return ApiResult<OperationOutcome>.Failure(denied);
@@ -140,7 +133,7 @@ internal static class ActionRunner
         }
 
         // The result type's read was authorized before the commit; the entities are read again after it.
-        var shaped = await FunctionRunner.ShapeAsync(model, resultScope, call, attempt.Value, resultAuthorized: true, ct).ConfigureAwait(false);
+        var shaped = await OperationSteps.ShapeAsync(model, resultScope, call, attempt.Value, resultAuthorized: true, ct).ConfigureAwait(false);
         return shaped.IsSuccess
             ? ApiResult<OperationOutcome>.Success(shaped.Value with { Token = attempt.Token })
             : shaped;
@@ -194,7 +187,7 @@ internal static class ActionRunner
                 // A result the caller may not read is refused before anything is committed.
                 var problem = body.Problem
                     ?? unit.FailedProblem
-                    ?? await FunctionRunner.AuthorizeResultAsync(model, resultScope, call.Operation, ct).ConfigureAwait(false);
+                    ?? await OperationSteps.AuthorizeResultAsync(model, resultScope, call.Operation, ct).ConfigureAwait(false);
                 if (problem is not null)
                 {
                     await transaction.RollbackAsync(ct).ConfigureAwait(false);
@@ -242,9 +235,9 @@ internal static class ActionRunner
         var state = new OperationState(scope.User, scope.Invocation!) { Unit = scope.Unit, Db = scope.DbContext };
         var callbacks = new List<Func<CancellationToken, ValueTask>>();
         state.AfterCommit = callbacks.Add;
-        var (api, query) = FunctionRunner.Open(model, scope, state);
+        var (api, query) = OperationSteps.Open(model, scope, state);
 
-        var (missing, target) = await FunctionRunner.FindTargetAsync(bound, call, model, scope, api, ct).ConfigureAwait(false);
+        var (missing, target) = await OperationSteps.FindTargetAsync(bound, call, model, scope, api, OperationMode.Action, ct).ConfigureAwait(false);
         if (missing is not null)
         {
             return new Body(missing, null, null, callbacks);
@@ -267,7 +260,7 @@ internal static class ActionRunner
         }
 
         var located = call.Operation.Binding == BindingKind.Entity ? target : null;
-        return await FunctionRunner.AuthorizeTouchedAsync(query, scope, ct).ConfigureAwait(false) is { } denied
+        return await OperationSteps.AuthorizeTouchedAsync(query, scope, ct).ConfigureAwait(false) is { } denied
             ? new Body(denied, null, null, callbacks)
             : new Body(null, outcome.Value, located, callbacks);
     }
