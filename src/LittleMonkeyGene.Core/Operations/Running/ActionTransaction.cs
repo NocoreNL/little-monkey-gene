@@ -17,7 +17,6 @@ internal sealed class ActionTransaction : UnitTransaction<ActionTransaction.Body
     private readonly OperationScope _resultScope;
     private readonly OperationCall _call;
     private readonly EntityBinding? _bound;
-    private readonly ILogger? _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ActionTransaction"/> class.
@@ -42,7 +41,6 @@ internal sealed class ActionTransaction : UnitTransaction<ActionTransaction.Body
         _resultScope = resultScope;
         _call = call;
         _bound = bound;
-        _logger = logger;
     }
 
     /// <inheritdoc/>
@@ -117,9 +115,9 @@ internal sealed class ActionTransaction : UnitTransaction<ActionTransaction.Body
             catch (Exception exception)
 #pragma warning restore CA1031
             {
-                if (_logger is not null)
+                if (Logger is not null)
                 {
-                    Log.AfterCommitCallbackFailed(_logger, exception, _call.Operation.Name);
+                    Log.AfterCommitCallbackFailed(Logger, exception, _call.Operation.Name);
                 }
             }
         }

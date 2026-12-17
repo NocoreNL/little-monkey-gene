@@ -20,11 +20,10 @@ internal sealed class WriteTransaction<[DynamicallyAccessedMembers(Trimming.Enti
     /// </summary>
     /// <param name="operation">The write to run.</param>
     /// <param name="context">The context of the write, built once for every attempt.</param>
-    /// <param name="scope">The scope of the operation, with <paramref name="unit"/> as its unit.</param>
+    /// <param name="scope">The scope of the operation, with the unit of the one write as its unit.</param>
     /// <param name="logger">Where a refused save and failing after-commit hooks are logged, if anywhere.</param>
-    /// <param name="unit">The unit of the one write.</param>
-    internal WriteTransaction(WriteOperation<T> operation, WriteContext<T> context, OperationScope scope, ILogger? logger, UnitOfWork unit)
-        : base(scope.DbContext, unit, logger)
+    internal WriteTransaction(WriteOperation<T> operation, WriteContext<T> context, OperationScope scope, ILogger? logger)
+        : base(scope.DbContext, scope.Unit!, logger)
     {
         _operation = operation;
         _context = context;

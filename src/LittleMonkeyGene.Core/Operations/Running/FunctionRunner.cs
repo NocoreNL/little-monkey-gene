@@ -39,7 +39,7 @@ internal static class FunctionRunner
         return await OperationSteps.RunAsync(
             outer,
             call,
-            OperationKind.Function,
+            OperationMode.Function,
             (model, scope, ct) => ExecuteAsync(model, scope, call, ct),
             cancellationToken).ConfigureAwait(false);
     }

@@ -6,8 +6,9 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Runs one unit of work in a transaction of its own, under the context's execution strategy: an action, or a
-/// standalone write as a unit of one write. Every attempt starts from the change tracker as it was, with the unit's
-/// state reset, opens the transaction and runs the unit's work. Work that stopped with a problem, a write of the unit
+/// standalone write as a unit of one write. Every retry starts from the change tracker as it was before the unit, with
+/// the unit's state reset; the first attempt starts from the tracker as it is. Each attempt opens the transaction and
+/// runs the unit's work. Work that stopped with a problem, a write of the unit
 /// that failed after its hooks started, a save the work swallowed, or a result the caller may not read rolls the
 /// attempt back; otherwise the changes left are saved and the unit commits. A save the database refused is answered
 /// as a problem only once the strategy has given up. After the commit the queued after-commit hooks of the unit's
@@ -19,7 +20,6 @@ internal abstract class UnitTransaction<TResult>
 {
     private readonly DbContext _db;
     private readonly UnitOfWork _unit;
-    private readonly ILogger? _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UnitTransaction{TResult}"/> class.
@@ -31,7 +31,7 @@ internal abstract class UnitTransaction<TResult>
     {
         _db = db;
         _unit = unit;
-        _logger = logger;
+        Logger = logger;
     }
 
     /// <summary>
@@ -41,27 +41,38 @@ internal abstract class UnitTransaction<TResult>
     protected abstract string DirectChanges { get; }
 
     /// <summary>
+    /// Gets where a refused save and failures after the commit are logged, if anywhere.
+    /// </summary>
+    protected ILogger? Logger { get; }
+
+    /// <summary>
     /// Runs the unit: every attempt in a transaction of its own, then, once one has committed, what waits for the commit.
     /// </summary>
     /// <param name="cancellationToken">Signals cancellation.</param>
     /// <returns>What the committed attempt gave, or the problem the unit was stopped by.</returns>
     internal async Task<(Problem? Problem, TResult? Result)> RunAsync(CancellationToken cancellationToken)
     {
-        // What the context tracked before the unit, all unchanged: every attempt starts from exactly this.
+        // What the context tracked before the unit, all unchanged: every retry starts from exactly this.
         var snapshot = TrackerSnapshot.Take(_db);
+        var retry = false;
 
         (Problem? Problem, TResult? Result) outcome;
         try
         {
             outcome = await _db.Database.CreateExecutionStrategy().ExecuteAsync(
-                attemptToken => AttemptInTransactionAsync(snapshot, attemptToken),
+                attemptToken =>
+                {
+                    var isRetry = retry;
+                    retry = true;
+                    return AttemptInTransactionAsync(snapshot, isRetry, attemptToken);
+                },
                 cancellationToken).ConfigureAwait(false);
         }
         catch (DbUpdateException exception)
         {
             // Only now, once the strategy has given up: a transient fault is retried first. The attempt rolled back
             // and restored the tracker. Without a poisoned write, what failed was the save of the direct changes left.
-            return (WriteRunner.SaveFailed(exception, _unit.PoisonedBy ?? DirectChanges, _logger), null);
+            return (WriteRunner.SaveFailed(exception, _unit.PoisonedBy ?? DirectChanges, Logger), null);
         }
 
         var (problem, result) = outcome;
@@ -73,7 +84,7 @@ internal abstract class UnitTransaction<TResult>
         // The hooks of the unit's writes first, in the order of the writes; their failures change nothing.
         foreach (var committed in _unit.AfterCommit)
         {
-            await committed(_logger).ConfigureAwait(false);
+            await committed(Logger).ConfigureAwait(false);
         }
 
         await CommittedAsync(result!, cancellationToken).ConfigureAwait(false);
@@ -126,14 +137,21 @@ internal abstract class UnitTransaction<TResult>
     /// Runs one attempt of the unit, inside the execution strategy.
     /// </summary>
     /// <param name="snapshot">What the context tracked before the unit.</param>
+    /// <param name="retry">Whether an earlier attempt ran: only then are the tracker and the unit's state put back.</param>
     /// <param name="attemptToken">Signals cancellation of the attempt.</param>
     /// <returns>What the committed attempt gave, or the problem it rolled back for.</returns>
-    private async Task<(Problem? Problem, TResult? Result)> AttemptInTransactionAsync(TrackerSnapshot snapshot, CancellationToken attemptToken)
+    private async Task<(Problem? Problem, TResult? Result)> AttemptInTransactionAsync(TrackerSnapshot snapshot, bool retry, CancellationToken attemptToken)
     {
         // A retry starts from what the host had, never from what a failed attempt left: the tracker restored first,
         // so that the items an earlier attempt inserted are no longer tracked when their generated values are reset.
-        snapshot.Restore();
-        _unit.ResetAttempt();
+        // The first attempt starts from the tracker as it is: nothing ran since the snapshot, and restoring it would
+        // make the original values of an entry the current ones, losing a change the host made while automatic
+        // change detection was off.
+        if (retry)
+        {
+            snapshot.Restore();
+            _unit.ResetAttempt();
+        }
 
         var transaction = await _db.Database.BeginTransactionAsync(attemptToken).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))

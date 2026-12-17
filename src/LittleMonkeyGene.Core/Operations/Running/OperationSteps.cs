@@ -17,24 +17,24 @@ internal static class OperationSteps
     /// </summary>
     /// <param name="outer">The caller the operation runs for; it runs the one outer operation.</param>
     /// <param name="call">The operation, its arguments and what it is bound to.</param>
-    /// <param name="kind">The kind of operation the runner runs.</param>
+    /// <param name="mode">The mode of the kind of operation the runner runs.</param>
     /// <param name="execute">Runs the operation inside the caller's operation.</param>
     /// <param name="cancellationToken">Signals cancellation.</param>
     /// <returns>The materialised result, or the problem that stopped the operation.</returns>
-    /// <exception cref="ArgumentException">The operation is not of <paramref name="kind"/>, or the call is invalid.</exception>
+    /// <exception cref="ArgumentException">The operation is not of the kind of <paramref name="mode"/>, or the call is invalid.</exception>
     internal static async Task<ApiResult<OperationOutcome>> RunAsync(
         IOperationCaller outer,
         OperationCall call,
-        OperationKind kind,
+        OperationMode mode,
         Func<ApiModel, OperationScope, CancellationToken, Task<ApiResult<OperationOutcome>>> execute,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outer);
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(execute);
-        if (call.Operation.Kind != kind)
+        if (call.Operation.Kind != mode.Kind)
         {
-            throw new ArgumentException($"The operation {call.Operation.Name} is not {OperationMode.Of(kind).Indefinite}.", nameof(call));
+            throw new ArgumentException($"The operation {call.Operation.Name} is not {mode.Indefinite}.", nameof(call));
         }
 
         call.Validate();

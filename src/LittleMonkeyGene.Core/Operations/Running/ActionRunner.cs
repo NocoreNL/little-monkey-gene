@@ -7,8 +7,8 @@ namespace LittleMonkeyGene;
 /// <see cref="ActionContext.Api"/>, with the full write pipeline) and its direct writes (through
 /// <see cref="ActionContext.Db"/>) share one transaction per attempt of the execution strategy, and commit or roll back
 /// together. In this order: the operation's authorizers run (<see cref="Operation.Invoke"/>), then the bound type's
-/// (<see cref="Operation.Update"/>); a context with pending changes the host staged is refused; then each attempt
-/// starts from the change tracker as it was, opens the transaction, locates the bound entity tracked (or builds the
+/// (<see cref="Operation.Update"/>); a context with pending changes the host staged is refused; then each retry
+/// starts from the change tracker as it was, and each attempt opens the transaction, locates the bound entity tracked (or builds the
 /// bound collection) with <see cref="Operation.Update"/>, both tracked, and runs the body. A failed body, a hooked
 /// write that failed after its hooks started, a save the body swallowed, or a result type the caller may not read
 /// rolls the attempt back; otherwise the direct changes left are saved and the unit commits. After the commit the after-commit hooks of the unit's writes run in the order of the writes, then the
@@ -42,7 +42,7 @@ internal static class ActionRunner
         return await OperationSteps.RunAsync(
             outer,
             call,
-            OperationKind.Action,
+            OperationMode.Action,
             (model, scope, ct) => ExecuteAsync(model, scope, call, logger, ct),
             cancellationToken).ConfigureAwait(false);
     }

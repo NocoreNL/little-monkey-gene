@@ -28,16 +28,18 @@ public sealed class TrackerSnapshotTests : IDisposable
     }
 
     [Fact]
-    public async Task Restore_puts_changed_values_back_and_marks_the_entry_unchanged()
+    public async Task Restore_puts_changed_current_and_original_values_back_and_marks_the_entry_unchanged()
     {
         await using var context = _shop.NewContext();
         var hammer = await context.Products.SingleAsync(p => p.Name == "Hammer", Ct);
         var snapshot = TrackerSnapshot.Take(context);
         hammer.Price = 99;
+        context.Entry(hammer).Property(p => p.Price).OriginalValue = 77;
 
         snapshot.Restore();
 
         hammer.Price.Should().Be(10);
+        context.Entry(hammer).Property(p => p.Price).OriginalValue.Should().Be(10);
         context.Entry(hammer).State.Should().Be(EntityState.Unchanged);
     }
 

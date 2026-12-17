@@ -91,9 +91,9 @@ internal sealed class UnitOfWork(string operationName)
     internal void OnRetry(Action reset) => _retryResets.Add(reset);
 
     /// <summary>
-    /// Starts a new attempt: puts back what the earlier attempt registered with <see cref="OnRetry"/>, drops the queued
-    /// after-commit work and the <see cref="Leaving"/> resets, and clears the failed and poisoned flags. Called once the
-    /// tracker is restored, so that no item reset here is still tracked.
+    /// Starts a retry: puts back what the earlier attempt registered with <see cref="OnRetry"/>, drops the queued
+    /// after-commit work and the <see cref="Leaving"/> resets, and clears the failed and poisoned flags. Called before
+    /// every attempt but the first, once the tracker is restored, so that no item reset here is still tracked.
     /// </summary>
     internal void ResetAttempt()
     {

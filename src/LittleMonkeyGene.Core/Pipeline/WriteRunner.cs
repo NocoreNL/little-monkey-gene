@@ -185,22 +185,22 @@ internal static class WriteRunner
     }
 
     /// <summary>
-    /// Saves the changes of the context. Inside a unit, a save that throws poisons the unit, whatever the exception:
-    /// the database may have aborted or doomed the unit's transaction. The exception leaves unconverted; the unit's
+    /// Saves the changes of the context. A save that throws poisons the unit, whatever the exception: the database may
+    /// have aborted or doomed the unit's transaction. The exception leaves unconverted; the unit's
     /// owner decides what it becomes.
     /// </summary>
     /// <param name="db">The database context of the operation.</param>
-    /// <param name="unit">The unit the write runs inside, or <see langword="null"/>.</param>
+    /// <param name="unit">The unit the write runs inside.</param>
     /// <param name="saved">What the save saves, which the poisoned unit names: the write's entity set, or the pending direct changes.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes when the changes are saved.</returns>
-    private static async Task SaveAsync(DbContext db, UnitOfWork? unit, string saved, CancellationToken ct)
+    private static async Task SaveAsync(DbContext db, UnitOfWork unit, string saved, CancellationToken ct)
     {
         try
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception exception) when (unit is not null)
+        catch (Exception exception)
         {
             unit.Poison(saved, exception);
             throw;
@@ -223,7 +223,7 @@ internal static class WriteRunner
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="operation">The write to run.</param>
     /// <param name="context">The context of the write.</param>
-    /// <param name="scope">The scope of the operation; inside a unit, rejections after the locate fail it and a failed save poisons it.</param>
+    /// <param name="scope">The scope of the operation, with the unit: a rejection after the locate fails it and a failed save poisons it.</param>
     /// <param name="ct">The cancellation token of the attempt.</param>
     /// <returns>Why the write was stopped, or the written entity and its token.</returns>
     private static async Task<(Problem? Problem, T? Target, ConcurrencyToken? Token)> RunUntilCommitAsync<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
@@ -235,7 +235,7 @@ internal static class WriteRunner
     {
         var db = context.DbContext;
         var services = scope.Services;
-        var unit = scope.Unit;
+        var unit = scope.Unit!;
 
         var (missing, located) = await operation.LocateAsync(context, scope, ct).ConfigureAwait(false);
         if (located is not { } target)
@@ -243,7 +243,7 @@ internal static class WriteRunner
             return (missing ?? throw new InvalidOperationException($"The write to '{operation.Binding.SetName}' found neither a target nor a problem."), null, null);
         }
 
-        // From here on the write's hooks run: inside a unit, a rejection fails the unit.
+        // From here on the write's hooks run: a rejection fails the unit.
         operation.Apply(target, context);
 
         var before = await operation.Hooks.BeforeAsync(target, context, services).ConfigureAwait(false);
@@ -305,7 +305,7 @@ internal static class WriteRunner
         {
             var problem = result.Problem
                 ?? throw new InvalidOperationException($"A rejection of the write to '{operation.Binding.SetName}' carries no problem.");
-            unit?.Fail(problem);
+            unit.Fail(problem);
             return (problem, null, null);
         }
     }
@@ -368,8 +368,8 @@ internal static class WriteRunner
 
         // A write of its own is a unit of one write: the unit owns the transaction, the execution strategy and the
         // retries, and runs the write's after-commit hooks, then hands its entity back, once it has committed.
-        var own = new UnitOfWork(operation.Binding.SetName);
-        var (problem, written) = await new WriteTransaction<T>(operation, context, scope with { Unit = own }, logger, own)
+        var own = scope with { Unit = new UnitOfWork(operation.Binding.SetName) };
+        var (problem, written) = await new WriteTransaction<T>(operation, context, own, logger)
             .RunAsync(ct).ConfigureAwait(false);
         return problem is null ? written! : new WriteResult(problem, null);
     }

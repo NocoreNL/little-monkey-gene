@@ -127,6 +127,78 @@ public sealed class TransactionProtocolTests : IDisposable
         _recorder.Events.Should().Equal("operation-authorize");
     }
 
+    [Fact]
+    public async Task A_successful_write_keeps_host_changes_auto_detect_did_not_see()
+    {
+        var model = Model(_ => { });
+        await using var scope = Scope();
+        await using var context = _shop.NewContext();
+        var loaded = context.Products.Single(p => p.Id == 2);
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        loaded.Price = 99;
+        var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
+
+        var result = await TestWrites.InsertAsync(
+            model.FindEntity(typeof(Product))!,
+            new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 },
+            operation,
+            null,
+            Ct);
+
+        result.Problem.Should().BeNull();
+        context.ChangeTracker.DetectChanges();
+        context.Entry(loaded).State.Should().Be(EntityState.Modified);
+        context.Entry(loaded).Property(p => p.Price).CurrentValue.Should().Be(99);
+    }
+
+    [Fact]
+    public async Task A_successful_action_keeps_host_changes_auto_detect_did_not_see()
+    {
+        var caller = Caller(_ => { }, out var context);
+        var loaded = context.Products.Single(p => p.Id == 2);
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        loaded.Price = 99;
+
+        var result = await Invoke(caller);
+
+        result.IsSuccess.Should().BeTrue();
+        context.ChangeTracker.DetectChanges();
+        context.Entry(loaded).State.Should().Be(EntityState.Modified);
+        context.Entry(loaded).Property(p => p.Price).CurrentValue.Should().Be(99);
+    }
+
+    [Fact]
+    public async Task A_write_hands_its_entity_back_only_after_an_action_its_committed_hook_invokes_has_returned()
+    {
+        // Discontinued is hidden, so leaving the context detaches the written entity: the observable of its leave.
+        var caller = Caller(
+            p => p.AfterInsertCommitted<ReenteringInsertCommitted>(),
+            out var context,
+            api => api.Hide<Product>(p => p.Discontinued));
+        Script.Body = (ctx, _) =>
+        {
+            _recorder.Events.Add("action body");
+            ctx.AfterCommit(_ =>
+            {
+                _recorder.Events.Add("action committed");
+                return ValueTask.CompletedTask;
+            });
+            return Task.FromResult(ApiResult<NoResult>.Success(NoResult.Value));
+        };
+        Script.Reenter = async () => (await Invoke(caller)).IsSuccess.Should().BeTrue();
+
+        var result = await caller.InsertAsync(new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 }, Ct);
+
+        result.IsSuccess.Should().BeTrue();
+        _recorder.Events.Should().Equal(
+            "write committed",
+            "operation-authorize",
+            "action body",
+            "action committed",
+            "write committed after the action, Unchanged");
+        context.Entry(Script.Written!).State.Should().Be(EntityState.Detached);
+    }
+
     private static Task<ApiResult<OperationOutcome>> Invoke(ApiCaller<ShopContext> caller)
     {
         var api = (IOperationCaller)caller;
@@ -147,12 +219,16 @@ public sealed class TransactionProtocolTests : IDisposable
         return _provider.CreateAsyncScope();
     }
 
-    private ApiCaller<ShopContext> Caller(Action<EntityBuilder<Product>> product, out ShopContext context)
+    private ApiCaller<ShopContext> Caller(
+        Action<EntityBuilder<Product>> product,
+        out ShopContext context,
+        Func<ApiConfiguration<ShopContext>, ApiConfiguration<ShopContext>>? configure = null)
     {
         var model = new ApiModelBuilder()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", product)
             .Action<Scripted, NoArgs, NoResult>(ActionName, o => o.Authorize<RecordingOperationAuthorizer>())
+            .Configure(r => (configure ?? (static api => api))(new ApiConfiguration<ShopContext>(r)))
             .Build();
 
         var services = new ServiceCollection();
@@ -176,12 +252,17 @@ public sealed class TransactionProtocolTests : IDisposable
         services.AddScoped<RecordingInsertCommitted>();
         services.AddScoped<FailOnceBeforeUpdate>();
         services.AddScoped<UpdCommitted>();
+        services.AddScoped<ReenteringInsertCommitted>();
     }
 
     private sealed class ScriptHolder
     {
         public Func<ActionContext, CancellationToken, Task<ApiResult<NoResult>>> Body { get; set; }
             = (_, _) => Task.FromResult(ApiResult<NoResult>.Success(NoResult.Value));
+
+        public Func<Task> Reenter { get; set; } = () => Task.CompletedTask;
+
+        public Product? Written { get; set; }
     }
 
     private sealed class Scripted(ScriptHolder script) : IAction<NoArgs, NoResult>
@@ -228,6 +309,17 @@ public sealed class TransactionProtocolTests : IDisposable
         {
             recorder.Events.Add("committed");
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class ReenteringInsertCommitted(Recorder recorder, ScriptHolder script) : IAfterInsertCommitted<Product>
+    {
+        public async ValueTask AfterInsertCommitted(Product item, WriteContext<Product> context)
+        {
+            recorder.Events.Add("write committed");
+            script.Written = item;
+            await script.Reenter();
+            recorder.Events.Add($"write committed after the action, {context.DbContext.Entry(item).State}");
         }
     }
 }
