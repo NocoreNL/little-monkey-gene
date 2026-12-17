@@ -1,0 +1,50 @@
+---
+title: IFilter
+description: "A policy that restricts which rows the caller may see. All filters that apply to an occurrence of an entity are combined with AND."
+icon: plug
+keywords: ['IFilter', 'LittleMonkeyGene.IFilter<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IFilter<T>
+```
+
+## Summary
+
+A policy that restricts which rows the caller may see. All filters that apply to an occurrence of an entity are combined with AND.
+
+## Type Parameters
+
+- `T` - The entity type, or a base type or interface of the entities, the hook applies to.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Filter <Badge color="orange">Abstract</Badge>
+
+Builds the predicate for one occurrence of the entity in a request.
+
+#### Syntax
+
+```csharp
+System.Linq.Expressions.Expression<System.Func<T, bool>> Filter(LittleMonkeyGene.ReadContext context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `context` | `LittleMonkeyGene.ReadContext` | The occurrence being filtered. |
+
+#### Returns
+
+Type: `System.Linq.Expressions.Expression<System.Func<T, bool>>`
+A predicate that is translated into the query.
+

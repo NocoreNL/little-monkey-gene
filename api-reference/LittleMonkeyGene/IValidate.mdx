@@ -1,0 +1,51 @@
+---
+title: IValidate
+description: "A step that checks an entity after all before-steps have run, so it sees the final values."
+icon: plug
+keywords: ['IValidate', 'LittleMonkeyGene.IValidate<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IValidate<T>
+```
+
+## Summary
+
+A step that checks an entity after all before-steps have run, so it sees the final values.
+
+## Type Parameters
+
+- `T` - The entity type, or a base type or interface of the entities, the hook applies to.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Validate <Badge color="orange">Abstract</Badge>
+
+Validates the entity that is about to be saved.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult> Validate(T item, LittleMonkeyGene.WriteContext<T> context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The entity being written. |
+| `context` | `LittleMonkeyGene.WriteContext<T>` | The context of the write. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult>`
+[HookResult.Continue](/api-reference/LittleMonkeyGene/HookResult#continue) when valid, or a rejection.
+

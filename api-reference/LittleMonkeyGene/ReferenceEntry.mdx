@@ -1,0 +1,272 @@
+---
+title: ReferenceEntry
+description: "A reference navigation in the neutral descriptor table."
+icon: code-branch
+tag: "SEALED"
+keywords: ['ReferenceEntry', 'LittleMonkeyGene.ReferenceEntry<TParent, TChild>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.NavigationEntry<TParent>']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.NavigationEntry&lt;TParent&gt;
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ReferenceEntry<TParent, TChild>
+```
+
+## Summary
+
+A reference navigation in the neutral descriptor table.
+
+## Type Parameters
+
+- `TParent` - The parent entity type.
+- `TChild` - The referenced entity type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+Initializes a new instance of the `ReferenceEntry`2` class.
+
+#### Syntax
+
+```csharp
+public ReferenceEntry(string name, System.Linq.Expressions.Expression<System.Func<TParent, TChild>> template, System.Func<TParent, TChild> get)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The navigation name. |
+| `template` | `System.Linq.Expressions.Expression<System.Func<TParent, TChild?>>` | An expression reading the reference, for queries. |
+| `get` | `System.Func<TParent, TChild?>` | The compiled reader. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.NavigationEntry<TParent>`</Note>
+
+Initializes a new instance of the `NavigationEntry`1` class.
+
+#### Syntax
+
+```csharp
+private protected NavigationEntry(string name)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The navigation name. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Get
+
+Gets the compiled reader.
+
+#### Syntax
+
+```csharp
+public System.Func<TParent, TChild> Get { get; }
+```
+
+#### Property Value
+
+Type: `System.Func<TParent, TChild?>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Name <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.NavigationEntry<TParent>`</Note>
+
+Gets the name of the navigation, as the EF Core model names it.
+
+#### Syntax
+
+```csharp
+public string Name { get; }
+```
+
+#### Property Value
+
+Type: `string`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Template
+
+Gets the expression reading the reference, for queries.
+
+#### Syntax
+
+```csharp
+public System.Linq.Expressions.Expression<System.Func<TParent, TChild>> Template { get; }
+```
+
+#### Property Value
+
+Type: `System.Linq.Expressions.Expression<System.Func<TParent, TChild?>>`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Accept <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.NavigationEntry<TParent>`</Note>
+
+Hands the entry to a visitor with its child type closed.
+
+#### Syntax
+
+```csharp
+internal abstract TResult Accept<TResult>(LittleMonkeyGene.INavigationEntryVisitor<TParent, TResult> visitor)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `visitor` | `LittleMonkeyGene.INavigationEntryVisitor<TParent, TResult>` | The visitor. |
+
+#### Returns
+
+Type: `TResult`
+What the visitor returns.
+
+#### Type Parameters
+
+- `TResult` - The result type of the visitor.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

@@ -1,0 +1,69 @@
+---
+title: IApiQuery
+description: "Entity sets inside an operation, with the filters and read authorization of the API applied."
+icon: plug
+keywords: ['IApiQuery', 'LittleMonkeyGene.IApiQuery', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IApiQuery
+```
+
+## Summary
+
+Entity sets inside an operation, with the filters and read authorization of the API applied.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Set <Badge color="orange">Abstract</Badge>
+
+Gets the set of *T*, with its synchronous filters applied.
+
+#### Syntax
+
+```csharp
+System.Linq.IQueryable<T> Set<T>() where T : class
+```
+
+#### Returns
+
+Type: `System.Linq.IQueryable<T>`
+The filtered set.
+
+#### Type Parameters
+
+- `T` - The entity type.
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> SetAsync <Badge color="orange">Abstract</Badge>
+
+Gets the set of *T*, with every filter applied, asynchronous ones included.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<System.Linq.IQueryable<T>> SetAsync<T>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : class
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the call. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<System.Linq.IQueryable<T>>`
+The filtered set.
+
+#### Type Parameters
+
+- `T` - The entity type.
+

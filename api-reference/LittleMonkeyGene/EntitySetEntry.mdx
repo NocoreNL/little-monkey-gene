@@ -1,0 +1,335 @@
+---
+title: EntitySetEntry
+description: "An entity set of the neutral descriptor table, with its properties and navigations."
+icon: code-branch
+tag: "SEALED"
+keywords: ['EntitySetEntry', 'LittleMonkeyGene.EntitySetEntry<T>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.EntitySetEntry']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.EntitySetEntry
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.EntitySetEntry<T>
+```
+
+## Summary
+
+An entity set of the neutral descriptor table, with its properties and navigations.
+
+## Type Parameters
+
+- `T` - The entity type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+Initializes a new instance of the `EntitySetEntry`1` class.
+
+#### Syntax
+
+```csharp
+public EntitySetEntry(string name, System.Linq.Expressions.Expression<System.Func<T>> create, System.Func<T> createInstance, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.PropertyEntry<T>> properties, System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.NavigationEntry<T>> navigations)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the entity set. |
+| `create` | `System.Linq.Expressions.Expression<System.Func<T>>?` | An expression creating a new, empty entity, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) if the type cannot be created. |
+| `createInstance` | `System.Func<T>?` | The compiled form of *create*, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null). |
+| `properties` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.PropertyEntry<T>>` | The properties, in declaration order. |
+| `navigations` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.NavigationEntry<T>>` | The navigations, in declaration order. |
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ArgumentException` | Two properties, or two navigations, have the same name. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.EntitySetEntry`</Note>
+
+Initializes a new instance of the [EntitySetEntry](/api-reference/LittleMonkeyGene/EntitySetEntry) class.
+
+#### Syntax
+
+```csharp
+private protected EntitySetEntry(string name)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the entity set, as the context's property names it. |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.EntitySetEntry`</Note>
+
+Gets the CLR type of the entities.
+
+#### Syntax
+
+```csharp
+public abstract System.Type ClrType { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Create
+
+Gets the expression creating a new, empty entity, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null).
+
+#### Syntax
+
+```csharp
+public System.Linq.Expressions.Expression<System.Func<T>> Create { get; }
+```
+
+#### Property Value
+
+Type: `System.Linq.Expressions.Expression<System.Func<T>>?`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> CreateInstance
+
+Gets the compiled factory of new, empty entities, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null).
+
+#### Syntax
+
+```csharp
+public System.Func<T> CreateInstance { get; }
+```
+
+#### Property Value
+
+Type: `System.Func<T>?`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Name <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.EntitySetEntry`</Note>
+
+Gets the name of the entity set.
+
+#### Syntax
+
+```csharp
+public string Name { get; }
+```
+
+#### Property Value
+
+Type: `string`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Navigations
+
+Gets the navigations, in the order given.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.NavigationEntry<T>> Navigations { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.NavigationEntry<T>>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Properties
+
+Gets the properties, in the order given.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.PropertyEntry<T>> Properties { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.PropertyEntry<T>>`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Accept <Badge color="gray">Inherited</Badge> <Badge color="orange">Abstract</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.EntitySetEntry`</Note>
+
+Hands the entry to a visitor with its entity type closed.
+
+#### Syntax
+
+```csharp
+internal abstract TResult Accept<TResult>(LittleMonkeyGene.IEntitySetEntryVisitor<TResult> visitor)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `visitor` | `LittleMonkeyGene.IEntitySetEntryVisitor<TResult>` | The visitor. |
+
+#### Returns
+
+Type: `TResult`
+What the visitor returns.
+
+#### Type Parameters
+
+- `TResult` - The result type of the visitor.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

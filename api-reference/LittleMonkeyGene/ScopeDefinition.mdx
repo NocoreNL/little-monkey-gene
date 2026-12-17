@@ -1,0 +1,261 @@
+---
+title: ScopeDefinition
+description: "The places in a request where a filter applies. A place is the root, or the navigation by which the entity is reached."
+icon: lock
+tag: "SEALED"
+keywords: ['ScopeDefinition', 'LittleMonkeyGene.ScopeDefinition', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ScopeDefinition
+```
+
+## Summary
+
+The places in a request where a filter applies. A place is the root, or the navigation by which the entity is reached.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Everywhere
+
+Gets the scope of a filter that applies at every place.
+
+#### Syntax
+
+```csharp
+public static LittleMonkeyGene.ScopeDefinition Everywhere { get; }
+```
+
+#### Property Value
+
+Type: `LittleMonkeyGene.ScopeDefinition`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Hops
+
+Gets the navigations among the listed places.
+
+#### Syntax
+
+```csharp
+public System.Collections.Generic.IReadOnlyCollection<LittleMonkeyGene.NavigationHop> Hops { get; }
+```
+
+#### Property Value
+
+Type: `System.Collections.Generic.IReadOnlyCollection<LittleMonkeyGene.NavigationHop>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> IsExclusion
+
+Gets a value indicating whether the listed places are exceptions rather than the places where the filter applies.
+
+#### Syntax
+
+```csharp
+public bool IsExclusion { get; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Root
+
+Gets a value indicating whether the root is among the listed places.
+
+#### Syntax
+
+```csharp
+public bool Root { get; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Applies
+
+Decides whether the filter applies to an occurrence of its entity.
+
+#### Syntax
+
+```csharp
+public bool Applies(System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.NavigationHop> path)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `path` | `System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.NavigationHop>` | The navigations from the request root to the occurrence; empty at the root. |
+
+#### Returns
+
+Type: `bool`
+[`true`](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool) when the filter applies.
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> For
+
+Reads the scope a filter class declares through `IScoped`1`.
+
+#### Syntax
+
+```csharp
+public static LittleMonkeyGene.ScopeDefinition For<TFilter, T>() where TFilter : LittleMonkeyGene.IScoped<T> where T : class
+```
+
+#### Returns
+
+Type: `LittleMonkeyGene.ScopeDefinition`
+The declared scope.
+
+#### Type Parameters
+
+- `TFilter` - The filter class.
+- `T` - The entity type the filter applies to.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `InvalidOperationException` | The declared scope is empty, mixed or names something other than a property. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

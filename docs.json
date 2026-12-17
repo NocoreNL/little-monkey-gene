@@ -1,0 +1,186 @@
+{
+  "colors": {
+    "primary": "#0D9373"
+  },
+  "description": "OData and GraphQL APIs from an Entity Framework Core model, with typed hooks checked at compile time.",
+  "footer": {
+    "socials": {
+      "github": "https://github.com/NocoreNL/little-monkey-gene"
+    }
+  },
+  "name": "Little Monkey Gene",
+  "navbar": {
+    "links": [
+      {
+        "href": "https://github.com/NocoreNL/little-monkey-gene",
+        "label": "GitHub"
+      }
+    ]
+  },
+  "navigation": {
+    "pages": [
+      "index",
+      {
+        "group": "Guides",
+        "pages": [
+          "guides/getting-started",
+          "guides/hooks",
+          "guides/hooks-across-types-and-projects",
+          "guides/shaping-the-api",
+          "guides/query-sources",
+          "guides/operations",
+          "guides/odata",
+          "guides/graphql",
+          "guides/in-process-api",
+          "guides/openapi",
+          "guides/analyzer-rules",
+          "guides/trimming-aot-and-databases",
+          "guides/moving-from-restier"
+        ]
+      },
+      {
+        "group": "API Reference",
+        "icon": "code",
+        "pages": [
+          {
+            "group": "LittleMonkeyGene",
+            "icon": "folder-tree",
+            "pages": [
+              "api-reference/LittleMonkeyGene/index",
+              "api-reference/LittleMonkeyGene/ActionContext",
+              "api-reference/LittleMonkeyGene/ApiCaller",
+              "api-reference/LittleMonkeyGene/ApiConfiguration",
+              "api-reference/LittleMonkeyGene/ApiConfiguration",
+              "api-reference/LittleMonkeyGene/ApiConfigurationRecord",
+              "api-reference/LittleMonkeyGene/ApiContextAttribute",
+              "api-reference/LittleMonkeyGene/ApiModel",
+              "api-reference/LittleMonkeyGene/ApiModelBuilder",
+              "api-reference/LittleMonkeyGene/ApiModelValidationException",
+              "api-reference/LittleMonkeyGene/ApiModelValidator",
+              "api-reference/LittleMonkeyGene/ApiQuery",
+              "api-reference/LittleMonkeyGene/ApiResult",
+              "api-reference/LittleMonkeyGene/ApiResult",
+              "api-reference/LittleMonkeyGene/AuthorizeContext",
+              "api-reference/LittleMonkeyGene/CallerValues",
+              "api-reference/LittleMonkeyGene/Changes",
+              "api-reference/LittleMonkeyGene/CollectionEntry",
+              "api-reference/LittleMonkeyGene/ConcurrencyToken",
+              "api-reference/LittleMonkeyGene/EntityBuilder",
+              "api-reference/LittleMonkeyGene/EntitySetEntry",
+              "api-reference/LittleMonkeyGene/EntitySetEntry",
+              "api-reference/LittleMonkeyGene/EntityTable",
+              "api-reference/LittleMonkeyGene/FilterScope",
+              "api-reference/LittleMonkeyGene/FunctionContext",
+              "api-reference/LittleMonkeyGene/GraphQLBadRequestException",
+              "api-reference/LittleMonkeyGene/GraphQLOptions",
+              "api-reference/LittleMonkeyGene/HookContext",
+              "api-reference/LittleMonkeyGene/HookOrderAttribute",
+              "api-reference/LittleMonkeyGene/HookResult",
+              "api-reference/LittleMonkeyGene/IAction",
+              "api-reference/LittleMonkeyGene/IActionApi",
+              "api-reference/LittleMonkeyGene/IAfterDelete",
+              "api-reference/LittleMonkeyGene/IAfterDeleteCommitted",
+              "api-reference/LittleMonkeyGene/IAfterInsert",
+              "api-reference/LittleMonkeyGene/IAfterInsertCommitted",
+              "api-reference/LittleMonkeyGene/IAfterUpdate",
+              "api-reference/LittleMonkeyGene/IAfterUpdateCommitted",
+              "api-reference/LittleMonkeyGene/IApi",
+              "api-reference/LittleMonkeyGene/IApiQuery",
+              "api-reference/LittleMonkeyGene/IAroundDelete",
+              "api-reference/LittleMonkeyGene/IAroundInsert",
+              "api-reference/LittleMonkeyGene/IAroundUpdate",
+              "api-reference/LittleMonkeyGene/IAsyncBoundFunction",
+              "api-reference/LittleMonkeyGene/IAsyncCollectionFunction",
+              "api-reference/LittleMonkeyGene/IAsyncFilter",
+              "api-reference/LittleMonkeyGene/IAsyncFunction",
+              "api-reference/LittleMonkeyGene/IAuthorize",
+              "api-reference/LittleMonkeyGene/IBeforeDelete",
+              "api-reference/LittleMonkeyGene/IBeforeInsert",
+              "api-reference/LittleMonkeyGene/IBeforeUpdate",
+              "api-reference/LittleMonkeyGene/IBoundAction",
+              "api-reference/LittleMonkeyGene/IBoundFunction",
+              "api-reference/LittleMonkeyGene/ICallerContext",
+              "api-reference/LittleMonkeyGene/ICollectionAction",
+              "api-reference/LittleMonkeyGene/ICollectionFunction",
+              "api-reference/LittleMonkeyGene/IConfigureApi",
+              "api-reference/LittleMonkeyGene/IFilter",
+              "api-reference/LittleMonkeyGene/IFunction",
+              "api-reference/LittleMonkeyGene/IFunctionApi",
+              "api-reference/LittleMonkeyGene/Invocation",
+              "api-reference/LittleMonkeyGene/IQuerySource",
+              "api-reference/LittleMonkeyGene/IScoped",
+              "api-reference/LittleMonkeyGene/IValidate",
+              "api-reference/LittleMonkeyGene/LittleMonkeyGeneHooksAttribute",
+              "api-reference/LittleMonkeyGene/NavigationEntry",
+              "api-reference/LittleMonkeyGene/NavigationHop",
+              "api-reference/LittleMonkeyGene/NoArgs",
+              "api-reference/LittleMonkeyGene/NoResult",
+              "api-reference/LittleMonkeyGene/ODataBadRequestException",
+              "api-reference/LittleMonkeyGene/ODataOptions",
+              "api-reference/LittleMonkeyGene/Operation",
+              "api-reference/LittleMonkeyGene/OperationArgumentException",
+              "api-reference/LittleMonkeyGene/OperationBuilder",
+              "api-reference/LittleMonkeyGene/OperationEntry",
+              "api-reference/LittleMonkeyGene/OperationEntry",
+              "api-reference/LittleMonkeyGene/OperationNameAttribute",
+              "api-reference/LittleMonkeyGene/OperationTable",
+              "api-reference/LittleMonkeyGene/OptionalCallerContextAttribute",
+              "api-reference/LittleMonkeyGene/ParameterEntry",
+              "api-reference/LittleMonkeyGene/Problem",
+              "api-reference/LittleMonkeyGene/ProblemKind",
+              "api-reference/LittleMonkeyGene/PropertyEntry",
+              "api-reference/LittleMonkeyGene/PropertyEntry",
+              "api-reference/LittleMonkeyGene/ReadContext",
+              "api-reference/LittleMonkeyGene/RecordEntry",
+              "api-reference/LittleMonkeyGene/RecordEntry",
+              "api-reference/LittleMonkeyGene/RecordMember",
+              "api-reference/LittleMonkeyGene/RecordMember",
+              "api-reference/LittleMonkeyGene/ReferenceEntry",
+              "api-reference/LittleMonkeyGene/ScopeDefinition",
+              "api-reference/LittleMonkeyGene/Versioned",
+              "api-reference/LittleMonkeyGene/VersionedQuery",
+              "api-reference/LittleMonkeyGene/WriteContext",
+              "api-reference/LittleMonkeyGene/WriteStep"
+            ]
+          },
+          {
+            "group": "Microsoft",
+            "icon": "folder-tree",
+            "pages": [
+              {
+                "group": "AspNetCore",
+                "icon": "folder-tree",
+                "pages": [
+                  {
+                    "group": "Routing",
+                    "icon": "folder-tree",
+                    "pages": [
+                      "api-reference/Microsoft/AspNetCore/Routing/index",
+                      "api-reference/Microsoft/AspNetCore/Routing/IEndpointRouteBuilder"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Extensions",
+                "icon": "folder-tree",
+                "pages": [
+                  {
+                    "group": "DependencyInjection",
+                    "icon": "folder-tree",
+                    "pages": [
+                      "api-reference/Microsoft/Extensions/DependencyInjection/index",
+                      "api-reference/Microsoft/Extensions/DependencyInjection/IServiceCollection"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint"
+}

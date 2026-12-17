@@ -1,0 +1,555 @@
+---
+title: RecordMember
+description: "A member of a record type used by an operation. It serves argument records, which are built through the record's factory, and result records, which are read ..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['RecordMember', 'LittleMonkeyGene.RecordMember<TRecord>', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.RecordMember', 'System.IEquatable<LittleMonkeyGene.RecordMember>', 'System.IEquatable<LittleMonkeyGene.RecordMember<TRecord>>']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.RecordMember
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.RecordMember<TRecord>
+```
+
+## Summary
+
+A member of a record type used by an operation. It serves argument records, which are built through the record's
+factory, and result records, which are read through *Get*.
+
+## Type Parameters
+
+- `TRecord` - The record type.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor
+
+A member of a record type used by an operation. It serves argument records, which are built through the record's
+factory, and result records, which are read through *Get*.
+
+#### Syntax
+
+```csharp
+public RecordMember(string Name, System.Type ClrType, bool IsNullable, bool IsCollection, System.Type RecordType, System.Func<TRecord, object> Get)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `Name` | `string` | The member name. |
+| `ClrType` | `System.Type` | The CLR type of one value (the element type for a collection). |
+| `IsNullable` | `bool` | Whether the value may be missing or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null). |
+| `IsCollection` | `bool` | Whether the member is a collection of *ClrType*. |
+| `RecordType` | `System.Type?` | The record type that describes the value, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for a scalar. |
+| `Get` | `System.Func<TRecord, object?>` | Reads the member from a record. |
+
+#### Type Parameters
+
+- `TRecord` - The record type.
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+A member of a record type used by an operation, seen without its record type.
+
+#### Syntax
+
+```csharp
+public RecordMember(string Name, System.Type ClrType, bool IsNullable, bool IsCollection, System.Type RecordType)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `Name` | `string` | The member name. |
+| `ClrType` | `System.Type` | The CLR type of one value (the element type for a collection). |
+| `IsNullable` | `bool` | Whether the value may be missing or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null). |
+| `IsCollection` | `bool` | Whether the member is a collection of *ClrType*. |
+| `RecordType` | `System.Type?` | The record type that describes the value, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for a scalar. |
+
+#### Remarks
+
+Nullability: [RecordMember.ClrType](/api-reference/LittleMonkeyGene/RecordMember#clrtype) is the underlying type, never [Nullable`1](https://learn.microsoft.com/dotnet/api/system.nullable-1);
+[RecordMember.IsNullable](/api-reference/LittleMonkeyGene/RecordMember#isnullable) is [`true`](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool) for a [Nullable`1](https://learn.microsoft.com/dotnet/api/system.nullable-1) value type and for a
+reference type annotated as nullable (`string?`). For a collection, [RecordMember.IsNullable](/api-reference/LittleMonkeyGene/RecordMember#isnullable) tells
+whether the collection itself may be missing, and [RecordMember.ClrType](/api-reference/LittleMonkeyGene/RecordMember#clrtype) is its element type. The
+nullability of a collection's elements is not described.
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+protected RecordMember(LittleMonkeyGene.RecordMember original)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `original` | `LittleMonkeyGene.RecordMember` | - |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ClrType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+The CLR type of one value (the element type for a collection).
+
+#### Syntax
+
+```csharp
+public System.Type ClrType { get; init; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> EqualityContract <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+protected virtual System.Type EqualityContract { get; }
+```
+
+#### Property Value
+
+Type: `System.Type`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Get
+
+Reads the member from a record.
+
+#### Syntax
+
+```csharp
+public System.Func<TRecord, object> Get { get; init; }
+```
+
+#### Property Value
+
+Type: `System.Func<TRecord, object?>`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> IsCollection <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+Whether the member is a collection of *ClrType*.
+
+#### Syntax
+
+```csharp
+public bool IsCollection { get; init; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> IsNullable <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+Whether the value may be missing or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null).
+
+#### Syntax
+
+```csharp
+public bool IsNullable { get; init; }
+```
+
+#### Property Value
+
+Type: `bool`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Name <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+The member name.
+
+#### Syntax
+
+```csharp
+public string Name { get; init; }
+```
+
+#### Property Value
+
+Type: `string`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> RecordType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+The record type that describes the value, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for a scalar.
+
+#### Syntax
+
+```csharp
+public System.Type RecordType { get; init; }
+```
+
+#### Property Value
+
+Type: `System.Type?`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Deconstruct
+
+#### Syntax
+
+```csharp
+public void Deconstruct(out string Name, out System.Type ClrType, out bool IsNullable, out bool IsCollection, out System.Type RecordType, out System.Func<TRecord, object> Get)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `Name` | `string` | - |
+| `ClrType` | `System.Type` | - |
+| `IsNullable` | `bool` | - |
+| `IsCollection` | `bool` | - |
+| `RecordType` | `System.Type?` | - |
+| `Get` | `System.Func<TRecord, object?>` | - |
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Deconstruct <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+public void Deconstruct(out string Name, out System.Type ClrType, out bool IsNullable, out bool IsCollection, out System.Type RecordType)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `Name` | `string` | - |
+| `ClrType` | `System.Type` | - |
+| `IsNullable` | `bool` | - |
+| `IsCollection` | `bool` | - |
+| `RecordType` | `System.Type?` | - |
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override sealed bool Equals(LittleMonkeyGene.RecordMember other)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `other` | `LittleMonkeyGene.RecordMember?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals
+
+#### Syntax
+
+```csharp
+public bool Equals(LittleMonkeyGene.RecordMember<TRecord> other)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `other` | `LittleMonkeyGene.RecordMember<TRecord>?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="blue">Override</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+public override bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(LittleMonkeyGene.RecordMember other)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `other` | `LittleMonkeyGene.RecordMember?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="blue">Override</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+public override int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> PrintMembers <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+protected virtual bool PrintMembers(System.Text.StringBuilder builder)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `builder` | `System.Text.StringBuilder` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="blue">Override</Badge>
+
+#### Syntax
+
+```csharp
+public override string ToString()
+```
+
+#### Returns
+
+Type: `string`
+
+### <Icon icon="code-merge" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="blue">Override</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.RecordMember`</Note>
+
+#### Syntax
+
+```csharp
+public override string ToString()
+```
+
+#### Returns
+
+Type: `string`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
+## Related APIs
+
+- System.IEquatable&lt;LittleMonkeyGene.RecordMember&gt;
+- System.IEquatable&lt;LittleMonkeyGene.RecordMember&lt;TRecord&gt;&gt;
+
