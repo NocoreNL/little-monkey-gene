@@ -23,8 +23,7 @@ namespace LittleMonkeyGene;
 internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
     where TContext : DbContext
 {
-    private readonly IServiceScopeFactory? _scopes;
-    private readonly IServiceProvider? _requestServices;
+    private readonly ScopeSource _source;
     private readonly ApiModel _model;
     private readonly ILogger? _logger;
 
@@ -36,7 +35,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     /// <param name="logger">Receives failures that must not change a result, such as a failing after-commit hook. Optional.</param>
     internal OperationRunner(IServiceScopeFactory scopes, ApiModel model, ILogger? logger)
     {
-        _scopes = scopes;
+        _source = new OwnedScopes(scopes);
         _model = model;
         _logger = logger;
     }
@@ -49,7 +48,7 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     /// <param name="logger">Receives failures that must not change a result, such as a failing after-commit hook. Optional.</param>
     internal OperationRunner(IServiceProvider requestServices, ApiModel model, ILogger? logger)
     {
-        _requestServices = requestServices;
+        _source = new RequestScope(requestServices);
         _model = model;
         _logger = logger;
     }
@@ -95,17 +94,11 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
         Func<ApiModel, OperationScope, GuardSession, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken)
     {
-        if (_requestServices is not null)
-        {
-            RequestCallers.Enter(_requestServices, this, user, values);
-            return await RunInScopeAsync(_requestServices, user, values, analyse, execute, cancellationToken).ConfigureAwait(false);
-        }
-
-        var scope = _scopes!.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
-        {
-            return await RunInScopeAsync(scope.ServiceProvider, user, values, analyse, execute, cancellationToken).ConfigureAwait(false);
-        }
+        return await _source.RunAsync(
+            this,
+            user,
+            values,
+            services => RunInScopeAsync(services, user, values, analyse, execute, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -127,19 +120,13 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
         IReadOnlyList<(Type Type, object Value)> values,
         CancellationToken cancellationToken)
     {
-        if (_requestServices is null)
-        {
-            throw new InvalidOperationException("Only a runner of a request scope can enter it.");
-        }
-
-        RequestCallers.Enter(_requestServices, this, user, values);
-        await ApplyCallerContextsAsync(_requestServices, user, values, cancellationToken).ConfigureAwait(false);
+        var services = _source.Enter(this, user, values);
+        await ApplyCallerContextsAsync(services, user, values, cancellationToken).ConfigureAwait(false);
     }
 
     private IModel ReadEntityModel()
     {
-        var scopes = _scopes ?? _requestServices!.GetRequiredService<IServiceScopeFactory>();
-        using var scope = scopes.CreateScope();
+        using var scope = _source.ScopeFactory.CreateScope();
         var factory = scope.ServiceProvider.GetService<IDbContextFactory<TContext>>();
         if (factory is null)
         {
