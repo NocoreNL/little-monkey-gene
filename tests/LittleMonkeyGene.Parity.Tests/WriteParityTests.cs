@@ -3,13 +3,13 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
-using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace LittleMonkeyGene.GraphQL.Tests.Parity;
+namespace LittleMonkeyGene.Parity.Tests;
 
 /// <summary>
 /// The same writes through OData, GraphQL and the in-process API of the sample's <c>Program</c>, each on a fresh

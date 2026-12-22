@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.OData.Tests.Http;

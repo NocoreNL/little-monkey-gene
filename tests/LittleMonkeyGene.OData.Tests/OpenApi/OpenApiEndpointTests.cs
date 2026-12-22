@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.OData.Tests.Models;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Logging;

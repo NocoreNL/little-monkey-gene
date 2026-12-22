@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using LittleMonkeyGene.Testing.Hosting;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
 
@@ -12,7 +13,7 @@ public sealed class PagingTests
     [Fact]
     public async Task First_page_has_next_link()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
 
         using var page = await GetAsync(shop.Client(), "/odata/Products");
 
@@ -24,7 +25,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Following_next_links_reaches_the_end_without_an_empty_page()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
         var client = shop.Client();
 
         var sizes = new List<int>();
@@ -45,7 +46,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Exactly_full_last_page_has_no_next_link()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
         var client = shop.Client();
         var filter = "/odata/Products?$filter=" + Uri.EscapeDataString("Price lt 1.5");
 
@@ -60,7 +61,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Next_link_keeps_query_options()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
 
         using var page = await GetAsync(shop.Client(), "/odata/Products?$filter=Price gt 0&$orderby=Name&$select=Name&$count=true");
 
@@ -71,7 +72,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Next_link_is_absolute_and_encodes_quotes_and_spaces()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
         var client = shop.Client();
         var filter = "Name ne 'O''Brien' and Price gt 0";
 
@@ -88,7 +89,7 @@ public sealed class PagingTests
     public async Task Next_link_keeps_options_named_in_another_case()
     {
         // ODataLib matches option names case-insensitively, so $FILTER filters and the next link keeps it.
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
         var client = shop.Client();
 
         using var first = await GetAsync(client, "/odata/Products?$FILTER=" + Uri.EscapeDataString("Price lt 1.5") + "&$OrderBy=Name");
@@ -105,7 +106,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Client_top_larger_than_page()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
         var client = shop.Client();
 
         using var first = await GetAsync(client, "/odata/Products?$top=150");
@@ -120,7 +121,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Top_zero_with_count()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
 
         using var page = await GetAsync(shop.Client(), "/odata/Products?$top=0&$count=true");
 
@@ -132,7 +133,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Skip_past_end()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
 
         using var page = await GetAsync(shop.Client(), "/odata/Products?$skip=10000");
 
@@ -143,7 +144,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Count_ignores_paging()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
 
         using var page = await GetAsync(shop.Client(), "/odata/Products?$top=5&$skip=3&$count=true");
 
@@ -154,7 +155,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Count_segment_is_plain_text()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
 
         var response = await shop.Client().GetAsync("/odata/Products/$count", Ct);
 
@@ -166,7 +167,7 @@ public sealed class PagingTests
     [Fact]
     public async Task Count_segment_applies_the_filter()
     {
-        await using var shop = await ShopFactory.StartAsync(248);
+        await using var shop = await ShopFactory.StartAsync(bulkProducts: 248);
 
         var response = await shop.Client().GetAsync("/odata/Products/$count?$filter=" + Uri.EscapeDataString("Price lt 1.5"), Ct);
 

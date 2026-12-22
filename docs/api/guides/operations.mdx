@@ -377,7 +377,7 @@ The generator writes an extension method on the in-process caller for each opera
 - `{Name}{Set}Async` for one bound to a collection, unless the name already ends with it, taking an optional `entities` query: `ArchiveDiscontinuedProductsAsync`.
 - `{Name}(…)` for a composable function, which starts a query you compose further: `CheapProducts`.
 
-An operation that takes `NoArgs` gets no arguments parameter. An entity result comes back as `ApiResult<TEntity?>`, because a filter can hide it. These calls come from the library's tests (`tests/LittleMonkeyGene.GraphQL.Tests/Parity/OperationParityTests.cs`), one line from each test, on a caller for a signed-in user of tenant 1:
+An operation that takes `NoArgs` gets no arguments parameter. An entity result comes back as `ApiResult<TEntity?>`, because a filter can hide it. These calls come from the library's tests (`tests/LittleMonkeyGene.Parity.Tests/OperationParityTests.cs`), one line from each test, on a caller for a signed-in user of tenant 1:
 
 ```csharp
 var inProcess = await InProcessAsync(shop, caller => caller.PriceCountAsync(new PriceCountArgs(15), Ct));

@@ -11,10 +11,12 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LittleMonkeyGene.Testing/LittleMonkeyGene.Testing.csproj" />
+    <Project Path="tests/LittleMonkeyGene.Testing.Hosting/LittleMonkeyGene.Testing.Hosting.csproj" />
     <Project Path="tests/LittleMonkeyGene.Core.Tests/LittleMonkeyGene.Core.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.Generators.Tests/LittleMonkeyGene.Generators.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.EndToEnd.Tests/LittleMonkeyGene.EndToEnd.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.GraphQL.Tests/LittleMonkeyGene.GraphQL.Tests.csproj" />
+    <Project Path="tests/LittleMonkeyGene.Parity.Tests/LittleMonkeyGene.Parity.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.OData.Tests/LittleMonkeyGene.OData.Tests.csproj" />
   </Folder>
 </Solution>

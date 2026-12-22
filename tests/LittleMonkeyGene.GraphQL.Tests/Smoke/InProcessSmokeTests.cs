@@ -1,5 +1,5 @@
-using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing.Hosting;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Smoke;
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;

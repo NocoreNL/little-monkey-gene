@@ -2,6 +2,8 @@ using System.Xml;
 using System.Xml.Linq;
 using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.OData.Tests.Models;
+using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Models;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData.Edm;

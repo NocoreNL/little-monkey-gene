@@ -1,14 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
-namespace LittleMonkeyGene.GraphQL.Tests.Models;
+namespace LittleMonkeyGene.Testing;
 
 /// <summary>
 /// Builds the EF Core model of a test context; the SQLite connection is never opened.
 /// </summary>
-internal static class ModelOf
+public static class ModelOf
 {
-    internal static IModel Build<TContext>()
+    /// <summary>
+    /// Builds the model of <typeparamref name="TContext"/> without reaching a database.
+    /// </summary>
+    /// <typeparam name="TContext">The context type, which has a constructor taking its options.</typeparam>
+    /// <returns>The EF Core model.</returns>
+    public static IModel Build<TContext>()
         where TContext : DbContext
     {
         // Model only: no query reaches the database, so the provider does not matter.

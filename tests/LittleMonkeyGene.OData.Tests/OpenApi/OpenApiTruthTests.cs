@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml;
 using LittleMonkeyGene.OData.Tests.Http;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Csdl;
 

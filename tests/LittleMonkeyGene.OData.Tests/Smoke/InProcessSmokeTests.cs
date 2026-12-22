@@ -1,5 +1,5 @@
-using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing.Hosting;
 
 namespace LittleMonkeyGene.OData.Tests.Smoke;
 
@@ -32,7 +32,7 @@ public sealed class InProcessSmokeTests : SmokeScenarios, IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _shop = await ShopFactory.StartAsync(ShopSeed.SmokeBulkProducts);
+        _shop = await ShopFactory.StartAsync(bulkProducts: ShopSeed.SmokeBulkProducts);
         _client = _shop.Client(user: null, tenant: null);
     }
 

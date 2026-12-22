@@ -4,6 +4,7 @@ using HotChocolate.Execution.Configuration;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -275,51 +276,6 @@ public sealed class GraphQLTestHost : IAsyncDisposable
     {
         await _app.DisposeAsync();
         await _db.DisposeAsync();
-    }
-}
-
-/// <summary>
-/// Collects what a host logs.
-/// </summary>
-public sealed class LogCollector : ILoggerProvider
-{
-    private readonly List<(string Category, LogLevel Level, string Message, Exception? Exception)> _entries = [];
-
-    /// <summary>
-    /// Gets the entries logged so far.
-    /// </summary>
-    public IReadOnlyList<(string Category, LogLevel Level, string Message, Exception? Exception)> Entries
-    {
-        get
-        {
-            lock (_entries)
-            {
-                return [.. _entries];
-            }
-        }
-    }
-
-    public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
-
-    public void Dispose()
-    {
-    }
-
-    private sealed class Logger(LogCollector owner, string category) : ILogger
-    {
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull
-            => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            lock (owner._entries)
-            {
-                owner._entries.Add((category, logLevel, formatter(state, exception), exception));
-            }
-        }
     }
 }
 

@@ -1,5 +1,6 @@
 using HotChocolate.Types;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using static LittleMonkeyGene.GraphQL.Tests.Http.ReadTests;
 

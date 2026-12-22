@@ -1,8 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OpenApi;
@@ -69,7 +70,7 @@ public sealed class OpenApiDocumentTests
             .Entity<TestModels.Product>("Products", _ => { })
             .BoundFunction<Similar, TestModels.Product, NoArgs, IQueryable<TestModels.Product>>("Similar");
         var schema = EdmModelFactory.Build(
-            TestModels.ModelOf.Build<TestModels.ShopContext>(),
+            ModelOf.Build<TestModels.ShopContext>(),
             TestModels.ShopOData.Sets,
             NullLogger.Instance,
             "LittleMonkeyGene.OData.Tests.Models",

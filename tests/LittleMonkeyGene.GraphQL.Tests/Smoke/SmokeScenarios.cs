@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using LittleMonkeyGene.GraphQL.Tests.Http;
+using LittleMonkeyGene.Testing.Hosting;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Smoke;
 

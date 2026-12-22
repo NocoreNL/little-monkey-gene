@@ -1,5 +1,7 @@
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Models;
+using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;

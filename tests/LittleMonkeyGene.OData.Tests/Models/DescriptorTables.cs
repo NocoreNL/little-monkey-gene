@@ -1,3 +1,5 @@
+using LittleMonkeyGene.Testing.Models;
+
 namespace LittleMonkeyGene.OData.Tests.Models;
 
 /// <summary>
@@ -104,36 +106,14 @@ internal static class SupplierOData
 
 internal static class NoteOData
 {
-    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
-    [
-        new EntitySetEntry<Note>(
-            "Notes",
-            () => new Note(),
-            null,
-            [
-                new PropertyEntry<Note, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new PropertyEntry<Note, string>("Text", e => e.Text, e => e.Text, (e, v) => e.Text = v),
-            ],
-            []),
-    ];
+    public static IReadOnlyList<EntitySetEntry> Entries => SharedEntries.Note;
 
     public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class KeylessOData
 {
-    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
-    [
-        .. NoteOData.Entries,
-        new EntitySetEntry<Report>(
-            "Reports",
-            () => new Report(),
-            null,
-            [
-                new PropertyEntry<Report, string>("Title", e => e.Title, e => e.Title, (e, v) => e.Title = v),
-            ],
-            []),
-    ];
+    public static IReadOnlyList<EntitySetEntry> Entries => SharedEntries.Keyless;
 
     public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
@@ -161,35 +141,14 @@ internal static class LinkOData
 /// </summary>
 internal static class WidgetOData
 {
-    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
-    [
-        new EntitySetEntry<Widget>(
-            "Widgets",
-            () => new Widget(),
-            null,
-            [
-                new PropertyEntry<Widget, string>("Label", e => e.Label, e => e.Label, (e, v) => e.Label = v),
-            ],
-            []),
-    ];
+    public static IReadOnlyList<EntitySetEntry> Entries => SharedEntries.Widget;
 
     public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
 
 internal static class ZooOData
 {
-    public static IReadOnlyList<EntitySetEntry> Entries { get; } =
-    [
-        new EntitySetEntry<Animal>(
-            "Animals",
-            () => new Animal(),
-            null,
-            [
-                new PropertyEntry<Animal, int>("Id", e => e.Id, e => e.Id, (e, v) => e.Id = v),
-                new PropertyEntry<Animal, string>("Name", e => e.Name, e => e.Name, (e, v) => e.Name = v),
-            ],
-            []),
-    ];
+    public static IReadOnlyList<EntitySetEntry> Entries => SharedEntries.Zoo;
 
     public static IReadOnlyList<EntitySet> Sets { get; } = EntitySets.Build(Entries, ODataProtocol.Instance);
 }
