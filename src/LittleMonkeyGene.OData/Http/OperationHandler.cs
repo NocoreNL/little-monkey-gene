@@ -9,14 +9,15 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// Serves a path that ends in a function or an action, whose method, navigation limit and query options dispatch has
-/// already checked (<c>GET</c> for a function, <c>POST</c> for an action; see <see cref="QueryOptionRules"/>): reads the
-/// arguments (a function's from the URL, an action's from its JSON body), invokes the operation
-/// through the request's caller, and answers its result or the problem that stopped it. A composable function is
-/// composed rather than invoked, and its result read like an entity set, with every query option; an entity or a list
-/// of entities is written as Core read it again from its set, by key, after the body, projected by the selection of
-/// <c>$expand</c> when there is one, so that the endpoint reads nothing of its own; a value is written as it is; an
-/// action without a result answers <c>204</c>. An action bound to an entity honours <c>If-Match</c>. A bound operation at the end of a navigation path runs on what the path addresses, walked as for a
-/// read, so that a hidden or missing entity on the way is <c>404</c>.
+/// already checked (<c>GET</c> for a function, <c>POST</c> for an action; see <see cref="QueryOptionRules"/>): reads
+/// the arguments (a function's from the URL, an action's from its JSON body), invokes the operation through the
+/// request's caller, and answers its result or the problem that stopped it. A composable function is composed rather
+/// than invoked, and its result read like an entity set, with every query option; an entity or a list of entities is
+/// written as Core read it again from its set, by key, after the body, projected by the selection of <c>$expand</c>
+/// when there is one, so that the endpoint reads nothing of its own; a value is written as it is; an action without a
+/// result answers <c>204</c>. An action bound to an entity honours <c>If-Match</c>. A bound operation at the end of a
+/// navigation path runs on what the path addresses, walked as for a read, so that a hidden or missing entity on the way
+/// is <c>404</c>.
 /// </summary>
 internal static class OperationHandler
 {

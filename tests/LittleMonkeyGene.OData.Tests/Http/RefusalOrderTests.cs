@@ -9,6 +9,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LittleMonkeyGene.OData.Tests.Http;
 
 /// <summary>
+/// A function bound to a product whose result is a value, so that it is not composable and takes no paging option.
+/// </summary>
+public sealed class Rank : IBoundFunction<Product, NoArgs, int>
+{
+    public int Invoke(Product entity, NoArgs args, FunctionContext context) => 1;
+}
+
+/// <summary>
 /// Pins which refusal wins when a request has several problems. Each row's letter is in its test's name, so that a
 /// change to the order of the checks names the rows it changes. Rows A–D, F, G, I–K and M–O give the answers of the
 /// order in which the path, the method, the query-option rules, the <c>$filter</c> depth, the parsed options and the
@@ -21,6 +29,12 @@ public sealed class RefusalOrderTests
     private const string Navigations = "The path has 2 navigations; at most 1 are allowed (ODataOptions.MaxPathNavigations).";
 
     private const string ExpandStar = "$expand: '$expand=*' is not supported; name each navigation to expand.";
+
+    private static readonly OperationEntry[] BoundEntries =
+    [
+        new OperationEntry<NoArgs>("Similar", typeof(Similar), typeof(Product), [], [], false, _ => NoArgs.Value),
+        new OperationEntry<NoArgs>("Rank", typeof(Rank), typeof(Product), [], [], false, _ => NoArgs.Value),
+    ];
 
     private static readonly string Deep33 = new string('(', 33) + "Id eq 1" + new string(')', 33);
 
@@ -365,6 +379,17 @@ public sealed class RefusalOrderTests
         await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Navigations);
     }
 
+    // Path-level refusals before option-level: the navigation limit beats the function-result rule.
+    [Fact]
+    public async Task Row_AG_function_past_the_navigation_limit_with_an_option_its_result_does_not_take_is_the_navigation_message()
+    {
+        await using var host = await NavigationHostAsync(bound: true);
+
+        var response = await host.Client.GetAsync("/odata/Categories(1)/Products(1)/Category/Products(2)/Rank()?$top=1", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The path has 3 navigations; at most 1 are allowed (ODataOptions.MaxPathNavigations).");
+    }
+
     // Path-level refusals before option-level: a 405 beats the $expand forms and the $filter depth.
     [Fact]
     public async Task Row_AE_get_of_an_action_with_expand_star_is_the_405()
@@ -429,7 +454,8 @@ public sealed class RefusalOrderTests
             operations: [new OperationEntry<NoArgs>("Shelves", typeof(Shelves), null, [], [], false, _ => NoArgs.Value)],
             services: s => s.AddScoped<Shelves>());
 
-    // With bound, a composable function bound to a product, so that a path can end in it past the limit.
+    // With bound, a composable function and a value function bound to a product, so that a path can end in either past
+    // the limit.
     private static Task<ODataTestHost> NavigationHostAsync(bool bound = false)
         => ODataTestHost.StartAsync(
             model: m =>
@@ -438,12 +464,13 @@ public sealed class RefusalOrderTests
                     .Collection<Category, Product>("Products", c => c.Products);
                 if (bound)
                 {
-                    m.BoundFunction<Similar, Product, NoArgs, IQueryable<Product>>("Similar");
+                    m.BoundFunction<Similar, Product, NoArgs, IQueryable<Product>>("Similar")
+                        .BoundFunction<Rank, Product, NoArgs, int>("Rank");
                 }
             },
             configure: o => o.MaxPathNavigations = 1,
-            operations: bound ? [new OperationEntry<NoArgs>("Similar", typeof(Similar), typeof(Product), [], [], false, _ => NoArgs.Value)] : null,
-            services: bound ? s => s.AddScoped<Similar>() : null);
+            operations: bound ? BoundEntries : null,
+            services: bound ? s => s.AddScoped<Similar>().AddScoped<Rank>() : null);
 
     private static Task<SalesHost> NestedOnlyHostAsync()
         => SalesHost.StartAsync(
