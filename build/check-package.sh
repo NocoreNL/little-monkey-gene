@@ -25,7 +25,7 @@ case "$kind" in
   odata)
     require_file 'lib/net11.0/LittleMonkeyGene.OData.dll'
     require_file 'lib/net11.0/LittleMonkeyGene.OData.xml'
-    # The Core generator emits AddXOData; the package brings it through its Core dependency and ships no analyzer.
+    # The source generator emits AddXOData; the package brings it through its Core dependency and ships no analyzer.
     if grep -q '^analyzers/' <<<"$listing"; then
       echo "the OData package must have no analyzers/ entry" >&2
       failed=1
@@ -37,7 +37,7 @@ case "$kind" in
     require_file 'lib/net11.0/LittleMonkeyGene.GraphQL.xml'
     # Roots the Hot Chocolate assemblies a trimmed or Native AOT host needs to build its schema.
     require_file 'buildTransitive/LittleMonkeyGene.GraphQL.props'
-    # The Core generator emits AddXGraphQL; the package brings it through its Core dependency and ships no analyzer.
+    # The source generator emits AddXGraphQL; the package brings it through its Core dependency and ships no analyzer.
     if grep -q '^analyzers/' <<<"$listing"; then
       echo "the GraphQL package must have no analyzers/ entry" >&2
       failed=1

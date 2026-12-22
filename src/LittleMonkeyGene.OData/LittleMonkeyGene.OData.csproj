@@ -38,7 +38,7 @@
     <Error Condition="!Exists('$(OpenApiConverterSource)')" Text="The OpenAPI converter is a git submodule; run: git submodule update --init" />
   </Target>
   <ItemGroup>
-    <!-- PrivateAssets="none": a consumer of this package gets the Core generator, which emits AddXApi and AddXOData. -->
+    <!-- PrivateAssets="none": a consumer of this package gets the source generator, which emits AddXApi and AddXOData. -->
     <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" PrivateAssets="none" />
   </ItemGroup>
   <ItemGroup>

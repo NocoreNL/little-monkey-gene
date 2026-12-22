@@ -12,7 +12,7 @@
     <PackageReference Include="HotChocolate.AspNetCore" />
   </ItemGroup>
   <ItemGroup>
-    <!-- PrivateAssets="none": a consumer of this package gets the Core generator, which emits AddXApi and AddXGraphQL. -->
+    <!-- PrivateAssets="none": a consumer of this package gets the source generator, which emits AddXApi and AddXGraphQL. -->
     <ProjectReference Include="..\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" PrivateAssets="none" />
   </ItemGroup>
   <ItemGroup>

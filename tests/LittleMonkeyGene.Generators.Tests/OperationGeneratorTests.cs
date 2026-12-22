@@ -263,8 +263,8 @@ public sealed class OperationGeneratorTests
 
         text.Should().Contain("(\"Discontinue\", static op => op.ResultCheckedAtCompileTime().Authorize<global::Shop.DiscontinueAuthorizer>());");
         text.Should().Contain("TryAddScoped<global::Shop.DiscontinueAuthorizer>(services)");
-        EntityBlock(text, "Products").Should().NotContain("DiscontinueAuthorizer");
-        EntityBlock(text, "Categories").Should().NotContain("DiscontinueAuthorizer");
+        EntityBlockOrEmpty(text, "Products").Should().NotContain("DiscontinueAuthorizer");
+        EntityBlockOrEmpty(text, "Categories").Should().NotContain("DiscontinueAuthorizer");
     }
 
     [Fact]

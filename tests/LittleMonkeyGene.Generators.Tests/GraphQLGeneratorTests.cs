@@ -5,7 +5,7 @@ using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
 namespace LittleMonkeyGene.Generators.Tests;
 
 /// <summary>
-/// The Core generator's <c>Add{Context}GraphQL</c>, emitted when the compilation references the GraphQL package. The
+/// The generator's <c>Add{Context}GraphQL</c>, emitted when the compilation references the GraphQL package. The
 /// entity table it relies on, and the caller value overloads on <c>CallerValues</c>, are tested in
 /// <see cref="ApiGeneratorTests"/>.
 /// </summary>
@@ -33,7 +33,7 @@ public class GraphQLGeneratorTests
     {
         var run = RunGraphQL(withPackage: false, diagnoseDocumentation: false, Model);
         run.Problems.Should().BeEmpty();
-        run.Generated.Should().NotBeEmpty("the Core generator still emits the API");
+        run.Generated.Should().NotBeEmpty("the generator still emits the API");
         run.Generated.Should().NotContain(g => g.Contains("AddShopContextGraphQL", StringComparison.Ordinal));
         GraphQLTrees(run).Should().BeEmpty();
     }
@@ -169,6 +169,14 @@ public class GraphQLGeneratorTests
     }
 
     [Fact]
+    public void An_entity_property_edit_leaves_the_adapter_output_cached()
+    {
+        var first = RunGraphQL(withPackage: true, diagnoseDocumentation: false, Model);
+
+        AssertEntityPropertyEditLeavesAdapterOutputCached(first);
+    }
+
+    [Fact]
     public void Same_named_contexts_nested_in_different_types_get_distinct_names()
     {
         var run = RunGraphQL(withPackage: true, diagnoseDocumentation: false, TwoNestedContexts);
@@ -194,7 +202,7 @@ public class GraphQLGeneratorTests
     }
 
     /// <summary>
-    /// Returns the generated trees that hold a GraphQL registration; the Core generator writes the API's own file too.
+    /// Returns the generated trees that hold a GraphQL registration; the generator writes the API's own file too.
     /// </summary>
     private static SyntaxTree[] GraphQLTrees(GeneratorRun run)
         => [.. run.Driver.GetRunResult().GeneratedTrees.Where(t => t.FilePath.EndsWith("GraphQL.g.cs", StringComparison.Ordinal))];

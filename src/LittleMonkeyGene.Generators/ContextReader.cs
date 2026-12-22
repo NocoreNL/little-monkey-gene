@@ -1,13 +1,13 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
-namespace LittleMonkeyGene.Generators.Tables;
+namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// Reads the entity table of a marked database context: the exposed entity sets with their properties and navigations.
-/// It reads the entity table the Core generator emits (<c>TableEmitter</c>), which the adapter registrations use.
+/// Reads a marked database context, once, into the one model every output of the context is written from: the hook
+/// table's entities with their base types and navigations, and the entity table's properties and constructibility.
 /// </summary>
-internal static class EntityTableReader
+internal static class ContextReader
 {
     private const string SetsRequiredMembersAttribute = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
     private const string ObsoleteAttribute = "System.ObsoleteAttribute";
@@ -16,12 +16,12 @@ internal static class EntityTableReader
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
     /// <summary>
-    /// Reads the entity table of a context.
+    /// Reads a context.
     /// </summary>
     /// <param name="context">The context class marked with <c>[ApiContext]</c>.</param>
     /// <param name="compilation">The compilation the context belongs to.</param>
     /// <returns>The model, or <see langword="null"/> if generated code cannot name the context.</returns>
-    internal static EntityTableModel? Read(INamedTypeSymbol context, Compilation compilation)
+    internal static ContextModel? Read(INamedTypeSymbol context, Compilation compilation)
     {
         if (!ModelReader.GetsGeneratedCode(context))
         {
@@ -32,16 +32,32 @@ internal static class EntityTableReader
             .Select(s => new EntityModel(
                 s.SetName,
                 s.Entity.FullName(),
+                new EquatableArray<string>(BaseTypes(s.Entity).ToImmutableArray()),
+                new EquatableArray<NavigationModel>(ModelReader.Navigations(s.Entity, entityTypes).ToImmutableArray()),
                 NotCreatableBecause(s.Entity, compilation),
-                new EquatableArray<PropertyModel>(Properties(s.Entity, entityTypes, compilation)),
-                new EquatableArray<NavigationModel>(ModelReader.Navigations(s.Entity, entityTypes).ToImmutableArray())))
+                new EquatableArray<PropertyModel>(Properties(s.Entity, entityTypes, compilation))))
             .ToImmutableArray();
-        return new EntityTableModel(
+        return new ContextModel(
             context.ContainingNamespace.IsGlobalNamespace ? null : context.ContainingNamespace.ToDisplayString(),
             context.GeneratedBaseName(),
             context.FullName(),
             context.IsPublicEverywhere(),
-            new EquatableArray<EntityModel>(entities));
+            new EquatableArray<EntityModel>(entities),
+            context.ConfiguresApi());
+    }
+
+    // System.Object is included, so a hook written against object is registered on every exposed entity.
+    private static IEnumerable<string> BaseTypes(INamedTypeSymbol entity)
+    {
+        for (var current = entity.BaseType; current is not null; current = current.BaseType)
+        {
+            yield return current.FullName();
+        }
+
+        foreach (var implemented in entity.AllInterfaces)
+        {
+            yield return implemented.FullName();
+        }
     }
 
     /// <summary>

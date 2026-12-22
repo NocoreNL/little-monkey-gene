@@ -44,10 +44,36 @@ public partial class ApiGeneratorTests
     public void Entities_and_navigations_are_emitted()
     {
         var text = Run(Model).Single;
-        text.Should().Contain("Entity<global::Shop.Category>(\"Categories\"");
-        text.Should().Contain("Entity<global::Shop.Product>(\"Products\"");
-        text.Should().Contain("Collection<global::Shop.Category, global::Shop.Product>(\"Products\"");
-        text.Should().Contain("Reference<global::Shop.Product, global::Shop.Category>(\"Category\"");
+        text.Should().Contain("builder.Sets(Sets());");
+        text.Should().Contain("private static global::System.Collections.Generic.IReadOnlyList<global::LittleMonkeyGene.EntitySetEntry> Sets() =>");
+        text.Should().Contain("new global::LittleMonkeyGene.EntityTable<global::Shop.ShopContext>(Sets)");
+        TableEntityBlock(text, "Categories").Should().Contain("CollectionEntry<global::Shop.Category, global::Shop.Product>(\"Products\"");
+        TableEntityBlock(text, "Products").Should().Contain("ReferenceEntry<global::Shop.Product, global::Shop.Category>(\"Category\"");
+        text.Split("new global::LittleMonkeyGene.EntitySetEntry<").Should().HaveCount(3, "the sets are written once, for the table and the model");
+        text.Should().NotContain("(\"Categories\", static entity").And.NotContain("(\"Products\", static entity");
+        text.Should().NotContain("builder.Collection<").And.NotContain("builder.Reference<");
+    }
+
+    [Fact]
+    public void An_entity_without_hooks_needs_no_entity_call()
+    {
+        var run = Run("""
+            namespace Farm
+            {
+                public class Hen { public int Id { get; set; } public Hen? Mother { get; set; } }
+
+                [ApiContext]
+                public class FarmContext : DbContext
+                {
+                    public FarmContext(DbContextOptions<FarmContext> options) : base(options) { }
+                    public DbSet<Hen> Hens => Set<Hen>();
+                }
+            }
+            """);
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("builder.Sets(Sets());").And.NotContain("builder.Entity<");
+        TableEntityBlock(run.Single, "Hens").Should().Contain("ReferenceEntry<global::Farm.Hen, global::Farm.Hen>(\"Mother\"");
+        TableAndModelAgree(run, "Farm.FarmContext");
     }
 
     [Fact]
@@ -56,7 +82,7 @@ public partial class ApiGeneratorTests
         var run = Run(Model, "namespace Shop { public class F : IFilter<Product> { " + Filter + " } }");
         run.Problems.Should().BeEmpty();
         EntityBlock(run.Single, "Products").Should().Contain(".Filter<global::Shop.F>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("global::Shop.F>");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("global::Shop.F>");
     }
 
     [Fact]
@@ -80,7 +106,7 @@ public partial class ApiGeneratorTests
     {
         var text = Run(Model).Single;
         EntityBlock(text, "Products").Should().Contain(".BaseFilter<global::Shop.ITenantOwned, global::Shop.TenantFilter>()");
-        EntityBlock(text, "Categories").Should().NotContain("TenantFilter");
+        EntityBlockOrEmpty(text, "Categories").Should().NotContain("TenantFilter");
     }
 
     [Fact]
@@ -107,7 +133,7 @@ public partial class ApiGeneratorTests
         var block = EntityBlock(run.Single, "Products");
         block.Should().Contain(".ScopedBaseFilter<global::Shop.ITenantOwned, global::Shop.S1>()");
         block.Should().Contain(".ScopedBaseAsyncFilter<global::Shop.ITenantOwned, global::Shop.S2>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("global::Shop.S1>").And.NotContain("global::Shop.S2>");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("global::Shop.S1>").And.NotContain("global::Shop.S2>");
     }
 
     [Fact]
@@ -118,7 +144,7 @@ public partial class ApiGeneratorTests
         var block = EntityBlock(run.Single, "Products");
         block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
         block.Should().Contain(".BaseAfterDeleteCommitted<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("AuditTrail");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("AuditTrail");
     }
 
     [Fact]
@@ -179,7 +205,7 @@ public partial class ApiGeneratorTests
             """);
         run.Problems.Should().BeEmpty();
         EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<global::Zoo.Mammal, global::Zoo.MammalGate>()");
-        EntityBlock(run.Single, "Animals").Should().NotContain("MammalGate");
+        EntityBlockOrEmpty(run.Single, "Animals").Should().NotContain("MammalGate");
     }
 
     [Fact]
@@ -190,7 +216,7 @@ public partial class ApiGeneratorTests
         run.Problems.Should().BeEmpty();
         Regex.Count(run.Single, Regex.Escape("TryAddScoped<global::Shop.ProductView>(services);")).Should().Be(1);
         EntityBlock(run.Single, "Products").Should().Contain(".Source<global::Shop.ProductView>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("ProductView");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("ProductView");
     }
 
     [Theory]
@@ -436,9 +462,9 @@ public partial class ApiGeneratorTests
             "public List<Product> Products { get; set; } = new();",
             "public List<Product> Products { get; set; } = new(); public ICollection<Product> More { get; set; } = new List<Product>(); public IReadOnlyCollection<Product> Fixed { get; set; } = new List<Product>(); public string[] Tags { get; set; } = Array.Empty<string>();"));
         run.Problems.Should().BeEmpty();
-        run.Single.Should().Contain("Collection<global::Shop.Category, global::Shop.Product>(\"More\"");
-        run.Single.Should().Contain("Collection<global::Shop.Category, global::Shop.Product>(\"Fixed\"");
-        run.Single.Should().NotContain("(\"Tags\", static parent", "an array of a non-entity type is not a navigation");
+        run.Single.Should().Contain("CollectionEntry<global::Shop.Category, global::Shop.Product>(\"More\"");
+        run.Single.Should().Contain("CollectionEntry<global::Shop.Category, global::Shop.Product>(\"Fixed\"");
+        run.Single.Should().NotContain("CollectionEntry<global::Shop.Category, string>", "an array of a non-entity type is not a navigation");
         TableEntityBlock(run.Single, "Categories").Should().Contain("PropertyEntry<global::Shop.Category, string[]>(\"Tags\"");
     }
 
@@ -467,7 +493,7 @@ public partial class ApiGeneratorTests
             "public List<Product> Products { get; set; } = new();",
             "public List<Product> Products { get; set; } = new(); public List<Product> @event { get; set; } = new();"));
         run.Problems.Should().BeEmpty();
-        run.Single.Should().Contain("(\"event\", static parent => parent.@event");
+        run.Single.Should().Contain("CollectionEntry<global::Shop.Category, global::Shop.Product>(\"event\", static e => e.@event, static e => e.@event)");
     }
 
     [Fact]
@@ -480,7 +506,7 @@ public partial class ApiGeneratorTests
         run.Problems.Should().BeEmpty();
         run.Single.Should().Contain("\"Maybe\"");
         run.Single.Should().Contain("\"Holes\"");
-        run.Single.Should().Contain("Reference<global::Shop.Product, global::Shop.Category>(\"Category\"");
+        run.Single.Should().Contain("ReferenceEntry<global::Shop.Product, global::Shop.Category>(\"Category\"");
     }
 
     [Fact]
@@ -555,7 +581,7 @@ public partial class ApiGeneratorTests
         // Dog stops deriving from Animal in the model's tree; the hook's tree is untouched.
         var (generated, _) = Rerun(first, 0, text => text.Replace("public class Dog : Animal { ", "public class Dog { public int Id { get; set; } "));
 
-        EntityBlock(generated.Should().ContainSingle().Subject, "Animals").Should().NotContain("DerivedFilter");
+        EntityBlockOrEmpty(generated.Should().ContainSingle().Subject, "Animals").Should().NotContain("DerivedFilter");
     }
 
     [Fact]
@@ -912,6 +938,35 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void The_table_and_the_model_agree()
+        => TableAndModelAgree(Run(Model, "namespace Shop { public class F : IFilter<Product> { " + Filter + " } }"), "Shop.ShopContext");
+
+    [Fact]
+    public void The_table_and_the_model_agree_on_inherited_navigations()
+        => TableAndModelAgree(
+            Run(Zoo.Replace(
+                "public class Animal { public int Id { get; set; } }",
+                "public class Person { public int Id { get; set; } public List<Animal> Pets { get; set; } = new(); }\n    public class Animal { public int Id { get; set; } public Person? Owner { get; set; } }",
+                StringComparison.Ordinal)
+                .Replace("public DbSet<Dog> Dogs => Set<Dog>();", "public DbSet<Dog> Dogs => Set<Dog>();\n        public DbSet<Person> People => Set<Person>();", StringComparison.Ordinal)),
+            "Zoo.ZooContext");
+
+    [Fact]
+    public void Each_read_of_the_sets_makes_new_entries()
+    {
+        var run = Run(Model);
+        run.Problems.Should().BeEmpty();
+        var sets = Load(run).GetType("Shop.ShopContextApi", throwOnError: true)!
+            .GetMethod("Sets", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var first = (IReadOnlyList<EntitySetEntry>)sets.Invoke(null, null)!;
+        var second = (IReadOnlyList<EntitySetEntry>)sets.Invoke(null, null)!;
+
+        second.Should().NotBeSameAs(first);
+        second.Select(static s => s.Name).Should().Equal(first.Select(static s => s.Name));
+        second.Should().AllSatisfy(entry => first.Should().NotContain(entry));
+    }
+
+    [Fact]
     public void Navigations_are_not_properties()
     {
         var text = Run(Model).Single;
@@ -1138,8 +1193,8 @@ public partial class ApiGeneratorTests
                 "public DbSet<Dog> Dogs => Set<Dog>();\n        public DbSet<Person> People => Set<Person>();\n        public static void ConfigureApi(ApiConfiguration<ZooContext> api) => api.Hide<" + hiddenOn + ">(a => a.Owner);",
                 StringComparison.Ordinal));
         run.Problems.Should().BeEmpty();
-        run.Single.Should().Contain("builder.Reference<global::Zoo.Animal, global::Zoo.Person>(\"Owner\"")
-            .And.Contain("builder.Reference<global::Zoo.Dog, global::Zoo.Person>(\"Owner\"");
+        run.Single.Should().Contain("ReferenceEntry<global::Zoo.Animal, global::Zoo.Person>(\"Owner\"")
+            .And.Contain("ReferenceEntry<global::Zoo.Dog, global::Zoo.Person>(\"Owner\"");
 
         var assembly = Load(run);
         var build = () => (ApiModel)assembly.GetType("Zoo.ZooContextApi", throwOnError: true)!.GetMethod("BuildModel")!.Invoke(null, null)!;
@@ -1238,4 +1293,44 @@ public partial class ApiGeneratorTests
 
     [GeneratedRegex(@"TryAddScoped<global::Shop\.Both>")]
     private static partial Regex BothRegistration();
+
+    /// <summary>
+    /// Loads the generated code of a run, registers its API and checks that the model has every set of the entity
+    /// table under the same name, and can follow every navigation the table lists.
+    /// </summary>
+    private static void TableAndModelAgree(GeneratorRun run, string contextName)
+    {
+        const System.Reflection.BindingFlags Internal = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        run.Problems.Should().BeEmpty();
+        var assembly = Load(run);
+        var context = assembly.GetType(contextName, throwOnError: true)!;
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        assembly.GetType(contextName + "Api", throwOnError: true)!.GetMethod("Add" + context.Name + "Api")!.Invoke(null, [services]);
+        using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        var model = (ApiModel)provider.GetService(typeof(ApiModel))!;
+        var tableType = typeof(EntityTable<>).MakeGenericType(context);
+        var table = provider.GetService(tableType)!;
+        var sets = (IReadOnlyList<EntitySetEntry>)tableType.GetProperty("Sets", Internal)!.GetValue(table)!;
+        var findEntity = typeof(ApiModel).GetMethod("FindEntity", Internal, [typeof(Type)])!;
+        var canNavigate = typeof(ApiModel).GetMethod("CanNavigate", Internal)!;
+
+        sets.Should().NotBeEmpty();
+        var navigations = 0;
+        foreach (var set in sets)
+        {
+            var binding = findEntity.Invoke(model, [set.ClrType]);
+            binding.Should().NotBeNull(set.Name);
+            binding!.GetType().GetProperty("SetName", Internal)!.GetValue(binding).Should().Be(set.Name);
+            foreach (var navigation in (System.Collections.IEnumerable)set.GetType().GetProperty("Navigations")!.GetValue(set)!)
+            {
+                var kind = navigation.GetType().GetGenericTypeDefinition();
+                var name = (string)navigation.GetType().GetProperty("Name")!.GetValue(navigation)!;
+                var target = navigation.GetType().GetGenericArguments()[1];
+                canNavigate.Invoke(model, [set.ClrType, name, target, kind == typeof(CollectionEntry<,>)]).Should().Be(true, $"{set.Name}.{name}");
+                navigations++;
+            }
+        }
+
+        navigations.Should().BePositive();
+    }
 }

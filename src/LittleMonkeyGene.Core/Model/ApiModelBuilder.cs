@@ -43,6 +43,48 @@ public sealed class ApiModelBuilder
     }
 
     /// <summary>
+    /// Exposes the entity sets of descriptor entries, with the navigations the entries list, and no hooks. Generated
+    /// code calls this with the context's entries; <see cref="Entity{T}(Action{EntityBuilder{T}})"/> then adds the
+    /// hooks of an entity. Duplicates are refused by <see cref="Build"/>, as for sets registered one by one.
+    /// </summary>
+    /// <param name="sets">The entries of the entity sets.</param>
+    /// <returns>This builder.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiModelBuilder Sets(IReadOnlyList<EntitySetEntry> sets)
+    {
+        ArgumentNullException.ThrowIfNull(sets);
+        var registrar = new SetRegistrar(this);
+        foreach (var entry in sets)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+            entry.Accept(registrar);
+        }
+
+        return this;
+    }
+
+    /// <summary>
+    /// Registers the hooks of an entity type whose set <see cref="Sets"/> already exposed. Generated code calls this
+    /// after <see cref="Sets"/>; it may be called more than once for a type, and the hooks add up; their execution order is decided by their order argument and type name, as for any hooks.
+    /// </summary>
+    /// <typeparam name="T">The entity type.</typeparam>
+    /// <param name="configure">Registers the hooks of the entity.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException"><see cref="Sets"/> has not registered a set for <typeparamref name="T"/>.</exception>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiModelBuilder Entity<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(Action<EntityBuilder<T>> configure)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        // FirstOrDefault is safe: Build refuses an entity type registered twice, so there is at most one binding.
+        var binding = _entities.OfType<EntityBinding<T>>().FirstOrDefault()
+            ?? throw new InvalidOperationException($"{typeof(T).Name} has no entity set yet; register the sets before the hooks of their entities.");
+        configure(new EntityBuilder<T>(binding));
+        return this;
+    }
+
+    /// <summary>
     /// Registers a collection navigation between two exposed entity types.
     /// </summary>
     /// <typeparam name="TParent">The entity type that declares the navigation.</typeparam>

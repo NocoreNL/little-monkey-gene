@@ -1,7 +1,7 @@
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The names the Core generator gives to what it emits for a context, for messages that name the generated method.
+/// The names the source generator gives to what it emits for a context, for messages that name the generated method.
 /// </summary>
 internal static class GeneratedNames
 {

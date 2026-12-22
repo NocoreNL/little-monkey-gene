@@ -4,16 +4,17 @@ using Microsoft.CodeAnalysis;
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// Reads what the generators share from the symbols of a marked context: its exposed entities, their navigations
-/// and the caller context classes. Linked into every generator, so that they agree on the model.
+/// Reads what the generator and the analyzers share from the symbols of a marked context: its exposed entities, their
+/// navigations and the caller context classes, so that they agree on the model. <see cref="ContextReader"/> builds the
+/// generator's model of a context from these.
 /// </summary>
 internal static class ModelReader
 {
     /// <summary>
-    /// Tells whether generated code can name a marked context, so that the generators emit code for it. Generated code
+    /// Tells whether generated code can name a marked context, so that the generator emits code for it. Generated code
     /// cannot name an open generic context (LMG011), nor one that is private, protected or file-local, itself or a type
-    /// it is nested in (LMG019); the Core analyzer reports both. Every generator asks this, so that the Core generator
-    /// writes <c>Add{Context}Api</c> for exactly the contexts whose adapter registrations call it.
+    /// it is nested in (LMG019); <c>HookClassAnalyzer</c> reports both. The generator asks this once per context, so
+    /// that it writes <c>Add{Context}Api</c> for exactly the contexts whose adapter registrations call it.
     /// </summary>
     internal static bool GetsGeneratedCode(INamedTypeSymbol context)
         => !context.IsOpenGeneric() && context.IsAccessibleFromAssembly();
@@ -86,7 +87,7 @@ internal static class ModelReader
             || (ElementType(type) is { } element && entityTypes.Contains(element));
 
     /// <summary>
-    /// Reads a caller context class, or returns <see langword="null"/> if the type is not one the generators register.
+    /// Reads a caller context class, or returns <see langword="null"/> if the type is not one the generator registers.
     /// </summary>
     internal static CallerContextModel? ReadCallerContext(INamedTypeSymbol type)
     {

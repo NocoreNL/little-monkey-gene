@@ -169,21 +169,21 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
-    /// Runs the Core generator, with or without the OData package referenced; with it, the Core generator also emits
+    /// Runs the generator, with or without the OData package referenced; with it, the generator also emits
     /// the OData registration.
     /// </summary>
     internal static GeneratorRun RunOData(bool withPackage, params string[] sources)
         => RunOData(withPackage, null, sources);
 
     /// <summary>
-    /// Runs the Core generator with the OData package referenced and documentation comments of the generated files
+    /// Runs the generator with the OData package referenced and documentation comments of the generated files
     /// diagnosed.
     /// </summary>
     internal static GeneratorRun RunODataDiagnosingDocumentation(params string[] sources)
         => RunOData(true, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose), sources);
 
     /// <summary>
-    /// Runs the Core generator, with or without the GraphQL package referenced; with it, the Core generator also emits
+    /// Runs the generator, with or without the GraphQL package referenced; with it, the generator also emits
     /// the GraphQL registration. Documentation comments of the generated files are diagnosed if asked.
     /// </summary>
     internal static GeneratorRun RunGraphQL(bool withPackage, bool diagnoseDocumentation, params string[] sources)
@@ -199,7 +199,7 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
-    /// Runs the Core generator with both adapter packages referenced, so that it emits both registrations.
+    /// Runs the generator with both adapter packages referenced, so that it emits both registrations.
     /// </summary>
     internal static GeneratorRun RunWithBothAdapters(params string[] sources)
         => Run(
@@ -247,38 +247,68 @@ internal static class GeneratorHarness
     /// </summary>
     internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
     {
-        var old = first.InputTrees[tree];
-        var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
-        text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
-        var edited = first.Inputs
-            .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
-        var result = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        var result = RunEdited(first, tree, edit);
         return (
             [.. result.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString())],
             [.. result.Results.Single().TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).Select(output => output.Reason)]);
     }
 
     /// <summary>
-    /// Returns the statement that registers one entity set in the hook table, so that a test can assert what is inside
-    /// it. The marker names the hook table's lambda, because the entity table names the same sets.
+    /// Adds a property to the <c>Product</c> entity of the <c>Shop</c> model in the first tree and asserts that the
+    /// step that reduces the context to the names the adapter outputs need stays cached or unchanged, while an output
+    /// is modified, because the entity table describes the new property.
+    /// </summary>
+    internal static void AssertEntityPropertyEditLeavesAdapterOutputCached(GeneratorRun first)
+    {
+        var result = RunEdited(first, 0, text => text.Replace("public double Price { get; set; }", "public double Price { get; set; } public string Colour { get; set; } = \"\";", StringComparison.Ordinal));
+        var tracked = result.Results.Single();
+        tracked.TrackedSteps[ApiGenerator.AdapterContextModelStep].SelectMany(step => step.Outputs).Select(output => output.Reason)
+            .Should().NotBeEmpty().And.OnlyContain(
+                reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
+                "the adapter registrations name only the context, which a property edit leaves as it was");
+        tracked.TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).Select(output => output.Reason)
+            .Should().Contain(IncrementalStepRunReason.Modified, "the entity table describes the new property");
+    }
+
+    /// <summary>
+    /// Returns the statement that registers the hooks of the entity type of one set in the hook table, so that a test
+    /// can assert what is inside it. The statement must exist: a test of an entity that deliberately has no hooks uses
+    /// <see cref="EntityBlockOrEmpty"/>. The entity type is read from the set's entry, because the hook statement names
+    /// the type, not the set.
     /// </summary>
     internal static string EntityBlock(string generated, string setName)
     {
-        var marker = $">(\"{setName}\", static entity =>";
-        var start = generated.IndexOf(marker, StringComparison.Ordinal);
-        (start >= 0).Should().BeTrue($"No entity set '{setName}' in:\n{generated}");
-        start = generated.LastIndexOf("builder.Entity<", start, StringComparison.Ordinal);
+        var block = EntityBlockOrEmpty(generated, setName);
+        block.Should().NotBeEmpty($"the hook table of the generated code has a statement for set '{setName}':\n{generated}");
+        return block;
+    }
+
+    /// <summary>
+    /// Returns the statement that registers the hooks of the entity type of one set in the hook table, or an empty
+    /// string when the entity has no hooks and so no statement, for a test that asserts what the entity does not get.
+    /// </summary>
+    internal static string EntityBlockOrEmpty(string generated, string setName)
+    {
+        var entry = TableEntityBlock(generated, setName);
+        var type = entry[entry.IndexOf('<', StringComparison.Ordinal)..(entry.IndexOf(">(\n", StringComparison.Ordinal) + 1)];
+        var start = generated.IndexOf("builder.Entity" + type + "(static entity =>", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return string.Empty;
+        }
+
         var end = generated.IndexOf(");\n", start, StringComparison.Ordinal);
         return generated[start..end];
     }
 
     /// <summary>
-    /// Returns the entry of one entity set in the generated entity table, so that a test can assert what is inside it.
+    /// Returns the entry of one entity set in the generated <c>Sets()</c> list, which both the entity table and the hook
+    /// table read, so that a test can assert what is inside it.
     /// </summary>
     internal static string TableEntityBlock(string generated, string setName)
     {
-        var table = generated.IndexOf("EntityTable<", StringComparison.Ordinal);
-        (table >= 0).Should().BeTrue($"No entity table in:\n{generated}");
+        var table = generated.IndexOf(" Sets() =>", StringComparison.Ordinal);
+        (table >= 0).Should().BeTrue($"No entity sets in:\n{generated}");
         var marker = $">(\n                    \"{setName}\",\n";
         var start = generated.IndexOf(marker, table, StringComparison.Ordinal);
         (start >= 0).Should().BeTrue($"No entity set '{setName}' in the table of:\n{generated}");
@@ -365,5 +395,15 @@ internal static class GeneratorHarness
                 .OrderBy(d => d.Id, StringComparer.Ordinal)
                 .ThenBy(d => d.Location.SourceSpan.Start),
         ];
+    }
+
+    private static GeneratorDriverRunResult RunEdited(GeneratorRun first, int tree, Func<string, string> edit)
+    {
+        var old = first.InputTrees[tree];
+        var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
+        text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
+        var edited = first.Inputs
+            .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
+        return first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
     }
 }

@@ -5,7 +5,7 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// The neutral descriptor table of the operations of one context: per operation its parameters and a typed factory
-/// for its arguments. The Core generator emits it; the adapters read it. Generic in the context so that the tables
+/// for its arguments. The source generator emits it; the adapters read it. Generic in the context so that the tables
 /// of two contexts do not collide.
 /// </summary>
 /// <typeparam name="TContext">The database context.</typeparam>

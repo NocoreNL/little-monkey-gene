@@ -1,5 +1,4 @@
 using System.Text;
-using LittleMonkeyGene.Generators.Tables;
 
 namespace LittleMonkeyGene.Generators;
 
@@ -28,14 +27,14 @@ internal static class AdapterEmitter
     /// </summary>
     /// <param name="context">The context.</param>
     /// <returns>The hint name.</returns>
-    internal static string ODataHintName(EntityTableModel context) => HintName(context, "OData");
+    internal static string ODataHintName(AdapterContextModel context) => HintName(context, "OData");
 
     /// <summary>
     /// Writes <c>{Context}OData.Add{Context}OData</c>.
     /// </summary>
     /// <param name="context">The context.</param>
     /// <returns>The source.</returns>
-    internal static string EmitOData(EntityTableModel context)
+    internal static string EmitOData(AdapterContextModel context)
         => Emit(context, $$"""
                     /// <summary>
                     /// Generated OData registration for <see cref="{{context.ContextFullName}}"/>.
@@ -63,14 +62,14 @@ internal static class AdapterEmitter
     /// </summary>
     /// <param name="context">The context.</param>
     /// <returns>The hint name.</returns>
-    internal static string GraphQLHintName(EntityTableModel context) => HintName(context, "GraphQL");
+    internal static string GraphQLHintName(AdapterContextModel context) => HintName(context, "GraphQL");
 
     /// <summary>
     /// Writes <c>{Context}GraphQL.Add{Context}GraphQL</c>.
     /// </summary>
     /// <param name="context">The context.</param>
     /// <returns>The source.</returns>
-    internal static string EmitGraphQL(EntityTableModel context)
+    internal static string EmitGraphQL(AdapterContextModel context)
         => Emit(context, $$"""
                     /// <summary>
                     /// Generated GraphQL registration for <see cref="{{context.ContextFullName}}"/>.
@@ -100,15 +99,15 @@ internal static class AdapterEmitter
 
                 """);
 
-    private static string HintName(EntityTableModel context, string adapter)
+    private static string HintName(AdapterContextModel context, string adapter)
         => $"{(context.Namespace is null ? string.Empty : context.Namespace + ".")}{context.ContextName}{adapter}.g.cs";
 
-    private static string Access(EntityTableModel context) => context.IsPublic ? "public" : "internal";
+    private static string Access(AdapterContextModel context) => context.IsPublic ? "public" : "internal";
 
     /// <summary>
     /// Wraps the class of one adapter in the file header and the context's namespace.
     /// </summary>
-    private static string Emit(EntityTableModel context, string body)
+    private static string Emit(AdapterContextModel context, string body)
     {
         var source = new StringBuilder();
 
