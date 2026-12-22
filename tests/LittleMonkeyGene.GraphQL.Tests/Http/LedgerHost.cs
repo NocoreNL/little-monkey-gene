@@ -176,6 +176,17 @@ public sealed class LedgerHost : IAsyncDisposable
     }
 
     /// <summary>
+    /// Fetches the schema document the endpoint serves at <c>GET /graphql?sdl</c>.
+    /// </summary>
+    /// <returns>The schema in SDL.</returns>
+    public async Task<string> SdlAsync()
+    {
+        using var response = await _client.GetAsync(GraphQLClient.Path + "?sdl", TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// Reads the database in a scope of its own, past the API, to see what a request left behind.
     /// </summary>
     /// <typeparam name="T">The type of what is read.</typeparam>
