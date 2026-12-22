@@ -4,19 +4,16 @@
 
 **Goal:** Three things are each decided once, in Core:
 - what a host reads from its database context at startup: the validated EF model and the provider name;
-- the provider policy for nested collections;
+- the code behind the nested-collection provider policy (the settings themselves stay on each adapter's options, per endpoint and per schema);
 - which properties a replace touches. Deciding this once fixes #45, where an OData `PUT` on an entity with an alternate key always fails.
 
 **Architecture:**
 - **`ContextBootstrap<TContext>`** is a new internal Core singleton (folder `Validation`), one per context. It:
   - reads the EF `IModel` and `Database.ProviderName` once, from a database context it creates the way the adapters do today (the factory if registered, else a scoped `TContext`, in a fresh scope);
   - runs `ApiModelValidator.Validate` once and caches the outcome, a failure included;
-  - decides the nested-collection policy once and logs it once.
 
   `AddInProcessApi` registers it (the generated `Add{Context}Api` calls `AddInProcessApi`), and so do `AddOData` and `AddGraphQLApi`, with `TryAdd`. Its users are both adapter services, `OperationRunner` (instead of `ApiModel.EntityModel`) and the generated `Validate{Context}Api`.
-- **`NestedCollectionOptions`** is a new public Core type in `Configuration`. It holds `LimitNestedCollectionsInDatabase` and `LateralJoinProviders`, and is configured with `services.ConfigureNestedCollections(...)`. These replace the same two properties on `ODataOptions` and `GraphQLOptions`.
-  - Each adapter keeps its own meaning of the decided bool. OData limits only the collections that need APPLY in memory; GraphQL loads nested lists in full.
-  - The two adapter log lines (OData 105 per endpoint, GraphQL 205) become one Core line.
+- **The provider policy stays per endpoint and per schema** (owner decision D1). `ODataOptions` (per `MapOData` call) and `GraphQLOptions` (per context schema) keep `LimitNestedCollectionsInDatabase` and `LateralJoinProviders`, unchanged. What moves to Core is the duplicated logic behind them: an internal `NestedCollectionPolicy` with the default provider set, the blank-entry check and the decision. Each adapter keeps its own meaning of the decided bool and its own log line.
 - **`WriteRules.IsReplaced(IProperty)`** is the one rule for "a replace sets this property". Core `ReplaceOperation` uses it, and so does a new `ExposedProperty.CanReplace`. OData's `PUT` resets and reads only properties with `CanReplace`, so an alternate key keeps its value.
 
 **Tech Stack:** .NET 11, EF Core, ASP.NET Core, Microsoft.OData.Core 9.1, Hot Chocolate 16.8.2, Roslyn incremental generator, xUnit v3 on Microsoft.Testing.Platform, AwesomeAssertions.
@@ -39,13 +36,8 @@ Conventions:
 
 ### Owner decisions (to confirm before execution)
 
-- **D1. The provider policy moves to Core and is per application.** OData loses the per-`MapOData` setting: a host that maps two OData endpoints of one context can no longer give them different policies.
-  - `ODataOptions.LimitNestedCollectionsInDatabase`, `ODataOptions.LateralJoinProviders`, `GraphQLOptions.LimitNestedCollectionsInDatabase` and `GraphQLOptions.LateralJoinProviders` are removed. This is allowed before release, following the #31 precedent, with a CHANGELOG note.
-  - Code that sets them through `MapOData(configure: o => …)` or `Add{Context}GraphQL(o => …)` stops compiling. The CHANGELOG shows the one-line move to `services.ConfigureNestedCollections(o => …)`.
-- **D2. One log line replaces OData event 105 and GraphQL event 205.**
-  - Category `LittleMonkeyGene`, event 8, Information.
-  - Text: `Nested collections limited in the database: {Limited} (provider {Provider} {Listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {Option})`.
-  - It is logged once per application (once per service provider), when the first adapter builds its schema. An in-process-only host never decides the policy (the in-process API takes its collection limit from the caller) and so never logs it.
+- **D1 (decided). The provider policy stays an adapter setting, per endpoint and per schema.** The owner wants it set per `MapOData` endpoint and per GraphQL schema, as today, so the public options do not change. Only the duplicated code behind them moves to Core.
+- **D2 (follows from D1). The log lines stay as they are:** OData event 105 per endpoint and GraphQL event 205 per schema, in their own categories and with today's texts. They describe settings that can differ, so they are not duplicates. They share Core's formatting of the arguments.
 - **D3. #45 is fixed here.** A `PUT` keeps an alternate key's database value. An alternate key sent in a `PUT` body is **ignored**, as OData 4.01 §11.4.3 has the service ignore the primary key in an update body, so a body read and sent back verbatim works.
   - A `PATCH` that sends an alternate key is still refused "it is part of the key", as today (#45 calls that refusal intended).
   - **This is a deliberate asymmetry.** §11.4.3 has the service ignore non-updatable properties in any update, PATCH included. `$metadata` does not mark the alternate key immutable, so a client cannot see that a PUT ignores it. The other consistent choice, ignoring it in PATCH too, would change `PatchTests.Alternate_key_in_the_body_is_refused_as_part_of_the_key` and GraphQL parity.
@@ -54,9 +46,8 @@ Conventions:
 
 ## Global Constraints
 
-- **The public API changes only as D1 says,** plus two members:
-  - the new `NestedCollectionOptions` and `ConfigureNestedCollections`;
-  - one `[EditorBrowsable(Never)]` entry point the generated code calls (`ApiStartup.Validate<TContext>(IServiceProvider)`, Task 1).
+- **No settings on the service collection.** The owner never wants settings configured on `builder.Services` directly; every setting stays on the options of the call it belongs to (`MapOData(configure:)`, `Add{Context}GraphQL(o => …)`).
+- **The public API gains one member,** an `[EditorBrowsable(Never)]` entry point the generated code calls (`ApiStartup.Validate<TContext>(IServiceProvider)`, Task 1). `ODataOptions` and `GraphQLOptions` do not change.
 
   Everything else is internal.
 - **Startup behaviour stays.**
@@ -66,11 +57,10 @@ Conventions:
   - A failed build is cached: every later await rethrows.
   - The startup scope and a factory-made context are still disposed asynchronously. A scope that holds an `IAsyncDisposable`-only service must not make the host fail to start. The bootstrap is synchronous, so it uses `CreateAsyncScope()` and `DisposeAsync().AsTask().GetAwaiter().GetResult()`, for the scope and for a factory context alike.
 - **Every HTTP error message and status stays verbatim,** apart from the ones these changes name:
-  - the blank-provider message of D1;
   - #45: `PUT` on an alternate-key entity now succeeds.
 - **Core folder layers.**
   - `ContextBootstrap<TContext>` lives in `Validation` (layer 12).
-  - `NestedCollectionOptions` and `ConfigureNestedCollections` live in `Configuration` (layer 1).
+  - `NestedCollectionPolicy` lives in `Configuration` (layer 1).
   - `ApiStartup` lives in `InProcess` (layer 13).
   - No new upward edge, and `KnownUpwardEdges` (in `CoreFolderDependencyTests.cs`) gains no cause. All new edges are downward (InProcess → Validation; Validation → Model, Diagnostics, Configuration, root), and no cause disappears, so no architecture-test change is expected.
 - **Trimming and AOT.**
@@ -89,7 +79,7 @@ Conventions:
 2. **Factory-only hosts and `Validate{Context}Api`.** Today the generated check resolves only a scoped `TContext`. `AddDbContextFactory` registers the context as scoped too, so only a host with a **hand-written** `IDbContextFactory<TContext>` and no scoped context fails today. After Task 1 it validates. Task 1 pins it.
 3. **A context that needs caller state to be created.** The bootstrap's context comes from a fresh scope with no caller context applied, as today. Nothing may start creating the bootstrap's context inside a request scope. `ShopFactory`'s scoped-factory variant covers this; Task 2 runs it.
 4. **`PUT` round trip on an alternate-key entity.** Sales `Customer` has only `Id` and `Name` (the alternate key) and no token. GET it and PUT the body back unchanged: expect 204 and `Name` unchanged. Also: PUT with a different `Name` gives 204 with the database value kept (D3). Task 4 pins both.
-5. **Blank provider entries and late mutation of the options.** `ConfigureNestedCollections(o => o.LateralJoinProviders.Add(" "))` throws at registration. A later mutation through a held reference is caught when the bootstrap decides. Task 3 pins both.
+5. **Two endpoints with different policies.** Two `MapOData` calls of one context, one forcing `LimitNestedCollectionsInDatabase = false` and one leaving the default, each decide and log their own policy. Task 3 pins it.
 
 ---
 
@@ -125,7 +115,6 @@ public static class ApiStartup
 ```
 - The read and the validation use `Lazy<T>` with `ExecutionAndPublication`. Both are synchronous: `CreateAsyncScope()`, `factory.CreateDbContext()` or the scoped `TContext`, and a blocking `DisposeAsync()` for the context and the scope (Global Constraints). The logger is `loggers?.CreateLogger(Log.Category)`.
 - `ApiStartup.Validate` uses `GetService<ContextBootstrap<TContext>>() ?? new ContextBootstrap<TContext>(GetRequiredService<IServiceScopeFactory>(), GetRequiredService<ApiModel>(), GetService<ILoggerFactory>())`, so a host that registers `BuildModel()` by hand without `AddInProcessApi` still validates.
-- Task 3 adds the policy members to this class.
 
 - [ ] **Step 1: `ContextBootstrapTests` (failing first).**
   - `Reads_the_model_once_from_the_factory`: register a counting `IDbContextFactory<ShopContext>` wrapper. Read `EntityModel`, `ProviderName` and `ValidatedModel` twice each. Expect one `CreateDbContext` call, and `ProviderName` `"Microsoft.EntityFrameworkCore.Sqlite"`. Build the context model-only on `UseSqlite("DataSource=:memory:")` (the `GaugeContext` pattern in `ExposedModelTests`), so the name does not depend on `LMG_TEST_PROVIDER`.
@@ -180,69 +169,35 @@ public static class ApiStartup
 
 ---
 
-### Task 3: The provider policy in Core (D1, D2)
+### Task 3: One provider-policy implementation behind both adapters' options (no behaviour change)
 
 **Files:**
-- Create:
-  - C `Configuration/NestedCollectionOptions.cs` (public sealed)
-  - C `Configuration/NestedCollectionServiceCollectionExtensions.cs` (public static)
-  - CT `Configuration/NestedCollectionOptionsTests.cs`
+- Create: C `Configuration/NestedCollectionPolicy.cs` (internal static) and CT `Configuration/NestedCollectionPolicyTests.cs`
 - Modify:
-  - C `Validation/ContextBootstrap{TContext}.cs`; C `Diagnostics/Log.cs` (event 8)
-  - O `Http/ODataOptions.cs` (remove the two properties and the blank-provider check), O `Query/ExpandTranslator.cs` (remove `LimitsInDatabase`/`IsLateralJoinProvider`), O `Http/ReadHandler.cs`, O `Http/ODataRequestHandler.cs` (remove `LogLimiting`/`_limitingLogged`), O `Edm/ODataLog.cs` (remove event 105) and O `Edm/ODataSchema.cs` (`ProviderName` → `LimitsNestedCollectionsInDatabase`)
-  - G `GraphQLOptions.cs` (remove the two properties and the check), G `Schema/GraphQLSchemaModel.cs` (`Build` takes `bool limitsNestedCollectionsInDatabase = false` in place of the optional `string? providerName = null`; remove the two functions and the 205 log) and G `Schema/GraphQLLog.cs` (remove event 205)
-  - XML-doc crefs to the removed members, which otherwise break the build: `ODataOptions.cs` ~104 (`MaxExpandRows`), `GraphQLOptions.cs` ~28-29 (`MaxEntitiesPerField`), `GraphQLSchemaModel.cs` ~46-48, ~99-100 and ~118. Retarget them to `NestedCollectionOptions`.
-  - Tests: OT `Http/ExpandProviderTests.cs`, OT `Http/SkeletonTests.cs` ~383, GT `SchemaModelTests.cs` ~407-519, GT `Http/ProviderHostTests.cs`, GT `Http/NestingTests.cs` ~208-275 (its `StartHostAsync(options:)` helper). The direct `GraphQLSchemaModel.Build` calls do not change (the new parameter is optional).
-  - Docs: `docs/api/guides/odata.mdx` (:34, :55-56, :290-310), `graphql.mdx` (:351-352, :366, :372) and `trimming-aot-and-databases.mdx` (:115-142)
+  - O `Http/ODataOptions.cs` (default set and `Validate`'s first check delegate), O `Query/ExpandTranslator.cs` (remove `LimitsInDatabase`/`IsLateralJoinProvider`; callers use the policy), O `Http/ReadHandler.cs`, O `Http/ODataRequestHandler.cs` (`LogLimiting` builds its arguments with the policy)
+  - G `GraphQLOptions.cs` (same as OData), G `Schema/GraphQLSchemaModel.cs` (remove the two functions; `Build` keeps its `providerName` parameter and uses the policy)
+  - Tests: OT `Http/ExpandProviderTests.cs` (the 8-row unit theory and the default-set test move to Core), GT `SchemaModelTests.cs` (the 9-row unit theory, `Added_…`/`Removed_…` move to Core; the log-text and blank-provider tests stay, since they test the adapter)
 
 **Interfaces (produced):**
 ```csharp
-public sealed class NestedCollectionOptions
+internal static class NestedCollectionPolicy
 {
-    public bool? LimitNestedCollectionsInDatabase { get; set; }
-    public ISet<string> LateralJoinProviders { get; }   // same default and comparer as today
-    internal void Validate();                          // ArgumentException, ParamName "LateralJoinProviders"
-    internal bool LimitsInDatabase(string? providerName);   // option ?? (providerName is not null && LateralJoinProviders.Contains(providerName))
+    internal static ISet<string> DefaultLateralJoinProviders();  // new HashSet<string>(StringComparer.Ordinal) { SqlServer, Npgsql } — today's names
+    internal static void ThrowIfBlank(ISet<string> providers, string optionsName);
+    // ArgumentException($"An entry of {optionsName}.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.", "LateralJoinProviders")
+    internal static bool LimitsInDatabase(bool? option, ISet<string> providers, string? providerName);  // option ?? (providerName is not null && providers.Contains(providerName))
+    internal static (string Provider, string Listed, string Option) Describe(bool? option, ISet<string> providers, string? providerName);
+    // ("unknown" when null, "is in" | "is not in", option?.ToString() ?? "default") — the arguments of events 105 and 205
 }
-public static class NestedCollectionServiceCollectionExtensions
-{
-    public static IServiceCollection ConfigureNestedCollections(this IServiceCollection services, Action<NestedCollectionOptions> configure);
-    // TryAddSingleton(new NestedCollectionOptions()); find that instance in the collection; configure(it); it.Validate()
-}
-// ContextBootstrap<TContext> gains:
-internal bool LimitsNestedCollectionsInDatabase { get; }  // lazy: options.Validate(); options.LimitsInDatabase(ProviderName); logs event 8 once
 ```
-- The blank-provider message: `An entry of NestedCollectionOptions.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.`
-- Event 8 args: `Provider = ProviderName ?? "unknown"`, `Listed = "is in" | "is not in"`, `Option = LimitNestedCollectionsInDatabase?.ToString() ?? "default"`.
-- The bootstrap resolves `NestedCollectionOptions` with `GetService<NestedCollectionOptions>() ?? new()` in `TryAdd`'s factory.
-- XML docs: move the substance of today's two adapter docs into `NestedCollectionOptions`. Say what the decided value means in each adapter, and keep:
-  - the SQLite-forced-true behaviour;
-  - the Pomelo example;
-  - that the decision is read once from the startup context.
+- The options' public properties, their XML docs, their messages (`ODataOptions` / `GraphQLOptions` in the blank-entry text) and the two log events stay exactly as today.
+- OData keeps its per-request decision from `request.Options` and the schema's provider name; GraphQL keeps deciding once at schema build. Only the provider name's source changes (the bootstrap, Task 2).
 
-- [ ] **Step 1: `NestedCollectionOptionsTests` (failing first).**
-  - Port GT's 9-row theory `Nested_lists_limiting_follows_the_option_then_the_lateral_join_providers` as `Limiting_follows_the_option_then_the_lateral_join_providers` on `LimitsInDatabase`. Merge OT's 8 rows into it; drop duplicates.
-  - Also port `Added_…`, `Removed_…`, the two-provider default (OT `Lateral_join_providers_default_to_sql_server_and_postgresql`, deleted there; GT `Options_have_the_documented_defaults` only loses its two policy lines), and `Blank_lateral_join_provider_is_refused_at_registration` (theory null/""/" ", exact message above, `ParamName`).
-  - Add `Late_blank_provider_is_refused_when_the_policy_is_decided`: hold the instance, add `" "` after registration, then read the bootstrap's policy. Expect the same `ArgumentException`.
-  - `Policy_is_logged_once`: two reads of one bootstrap give one event-8 line with exact text, e.g. `Nested collections limited in the database: False (provider Microsoft.EntityFrameworkCore.Sqlite is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)`.
-- [ ] **Step 2: Implement the Core side.**
-- [ ] **Step 3: OData.**
-  - `ODataSchema` gets `internal bool LimitsNestedCollectionsInDatabase { get; set; }` from the bootstrap at build time.
-  - `ReadHandler` uses it where it called `ExpandTranslator.LimitsInDatabase`.
-  - Remove the per-endpoint log.
-  - The `ExpandProviderTests` host tests move their policy settings to the existing `SalesHost.StartAsync(services: s => s.ConfigureNestedCollections(o => …))`; no new host parameter. The unit theory and the log-text test are deleted (ported in Step 1); one host test asserts the event-8 line instead of event 105.
-  - `SkeletonTests`' blank-provider theory is deleted; Step 1 covers it.
-- [ ] **Step 4: GraphQL.**
-  - `GraphQLService` passes `bootstrap.LimitsNestedCollectionsInDatabase` to `GraphQLSchemaModel.Build`.
-  - Direct test calls keep the default `false`, which is today's result for their null provider; no remaining call expects `true`.
-  - `SchemaModelTests.Warnings_are_logged` loses the 205 line from its expected sequence. Its policy tests are deleted (ported).
-  - `ProviderHostTests` and `NestingTests` (through its `StartHostAsync` helper) set the policy with the existing `services:` callback of `GraphQLTestHost.StartAsync`.
-- [ ] **Step 5: Docs.**
-  - The three guides describe one setting, `services.ConfigureNestedCollections(o => …)`, and what it means per adapter.
-  - Remove "for the whole endpoint", and replace the 105 and 205 log examples with the event-8 line.
-  - In `odata.mdx` :34, the blank-entry sentence moves to the new method.
-- [ ] **Step 6: Run** Core, OData and GraphQL tests; expect all to pass. Also run with `LMG_TEST_PROVIDER=sqlserver` for `ExpandProviderTests`, `ProviderHostTests` and `NestingTests` (server-gated rows).
-- [ ] **Step 7: Commit** with `core: the nested-collection policy is one application setting, decided and logged once`.
+- [ ] **Step 1: `NestedCollectionPolicyTests` (failing first).** Merge OT's 8 rows and GT's 9 rows into one theory `Limiting_follows_the_option_then_the_lateral_join_providers` (drop duplicates); `Added_provider_is_listed`, `Removed_provider_is_not_listed`; `Defaults_are_sql_server_and_postgresql`; `Blank_entry_is_refused_naming_the_options` (null/""/" ", exact message with `ODataOptions`, `ParamName`); `Describe_gives_the_log_arguments` (null provider → "unknown", "is not in", "default").
+- [ ] **Step 2: Implement** the policy, and make both options and both decision sites use it. Delete the moved unit tests from OT/GT; keep `ExpandProviderTests`' host and log tests, `SkeletonTests`' blank-provider theory, `SchemaModelTests.Warnings_are_logged`, its log-text theory (now calling `Build`), the blank-provider test and `Options_have_the_documented_defaults` as they are.
+- [ ] **Step 3: Pin two endpoints (Review Focus 5).** OT `Two_endpoints_decide_their_own_policy`: `SalesHost` with a second `MapOData` of the same context under another prefix, one with `LimitNestedCollectionsInDatabase = false`, one default; after one request to each, two event-105 lines with their own `Option` (`False` and `default`). If `SalesHost` cannot map a second endpoint, extend it with an optional second prefix and configure callback.
+- [ ] **Step 4: Run** Core, OData and GraphQL tests; expect all to pass. Also run `LMG_TEST_PROVIDER=sqlserver` for `ExpandProviderTests`, `ProviderHostTests` and `NestingTests`.
+- [ ] **Step 5: Commit** with `core: the nested-collection policy behind both adapters' options is written once`.
 
 ---
 
@@ -284,24 +239,18 @@ internal bool LimitsNestedCollectionsInDatabase { get; }  // lazy: options.Valid
 
 ---
 
-### Task 5: CHANGELOG, README, guides sweep and the CI floor
+### Task 5: CHANGELOG, guides sweep and the CI floor
 
 **Files:**
 - Modify:
-  - `CHANGELOG.md`: `## Unreleased`, and the 0.1.0 lines :44-45 and :86-87 that name the moved options
-  - `README.md` :106
+  - `CHANGELOG.md`: `## Unreleased`
   - `.github/workflows/ci.yml` ~190-200
   - The startup guides: `docs/api/guides/in-process-api.mdx` :26, `hooks-across-types-and-projects.mdx` :167, `shaping-the-api.mdx` :117 and :168, `operations.mdx` :330, `moving-from-restier.mdx` :72 and `query-sources.mdx` :104, only where they say the adapters each check the model or that `Validate{Context}Api` needs a scoped context
 
 - [ ] **Step 1: CHANGELOG `## Unreleased`.** Follow the #31 wording style.
-  - The policy moved to `NestedCollectionOptions` (`ConfigureNestedCollections`). The four removed properties are named, and a per-endpoint OData policy is no longer possible.
-  - The one log line replaces events 105 and 205.
   - A host validates and reads the model once, whatever adapters it serves.
   - `Validate{Context}Api` uses the context factory, and runs once per application: a later call rethrows the first failure. The in-process API's model read for tokens is likewise cached, a failure included.
   - Startup reads the model synchronously; the scope is still disposed asynchronously.
   - Fixed #45.
-  - The 0.1.0 lines that list the options are edited to name the new home, as #31 did.
-- [ ] **Step 2: README :106** names the one setting.
-- [ ] **Step 3: CI floor.** Run the full CI-style suite: `dotnet test -c Release --coverage --coverage-output-format cobertura --results-directory /private/tmp/lmg-cov`. Set the comment's total to the new total and the floor to total minus 10.
-- [ ] **Step 4: Grep** `LateralJoinProviders` and `LimitNestedCollectionsInDatabase` across `src`, `docs/api/guides`, `README.md` and `samples`. Every hit refers to `NestedCollectionOptions`.
-- [ ] **Step 5: Commit** with `docs: one provider policy and one startup bootstrap; CI total`.
+- [ ] **Step 2: CI floor.** Run the full CI-style suite: `dotnet test -c Release --coverage --coverage-output-format cobertura --results-directory /private/tmp/lmg-cov`. Set the comment's total to the new total and the floor to total minus 10.
+- [ ] **Step 3: Commit** with `docs: one startup bootstrap per context; CI total`.
