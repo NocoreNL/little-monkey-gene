@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// Helpers for writing generated C#, shared by the generators.
+/// Helpers for writing generated C#, shared by the emitters of the generator.
 /// </summary>
 internal static class SourceText
 {
@@ -45,7 +45,7 @@ internal static class SourceText
         => SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
 
     /// <summary>
-    /// Returns the name of the class the Core generator writes for a marked context.
+    /// Returns the name of the class the generator writes for a marked context.
     /// </summary>
     /// <param name="baseName">The name generated classes and methods of the context start with (<c>GeneratedBaseName</c>).</param>
     internal static string ApiClassName(string baseName)

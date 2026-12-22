@@ -5,7 +5,7 @@ using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
 namespace LittleMonkeyGene.Generators.Tests;
 
 /// <summary>
-/// The Core generator's <c>Add{Context}OData</c>, emitted when the compilation references the OData package. The
+/// The generator's <c>Add{Context}OData</c>, emitted when the compilation references the OData package. The
 /// entity table it relies on is tested in <see cref="ApiGeneratorTests"/>.
 /// </summary>
 public class ODataGeneratorTests
@@ -15,7 +15,7 @@ public class ODataGeneratorTests
     {
         var run = RunOData(withPackage: false, Model);
         run.Problems.Should().BeEmpty();
-        run.Generated.Should().NotBeEmpty("the Core generator still emits the API");
+        run.Generated.Should().NotBeEmpty("the generator still emits the API");
         run.Generated.Should().NotContain(g => g.Contains("AddShopContextOData", StringComparison.Ordinal));
         ODataTrees(run).Should().BeEmpty();
     }
@@ -128,6 +128,20 @@ public class ODataGeneratorTests
     }
 
     [Fact]
+    public void An_entity_property_edit_leaves_the_adapter_output_cached()
+    {
+        var first = RunOData(withPackage: true, Model);
+
+        var sources = RerunSources(first, 0, text => text.Replace("public double Price { get; set; }", "public double Price { get; set; } public string Colour { get; set; } = \"\";", StringComparison.Ordinal));
+
+        sources.Where(s => s.HintName == "Shop.ShopContextOData.g.cs").Should().NotBeEmpty().And.OnlyContain(
+            s => s.Reason == IncrementalStepRunReason.Cached || s.Reason == IncrementalStepRunReason.Unchanged,
+            "the OData registration names only the context, which a property edit leaves as it was");
+        sources.Should().ContainSingle(s => s.HintName == "Shop.ShopContextApi.g.cs")
+            .Which.Reason.Should().Be(IncrementalStepRunReason.Modified, "the entity table describes the new property");
+    }
+
+    [Fact]
     public void Same_named_contexts_nested_in_different_types_get_distinct_names()
     {
         var run = RunOData(withPackage: true, TwoNestedContexts);
@@ -144,7 +158,7 @@ public class ODataGeneratorTests
             .Should().BeEmpty();
 
     /// <summary>
-    /// Returns the generated trees that hold an OData registration; the Core generator writes the API's own file too.
+    /// Returns the generated trees that hold an OData registration; the generator writes the API's own file too.
     /// </summary>
     private static SyntaxTree[] ODataTrees(GeneratorRun run)
         => [.. run.Driver.GetRunResult().GeneratedTrees.Where(t => t.FilePath.EndsWith("OData.g.cs", StringComparison.Ordinal))];

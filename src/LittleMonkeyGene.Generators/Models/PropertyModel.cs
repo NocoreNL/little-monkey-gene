@@ -1,4 +1,4 @@
-namespace LittleMonkeyGene.Generators.Tables;
+namespace LittleMonkeyGene.Generators;
 
 /// <summary>
 /// A property of an entity that gets a descriptor.

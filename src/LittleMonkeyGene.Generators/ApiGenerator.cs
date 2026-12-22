@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using LittleMonkeyGene.Generators.Tables;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -22,9 +21,9 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var contexts = context.SyntaxProvider.ForAttributeWithMetadataName(
             KnownNames.ApiContextAttribute,
             static (node, _) => node is ClassDeclarationSyntax,
-            static (attributed, _) => ReadContext((INamedTypeSymbol)attributed.TargetSymbol, attributed.SemanticModel.Compilation))
+            static (attributed, _) => ContextReader.Read((INamedTypeSymbol)attributed.TargetSymbol, attributed.SemanticModel.Compilation))
             .Where(static marked => marked is not null)
-            .Select(static (marked, _) => marked!.Value);
+            .Select(static (marked, _) => marked!);
 
         // Hooks, caller context classes and operations are found by the interfaces they implement, so every class or
         // record with a base list is inspected once, for all three.
@@ -47,7 +46,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
 
         // An operation goes to the context whose entities it names, so every context's entity types are needed.
         var allEntities = contexts
-            .Select(static (marked, _) => marked.Context.Entities)
+            .Select(static (marked, _) => marked.Entities)
             .Collect()
             .Select(static (all, _) => new EquatableArray<string>(
                 all.SelectMany(static entities => entities.Select(static e => e.Type)).Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
@@ -78,10 +77,10 @@ public sealed class ApiGenerator : IIncrementalGenerator
             contexts.Combine(allHooks).Combine(allCallerContexts).Combine(operations).Combine(allEntities).Combine(referencedHooks),
             static (output, input) =>
             {
-                var ((((((marked, table), hookModels), callerContextModels), operationModels), entityTypes), referencedHookModels) = input;
+                var (((((marked, hookModels), callerContextModels), operationModels), entityTypes), referencedHookModels) = input;
                 output.AddSource(
                     $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
-                    Emitter.Emit(marked, table, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes), referencedHookModels));
+                    Emitter.Emit(marked, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes), referencedHookModels));
             });
 
         // Referenced classes are read only where a context is wired, so only there is a stale listing reported.
@@ -179,14 +178,14 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 }
             });
 
-        // The adapters' registration methods depend on the table and the adapters present only, so that an edit to a
-        // hook leaves them cached.
+        // The adapters' registration methods name only the context, so they depend on its names and the adapters present
+        // only: an edit to a hook or an entity leaves them cached.
         var adapters = context.CompilationProvider
             .Select(static (compilation, _) => new AdapterPresence(
                 compilation.GetTypeByMetadataName(AdapterEmitter.ODataMarker) is not null,
                 compilation.GetTypeByMetadataName(AdapterEmitter.GraphQLMarker) is not null));
         context.RegisterSourceOutput(
-            contexts.Select(static (marked, _) => marked.Table).Combine(adapters),
+            contexts.Select(static (marked, _) => AdapterContextModel.Of(marked)).Combine(adapters),
             static (output, input) =>
             {
                 if (input.Right.OData)
@@ -199,48 +198,6 @@ public sealed class ApiGenerator : IIncrementalGenerator
                     output.AddSource(AdapterEmitter.GraphQLHintName(input.Left), AdapterEmitter.EmitGraphQL(input.Left));
                 }
             });
-    }
-
-    /// <summary>
-    /// Reads the hook-table model and the entity table of a context. Both are read in the one transform, so that the
-    /// pipeline step that holds them stays equatable and an edit elsewhere leaves it cached.
-    /// </summary>
-    private static (ContextModel Context, EntityTableModel Table)? ReadContext(INamedTypeSymbol context, Compilation compilation)
-    {
-        if (!ModelReader.GetsGeneratedCode(context) || EntityTableReader.Read(context, compilation) is not { } table)
-        {
-            return null;
-        }
-
-        var entities = ModelReader.ExposedEntities(context, out var entityTypes)
-            .Select(s => new EntityModel(
-                s.SetName,
-                s.Entity.FullName(),
-                new EquatableArray<string>(BaseTypes(s.Entity).ToImmutableArray()),
-                new EquatableArray<NavigationModel>(ModelReader.Navigations(s.Entity, entityTypes).ToImmutableArray())))
-            .ToImmutableArray();
-        var model = new ContextModel(
-            context.ContainingNamespace.IsGlobalNamespace ? null : context.ContainingNamespace.ToDisplayString(),
-            context.GeneratedBaseName(),
-            context.FullName(),
-            context.IsPublicEverywhere(),
-            new EquatableArray<EntityModel>(entities),
-            context.ConfiguresApi());
-        return (model, table);
-    }
-
-    // System.Object is included, so a hook written against object is registered on every exposed entity.
-    private static IEnumerable<string> BaseTypes(INamedTypeSymbol entity)
-    {
-        for (var current = entity.BaseType; current is not null; current = current.BaseType)
-        {
-            yield return current.FullName();
-        }
-
-        foreach (var implemented in entity.AllInterfaces)
-        {
-            yield return implemented.FullName();
-        }
     }
 
     /// <summary>

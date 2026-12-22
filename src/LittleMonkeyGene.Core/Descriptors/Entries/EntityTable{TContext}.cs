@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// The neutral descriptor table of one context: its entity sets with their properties and navigations. The Core
+/// The neutral descriptor table of one context: its entity sets with their properties and navigations. The source
 /// generator emits it; each adapter builds Core's entity sets from it with its own protocol. Generic in the context so that the tables of
 /// two contexts do not collide.
 /// </summary>

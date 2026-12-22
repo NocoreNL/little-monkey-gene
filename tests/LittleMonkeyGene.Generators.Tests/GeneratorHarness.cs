@@ -169,21 +169,21 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
-    /// Runs the Core generator, with or without the OData package referenced; with it, the Core generator also emits
+    /// Runs the generator, with or without the OData package referenced; with it, the generator also emits
     /// the OData registration.
     /// </summary>
     internal static GeneratorRun RunOData(bool withPackage, params string[] sources)
         => RunOData(withPackage, null, sources);
 
     /// <summary>
-    /// Runs the Core generator with the OData package referenced and documentation comments of the generated files
+    /// Runs the generator with the OData package referenced and documentation comments of the generated files
     /// diagnosed.
     /// </summary>
     internal static GeneratorRun RunODataDiagnosingDocumentation(params string[] sources)
         => RunOData(true, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose), sources);
 
     /// <summary>
-    /// Runs the Core generator, with or without the GraphQL package referenced; with it, the Core generator also emits
+    /// Runs the generator, with or without the GraphQL package referenced; with it, the generator also emits
     /// the GraphQL registration. Documentation comments of the generated files are diagnosed if asked.
     /// </summary>
     internal static GeneratorRun RunGraphQL(bool withPackage, bool diagnoseDocumentation, params string[] sources)
@@ -199,7 +199,7 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
-    /// Runs the Core generator with both adapter packages referenced, so that it emits both registrations.
+    /// Runs the generator with both adapter packages referenced, so that it emits both registrations.
     /// </summary>
     internal static GeneratorRun RunWithBothAdapters(params string[] sources)
         => Run(
@@ -256,6 +256,28 @@ internal static class GeneratorHarness
         return (
             [.. result.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString())],
             [.. result.Results.Single().TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).Select(output => output.Reason)]);
+    }
+
+    /// <summary>
+    /// Runs the driver of an earlier run again after replacing the source of one of its trees, and returns, per file a
+    /// tracked output step writes, its hint name and the reason of that step's output, so that a test can tell one
+    /// output's reason from another's.
+    /// </summary>
+    internal static (string HintName, IncrementalStepRunReason Reason)[] RerunSources(GeneratorRun first, int tree, Func<string, string> edit)
+    {
+        var old = first.InputTrees[tree];
+        var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
+        text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
+        var edited = first.Inputs
+            .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
+        var result = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        return
+        [
+            .. result.Results.Single().TrackedOutputSteps
+                .SelectMany(step => step.Value)
+                .SelectMany(step => step.Outputs)
+                .SelectMany(output => HintNames(output.Value).Select(hint => (hint, output.Reason))),
+        ];
     }
 
     /// <summary>
@@ -365,5 +387,18 @@ internal static class GeneratorHarness
                 .OrderBy(d => d.Id, StringComparer.Ordinal)
                 .ThenBy(d => d.Location.SourceSpan.Start),
         ];
+    }
+
+    /// <summary>
+    /// Reads the hint names of the files a source output step wrote. Its value pairs Roslyn's internal
+    /// <c>GeneratedSourceText</c> values with the step's diagnostics, so the names are read by reflection.
+    /// </summary>
+    private static IEnumerable<string> HintNames(object value)
+    {
+        var sources = (System.Collections.IEnumerable)((System.Runtime.CompilerServices.ITuple)value)[0]!;
+        foreach (var source in sources)
+        {
+            yield return (string)source.GetType().GetProperty("HintName")!.GetValue(source)!;
+        }
     }
 }

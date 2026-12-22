@@ -1,5 +1,4 @@
 using System.Text;
-using LittleMonkeyGene.Generators.Tables;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace LittleMonkeyGene.Generators;
@@ -18,16 +17,16 @@ internal static class TableEmitter
     /// Writes the statement that registers the entity table, inside the body of <c>Add{Context}Api</c>.
     /// </summary>
     /// <param name="source">The source to append to.</param>
-    /// <param name="table">The entity table of the context.</param>
-    internal static void AppendRegistration(StringBuilder source, EntityTableModel table)
+    /// <param name="context">The context, whose entities the table describes.</param>
+    internal static void AppendRegistration(StringBuilder source, ContextModel context)
     {
         // TryAdd keeps the first table when the API is registered twice, as every adapter's registration does. The sets
         // are built on first use, so a second registration costs one delegate.
         source.Append(Indent).Append(SourceText.TryAdd).Append(".TryAddSingleton(\n")
             .Append(Indent).Append("    services,\n")
-            .Append(Indent).Append("    new ").Append(SourceText.Core).Append(".EntityTable<").Append(table.ContextFullName).Append(">(static () =>\n")
+            .Append(Indent).Append("    new ").Append(SourceText.Core).Append(".EntityTable<").Append(context.Type).Append(">(static () =>\n")
             .Append(Indent).Append("    [\n");
-        foreach (var entity in table.Entities)
+        foreach (var entity in context.Entities)
         {
             AppendEntity(source, entity);
         }
@@ -158,26 +157,26 @@ internal static class TableEmitter
 
     private static string TypeOf(string? type) => type is null ? "null" : "typeof(" + type + ")";
 
-    private static void AppendEntity(StringBuilder source, Tables.EntityModel entity)
+    private static void AppendEntity(StringBuilder source, EntityModel entity)
     {
         // An entity type generated code cannot construct gets neither the template nor the factory; each adapter
         // decides what that means for it (OData refuses inserts, GraphQL leaves the set out of the schema).
         var create = entity.NotCreatableBecause is null
-            ? "static () => new " + entity.TypeFullName + "(),\n" + EntityIndent + "    static () => new " + entity.TypeFullName + "(),"
+            ? "static () => new " + entity.Type + "(),\n" + EntityIndent + "    static () => new " + entity.Type + "(),"
             : "null, // Not creatable: " + entity.NotCreatableBecause + "\n" + EntityIndent + "    null, // Not creatable: " + entity.NotCreatableBecause;
         var properties = entity.Properties.Select(p =>
         {
             var member = "e." + SourceText.Identifier(p.Name);
-            return $"new {SourceText.Core}.PropertyEntry<{entity.TypeFullName}, {p.TypeFullName}>({SymbolDisplay.FormatLiteral(p.Name, quote: true)}, static e => {member}, static e => {member}, "
+            return $"new {SourceText.Core}.PropertyEntry<{entity.Type}, {p.TypeFullName}>({SymbolDisplay.FormatLiteral(p.Name, quote: true)}, static e => {member}, static e => {member}, "
                 + (p.CanWrite ? $"static (e, v) => {member} = v" : "null") + ")";
         });
         var navigations = entity.Navigations.Select(n =>
         {
             var member = "e." + SourceText.Identifier(n.Name);
-            return $"new {SourceText.Core}.{(n.IsCollection ? "CollectionEntry" : "ReferenceEntry")}<{entity.TypeFullName}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => {member}, static e => {member})";
+            return $"new {SourceText.Core}.{(n.IsCollection ? "CollectionEntry" : "ReferenceEntry")}<{entity.Type}, {n.Target}>({SymbolDisplay.FormatLiteral(n.Name, quote: true)}, static e => {member}, static e => {member})";
         });
 
-        source.Append(EntityIndent).Append("new ").Append(SourceText.Core).Append(".EntitySetEntry<").Append(entity.TypeFullName).Append(">(\n")
+        source.Append(EntityIndent).Append("new ").Append(SourceText.Core).Append(".EntitySetEntry<").Append(entity.Type).Append(">(\n")
             .Append(EntityIndent).Append("    ").Append(SymbolDisplay.FormatLiteral(entity.SetName, quote: true)).Append(",\n")
             .Append(EntityIndent).Append("    ").Append(create).Append('\n');
         AppendList(source, properties);

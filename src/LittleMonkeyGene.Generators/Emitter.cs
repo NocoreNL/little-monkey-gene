@@ -1,5 +1,4 @@
 using System.Text;
-using LittleMonkeyGene.Generators.Tables;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace LittleMonkeyGene.Generators;
@@ -13,7 +12,6 @@ internal static class Emitter
 
     internal static string Emit(
         ContextModel context,
-        EntityTableModel table,
         EquatableArray<HookModel> hooks,
         EquatableArray<CallerContextModel> callerContexts,
         EquatableArray<OperationModel> operations,
@@ -147,8 +145,8 @@ internal static class Emitter
             source.Append("            ").Append(SourceText.TryAdd).Append(".TryAddScoped<").Append(hook).Append(">(services);\n");
         }
 
-        TableEmitter.AppendRegistration(source, table);
-        TableEmitter.AppendOperations(source, table.ContextFullName, operations, context.Entities);
+        TableEmitter.AppendRegistration(source, context);
+        TableEmitter.AppendOperations(source, context.Type, operations, context.Entities);
 
         source.Append($$"""
                         {{SourceText.Core}}.ApiModelServiceCollectionExtensions.AddApiModel<{{context.Type}}>(services, static () => BuildModel());
