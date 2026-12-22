@@ -75,6 +75,39 @@ internal static class WhereTranslator
             _ => [],
         };
 
+    /// <summary>
+    /// Classifies one field of a filter object, for the walk that counts and the walk that builds alike.
+    /// </summary>
+    private static FilterStep Classify(GraphQLSchemaModel.Entity entity, string name, IValueNode value, bool reference)
+    {
+        if (reference && name is Eq or Neq)
+        {
+            return new FilterStep.ReferenceCompare();
+        }
+
+        if (value is NullValueNode)
+        {
+            return new FilterStep.Skip();
+        }
+
+        if (name is And or Or)
+        {
+            return new FilterStep.Logical(name == And);
+        }
+
+        if (entity.Scalars.FirstOrDefault(s => s.FieldName == name) is { } scalar)
+        {
+            return new FilterStep.Scalar(scalar);
+        }
+
+        if (entity.Navigations.FirstOrDefault(n => n.FieldName == name) is { } navigation)
+        {
+            return new FilterStep.Navigation(navigation);
+        }
+
+        return new FilterStep.Unknown(reference ? entity.ReferenceFilterTypeName : entity.FilterTypeName);
+    }
+
     private static GraphQLBadRequestException UnknownField(string typeName, string field)
         => new($"The argument '{Where}' has a field '{field}' that {typeName} does not have.");
 
@@ -88,32 +121,30 @@ internal static class WhereTranslator
         {
             var name = field.Name.Value;
             var value = field.Value;
-            Expression? condition;
-            if (reference && name is Eq or Neq)
+            Expression condition;
+            switch (Classify(entity, name, value, reference))
             {
-                condition = ReferenceComparison(entity, name, value, instance);
-            }
-            else if (value is NullValueNode)
-            {
-                continue;
-            }
-            else if (name is And or Or)
-            {
-                condition = Logical(entity, name == And, value, instance);
-            }
-            else if (entity.Scalars.FirstOrDefault(s => s.FieldName == name) is { } scalar)
-            {
-                condition = Operations(entity, scalar, value, instance);
-            }
-            else if (entity.Navigations.FirstOrDefault(n => n.FieldName == name) is { } navigation)
-            {
-                condition = navigation.IsCollection
-                    ? Quantifiers(navigation, value, instance)
-                    : Filter(navigation.Target, Object(navigation.Target.ReferenceFilterTypeName, value), navigation.Descriptor.Access(instance), reference: true);
-            }
-            else
-            {
-                throw UnknownField(reference ? entity.ReferenceFilterTypeName : entity.FilterTypeName, name);
+                case FilterStep.ReferenceCompare:
+                    condition = ReferenceComparison(entity, name, value, instance);
+                    break;
+                case FilterStep.Skip:
+                    continue;
+                case FilterStep.Logical logical:
+                    condition = Logical(entity, logical.And, value, instance);
+                    break;
+                case FilterStep.Scalar scalar:
+                    condition = Operations(entity, scalar.Property, value, instance);
+                    break;
+                case FilterStep.Navigation step:
+                    var navigation = step.Member;
+                    condition = navigation.IsCollection
+                        ? Quantifiers(navigation, value, instance)
+                        : Filter(navigation.Target, Object(navigation.Target.ReferenceFilterTypeName, value), navigation.Descriptor.Access(instance), reference: true);
+                    break;
+                case FilterStep.Unknown unknown:
+                    throw UnknownField(unknown.TypeName, name);
+                default:
+                    throw new InvalidOperationException("Unreachable filter step.");
             }
 
             body = body is null ? condition : Expression.AndAlso(body, condition);
@@ -199,6 +230,11 @@ internal static class WhereTranslator
             var name = field.Name.Value;
             var literal = field.Value;
             Expression condition;
+            if (!FilterOperators.Offers(scalar.TypeName, name))
+            {
+                throw UnknownField(typeName, name);
+            }
+
             switch (name)
             {
                 case Eq or Neq:
@@ -211,10 +247,10 @@ internal static class WhereTranslator
                     var operand = Literal(entity, scalar, literal);
                     condition = name == Eq ? Expression.Equal(access, operand) : Expression.NotEqual(access, operand);
                     break;
-                case Gt or Gte or Lt or Lte when GraphQLScalars.HasOrder(scalar.TypeName):
+                case Gt or Gte or Lt or Lte:
                     condition = Order(entity, scalar, name, access, NotNull(entity, scalar, name, literal));
                     break;
-                case Contains or StartsWith or EndsWith when access.Type == typeof(string):
+                case Contains or StartsWith or EndsWith:
                     var method = name switch
                     {
                         Contains => StringMethods.Contains,
@@ -280,46 +316,44 @@ internal static class WhereTranslator
             {
                 var name = field.Name.Value;
                 var value = field.Value;
-                if (reference && name is Eq or Neq)
+                switch (Classify(entity, name, value, reference))
                 {
-                    Node(level);
-                    if (value is ObjectValueNode filter)
-                    {
-                        Filter(entity, filter, level + 1, reference: false);
-                    }
-                }
-                else if (value is NullValueNode)
-                {
-                    continue;
-                }
-                else if (name is And or Or)
-                {
-                    Node(level);
-                    foreach (var element in Elements(value))
-                    {
-                        // Every element is a node, so that empty elements cannot grow the predicate uncounted.
-                        Node(level + 1);
-                        Filter(entity, element, level + 1, reference: false);
-                    }
-                }
-                else if (entity.Scalars.Any(s => s.FieldName == name))
-                {
-                    if (value is ObjectValueNode operations)
-                    {
-                        // An empty operation object is a condition too (true), and counts as one node.
-                        for (var i = 0; i < Math.Max(operations.Fields.Count, 1); i++)
+                    case FilterStep.ReferenceCompare:
+                        Node(level);
+                        if (value is ObjectValueNode filter)
                         {
-                            Node(level);
+                            Filter(entity, filter, level + 1, reference: false);
                         }
-                    }
-                }
-                else if (entity.Navigations.FirstOrDefault(n => n.FieldName == name) is { } navigation)
-                {
-                    Navigation(navigation, value, level);
-                }
-                else
-                {
-                    throw UnknownField(reference ? entity.ReferenceFilterTypeName : entity.FilterTypeName, name);
+
+                        break;
+                    case FilterStep.Skip:
+                        continue;
+                    case FilterStep.Logical:
+                        Node(level);
+                        foreach (var element in Elements(value))
+                        {
+                            // Every element is a node, so that empty elements cannot grow the predicate uncounted.
+                            Node(level + 1);
+                            Filter(entity, element, level + 1, reference: false);
+                        }
+
+                        break;
+                    case FilterStep.Scalar:
+                        if (value is ObjectValueNode operations)
+                        {
+                            // An empty operation object is a condition too (true), and counts as one node.
+                            for (var i = 0; i < Math.Max(operations.Fields.Count, 1); i++)
+                            {
+                                Node(level);
+                            }
+                        }
+
+                        break;
+                    case FilterStep.Navigation step:
+                        Navigation(step.Member, value, level);
+                        break;
+                    case FilterStep.Unknown unknown:
+                        throw UnknownField(unknown.TypeName, name);
                 }
             }
         }

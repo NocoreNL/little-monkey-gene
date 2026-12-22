@@ -45,6 +45,25 @@ public sealed class WhereTranslatorTests
         => Translate<Product>(Products, where).Body.ToString().Should().Match(body);
 
     [Fact]
+    public void Every_offered_operator_translates()
+    {
+        var sample = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, new GraphQLOptions(), NullLogger.Instance);
+        var entities = new[] { Products, Categories, sample.Find(typeof(Sample))! };
+        var scalars = entities.SelectMany(e => e.Scalars.Select(s => (Entity: e, Scalar: s))).ToList();
+        scalars.Select(s => s.Scalar.TypeName).Distinct().Should().HaveCountGreaterThan(5);
+
+        foreach (var (entity, scalar) in scalars)
+        {
+            foreach (var (name, _) in FilterOperators.For(scalar.TypeName))
+            {
+                // A null may be refused for its meaning; what must not happen is the operator being unknown.
+                var error = Translate(entity, scalar.FieldName, name);
+                error?.Message.Should().NotContain("does not have", $"{name} is offered on {scalar.TypeName}");
+            }
+        }
+    }
+
+    [Fact]
     public void Literals_are_closure_reads_of_the_property_type()
     {
         var predicate = Translate<Product>(Products, "{ id: { eq: 7 }, price: { gt: 1.5 }, status: { eq: OUT_OF_STOCK }, stock: { eq: null } }");
@@ -367,6 +386,13 @@ public sealed class WhereTranslatorTests
         otherType.Should().Throw<ArgumentException>().WithParameterName("entity");
         unknown.Should().Throw<GraphQLBadRequestException>().WithMessage("*'nope'*ProductFilterInput*");
     }
+
+    private static Exception? Translate(GraphQLSchemaModel.Entity entity, string field, string operation)
+        => Record.Exception(() => entity.ClrType == typeof(Product)
+            ? WhereTranslator.Translate<Product>(entity, Parse($"{{ {field}: {{ {operation}: null }} }}"), new GraphQLOptions())
+            : entity.ClrType == typeof(Category)
+                ? WhereTranslator.Translate<Category>(entity, Parse($"{{ {field}: {{ {operation}: null }} }}"), new GraphQLOptions())
+                : WhereTranslator.Translate<Sample>(entity, Parse($"{{ {field}: {{ {operation}: null }} }}"), new GraphQLOptions()));
 
     private static Expression<Func<T, bool>> Translate<T>(GraphQLSchemaModel.Entity entity, string where)
         where T : class

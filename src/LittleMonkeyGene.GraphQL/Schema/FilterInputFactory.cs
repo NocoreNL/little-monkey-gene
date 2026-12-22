@@ -117,21 +117,9 @@ internal static class FilterInputFactory
     private static InputObjectTypeConfiguration Operations(string typeName)
     {
         var type = new InputObjectTypeConfiguration(GraphQLNames.OperationFilter(typeName), $"Conditions on a value of type {typeName}.");
-        type.Fields.Add(Field(GraphQLArguments.Eq, "Equal to the value; null only on a property that can be null.", typeName));
-        type.Fields.Add(Field(GraphQLArguments.Neq, "Not equal to the value; null only on a property that can be null.", typeName));
-        if (GraphQLScalars.HasOrder(typeName))
+        foreach (var (name, description) in FilterOperators.For(typeName))
         {
-            type.Fields.Add(Field(GraphQLArguments.Gt, "Greater than the value.", typeName));
-            type.Fields.Add(Field(GraphQLArguments.Gte, "Greater than or equal to the value.", typeName));
-            type.Fields.Add(Field(GraphQLArguments.Lt, "Less than the value.", typeName));
-            type.Fields.Add(Field(GraphQLArguments.Lte, "Less than or equal to the value.", typeName));
-        }
-
-        if (typeName == "String")
-        {
-            type.Fields.Add(Field(GraphQLArguments.Contains, "Contains the value.", typeName));
-            type.Fields.Add(Field(GraphQLArguments.StartsWith, "Starts with the value.", typeName));
-            type.Fields.Add(Field(GraphQLArguments.EndsWith, "Ends with the value.", typeName));
+            type.Fields.Add(Field(name, description, typeName));
         }
 
         return type;
