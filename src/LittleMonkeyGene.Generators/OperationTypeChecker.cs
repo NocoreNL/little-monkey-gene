@@ -14,14 +14,14 @@ internal sealed class OperationTypeChecker
     private const string Unsupported = "the adapters cannot carry it; use a primitive, a non-flags enum, a non-generic record class of those, or an IReadOnlyList<T> or array of them";
 
     private readonly INamedTypeSymbol _operation;
-    private readonly EntityTypes _entities;
+    private readonly EntityHierarchy _entities;
     private readonly List<Diagnostic> _found = [];
     private readonly HashSet<ITypeSymbol> _visited = new(SymbolEqualityComparer.Default);
     private readonly bool _firstFailureOnly;
     private bool _failed;
     private Location _location;
 
-    private OperationTypeChecker(INamedTypeSymbol operation, EntityTypes entities, bool firstFailureOnly)
+    private OperationTypeChecker(INamedTypeSymbol operation, EntityHierarchy entities, bool firstFailureOnly)
     {
         _operation = operation;
         _entities = entities;
@@ -37,7 +37,7 @@ internal sealed class OperationTypeChecker
     /// <param name="isFunction">Whether the interface is a function interface.</param>
     /// <param name="entities">The entity types of the compilation.</param>
     /// <returns>The LMG023 and LMG024 diagnostics; empty when the types pass.</returns>
-    internal static List<Diagnostic> Check(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityTypes entities)
+    internal static List<Diagnostic> Check(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityHierarchy entities)
     {
         var checker = new OperationTypeChecker(operation, entities, firstFailureOnly: false);
         var arguments = implemented.TypeArguments;
@@ -59,7 +59,7 @@ internal sealed class OperationTypeChecker
     /// <param name="isFunction">Whether the interface is a function interface.</param>
     /// <param name="entities">The entity types of the compilation.</param>
     /// <returns>Whether the types pass.</returns>
-    internal static bool Passes(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityTypes entities)
+    internal static bool Passes(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityHierarchy entities)
     {
         var checker = new OperationTypeChecker(operation, entities, firstFailureOnly: true);
         var arguments = implemented.TypeArguments;

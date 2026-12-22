@@ -310,7 +310,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static ITypeSymbol? NavigationTarget(ITypeSymbol? type, EntityTypes index)
+    private static ITypeSymbol? NavigationTarget(ITypeSymbol? type, EntityHierarchy index)
     {
         if (type is null || type.SpecialType == SpecialType.System_String)
         {

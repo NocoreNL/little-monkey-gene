@@ -36,10 +36,9 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterCompilationStartAction(static start =>
         {
-            var contexts = new ConcurrentBag<INamedTypeSymbol>();
             var hooks = new ConcurrentBag<INamedTypeSymbol>();
-            start.RegisterSymbolAction(symbol => AnalyzeType(symbol, contexts, hooks), SymbolKind.NamedType);
-            start.RegisterCompilationEndAction(end => AnalyzeEntities(end, contexts, hooks));
+            start.RegisterSymbolAction(symbol => AnalyzeType(symbol, hooks), SymbolKind.NamedType);
+            start.RegisterCompilationEndAction(end => AnalyzeEntities(end, hooks));
         });
     }
 
@@ -81,15 +80,11 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeType(
-        SymbolAnalysisContext context,
-        ConcurrentBag<INamedTypeSymbol> contexts,
-        ConcurrentBag<INamedTypeSymbol> hooks)
+    private static void AnalyzeType(SymbolAnalysisContext context, ConcurrentBag<INamedTypeSymbol> hooks)
     {
         var type = (INamedTypeSymbol)context.Symbol;
         if (CoreTypes.IsApiContext(type))
         {
-            contexts.Add(type);
             if (type.IsOpenGeneric())
             {
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.GenericContext, type.Locations[0], type.Name));
@@ -181,38 +176,25 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             _ => null,
         };
 
-    private static void AnalyzeEntities(
-        CompilationAnalysisContext context,
-        ConcurrentBag<INamedTypeSymbol> contexts,
-        ConcurrentBag<INamedTypeSymbol> hooks)
+    private static void AnalyzeEntities(CompilationAnalysisContext context, ConcurrentBag<INamedTypeSymbol> hooks)
     {
-        // Without a marked context in this project there is nothing to compare hooks against.
-        if (contexts.IsEmpty)
+        // The entities are those the generator wires: of the marked contexts that get generated code. Without one in
+        // this project, generic and non-nameable contexts included, there is nothing to compare hooks against.
+        var hierarchy = EntityHierarchy.For(context.Compilation);
+        if (hierarchy.Contexts.Count == 0)
         {
             return;
         }
 
-        var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        var baseTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        foreach (var marked in contexts)
-        {
-            foreach (var (_, entity) in marked.EntitySets())
-            {
-                entities.Add(entity);
-                for (var current = entity.BaseType; current is not null; current = current.BaseType)
-                {
-                    baseTypes.Add(current);
-                }
+        var entities = hierarchy.Entities;
 
-                foreach (var implemented in entity.AllInterfaces)
-                {
-                    baseTypes.Add(implemented);
-                }
-            }
-        }
+        // Object is among the base types here, unlike in IsEntityLike: a hook on object applies to every entity.
+        var baseTypes = new HashSet<ITypeSymbol>(
+            entities.OfType<INamedTypeSymbol>().SelectMany(EntityHierarchy.BaseTypesIncludingObject),
+            SymbolEqualityComparer.Default);
 
         // By full name, as the generator compares the hooks referenced assemblies list.
-        var entityNames = new HashSet<string>(entities.Select(static e => e.FullName()), StringComparer.Ordinal);
+        var entityNames = hierarchy.EntityNames;
         var assembly = context.Compilation.AssemblyName ?? string.Empty;
         var sources = new Dictionary<ITypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         foreach (var hook in hooks)

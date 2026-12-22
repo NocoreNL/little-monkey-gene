@@ -4,31 +4,25 @@ using Microsoft.CodeAnalysis;
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// The entity types of the marked contexts of one compilation, as the operation type check and the operation analyzer
-/// need them. Built once per compilation.
+/// The entity types of one compilation and their base types, read only from the marked contexts that get generated code,
+/// so that the analyzers see the same entities the generator wires. Built once per compilation.
 /// </summary>
-internal sealed class EntityTypes
+internal sealed class EntityHierarchy
 {
-    private static readonly ConditionalWeakTable<Compilation, EntityTypes> Cache = new();
+    private static readonly ConditionalWeakTable<Compilation, EntityHierarchy> Cache = new();
 
     // The base classes (other than object) and interfaces of the entity types.
     private readonly HashSet<ITypeSymbol> _bases;
 
-    private EntityTypes(List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)> contexts, HashSet<ITypeSymbol> entities)
+    private EntityHierarchy(
+        List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)> contexts,
+        HashSet<ITypeSymbol> entities,
+        HashSet<ITypeSymbol> bases)
     {
         Contexts = contexts;
         Entities = entities;
         EntityNames = new HashSet<string>(contexts.SelectMany(static c => c.EntityTypes), StringComparer.Ordinal);
-        _bases = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        foreach (var entity in entities)
-        {
-            for (var current = entity.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-            {
-                _bases.Add(current);
-            }
-
-            _bases.UnionWith(entity.AllInterfaces);
-        }
+        _bases = bases;
     }
 
     /// <summary>
@@ -39,20 +33,40 @@ internal sealed class EntityTypes
     internal List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)> Contexts { get; }
 
     /// <summary>
-    /// Gets the entity types of every marked context.
+    /// Gets the entity types of every marked context that gets generated code.
     /// </summary>
     internal HashSet<ITypeSymbol> Entities { get; }
 
     /// <summary>
-    /// Gets the fully qualified names of the entity types of every marked context.
+    /// Gets the fully qualified names of the entity types of every marked context that gets generated code.
     /// </summary>
     internal HashSet<string> EntityNames { get; }
 
     /// <summary>
-    /// Returns the entity types of a compilation, built on first use.
+    /// Returns the entity hierarchy of a compilation, built on first use.
     /// </summary>
-    internal static EntityTypes For(Compilation compilation)
+    internal static EntityHierarchy For(Compilation compilation)
         => Cache.GetValue(compilation, Build);
+
+    /// <summary>
+    /// Lists the base types of an entity type: every base class, <see cref="object"/> included, from the nearest up,
+    /// then every interface. A pure function of the entity, so that a context can be read without the compilation's
+    /// hierarchy.
+    /// </summary>
+    /// <param name="entity">The entity type.</param>
+    /// <returns>The base classes, then the interfaces.</returns>
+    internal static IEnumerable<INamedTypeSymbol> BaseTypesIncludingObject(INamedTypeSymbol entity)
+    {
+        for (var current = entity.BaseType; current is not null; current = current.BaseType)
+        {
+            yield return current;
+        }
+
+        foreach (var implemented in entity.AllInterfaces)
+        {
+            yield return implemented;
+        }
+    }
 
     /// <summary>
     /// Tells whether a type can hold an entity: an entity type of a marked context, a class derived from one, or a base
@@ -76,10 +90,11 @@ internal sealed class EntityTypes
         return false;
     }
 
-    private static EntityTypes Build(Compilation compilation)
+    private static EntityHierarchy Build(Compilation compilation)
     {
         var contexts = new List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)>();
         var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var bases = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var type in SourceTypes.All(compilation))
         {
             if (CoreTypes.IsApiContext(type) && ModelReader.GetsGeneratedCode(type))
@@ -89,10 +104,16 @@ internal sealed class EntityTypes
                     new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
                     sets.Select(static s => s.SetName).ToList(),
                     ModelReader.ExposedEntities(type, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal)));
-                entities.UnionWith(sets.Select(static s => s.Entity));
+                foreach (var (_, entity) in sets)
+                {
+                    entities.Add(entity);
+
+                    // Object is left out: every type is an object, so IsEntityLike would match everything.
+                    bases.UnionWith(BaseTypesIncludingObject(entity).Where(static t => t.SpecialType != SpecialType.System_Object));
+                }
             }
         }
 
-        return new EntityTypes(contexts, entities);
+        return new EntityHierarchy(contexts, entities, bases);
     }
 }

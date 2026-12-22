@@ -44,7 +44,7 @@ public class OperationTypeCheckerTests
         var compilation = Compile(source);
         var operation = compilation.GetTypeByMetadataName("Shop.Op")!;
         var (_, implemented) = operation.OperationInterfaces().Single();
-        var entities = EntityTypes.For(compilation);
+        var entities = EntityHierarchy.For(compilation);
 
         var passes = OperationTypeChecker.Passes(operation, implemented, isFunction: true, entities);
         var diagnostics = OperationTypeChecker.Check(operation, implemented, isFunction: true, entities);

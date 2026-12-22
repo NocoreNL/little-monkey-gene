@@ -8,7 +8,7 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 /// </summary>
 internal sealed class OperationIndex
 {
-    private OperationIndex(EntityTypes entities, List<(INamedTypeSymbol Type, OperationModel Model)> operations)
+    private OperationIndex(EntityHierarchy entities, List<(INamedTypeSymbol Type, OperationModel Model)> operations)
     {
         Entities = entities;
         Operations = operations;
@@ -23,7 +23,7 @@ internal sealed class OperationIndex
     /// <summary>
     /// Gets the marked contexts and their entity types.
     /// </summary>
-    internal EntityTypes Entities { get; }
+    internal EntityHierarchy Entities { get; }
 
     /// <summary>
     /// Gets the operation classes the generator wires, with what it reads from them.
@@ -31,7 +31,7 @@ internal sealed class OperationIndex
     internal List<(INamedTypeSymbol Type, OperationModel Model)> Operations { get; }
 
     /// <summary>
-    /// Gets, for each marked context in the order of <see cref="EntityTypes.Contexts"/>, the operation classes the
+    /// Gets, for each marked context in the order of <see cref="EntityHierarchy.Contexts"/>, the operation classes the
     /// context gets, with the typed in-process method the generator would write for each.
     /// </summary>
     internal List<List<(INamedTypeSymbol Type, OperationModel Model, TypedMethod Method)>> Methods { get; }
@@ -50,6 +50,6 @@ internal sealed class OperationIndex
             }
         }
 
-        return new OperationIndex(EntityTypes.For(compilation), operations);
+        return new OperationIndex(EntityHierarchy.For(compilation), operations);
     }
 }

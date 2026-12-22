@@ -33,6 +33,10 @@ public class AnalyzerTests
 
     private const string ConfigureHelpers = "namespace Shop { public static class Detached { public static DbSet<Product> Products => null!; } public class Box { public Category Value = null!; } }";
 
+    // A context generated code cannot name (LMG019), exposing an entity no other context exposes.
+    private const string PrivateThingContext = "namespace Shop { public class Thing { public int Id { get; set; } } "
+        + "public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } } }";
+
     private const string SetlessTypes = "namespace Shop { public class Supplier { public int Id { get; set; } } public class Tag { public int Id { get; set; } } }";
 
     [Fact]
@@ -450,6 +454,38 @@ public class AnalyzerTests
         var diagnostics = await Analyze("namespace Shop { public class Thing { public int Id { get; set; } } " + context + " }");
 
         diagnostics.Should().Equal(["LMG019:Db"]);
+    }
+
+    [Fact]
+    public async Task LMG001_for_a_hook_on_an_entity_only_a_private_context_exposes()
+    {
+        // The generator wires nothing for the private context, so a hook on its entity is never applied.
+        var diagnostics = await Analyze(
+            Model,
+            PrivateThingContext,
+            "namespace Shop { public class ThingFilter : IFilter<Thing> { public Expression<Func<Thing, bool>> Filter(ReadContext context) => t => true; } }");
+
+        diagnostics.Should().Equal(["LMG001:ThingFilter", "LMG019:Db"]);
+    }
+
+    [Fact]
+    public async Task LMG038_for_a_query_source_on_an_entity_only_a_private_context_exposes()
+    {
+        var diagnostics = await Analyze(Model, PrivateThingContext, QuerySource("ThingSource", "Thing"));
+
+        diagnostics.Should().Equal(["LMG019:Db", "LMG038:ThingSource"]);
+    }
+
+    [Fact]
+    public async Task A_project_whose_only_context_is_generic_gets_no_hook_diagnostics()
+    {
+        // No context gets generated code, so there is nothing to compare hooks against, as without a marked context.
+        var diagnostics = await Analyze(
+            "namespace Shop { public class Thing { public int Id { get; set; } } [ApiContext] public class Db<T> : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }",
+            "namespace Shop { public class ThingFilter : IFilter<Thing> { public Expression<Func<Thing, bool>> Filter(ReadContext context) => t => true; } }",
+            QuerySource("ThingSource", "Thing"));
+
+        diagnostics.Should().Equal(["LMG011:Db"]);
     }
 
     [Fact]
