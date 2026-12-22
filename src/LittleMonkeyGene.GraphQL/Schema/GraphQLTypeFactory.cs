@@ -157,7 +157,7 @@ internal static class GraphQLTypeFactory
             entity.ListField,
             $"The {entity.Set.Name} the caller may see, a page at a time, in the order asked for and then by key.",
             TypeReference.Parse(entity.ConnectionTypeName),
-            resolver: ReadResolvers.List(schema, entity, logger));
+            resolver: FieldResolution.Root(schema, logger, ReadResolvers.List(schema, entity)));
         AddListArguments(field, schema, entity);
         return field;
     }
@@ -168,7 +168,7 @@ internal static class GraphQLTypeFactory
             entity.LookupField,
             $"The {entity.TypeName} with the given key, or null when there is none the caller may see.",
             TypeReference.Parse(entity.TypeName),
-            resolver: ReadResolvers.Lookup(schema, entity, logger));
+            resolver: FieldResolution.Root(schema, logger, ReadResolvers.Lookup(schema, entity)));
         AddKeyArguments(field, entity);
         return field;
     }

@@ -51,7 +51,7 @@ internal static class MutationPayloads
     /// <param name="logger">Receives the server faults.</param>
     /// <returns>The resolver.</returns>
     internal static FieldResolverDelegate ReRead(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
-        => context => ReadResolvers.ResolveAsync(context, logger, async state =>
+        => context => FieldResolution.NestedAsync(context, logger, async state =>
         {
             var values = context.Parent<Payload>().Key;
             IReadOnlyList<(EntityProperty, object?)> key = [.. entity.Keys.Select((k, i) => (k.Descriptor, values[i]))];

@@ -1,7 +1,5 @@
-using HotChocolate;
 using HotChocolate.Language;
 using HotChocolate.Resolvers;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -18,29 +16,21 @@ internal static class DeleteResolver
     /// Gives the resolver of a delete mutation, which answers a <see cref="MutationPayloads.Payload"/> with the key the
     /// input named. The input is read before the delete, so that a malformed key or token reaches no database.
     /// </summary>
-    /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The entity type to delete from.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate Delete(
-        GraphQLSchemaModel schema,
-        GraphQLSchemaModel.Entity entity,
-        ILogger logger)
-        => context => ReadResolvers.ResolveAsync(context, logger, async state =>
+    /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
+    internal static RootResolver Delete(GraphQLSchemaModel.Entity entity)
+        => async (context, state) =>
         {
-            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
             var input = MutationInputs.Object(entity, context.ArgumentLiteral<IValueNode>(MutationInputs.Argument), entity.DeleteInputTypeName);
             var key = MutationInputs.Key(entity, input);
 
             // Only an entity type with concurrency has the field; the core refuses a token for any other.
             var expected = entity.HasConcurrency ? MutationInputs.Token(input) : null;
             var caller = state.Caller(context.Path);
-            var result = await OperationGate.RunAsync(
+            await OperationGate.RequireAsync(
+                context,
                 state,
-                () => entity.Set.DeleteAsync(caller, EntityKeys.Pack(key, entity.Set.Name), expected, context.RequestAborted),
-                context.RequestAborted).ConfigureAwait(false);
-            return result.IsSuccess
-                ? new MutationPayloads.Payload([.. key.Select(k => k.Value)])
-                : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
-        });
+                () => entity.Set.DeleteAsync(caller, EntityKeys.Pack(key, entity.Set.Name), expected, context.RequestAborted)).ConfigureAwait(false);
+            return new MutationPayloads.Payload([.. key.Select(k => k.Value)]);
+        };
 }

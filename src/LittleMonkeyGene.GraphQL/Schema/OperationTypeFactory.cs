@@ -71,7 +71,7 @@ internal static class OperationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var operation in schema.Operations.Where(o => !o.IsMutation))
         {
-            var field = Field(operation, OperationResolver.Function(operation, schema, logger));
+            var field = Field(operation, FieldResolution.Root(schema, logger, OperationResolver.Function(operation, schema, logger)));
             if (operation.Bound is { } bound && operation.Core.Binding == BindingKind.Entity)
             {
                 GraphQLTypeFactory.AddKeyArguments(field, bound);
@@ -103,7 +103,7 @@ internal static class OperationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var operation in schema.Operations.Where(o => o.IsMutation))
         {
-            var field = Field(operation, OperationResolver.Action(operation, schema, logger));
+            var field = Field(operation, FieldResolution.Root(schema, logger, OperationResolver.Action(operation, schema, logger)));
             if (operation.InputTypeName is { } input)
             {
                 field.Arguments.Add(new ArgumentConfiguration(

@@ -1,7 +1,5 @@
-using HotChocolate;
 using HotChocolate.Language;
 using HotChocolate.Resolvers;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -23,15 +21,10 @@ internal static class UpdateResolver
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The entity type to update, which <see cref="GraphQLSchemaModel.Entity.CanUpdate"/>.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate Update(
-        GraphQLSchemaModel schema,
-        GraphQLSchemaModel.Entity entity,
-        ILogger logger)
-        => context => ReadResolvers.ResolveAsync(context, logger, async state =>
+    /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
+    internal static RootResolver Update(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
+        => async (context, state) =>
         {
-            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
             MutationPayloads.CheckSelection(schema, entity, context);
             var input = MutationInputs.Object(entity, context.ArgumentLiteral<IValueNode>(MutationInputs.Argument), entity.UpdateInputTypeName);
             var key = MutationInputs.Key(entity, input);
@@ -43,14 +36,12 @@ internal static class UpdateResolver
 
             // The key was converted before the gate, by MutationInputs.Key. The values are converted inside it, as the
             // update's first step; Pack only checks the key again, which is already converted.
-            var result = await OperationGate.RunAsync(
+            var updated = await OperationGate.RequireAsync(
+                context,
                 state,
-                () => entity.Set.UpdateAsync(caller, EntityKeys.Pack(key, entity.Set.Name), Changes(values), expected, context.RequestAborted),
-                context.RequestAborted).ConfigureAwait(false);
-            return result.IsSuccess
-                ? MutationPayloads.Of(entity, result.Value.Item)
-                : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
-        });
+                () => entity.Set.UpdateAsync(caller, EntityKeys.Pack(key, entity.Set.Name), Changes(values), expected, context.RequestAborted)).ConfigureAwait(false);
+            return MutationPayloads.Of(entity, updated.Item);
+        };
 
     /// <summary>
     /// Turns the input's values into the changes of the update, each converted to its property's type.

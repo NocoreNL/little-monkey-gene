@@ -1,9 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
-using HotChocolate;
 using HotChocolate.Language;
 using HotChocolate.Resolvers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -29,26 +27,19 @@ internal static class InsertResolver
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The entity type to insert, which <see cref="GraphQLSchemaModel.Entity.CanInsert"/>.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate Insert(
-        GraphQLSchemaModel schema,
-        GraphQLSchemaModel.Entity entity,
-        ILogger logger)
-        => context => ReadResolvers.ResolveAsync(context, logger, async state =>
+    /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
+    internal static RootResolver Insert(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
+        => async (context, state) =>
         {
-            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
             MutationPayloads.CheckSelection(schema, entity, context);
             var item = entity.Set.CreateItem(Values(entity, context.ArgumentLiteral<IValueNode>(Input)));
             var caller = state.Caller(context.Path);
-            var result = await OperationGate.RunAsync(
+            var inserted = await OperationGate.RequireAsync(
+                context,
                 state,
-                () => entity.Set.InsertAsync(caller, item, context.RequestAborted),
-                context.RequestAborted).ConfigureAwait(false);
-            return result.IsSuccess
-                ? MutationPayloads.Of(entity, result.Value)
-                : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
-        });
+                () => entity.Set.InsertAsync(caller, item, context.RequestAborted)).ConfigureAwait(false);
+            return MutationPayloads.Of(entity, inserted);
+        };
 
     /// <summary>
     /// Reads the input's fields as the properties they set, refusing <c>null</c> for a property that cannot be null.
