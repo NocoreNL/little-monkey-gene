@@ -1,0 +1,340 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using LittleMonkeyGene.OData.Tests.Models;
+using LittleMonkeyGene.OData.Tests.Models.Sales;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.OData.Tests.Http;
+
+/// <summary>
+/// Pins which refusal wins when a request has several problems, as the request handler answers today. Each row's letter
+/// is in its test's name, so that a change to the order of the checks names the rows it changes.
+/// </summary>
+public sealed class RefusalOrderTests
+{
+    private const string Depth = "The $filter is nested deeper than 32 levels.";
+
+    private const string ExpandStar = "$expand: '$expand=*' is not supported; name each navigation to expand.";
+
+    private static readonly string Deep33 = new string('(', 33) + "Id eq 1" + new string(')', 33);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Row_A_malformed_top_on_an_entity_is_the_parse_message_not_applies_to_collections_only()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products(1)?$top=x", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Invalid value 'x' for $top query option found. The $top query option requires a non-negative integer value.");
+    }
+
+    [Fact]
+    public async Task Row_B_unknown_orderby_property_on_a_count_is_the_bind_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products/$count?$orderby=Nope", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Could not find a property named 'Nope' on type 'LittleMonkeyGene.OData.Tests.Models.Product'.");
+    }
+
+    [Fact]
+    public async Task Row_C_malformed_filter_on_a_patch_is_the_parse_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await Send(host.Client, "PATCH", "/odata/Products(1)?$filter=Id eq", "{}");
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Expression expected at position 5 in 'Id eq'.");
+    }
+
+    [Fact]
+    public async Task Row_D_malformed_top_on_a_delete_of_a_set_is_the_parse_message_not_the_405()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await Send(host.Client, "DELETE", "/odata/Products?$top=x");
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Invalid value 'x' for $top query option found. The $top query option requires a non-negative integer value.");
+    }
+
+    [Fact]
+    public async Task Row_E_select_on_a_delete_of_a_set_is_the_405()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await Send(host.Client, "DELETE", "/odata/Products?$select=Name");
+
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The entity set 'Products' supports GET, POST only.", allow: "GET, POST");
+    }
+
+    [Fact]
+    public async Task Row_F_malformed_filter_on_a_post_to_a_function_is_the_parse_message_not_the_405()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await Send(shop.Client(), "POST", "/odata/PriceCount(minPrice=10)?$filter=bad", "{}");
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Could not find a property named 'bad' on type 'Edm.Int32'.");
+    }
+
+    [Fact]
+    public async Task Row_G_deep_filter_with_expand_star_is_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(Deep33) + "&$expand=*", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+    }
+
+    [Fact]
+    public async Task Row_H_expand_star_with_an_empty_orderby_is_the_expand_star_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products?$expand=*&$orderby=", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", ExpandStar);
+    }
+
+    [Fact]
+    public async Task Row_I_throwing_values_callback_beats_search()
+    {
+        await using var host = await ThrowingHostAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products?$search=x", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The callback refused.");
+    }
+
+    [Fact]
+    public async Task Row_J_throwing_values_callback_beats_select_on_a_patch()
+    {
+        await using var host = await ThrowingHostAsync();
+
+        var response = await Send(host.Client, "PATCH", "/odata/Products(1)?$select=Name", "{}");
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The callback refused.");
+    }
+
+    [Fact]
+    public async Task Row_K_throwing_values_callback_beats_the_405_of_a_put_on_a_function()
+    {
+        await using var host = await ThrowingHostAsync();
+
+        var response = await Send(host.Client, "PUT", "/odata/Shelves()", "{}");
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The callback refused.");
+    }
+
+    [Fact]
+    public async Task Row_L_path_over_the_navigation_limit_with_search_is_the_navigation_message()
+    {
+        await using var host = await NavigationHostAsync();
+
+        var response = await host.Client.GetAsync("/odata/Categories(1)/Products(1)/Category?$search=x", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The path has 2 navigations; at most 1 are allowed (ODataOptions.MaxPathNavigations).");
+    }
+
+    [Fact]
+    public async Task Row_M_path_over_the_navigation_limit_with_a_malformed_top_is_the_parse_message()
+    {
+        await using var host = await NavigationHostAsync();
+
+        var response = await host.Client.GetAsync("/odata/Categories(1)/Products(1)/Category?$top=x", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Invalid value 'x' for $top query option found. The $top query option requires a non-negative integer value.");
+    }
+
+    [Fact]
+    public async Task Row_N_deep_filter_on_an_entity_is_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products(1)?$filter=" + Uri.EscapeDataString(Deep33), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+    }
+
+    [Fact]
+    public async Task Row_O_deep_filter_on_a_patch_is_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await Send(host.Client, "PATCH", "/odata/Products(1)?$filter=" + Uri.EscapeDataString(Deep33), "{}");
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+    }
+
+    [Fact]
+    public async Task Row_P_expand_star_on_an_entity_with_top_is_the_expand_star_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products(1)?$top=1&$expand=*", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", ExpandStar);
+    }
+
+    [Fact]
+    public async Task Row_Q_expand_star_on_a_function_is_the_function_result_message()
+    {
+        await using var shop = await ShopFactory.StartAsync();
+
+        var response = await shop.Client().GetAsync("/odata/PriceCount(minPrice=10)?$expand=*", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "$expand cannot be applied to the result of PriceCount.");
+    }
+
+    [Fact]
+    public async Task Row_R_count_after_a_key_is_the_odata_lib_404()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products(1)/$count", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.NotFound, "NotFound", "The request URI is not valid. $count cannot be applied to the segment 'Products' since $count can only follow an entity set, a collection navigation property, a structural property of collection type, an operation returning collection type or an operation import returning collection type.");
+    }
+
+    [Fact]
+    public async Task Row_S_patch_on_a_nested_only_set_is_the_unknown_segment_404()
+    {
+        await using var host = await NestedOnlyHostAsync();
+
+        var response = await Send(host.Client, "PATCH", "/odata/OrderLines(1)", """{"Quantity":9}""");
+
+        await RefusedAsync(response, HttpStatusCode.NotFound, "NotFound", "Resource not found for the segment 'OrderLines'.");
+    }
+
+    [Fact]
+    public async Task Row_T_metadata_ignores_a_malformed_filter()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/$metadata?$filter=bad", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/xml");
+    }
+
+    [Fact]
+    public async Task Row_U_service_document_ignores_a_malformed_filter()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata?$filter=bad", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        json.RootElement.GetProperty("value").GetArrayLength().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Row_V_forty_nots_are_read()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(NotChain(40), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Row_W_two_hundred_and_twenty_nots_are_the_node_limit_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(NotChain(220), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "$filter: the expression has more than 200 nodes.");
+    }
+
+    [Fact]
+    public async Task Row_X_two_hundred_and_seventy_nots_are_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(NotChain(270), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+    }
+
+    [Fact]
+    public async Task Row_Y_forty_levels_of_redundant_parentheses_are_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+        var filter = new string('(', 40) + "Id eq 1" + new string(')', 40);
+
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+    }
+
+    [Fact]
+    public async Task Row_Z_deep_filter_on_an_unknown_property_is_the_depth_message_not_the_bind_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+        var filter = new string('(', 33) + "Nope eq 1" + new string(')', 33);
+
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+    }
+
+    private static string NotChain(int count)
+        => "/odata/Products?$filter=" + Uri.EscapeDataString(string.Concat(Enumerable.Repeat("not ", count)) + "(Id eq 1)");
+
+    private static Task<HttpResponseMessage> Send(HttpClient client, string method, string url, string? body = null)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), url);
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        }
+
+        return client.SendAsync(request, Ct);
+    }
+
+    private static async Task RefusedAsync(HttpResponseMessage response, HttpStatusCode status, string code, string message, string? allow = null)
+    {
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        var error = json.RootElement.GetProperty("error");
+        response.StatusCode.Should().Be(status);
+        error.GetProperty("code").GetString().Should().Be(code);
+        error.GetProperty("message").GetString().Should().Be(message);
+        if (allow is null)
+        {
+            response.Content.Headers.Allow.Should().BeEmpty();
+        }
+        else
+        {
+            string.Join(", ", response.Content.Headers.Allow).Should().Be(allow);
+        }
+    }
+
+    // The host's values callback refuses every request, so that a request it answers has got past every check that runs
+    // before the callback.
+    private static Task<ODataTestHost> ThrowingHostAsync()
+        => ODataTestHost.StartAsync(
+            model: m => m.Function<Shelves, NoArgs, IReadOnlyList<Category>>("Shelves"),
+            values: (_, _) => throw new ODataBadRequestException("The callback refused."),
+            operations: [new OperationEntry<NoArgs>("Shelves", typeof(Shelves), null, [], [], false, _ => NoArgs.Value)],
+            services: s => s.AddScoped<Shelves>());
+
+    private static Task<ODataTestHost> NavigationHostAsync()
+        => ODataTestHost.StartAsync(
+            model: m => m
+                .Reference<Product, Category>("Category", p => p.Category)
+                .Collection<Category, Product>("Products", c => c.Products),
+            configure: o => o.MaxPathNavigations = 1);
+
+    private static Task<SalesHost> NestedOnlyHostAsync()
+        => SalesHost.StartAsync(
+            model: m => m.Configure(static r => new ApiConfiguration<SalesContext>(r).NestedOnly(db => db.OrderLines)),
+            linesAtRoot: true);
+}
