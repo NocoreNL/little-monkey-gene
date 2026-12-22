@@ -26,12 +26,7 @@ internal static class ReadHandler
     internal static Task ReadAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var navigations = ODataPaths.Navigations(request.Path);
-        if (navigations > request.Options.MaxPathNavigations)
-        {
-            throw ODataRequestException.BadRequest(
-                $"The path has {navigations} navigations; at most {request.Options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).");
-        }
+        var navigations = ODataPaths.CheckNavigations(request.Path, request.Options);
 
         var all = request.Path.ToList();
         var countOnly = all is [.., CountSegment];
@@ -225,8 +220,7 @@ internal static class ReadHandler
             return ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!)));
         }
 
-        request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
-        ODataHeaders.SetVersion(request.Http.Response);
+        ODataResponses.NoContent(request.Http.Response);
         return Task.CompletedTask;
     }
 

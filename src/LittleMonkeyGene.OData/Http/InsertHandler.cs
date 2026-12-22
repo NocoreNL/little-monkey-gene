@@ -33,8 +33,7 @@ internal static class InsertHandler
 
         ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Post);
 
-        var set = request.Schema.FindSet(segment.EntitySet)
-            ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
+        var set = request.Schema.SetOf(segment.EntitySet);
         return InsertAsync(request, set, segment.EntitySet);
     }
 
@@ -78,7 +77,7 @@ internal static class InsertHandler
         if (new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent == false)
         {
             ODataHeaders.SetPreferenceApplied(http.Response, ODataHeaders.ReturnMinimal);
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
+            ODataResponses.NoContent(http.Response);
             return;
         }
 

@@ -89,12 +89,7 @@ internal static class OperationHandler
             throw ODataRequestException.MethodNotAllowed(HttpMethods.Post, $"The action {operation.Entry.Name} answers POST only.");
         }
 
-        var navigations = ODataPaths.Navigations(request.Path);
-        if (navigations > request.Options.MaxPathNavigations)
-        {
-            throw ODataRequestException.BadRequest(
-                $"The path has {navigations} navigations; at most {request.Options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).");
-        }
+        var navigations = ODataPaths.CheckNavigations(request.Path, request.Options);
 
         var segments = request.Path.ToList();
         var countOnly = segments is [.., CountSegment];
@@ -162,7 +157,7 @@ internal static class OperationHandler
         if (core.Shape == ResultShape.None)
         {
             // An action without a result: 204, with the bound entity's new ETag when its type has a concurrency token.
-            await NoContentAsync(http, result.Value.Token).ConfigureAwait(false);
+            ODataResponses.NoContent(http.Response, result.Value.Token);
             return;
         }
 
@@ -183,7 +178,7 @@ internal static class OperationHandler
         {
             // By key, the set of the key; at the end of a path, the set of the bound type, as the path walker reaches it.
             var set = before is [EntitySetSegment root, KeySegment]
-                ? request.Schema.FindSet(root.EntitySet) ?? throw new InvalidOperationException($"The entity set '{root.Identifier}' has no descriptor.")
+                ? request.Schema.SetOf(root.EntitySet)
                 : request.Schema.FindSet(operation.Core.BoundType!) ?? throw new InvalidOperationException($"{operation.Core.BoundType!.Name} has no entity set.");
             return ETags.Expected(request.Http.Request, request.Schema, set);
         }
@@ -206,7 +201,7 @@ internal static class OperationHandler
             [EntitySetSegment set, KeySegment key] => call with
             {
                 Key = request.Schema.KeyOf(
-                    request.Schema.FindSet(set.EntitySet) ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor."),
+                    request.Schema.SetOf(set.EntitySet),
                     key),
             },
 
@@ -216,21 +211,6 @@ internal static class OperationHandler
     private static EntitySet ResultSet(ODataRequest request, OperationBinding operation)
         => request.Schema.FindSet(operation.ResultEntityType!)
             ?? throw new InvalidOperationException($"The result type {operation.ResultEntityType!.Name} of {operation.Name} has no entity set.");
-
-    /// <summary>
-    /// Answers <c>204</c> with the OData version, and the given concurrency token as the <c>ETag</c> when there is one.
-    /// </summary>
-    private static Task NoContentAsync(HttpContext http, ConcurrencyToken? token = null)
-    {
-        http.Response.StatusCode = StatusCodes.Status204NoContent;
-        ODataHeaders.SetVersion(http.Response);
-        if (token is not null)
-        {
-            http.Response.Headers.ETag = ETags.Format(token);
-        }
-
-        return Task.CompletedTask;
-    }
 
     /// <summary>
     /// Binds an operation to the end of a navigation path and runs it. The path is checked as a read checks it: the
@@ -354,7 +334,7 @@ internal static class OperationHandler
             if (single && items.Count == 0)
             {
                 // A single entity that is missing or hidden has no representation: OData answers it with 204.
-                await NoContentAsync(http).ConfigureAwait(false);
+                ODataResponses.NoContent(http.Response);
                 return;
             }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
@@ -19,6 +20,8 @@ internal sealed class ODataSchema
     private readonly HashSet<string> _nestedOnly;
     private readonly IReadOnlyDictionary<IEdmComplexType, RecordEntry> _records;
     private readonly Lazy<byte[]> _metadata;
+    private readonly ConcurrentDictionary<EntitySet, object> _exposedProperties = new();
+    private readonly ConcurrentDictionary<EntitySet, object> _exposedNavigations = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataSchema"/> class.
@@ -103,6 +106,15 @@ internal sealed class ODataSchema
         ArgumentNullException.ThrowIfNull(set);
         return set.Container == Model.EntityContainer ? _byName.GetValueOrDefault(set.Name) : null;
     }
+
+    /// <summary>
+    /// Finds the descriptor of an EDM entity set that the model must have.
+    /// </summary>
+    /// <param name="set">The EDM entity set.</param>
+    /// <returns>The descriptor.</returns>
+    /// <exception cref="InvalidOperationException">The set is not in this model.</exception>
+    internal EntitySet SetOf(IEdmEntitySet set)
+        => FindSet(set) ?? throw new InvalidOperationException($"The entity set '{set.Name}' has no descriptor.");
 
     /// <summary>
     /// Tells whether an EDM entity set is nested-only: it is in the model as the target of navigations, but a path
@@ -264,7 +276,17 @@ internal sealed class ODataSchema
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
-        return Entity(set) is { } entity ? [.. set.Properties.Where(p => entity.Property(p.Name) is not null)] : [];
+        if (Entity(set) is not { } entity)
+        {
+            return [];
+        }
+
+        // Computed once per set; two requests that race build the same list, and one of them is kept.
+        return _exposedProperties.TryGetValue(set, out var cached)
+            ? (IReadOnlyList<EntityProperty<T>>)cached
+            : (IReadOnlyList<EntityProperty<T>>)_exposedProperties.GetOrAdd(
+                set,
+                set.Properties.Where(p => entity.Property(p.Name) is not null).ToArray());
     }
 
     /// <summary>
@@ -277,7 +299,17 @@ internal sealed class ODataSchema
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
-        return Entity(set) is { } entity ? [.. set.Navigations.Where(n => entity.Navigation(n.Name) is not null)] : [];
+        if (Entity(set) is not { } entity)
+        {
+            return [];
+        }
+
+        // Computed once per set; two requests that race build the same list, and one of them is kept.
+        return _exposedNavigations.TryGetValue(set, out var cached)
+            ? (IReadOnlyList<EntityNavigation<T>>)cached
+            : (IReadOnlyList<EntityNavigation<T>>)_exposedNavigations.GetOrAdd(
+                set,
+                set.Navigations.Where(n => entity.Navigation(n.Name) is not null).ToArray());
     }
 
     /// <summary>

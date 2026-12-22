@@ -45,8 +45,7 @@ internal sealed class PathWalker(
     {
         var root = _segments[0] as EntitySetSegment
             ?? throw new InvalidOperationException($"The path starts with '{_segments[0].Identifier}', not an entity set.");
-        var set = _request.Schema.FindSet(root.EntitySet)
-            ?? throw new InvalidOperationException($"The entity set '{root.Identifier}' has no descriptor.");
+        var set = _request.Schema.SetOf(root.EntitySet);
         return set.Accept(this);
     }
 

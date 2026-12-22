@@ -26,8 +26,7 @@ internal static class DeleteHandler
         }
 
         ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Delete);
-        var set = request.Schema.FindSet(segment.EntitySet)
-            ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
+        var set = request.Schema.SetOf(segment.EntitySet);
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
         return DeleteAsync(request, set, key, expected);
     }
@@ -50,7 +49,6 @@ internal static class DeleteHandler
             return;
         }
 
-        ODataHeaders.SetVersion(http.Response);
-        http.Response.StatusCode = StatusCodes.Status204NoContent;
+        ODataResponses.NoContent(http.Response);
     }
 }

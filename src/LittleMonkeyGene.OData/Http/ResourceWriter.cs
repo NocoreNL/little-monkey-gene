@@ -189,8 +189,7 @@ internal static class ResourceWriter
         if (value is null)
         {
             // A value that is null has no representation: OData answers it with 204.
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
-            ODataHeaders.SetVersion(http.Response);
+            ODataResponses.NoContent(http.Response);
             return;
         }
 

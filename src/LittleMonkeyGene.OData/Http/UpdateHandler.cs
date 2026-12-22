@@ -40,8 +40,7 @@ internal static class UpdateHandler
         }
 
         ODataQueryOptions.RefuseAll(request.Http.Request, request.Http.Request.Method);
-        var set = request.Schema.FindSet(segment.EntitySet)
-            ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
+        var set = request.Schema.SetOf(segment.EntitySet);
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
         return UpdateAsync(request, set, segment.EntitySet, key, expected, replace);
     }
@@ -106,7 +105,7 @@ internal static class UpdateHandler
                 ODataHeaders.SetPreferenceApplied(http.Response, ODataHeaders.ReturnMinimal);
             }
 
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
+            ODataResponses.NoContent(http.Response);
             return;
         }
 
