@@ -65,7 +65,7 @@ public sealed class ApiModelBuilder
 
     /// <summary>
     /// Registers the hooks of an entity type whose set <see cref="Sets"/> already exposed. Generated code calls this
-    /// after <see cref="Sets"/>; it may be called more than once for a type, and the hooks add up in call order.
+    /// after <see cref="Sets"/>; it may be called more than once for a type, and the hooks add up; their execution order is decided by their order argument and type name, as for any hooks.
     /// </summary>
     /// <typeparam name="T">The entity type.</typeparam>
     /// <param name="configure">Registers the hooks of the entity.</param>
@@ -76,6 +76,8 @@ public sealed class ApiModelBuilder
         where T : class
     {
         ArgumentNullException.ThrowIfNull(configure);
+
+        // FirstOrDefault is safe: Build refuses an entity type registered twice, so there is at most one binding.
         var binding = _entities.OfType<EntityBinding<T>>().FirstOrDefault()
             ?? throw new InvalidOperationException($"{typeof(T).Name} has no entity set yet; register the sets before the hooks of their entities.");
         configure(new EntityBuilder<T>(binding));

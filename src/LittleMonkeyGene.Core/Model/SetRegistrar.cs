@@ -35,6 +35,8 @@ internal sealed class SetRegistrar(ApiModelBuilder builder) : IEntitySetEntryVis
         /// <inheritdoc/>
         ApiModelBuilder INavigationEntryVisitor<T, ApiModelBuilder>.VisitReference<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(ReferenceEntry<T, TChild> entry)
             where TChild : class
+
+            // The cast through object only drops the nested nullability of TChild?; a direct cast is a CS8619 warning.
             => builder.Reference<T, TChild>(entry.Name, (Expression<Func<T, TChild>>)(object)entry.Template);
 
         /// <inheritdoc/>

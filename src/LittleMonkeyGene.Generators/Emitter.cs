@@ -46,6 +46,8 @@ internal static class Emitter
                 continue;
             }
 
+            // One Entity<T>(…) block per entity type: this relies on one entry per entity type, which ModelReader.ExposedEntities
+            // guarantees; the builder adds up blocks for the same type, but Build refuses a type registered twice by Sets.
             entities.Append("            builder.Entity<").Append(entity.Type).Append(">(static entity => entity");
             foreach (var call in calls)
             {

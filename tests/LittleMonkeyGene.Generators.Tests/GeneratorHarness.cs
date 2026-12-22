@@ -247,45 +247,47 @@ internal static class GeneratorHarness
     /// </summary>
     internal static (string[] Generated, IncrementalStepRunReason[] Reasons) Rerun(GeneratorRun first, int tree, Func<string, string> edit)
     {
-        var old = first.InputTrees[tree];
-        var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
-        text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
-        var edited = first.Inputs
-            .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
-        var result = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
+        var result = RunEdited(first, tree, edit);
         return (
             [.. result.GeneratedTrees.Select(t => t.GetText(TestContext.Current.CancellationToken).ToString())],
             [.. result.Results.Single().TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).Select(output => output.Reason)]);
     }
 
     /// <summary>
-    /// Runs the driver of an earlier run again after replacing the source of one of its trees, and returns, per file a
-    /// tracked output step writes, its hint name and the reason of that step's output, so that a test can tell one
-    /// output's reason from another's.
+    /// Adds a property to the <c>Product</c> entity of the <c>Shop</c> model in the first tree and asserts that the
+    /// step that reduces the context to the names the adapter outputs need stays cached or unchanged, while an output
+    /// is modified, because the entity table describes the new property.
     /// </summary>
-    internal static (string HintName, IncrementalStepRunReason Reason)[] RerunSources(GeneratorRun first, int tree, Func<string, string> edit)
+    internal static void AssertEntityPropertyEditLeavesAdapterOutputCached(GeneratorRun first)
     {
-        var old = first.InputTrees[tree];
-        var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
-        text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
-        var edited = first.Inputs
-            .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
-        var result = first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
-        return
-        [
-            .. result.Results.Single().TrackedOutputSteps
-                .SelectMany(step => step.Value)
-                .SelectMany(step => step.Outputs)
-                .SelectMany(output => HintNames(output.Value).Select(hint => (hint, output.Reason))),
-        ];
+        var result = RunEdited(first, 0, text => text.Replace("public double Price { get; set; }", "public double Price { get; set; } public string Colour { get; set; } = \"\";", StringComparison.Ordinal));
+        var tracked = result.Results.Single();
+        tracked.TrackedSteps[ApiGenerator.AdapterContextModelStep].SelectMany(step => step.Outputs).Select(output => output.Reason)
+            .Should().NotBeEmpty().And.OnlyContain(
+                reason => reason == IncrementalStepRunReason.Cached || reason == IncrementalStepRunReason.Unchanged,
+                "the adapter registrations name only the context, which a property edit leaves as it was");
+        tracked.TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).Select(output => output.Reason)
+            .Should().Contain(IncrementalStepRunReason.Modified, "the entity table describes the new property");
     }
 
     /// <summary>
     /// Returns the statement that registers the hooks of the entity type of one set in the hook table, so that a test
-    /// can assert what is inside it, or an empty string when the entity has no hooks and so no statement. The entity
-    /// type is read from the set's entry, because the hook statement names the type, not the set.
+    /// can assert what is inside it. The statement must exist: a test of an entity that deliberately has no hooks uses
+    /// <see cref="EntityBlockOrEmpty"/>. The entity type is read from the set's entry, because the hook statement names
+    /// the type, not the set.
     /// </summary>
     internal static string EntityBlock(string generated, string setName)
+    {
+        var block = EntityBlockOrEmpty(generated, setName);
+        block.Should().NotBeEmpty($"the hook table of the generated code has a statement for set '{setName}':\n{generated}");
+        return block;
+    }
+
+    /// <summary>
+    /// Returns the statement that registers the hooks of the entity type of one set in the hook table, or an empty
+    /// string when the entity has no hooks and so no statement, for a test that asserts what the entity does not get.
+    /// </summary>
+    internal static string EntityBlockOrEmpty(string generated, string setName)
     {
         var entry = TableEntityBlock(generated, setName);
         var type = entry[entry.IndexOf('<', StringComparison.Ordinal)..(entry.IndexOf(">(\n", StringComparison.Ordinal) + 1)];
@@ -395,16 +397,13 @@ internal static class GeneratorHarness
         ];
     }
 
-    /// <summary>
-    /// Reads the hint names of the files a source output step wrote. Its value pairs Roslyn's internal
-    /// <c>GeneratedSourceText</c> values with the step's diagnostics, so the names are read by reflection.
-    /// </summary>
-    private static IEnumerable<string> HintNames(object value)
+    private static GeneratorDriverRunResult RunEdited(GeneratorRun first, int tree, Func<string, string> edit)
     {
-        var sources = (System.Collections.IEnumerable)((System.Runtime.CompilerServices.ITuple)value)[0]!;
-        foreach (var source in sources)
-        {
-            yield return (string)source.GetType().GetProperty("HintName")!.GetValue(source)!;
-        }
+        var old = first.InputTrees[tree];
+        var text = edit(old.GetText(TestContext.Current.CancellationToken).ToString());
+        text.Should().NotBe(old.GetText(TestContext.Current.CancellationToken).ToString(), "the edit must change the tree");
+        var edited = first.Inputs
+            .ReplaceSyntaxTree(old, CSharpSyntaxTree.ParseText(text, (CSharpParseOptions)old.Options, cancellationToken: TestContext.Current.CancellationToken));
+        return first.Driver.RunGenerators(edited, TestContext.Current.CancellationToken).GetRunResult();
     }
 }

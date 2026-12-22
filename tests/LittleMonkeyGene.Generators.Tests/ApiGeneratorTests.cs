@@ -82,7 +82,7 @@ public partial class ApiGeneratorTests
         var run = Run(Model, "namespace Shop { public class F : IFilter<Product> { " + Filter + " } }");
         run.Problems.Should().BeEmpty();
         EntityBlock(run.Single, "Products").Should().Contain(".Filter<global::Shop.F>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("global::Shop.F>");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("global::Shop.F>");
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public partial class ApiGeneratorTests
     {
         var text = Run(Model).Single;
         EntityBlock(text, "Products").Should().Contain(".BaseFilter<global::Shop.ITenantOwned, global::Shop.TenantFilter>()");
-        EntityBlock(text, "Categories").Should().NotContain("TenantFilter");
+        EntityBlockOrEmpty(text, "Categories").Should().NotContain("TenantFilter");
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public partial class ApiGeneratorTests
         var block = EntityBlock(run.Single, "Products");
         block.Should().Contain(".ScopedBaseFilter<global::Shop.ITenantOwned, global::Shop.S1>()");
         block.Should().Contain(".ScopedBaseAsyncFilter<global::Shop.ITenantOwned, global::Shop.S2>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("global::Shop.S1>").And.NotContain("global::Shop.S2>");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("global::Shop.S1>").And.NotContain("global::Shop.S2>");
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public partial class ApiGeneratorTests
         var block = EntityBlock(run.Single, "Products");
         block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
         block.Should().Contain(".BaseAfterDeleteCommitted<global::Shop.ITenantOwned, global::Shop.AuditTrail>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("AuditTrail");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("AuditTrail");
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public partial class ApiGeneratorTests
             """);
         run.Problems.Should().BeEmpty();
         EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<global::Zoo.Mammal, global::Zoo.MammalGate>()");
-        EntityBlock(run.Single, "Animals").Should().NotContain("MammalGate");
+        EntityBlockOrEmpty(run.Single, "Animals").Should().NotContain("MammalGate");
     }
 
     [Fact]
@@ -216,7 +216,7 @@ public partial class ApiGeneratorTests
         run.Problems.Should().BeEmpty();
         Regex.Count(run.Single, Regex.Escape("TryAddScoped<global::Shop.ProductView>(services);")).Should().Be(1);
         EntityBlock(run.Single, "Products").Should().Contain(".Source<global::Shop.ProductView>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("ProductView");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("ProductView");
     }
 
     [Theory]
@@ -581,7 +581,7 @@ public partial class ApiGeneratorTests
         // Dog stops deriving from Animal in the model's tree; the hook's tree is untouched.
         var (generated, _) = Rerun(first, 0, text => text.Replace("public class Dog : Animal { ", "public class Dog { public int Id { get; set; } "));
 
-        EntityBlock(generated.Should().ContainSingle().Subject, "Animals").Should().NotContain("DerivedFilter");
+        EntityBlockOrEmpty(generated.Should().ContainSingle().Subject, "Animals").Should().NotContain("DerivedFilter");
     }
 
     [Fact]

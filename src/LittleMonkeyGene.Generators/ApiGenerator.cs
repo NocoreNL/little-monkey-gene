@@ -15,6 +15,12 @@ namespace LittleMonkeyGene.Generators;
 [Generator(LanguageNames.CSharp)]
 public sealed class ApiGenerator : IIncrementalGenerator
 {
+    /// <summary>
+    /// The tracking name of the step that reduces each context to the names the adapter outputs need, so that a test
+    /// can tell whether an edit re-ran them.
+    /// </summary>
+    internal const string AdapterContextModelStep = "AdapterContextModel";
+
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -185,7 +191,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 compilation.GetTypeByMetadataName(AdapterEmitter.ODataMarker) is not null,
                 compilation.GetTypeByMetadataName(AdapterEmitter.GraphQLMarker) is not null));
         context.RegisterSourceOutput(
-            contexts.Select(static (marked, _) => AdapterContextModel.Of(marked)).Combine(adapters),
+            contexts.Select(static (marked, _) => AdapterContextModel.Of(marked)).WithTrackingName(AdapterContextModelStep).Combine(adapters),
             static (output, input) =>
             {
                 if (input.Right.OData)

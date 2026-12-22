@@ -138,6 +138,26 @@ public sealed class ApiModelSetsTests
     }
 
     [Fact]
+    public void The_same_entries_twice_are_refused_at_build_like_the_same_set_twice_by_hand()
+    {
+        var twice = () => new ApiModelBuilder().Sets(ShopEntries).Sets(ShopEntries).Build();
+        var byHand = () => new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Collection<Category, Product>("Products", e => e.Products)
+            .Reference<Product, Category>("Category", e => e.Category)
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Collection<Category, Product>("Products", e => e.Products)
+            .Reference<Product, Category>("Category", e => e.Category)
+            .Build();
+
+        var expected = byHand.Should().Throw<InvalidOperationException>().Which.Message;
+
+        twice.Should().Throw<InvalidOperationException>().Which.Message.Should().Be(expected);
+    }
+
+    [Fact]
     public void A_hidden_inherited_navigation_from_entries_is_hidden_as_before()
     {
         var model = new ApiModelBuilder()

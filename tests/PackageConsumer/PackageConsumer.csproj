@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Installs the packed LittleMonkeyGene.OData and LittleMonkeyGene.GraphQL (and the Core generator they bring) from
+    Installs the packed LittleMonkeyGene.OData and LittleMonkeyGene.GraphQL (and the source generator they bring) from
     artifacts/unsigned, the way an application does. It compiles only when the generators inside the packages run.
     Not part of the solution.
     Run with: dotnet run, project tests/PackageConsumer, property LittleMonkeyGeneVersion=<version> (see ci.yml).

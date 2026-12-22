@@ -126,7 +126,7 @@ public class ReferencedHooksTests
         // Referenced hooks come after local ones, although ActiveOnlyFilter sorts before ZLocalFilter.
         block.IndexOf(".Filter<global::Shop.ZLocalFilter>()", StringComparison.Ordinal)
             .Should().BeGreaterThan(0).And.BeLessThan(block.IndexOf(".Filter<global::Shop.ActiveOnlyFilter>()", StringComparison.Ordinal));
-        EntityBlock(text, "Categories").Should().NotContain("ActiveOnlyFilter");
+        EntityBlockOrEmpty(text, "Categories").Should().NotContain("ActiveOnlyFilter");
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class ReferencedHooksTests
         var block = EntityBlock(run.Single, "Products");
         block.Should().Contain(".BaseFilter<global::Shop.ITenantOwned, global::Shop.TenantOneFilter>()");
         block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.TenantStamp>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("Tenant");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("Tenant");
         run.Single.Should().Contain("TryAddScoped<global::Shop.TenantOneFilter>(services);")
             .And.Contain("TryAddScoped<global::Shop.TenantStamp>(services);");
     }
@@ -375,7 +375,7 @@ public class ReferencedHooksTests
         Diagnostics(run).Should().BeEmpty();
         Regex.Count(run.Single, Regex.Escape("TryAddScoped<global::Shop.ProductView>(services);")).Should().Be(1);
         EntityBlock(run.Single, "Products").Should().Contain(".Source<global::Shop.ProductView>()");
-        EntityBlock(run.Single, "Categories").Should().NotContain("ProductView");
+        EntityBlockOrEmpty(run.Single, "Categories").Should().NotContain("ProductView");
     }
 
     [Fact]

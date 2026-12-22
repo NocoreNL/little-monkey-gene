@@ -132,13 +132,7 @@ public class ODataGeneratorTests
     {
         var first = RunOData(withPackage: true, Model);
 
-        var sources = RerunSources(first, 0, text => text.Replace("public double Price { get; set; }", "public double Price { get; set; } public string Colour { get; set; } = \"\";", StringComparison.Ordinal));
-
-        sources.Where(s => s.HintName == "Shop.ShopContextOData.g.cs").Should().NotBeEmpty().And.OnlyContain(
-            s => s.Reason == IncrementalStepRunReason.Cached || s.Reason == IncrementalStepRunReason.Unchanged,
-            "the OData registration names only the context, which a property edit leaves as it was");
-        sources.Should().ContainSingle(s => s.HintName == "Shop.ShopContextApi.g.cs")
-            .Which.Reason.Should().Be(IncrementalStepRunReason.Modified, "the entity table describes the new property");
+        AssertEntityPropertyEditLeavesAdapterOutputCached(first);
     }
 
     [Fact]
