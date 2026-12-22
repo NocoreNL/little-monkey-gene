@@ -1,7 +1,6 @@
 using System.Linq.Expressions;
 using LittleMonkeyGene.OData.Tests.Models;
 using LittleMonkeyGene.Testing;
-using LittleMonkeyGene.Testing.Hosting;
 using LittleMonkeyGene.Testing.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData;

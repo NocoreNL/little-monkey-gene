@@ -1,4 +1,3 @@
-using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Testing.Hosting;
 

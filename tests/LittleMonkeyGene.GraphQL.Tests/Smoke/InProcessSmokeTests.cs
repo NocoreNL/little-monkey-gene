@@ -1,4 +1,3 @@
-using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Testing.Hosting;
 
