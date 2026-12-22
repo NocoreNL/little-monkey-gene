@@ -10,13 +10,13 @@ using Microsoft.OpenApi;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Serves every request under one OData prefix: checks the URL length, parses the path, answers <c>$metadata</c>, the
-/// service document and <c>$openapi</c>, refuses a method the path does not answer (<c>405</c>), checks the navigation
-/// limit, checks the query-option rules, parses the options, and only then builds the caller from the host's values and
-/// dispatches to the handler for the path and the method. It turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
-/// refuses is <c>400</c>, a method the path does not support <c>405</c>, a body that is too large <c>413</c>, a body that
-/// is not OData JSON <c>415</c>, an
-/// unknown path <c>404</c>, anything else <c>500</c>, which is logged.
+/// Serves every request under one OData prefix. It checks the URL length and answers the service document and
+/// <c>$openapi</c>; it then parses the path, answers <c>$metadata</c>, refuses a method the path does not answer
+/// (<c>405</c>), checks the navigation limit, checks the query-option rules and parses the options, and only then builds
+/// the caller from the host's values and dispatches to the handler for the path and the method. It turns failures into
+/// OData error payloads: a parse error, an unsupported construct or a request the host's callback refuses is <c>400</c>,
+/// a method the path does not support <c>405</c>, a body that is too large <c>413</c>, a body that is not OData JSON
+/// <c>415</c>, an unknown path <c>404</c>, anything else <c>500</c>, which is logged.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
