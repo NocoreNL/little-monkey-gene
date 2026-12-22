@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LittleMonkeyGene.Testing\LittleMonkeyGene.Testing.csproj" />
+    <ProjectReference Include="..\LittleMonkeyGene.Testing.Hosting\LittleMonkeyGene.Testing.Hosting.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
     <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
     <ProjectReference Include="..\..\samples\LittleMonkeyGene.Samples.Shop\LittleMonkeyGene.Samples.Shop.csproj" />

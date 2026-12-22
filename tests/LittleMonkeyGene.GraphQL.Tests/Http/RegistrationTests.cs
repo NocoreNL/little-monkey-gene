@@ -6,6 +6,7 @@ using HotChocolate.Resolvers;
 using HotChocolate.Types;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;

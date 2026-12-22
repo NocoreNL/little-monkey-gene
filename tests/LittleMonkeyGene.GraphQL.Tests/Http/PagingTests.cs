@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 

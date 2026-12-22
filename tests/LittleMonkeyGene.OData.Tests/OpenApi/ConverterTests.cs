@@ -1,5 +1,6 @@
 using System.Xml;
 using LittleMonkeyGene.OData.Tests.Http;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.OData.Edm;
 using Microsoft.OData.Edm.Csdl;
 using Microsoft.OpenApi.OData;

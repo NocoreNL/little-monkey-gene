@@ -4,6 +4,7 @@ using System.Text.Json;
 using Autofac.Extensions.DependencyInjection;
 using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

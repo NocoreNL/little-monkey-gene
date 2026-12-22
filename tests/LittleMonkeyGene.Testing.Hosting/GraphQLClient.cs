@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-namespace LittleMonkeyGene.GraphQL.Tests.Http;
+namespace LittleMonkeyGene.Testing.Hosting;
 
 /// <summary>
 /// The answer to one GraphQL request.

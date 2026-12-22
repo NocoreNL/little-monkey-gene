@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using LittleMonkeyGene.GraphQL.Tests.Models;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

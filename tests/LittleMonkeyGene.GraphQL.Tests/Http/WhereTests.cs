@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LittleMonkeyGene.Testing.Hosting;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 

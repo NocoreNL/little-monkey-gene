@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

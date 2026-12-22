@@ -1,4 +1,5 @@
 using System.Net;
+using LittleMonkeyGene.Testing.Hosting;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 

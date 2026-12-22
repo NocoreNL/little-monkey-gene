@@ -11,6 +11,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LittleMonkeyGene.Testing/LittleMonkeyGene.Testing.csproj" />
+    <Project Path="tests/LittleMonkeyGene.Testing.Hosting/LittleMonkeyGene.Testing.Hosting.csproj" />
     <Project Path="tests/LittleMonkeyGene.Core.Tests/LittleMonkeyGene.Core.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.Generators.Tests/LittleMonkeyGene.Generators.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.EndToEnd.Tests/LittleMonkeyGene.EndToEnd.Tests.csproj" />

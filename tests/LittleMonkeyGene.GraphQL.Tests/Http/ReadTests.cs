@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;

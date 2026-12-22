@@ -1,3 +1,5 @@
+using LittleMonkeyGene.Testing.Hosting;
+
 namespace LittleMonkeyGene.GraphQL.Tests.Smoke;
 
 /// <summary>
@@ -8,29 +10,28 @@ namespace LittleMonkeyGene.GraphQL.Tests.Smoke;
 /// </summary>
 public sealed class PublishedSmokeTests : SmokeScenarios, IDisposable
 {
-    private static readonly string? Url = Environment.GetEnvironmentVariable("GRAPHQL_SMOKE_URL");
-    private static readonly bool Aot = Environment.GetEnvironmentVariable("GRAPHQL_SMOKE_AOT") == "1";
+    private static readonly SmokeEnvironment Environment = SmokeEnvironment.Read("GRAPHQL");
 
-    private readonly HttpClient? _client = string.IsNullOrEmpty(Url) ? null : new HttpClient { BaseAddress = new Uri(Url) };
+    private readonly HttpClient? _client = Environment.Reachable ? new HttpClient { BaseAddress = new Uri(Environment.Url!) } : null;
 
     /// <summary>
     /// Gets a value indicating whether <c>GRAPHQL_SMOKE_URL</c> is set.
     /// </summary>
-    public static new bool Reachable => !string.IsNullOrEmpty(Url);
+    public static new bool Reachable => Environment.Reachable;
 
     /// <summary>
     /// Gets a value indicating whether the data scenarios run: the sample is reachable and not Native AOT.
     /// </summary>
-    public static new bool DataScenarios => Reachable && !Aot;
+    public static new bool DataScenarios => Environment.DataScenarios;
 
     /// <summary>
     /// Gets a value indicating whether the Native AOT scenario runs: the sample is reachable and Native AOT.
     /// </summary>
-    public static new bool AotScenario => Reachable && Aot;
+    public static new bool AotScenario => Environment.AotScenario;
 
     protected override HttpClient Client => _client ?? throw new InvalidOperationException("GRAPHQL_SMOKE_URL is not set.");
 
-    protected override bool DataQueriesSupported => !Aot;
+    protected override bool DataQueriesSupported => !Environment.Aot;
 
     public void Dispose() => _client?.Dispose();
 }

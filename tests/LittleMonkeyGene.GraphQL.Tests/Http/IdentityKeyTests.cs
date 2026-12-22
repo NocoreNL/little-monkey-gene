@@ -1,5 +1,6 @@
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using LittleMonkeyGene.OData.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OpenApi;

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Models;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;

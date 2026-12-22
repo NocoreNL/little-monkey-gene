@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using LittleMonkeyGene.GraphQL.Tests.Models;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;

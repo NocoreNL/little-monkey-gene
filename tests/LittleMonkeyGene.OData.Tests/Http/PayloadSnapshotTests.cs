@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using LittleMonkeyGene.OData.Tests.Models;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
