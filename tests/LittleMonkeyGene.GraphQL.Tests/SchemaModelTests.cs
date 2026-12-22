@@ -1,6 +1,7 @@
 using HotChocolate.Execution;
 using LittleMonkeyGene.GraphQL.Tests.Models;
 using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Models;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;

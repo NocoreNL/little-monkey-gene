@@ -11,8 +11,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Widget = LittleMonkeyGene.GraphQL.Tests.Models.Widget;
-using WidgetContext = LittleMonkeyGene.GraphQL.Tests.Models.WidgetContext;
+using Widget = LittleMonkeyGene.Testing.Models.Widget;
+using WidgetContext = LittleMonkeyGene.Testing.Models.WidgetContext;
 using WidgetGraphQL = LittleMonkeyGene.GraphQL.Tests.Models.WidgetGraphQL;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
