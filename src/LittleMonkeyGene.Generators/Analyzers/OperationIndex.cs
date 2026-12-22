@@ -8,7 +8,7 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 /// </summary>
 internal sealed class OperationIndex
 {
-    private OperationIndex(EntityTypes entities, List<(INamedTypeSymbol Type, OperationModel Model)> operations)
+    private OperationIndex(EntityHierarchy entities, List<(INamedTypeSymbol Type, OperationModel Model)> operations)
     {
         Entities = entities;
         Operations = operations;
@@ -23,7 +23,7 @@ internal sealed class OperationIndex
     /// <summary>
     /// Gets the marked contexts and their entity types.
     /// </summary>
-    internal EntityTypes Entities { get; }
+    internal EntityHierarchy Entities { get; }
 
     /// <summary>
     /// Gets the operation classes the generator wires, with what it reads from them.
@@ -31,7 +31,7 @@ internal sealed class OperationIndex
     internal List<(INamedTypeSymbol Type, OperationModel Model)> Operations { get; }
 
     /// <summary>
-    /// Gets, for each marked context in the order of <see cref="EntityTypes.Contexts"/>, the operation classes the
+    /// Gets, for each marked context in the order of <see cref="EntityHierarchy.Contexts"/>, the operation classes the
     /// context gets, with the typed in-process method the generator would write for each.
     /// </summary>
     internal List<List<(INamedTypeSymbol Type, OperationModel Model, TypedMethod Method)>> Methods { get; }
@@ -42,24 +42,14 @@ internal sealed class OperationIndex
     internal static OperationIndex Build(Compilation compilation)
     {
         var operations = new List<(INamedTypeSymbol Type, OperationModel Model)>();
-        var pending = new Stack<INamespaceOrTypeSymbol>();
-        pending.Push(compilation.Assembly.GlobalNamespace);
-        while (pending.Count > 0)
+        foreach (var type in SourceTypes.All(compilation))
         {
-            foreach (var member in pending.Pop().GetMembers())
+            if (type.OperationInterfaces().Any() && OperationReader.Read(type, compilation) is { } model)
             {
-                if (member is INamespaceOrTypeSymbol container)
-                {
-                    pending.Push(container);
-                }
-
-                if (member is INamedTypeSymbol type && type.OperationInterfaces().Any() && OperationReader.Read(type, compilation) is { } model)
-                {
-                    operations.Add((type, model));
-                }
+                operations.Add((type, model));
             }
         }
 
-        return new OperationIndex(EntityTypes.For(compilation), operations);
+        return new OperationIndex(EntityHierarchy.For(compilation), operations);
     }
 }

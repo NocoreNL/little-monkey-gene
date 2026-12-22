@@ -76,7 +76,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
         var bound = arguments.Length == 3 ? arguments[0] : null;
         var args = arguments[arguments.Length - 2];
         var result = arguments[arguments.Length - 1];
-        if (isFunction && IsCore(result, KnownNames.NoResult))
+        if (isFunction && CoreTypes.IsCore(result, KnownNames.NoResult))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.OperationResultNotAllowed,
@@ -84,7 +84,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
                 type.Name,
                 "is a function and returns NoResult; a function must return a value"));
         }
-        else if (!isFunction && IsQueryable(result))
+        else if (!isFunction && OperationTypeChecker.IsQueryable(result))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 DiagnosticDescriptors.OperationResultNotAllowed,
@@ -166,26 +166,17 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    /// <summary>
+    /// Returns why generated code does not wire an operation class, or <see langword="null"/>. The structural faults of
+    /// <see cref="Wiring"/> come first; sealed and a public constructor are this rule's policy only, as the generator
+    /// still wires such a class.
+    /// </summary>
     private static string? CannotBeRegistered(INamedTypeSymbol type, int interfaces)
     {
-        if (type.TypeKind == TypeKind.Struct)
+        var structural = Wiring.Faults(type).Select(static f => Reason(f)).FirstOrDefault(static r => r is not null);
+        if (structural is not null)
         {
-            return "is a struct";
-        }
-
-        if (type.IsAbstract)
-        {
-            return "is abstract";
-        }
-
-        if (type.IsOpenGeneric())
-        {
-            return "is generic";
-        }
-
-        if (!type.IsAccessibleFromAssembly())
-        {
-            return "is private, protected or file-local, or nested in such a type, so generated code cannot name it";
+            return structural;
         }
 
         if (!type.IsSealed)
@@ -200,6 +191,19 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
 
         return interfaces > 1 ? $"implements {interfaces} operation interfaces" : null;
     }
+
+    /// <summary>
+    /// Words a structural fault for LMG026, or returns <see langword="null"/> for one the rule does not name.
+    /// </summary>
+    private static string? Reason(WiringFault fault)
+        => fault switch
+        {
+            WiringFault.Struct => "is a struct",
+            WiringFault.Abstract => "is abstract",
+            WiringFault.Generic => "is generic",
+            WiringFault.NotNameable => "is private, protected or file-local, or nested in such a type, so generated code cannot name it",
+            _ => null,
+        };
 
     private static void AnalyzeConstructors(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
     {
@@ -223,20 +227,20 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
     private static bool TakesApi(ITypeSymbol type)
     {
         static bool IsApi(INamedTypeSymbol? candidate)
-            => IsCore(candidate, "IApi") || IsCore(candidate, "ApiCaller") || IsCore(candidate, "IApiCaller")
-                || (candidate is { Name: "IDbContextFactory", TypeArguments.Length: 1 } && candidate.ContainingNamespace.ToDisplayString() == "Microsoft.EntityFrameworkCore");
+            => CoreTypes.IsCore(candidate, KnownNames.ApiInterface) || CoreTypes.IsCore(candidate, KnownNames.ApiCaller) || CoreTypes.IsCore(candidate, KnownNames.ApiCallerInterface)
+                || (candidate is { Name: "IDbContextFactory", TypeArguments.Length: 1 } && candidate.ContainingNamespace.ToDisplayString() == KnownNames.EntityFrameworkCoreNamespace);
 
         return IsApi(type as INamedTypeSymbol) || type.AllInterfaces.Any(IsApi);
     }
 
     /// <summary>
     /// Reports an operation the generator gives to no marked context: one bound to a type that is no entity of one, or
-    /// whose bound and result entity types belong to different contexts. This mirrors <c>OperationEmitter.Of</c>.
+    /// whose bound and result entity types belong to different contexts. <c>OperationEmitter.Of</c> decides it with the
+    /// same <c>OperationEmitter.BelongsTo</c>.
     /// </summary>
     private static void AnalyzeBinding(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, OperationModel model, ITypeSymbol? bound, OperationIndex known)
     {
-        var resultIsEntity = known.Entities.EntityNames.Contains(model.ResultElementType);
-        if (known.Entities.Contexts.Any(c => (model.BoundType is null || c.EntityTypes.Contains(model.BoundType)) && (!resultIsEntity || c.EntityTypes.Contains(model.ResultElementType))))
+        if (known.Entities.Contexts.Any(c => OperationEmitter.BelongsTo(model, c.EntityTypes, known.Entities.EntityNames)))
         {
             return;
         }
@@ -287,7 +291,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (Strip(reference.Instance) is IPropertyReferenceOperation outer && NavigationTarget(outer.Type, index.Value.Entities) is not null)
+        if (OperationChain.Strip(reference.Instance, throughAwait: true) is IPropertyReferenceOperation outer && NavigationTarget(outer.Type, index.Value.Entities) is not null)
         {
             return;
         }
@@ -306,7 +310,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static ITypeSymbol? NavigationTarget(ITypeSymbol? type, EntityTypes index)
+    private static ITypeSymbol? NavigationTarget(ITypeSymbol? type, EntityHierarchy index)
     {
         if (type is null || type.SpecialType == SpecialType.System_String)
         {
@@ -337,42 +341,17 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
 
     private static bool StartsAtApiQuery(IInvocationOperation invocation)
     {
-        for (var receiver = Receiver(invocation); receiver is IInvocationOperation call; receiver = Receiver(call))
+        for (var receiver = OperationChain.Receiver(invocation);
+            receiver is not null && OperationChain.Strip(receiver, throughAwait: true) is IInvocationOperation call;
+            receiver = OperationChain.Receiver(call))
         {
-            if (call.TargetMethod.Name is "Set" or "SetAsync" && IsCore(call.TargetMethod.ContainingType, "IApiQuery"))
+            if (call.TargetMethod.Name is "Set" or "SetAsync" && CoreTypes.IsCore(call.TargetMethod.ContainingType, KnownNames.ApiQueryInterface))
             {
                 return true;
             }
         }
 
         return false;
-    }
-
-    private static IOperation? Receiver(IInvocationOperation invocation)
-    {
-        var receiver = invocation.Instance ?? (invocation.TargetMethod.IsExtensionMethod && invocation.Arguments.Length > 0 ? invocation.Arguments[0].Value : null);
-        return receiver is null ? null : Strip(receiver);
-    }
-
-    private static IOperation Strip(IOperation operation)
-    {
-        while (true)
-        {
-            switch (operation)
-            {
-                case IConversionOperation conversion:
-                    operation = conversion.Operand;
-                    break;
-                case IParenthesizedOperation parenthesized:
-                    operation = parenthesized.Operand;
-                    break;
-                case IAwaitOperation awaited:
-                    operation = awaited.Operation;
-                    break;
-                default:
-                    return operation;
-            }
-        }
     }
 
     /// <summary>
@@ -394,7 +373,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
     {
         for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            if (current is { Name: "DbSet", TypeArguments.Length: 1 } && current.ContainingNamespace.ToDisplayString() == "Microsoft.EntityFrameworkCore")
+            if (CoreTypes.IsDbSet(current))
             {
                 return true;
             }
@@ -402,10 +381,4 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
-
-    private static bool IsQueryable(ITypeSymbol type)
-        => OperationTypeChecker.IsQueryable(type);
-
-    private static bool IsCore(ITypeSymbol? type, string name)
-        => OperationTypeChecker.IsCore(type, name);
 }

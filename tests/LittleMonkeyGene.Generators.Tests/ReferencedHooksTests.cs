@@ -277,80 +277,83 @@ public class ReferencedHooksTests
     }
 
     [Fact]
-    public void Stale_listing_reports_LMG035()
+    public async Task Stale_listing_reports_LMG035()
     {
         // A library built by an older generator: its attribute lists a type that is gone from the references of the
         // context's project, a class that is no longer a hook, and one that is no longer public.
-        var gone = BuildLibrary("Gone", generate: false, [], "namespace Shop { public sealed class Gone { } }");
-        var hooks = BuildLibrary(
-            "Hooks",
-            generate: false,
-            [gone.Reference],
-            Entities,
-            Hooks,
-            """
-            [assembly: LittleMonkeyGene.LittleMonkeyGeneHooks(typeof(Shop.ActiveOnlyFilter), typeof(Shop.Gone), typeof(Shop.Hidden), typeof(Shop.Plain))]
-
-            namespace Shop
-            {
-                public sealed class Plain { }
-
-                internal sealed class Hidden : IFilter<Product>
-                {
-                    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => true;
-                }
-            }
-
-            """);
+        var hooks = StaleHooksLibrary();
 
         var run = RunWithReferences([hooks.Reference], Context);
+        var diagnostics = await Analyze([hooks], Context);
 
         run.Problems.Should().BeEmpty();
         EntityBlock(run.Single, "Products").Should().Contain(".Filter<global::Shop.ActiveOnlyFilter>()");
-        var diagnostics = Diagnostics(run);
-        diagnostics.Should().OnlyContain(d => d.Id == "LMG035" && d.Severity == DiagnosticSeverity.Warning);
-        diagnostics.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+        diagnostics.Should().OnlyContain(d => d.Id == "LMG035" && d.Severity == DiagnosticSeverity.Warning && d.Location == Location.None);
+        diagnostics.Select(Message).Should().Equal(
             "'Shop.Gone' is listed by assembly 'Hooks' but is not a hook or caller context class that can be registered; rebuild 'Hooks'",
             "'Shop.Hidden' is listed by assembly 'Hooks' but is not a hook or caller context class that can be registered; rebuild 'Hooks'",
             "'Shop.Plain' is listed by assembly 'Hooks' but is not a hook or caller context class that can be registered; rebuild 'Hooks'");
     }
 
     [Fact]
-    public void Referenced_authorizer_on_a_type_between_two_entities_reports_LMG009()
+    public async Task A_stale_type_listed_by_two_assemblies_reports_LMG035_twice()
+    {
+        // Wiring counts a type listed twice once, but each stale listing is reported, so that each assembly is rebuilt.
+        var gone = BuildLibrary("Gone", generate: false, [], "namespace Shop { public sealed class Gone { } }");
+        const string Listing = "[assembly: LittleMonkeyGene.LittleMonkeyGeneHooks(typeof(Shop.Gone))]";
+        var first = BuildLibrary("First", generate: false, [gone.Reference], Listing);
+        var second = BuildLibrary("Second", generate: false, [gone.Reference], Listing);
+
+        var diagnostics = await Analyze([first, second], Context, Entities);
+
+        diagnostics.Should().OnlyContain(d => d.Id == "LMG035" && d.Severity == DiagnosticSeverity.Warning && d.Location == Location.None);
+        diagnostics.Select(Message).Should().Equal(
+            "'Shop.Gone' is listed by assembly 'First' but is not a hook or caller context class that can be registered; rebuild 'First'",
+            "'Shop.Gone' is listed by assembly 'Second' but is not a hook or caller context class that can be registered; rebuild 'Second'");
+    }
+
+    [Fact]
+    public async Task Referenced_authorizer_on_a_type_between_two_entities_reports_LMG009()
     {
         // Registered on Dogs through its base type Mammal, but a Mammal that is not a Dog, reached through Animals,
         // skips it.
         var library = ZooLibrary("public sealed class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }");
 
         var run = RunWithReferences([library.Reference], ZooContext("Animals", "Dogs"));
+        var diagnostics = await Analyze([library], ZooContext("Animals", "Dogs"));
 
         run.Problems.Should().BeEmpty();
         EntityBlock(run.Single, "Dogs").Should().Contain(".BaseAuthorize<global::Zoo.Mammal, global::Zoo.MammalGate>()");
-        var diagnostic = Diagnostics(run).Should().ContainSingle().Subject;
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
         diagnostic.Id.Should().Be("LMG009");
         diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
         diagnostic.Location.Should().Be(Location.None);
-        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+        Message(diagnostic).Should().Be(
             "'Zoo.MammalGate' in assembly 'ZooHooks' implements IAuthorize for 'Zoo.Mammal', a type derived from an entity; it is not applied to a 'Zoo.Mammal' reached through the set of the entity it derives from, only filters are");
     }
 
     [Fact]
-    public void Referenced_validator_on_a_derived_type_without_a_set_reports_LMG009()
+    public async Task Referenced_validator_on_a_derived_type_without_a_set_reports_LMG009()
     {
         var library = ZooLibrary("public sealed class DogCheck : IValidate<Dog> { public ValueTask<HookResult> Validate(Dog item, WriteContext<Dog> context) => HookResult.Continue; }");
 
         var run = RunWithReferences([library.Reference], ZooContext("Animals"));
+        var diagnostics = await Analyze([library], ZooContext("Animals"));
 
         run.Problems.Should().BeEmpty();
         run.Single.Should().NotContain("TryAddScoped<global::Zoo.DogCheck>");
-        Diagnostics(run).Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG009");
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
+        diagnostic.Location.Should().Be(Location.None);
+        Message(diagnostic).Should().Be(
             "'Zoo.DogCheck' in assembly 'ZooHooks' implements IValidate for 'Zoo.Dog', a type derived from an entity; it is not applied to a 'Zoo.Dog' reached through the set of the entity it derives from, only filters are");
     }
 
     [Theory]
     [InlineData("Animals")]
     [InlineData("Animals", "Dogs")]
-    public void Referenced_filter_on_a_derived_type_reports_nothing(params string[] sets)
+    public async Task Referenced_filter_on_a_derived_type_reports_nothing(params string[] sets)
     {
         // Filters are applied to a derived type through the base set, so they are not LMG009's concern.
         var library = ZooLibrary(
@@ -361,7 +364,39 @@ public class ReferencedHooksTests
 
         run.Problems.Should().BeEmpty();
         Diagnostics(run).Should().BeEmpty();
+        (await Analyze([library], ZooContext(sets))).Should().BeEmpty();
         EntityBlock(run.Single, "Animals").Should().Contain(".DerivedFilter<global::Zoo.Mammal, global::Zoo.MammalFilter>()");
+    }
+
+    [Theory]
+    [InlineData("LMG035")]
+    [InlineData("LMG009")]
+    [InlineData("LMG036")]
+    public void The_generator_reports_no_referenced_hook_diagnostics(string rule)
+    {
+        // The analyzers report these; the generator only wires.
+        var (references, sources) = Scenario(rule);
+
+        var run = RunWithReferences(references.Select(static r => r.Reference), sources);
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("LMG035")]
+    [InlineData("LMG009")]
+    [InlineData("LMG036")]
+    public async Task Referenced_diagnostics_are_silent_when_the_only_context_is_generic(string rule)
+    {
+        // Generated code cannot name a generic context (LMG011), so nothing is wired and nothing referenced is read.
+        var (references, sources) = Scenario(rule, genericContext: true);
+
+        var run = RunWithReferences(references.Select(static r => r.Reference), sources);
+        var diagnostics = await Analyze(references, sources);
+
+        Diagnostics(run).Should().BeEmpty();
+        diagnostics.Select(static d => d.Id).Should().Equal("LMG011");
     }
 
     [Fact]
@@ -379,44 +414,65 @@ public class ReferencedHooksTests
     }
 
     [Fact]
-    public void Local_and_referenced_sources_for_one_entity_report_LMG036()
+    public async Task Local_and_referenced_sources_for_one_entity_report_LMG036()
     {
         var hooks = HooksLibrary();
 
-        var run = RunWithReferences([hooks.Reference, SourcesLibrary("Sources", hooks, "ProductView").Reference], Context, QuerySource("ProductSql"));
+        var diagnostics = await Analyze([hooks, SourcesLibrary("Sources", hooks, "ProductView")], Context, QuerySource("ProductSql"));
 
-        var diagnostic = Diagnostics(run).Should().ContainSingle().Subject;
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
         diagnostic.Id.Should().Be("LMG036");
         diagnostic.Severity.Should().Be(DiagnosticSeverity.Error);
         diagnostic.Location.Should().Be(Location.None);
-        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+        Message(diagnostic).Should().Be(
             "'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql' in assembly 'Sample', 'Shop.ProductView' in assembly 'Sources'; an entity has at most one source");
     }
 
     [Fact]
-    public void Sources_for_one_entity_from_two_referenced_assemblies_report_LMG036()
+    public async Task Sources_for_one_entity_from_two_referenced_assemblies_report_LMG036()
     {
-        var hooks = HooksLibrary();
+        var (references, sources) = Scenario("LMG036");
 
-        var run = RunWithReferences(
-            [hooks.Reference, SourcesLibrary("Sources", hooks, "ProductView").Reference, SourcesLibrary("MoreSources", hooks, "ProductCopy").Reference],
-            Context);
+        var diagnostics = await Analyze(references, sources);
 
-        Diagnostics(run).Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG036");
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Error);
+        diagnostic.Location.Should().Be(Location.None);
+        Message(diagnostic).Should().Be(
             "'Shop.Product' has more than one IQuerySource: 'Shop.ProductCopy' in assembly 'MoreSources', 'Shop.ProductView' in assembly 'Sources'; an entity has at most one source");
     }
 
     [Fact]
     public void Two_local_sources_are_left_to_the_analyzer()
     {
-        // HookClassAnalyzer reports LMG036 at both classes; the generator does not report it a second time.
+        // HookClassAnalyzer reports LMG036 at both classes; the generator reports nothing.
         var run = RunWithReferences([HooksLibrary().Reference], Context, QuerySource("ProductSql"), QuerySource("ProductView"));
 
         Diagnostics(run).Should().BeEmpty();
     }
 
     [Fact]
-    public void Referenced_source_not_on_an_exposed_entity_is_only_logged()
+    public async Task Two_local_and_one_referenced_source_report_LMG036_at_each_local_and_once_for_all()
+    {
+        // Both rules report: at each local source, naming the local ones, and once, naming all three with their
+        // assemblies.
+        var hooks = HooksLibrary();
+        Library[] references = [hooks, SourcesLibrary("Sources", hooks, "ProductView")];
+        string[] sources = [Context, QuerySource("ProductSql"), QuerySource("ProductTable")];
+
+        var analyzed = await Analyze(references, sources);
+
+        analyzed.Should().OnlyContain(static d => d.Id == "LMG036" && d.Severity == DiagnosticSeverity.Error);
+        analyzed.Select(static d => (d.Location == Location.None ? "None" : d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)) + ": " + Message(d))
+            .Should().BeEquivalentTo(
+                "ProductSql: 'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql', 'Shop.ProductTable'; an entity has at most one source",
+                "ProductTable: 'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql', 'Shop.ProductTable'; an entity has at most one source",
+                "None: 'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql' in assembly 'Sample', 'Shop.ProductTable' in assembly 'Sample', 'Shop.ProductView' in assembly 'Sources'; an entity has at most one source");
+    }
+
+    [Fact]
+    public async Task Referenced_source_not_on_an_exposed_entity_is_only_logged()
     {
         // A hook library may serve several contexts: a source for an interface of an entity here, or for a type of no
         // entity here, may be meant for a context where it is an exposed entity. Neither is registered nor reported;
@@ -443,6 +499,7 @@ public class ReferencedHooksTests
 
         run.Problems.Should().BeEmpty();
         Diagnostics(run).Should().BeEmpty();
+        (await Analyze([hooks, library], Context)).Should().BeEmpty();
         run.Single.Should().NotContain(".Source<")
             .And.Contain("builder.UnusedReferencedHook(\"Shop.Wide\", \"Sources\", nameof(global::Shop.ShopContext));")
             .And.Contain("builder.UnusedReferencedHook(\"Shop.SupplierSource\", \"Sources\", nameof(global::Shop.ShopContext));");
@@ -451,7 +508,7 @@ public class ReferencedHooksTests
     [Theory]
     [InlineData("Dog", "Animals")]
     [InlineData("Animal", "Dogs")]
-    public void Referenced_source_on_a_derived_or_base_type_reports_nothing_and_is_only_logged(string argument, string set)
+    public async Task Referenced_source_on_a_derived_or_base_type_reports_nothing_and_is_only_logged(string argument, string set)
     {
         // Neither LMG038 nor LMG009: in a context that exposes the type, the same library's source applies.
         var library = ZooLibrary($"public sealed class ZooSource : IQuerySource<{argument}> {{ public System.Linq.IQueryable<{argument}> Source(ReadContext context) => context.DbContext.Set<{argument}>(); }}");
@@ -460,6 +517,7 @@ public class ReferencedHooksTests
 
         run.Problems.Should().BeEmpty();
         Diagnostics(run).Should().BeEmpty();
+        (await Analyze([library], ZooContext(set))).Should().BeEmpty();
         run.Single.Should().NotContain(".Source<")
             .And.Contain("builder.UnusedReferencedHook(\"Zoo.ZooSource\", \"ZooHooks\", nameof(global::Zoo.ZooContext));");
     }
@@ -631,6 +689,67 @@ public class ReferencedHooksTests
         => "namespace Zoo { [ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } "
             + string.Concat(sets.Select(set => $"public DbSet<{(set == "Dogs" ? "Dog" : "Animal")}> {set} => Set<{(set == "Dogs" ? "Dog" : "Animal")}>(); "))
             + "} }";
+
+    // A library built by an older generator: its attribute lists a type that is gone from the references of the
+    // context's project, a class that is no longer a hook, one that is no longer public, and a filter that still is.
+    private static Library StaleHooksLibrary()
+    {
+        var gone = BuildLibrary("Gone", generate: false, [], "namespace Shop { public sealed class Gone { } }");
+        return BuildLibrary(
+            "Hooks",
+            generate: false,
+            [gone.Reference],
+            Entities,
+            Hooks,
+            """
+            [assembly: LittleMonkeyGene.LittleMonkeyGeneHooks(typeof(Shop.ActiveOnlyFilter), typeof(Shop.Gone), typeof(Shop.Hidden), typeof(Shop.Plain))]
+
+            namespace Shop
+            {
+                public sealed class Plain { }
+
+                internal sealed class Hidden : IFilter<Product>
+                {
+                    public Expression<Func<Product, bool>> Filter(ReadContext context) => p => true;
+                }
+            }
+
+            """);
+    }
+
+    // The references and sources of a project in which the analyzers report the given referenced-hook rule; with a
+    // generic context in place of the marked one, nothing gets generated code.
+    private static (Library[] References, string[] Sources) Scenario(string rule, bool genericContext = false)
+    {
+        switch (rule)
+        {
+            case "LMG035":
+                return ([StaleHooksLibrary()], [genericContext ? Generic(Context, "ShopContext") : Context]);
+            case "LMG009":
+                var zoo = ZooLibrary("public sealed class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }");
+                var context = ZooContext("Animals", "Dogs");
+                return ([zoo], [genericContext ? Generic(context, "ZooContext") : context]);
+            default:
+                var hooks = HooksLibrary();
+                return (
+                    [hooks, SourcesLibrary("Sources", hooks, "ProductView"), SourcesLibrary("MoreSources", hooks, "ProductCopy")],
+                    [genericContext ? Generic(Context, "ShopContext") : Context]);
+        }
+    }
+
+    // Makes a marked context generic, so that generated code cannot name it (LMG011).
+    private static string Generic(string context, string name)
+        => context
+            .Replace($"class {name} ", $"class {name}<T> ", StringComparison.Ordinal)
+            .Replace($"DbContextOptions<{name}>", $"DbContextOptions<{name}<T>>", StringComparison.Ordinal);
+
+    // The analyzer diagnostics of a project that references the given libraries, after the generator ran, ordered by
+    // message.
+    private static async Task<Diagnostic[]> Analyze(IEnumerable<Library> references, params string[] sources)
+        => [.. (await AnalyzeWithGeneratorDiagnostics(references.Select(static r => r.Reference), sources)).OrderBy(Message, StringComparer.Ordinal)];
+
+    private static string Message(Diagnostic diagnostic)
+        => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 
     private static Diagnostic[] Diagnostics(GeneratorRun run)
         => [.. run.Driver.GetRunResult().Diagnostics.OrderBy(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal)];

@@ -28,6 +28,36 @@ internal static class KnownNames
     internal const string ComplexTypeAttribute = "System.ComponentModel.DataAnnotations.Schema.ComplexTypeAttribute";
     internal const string OwnedAttribute = "Microsoft.EntityFrameworkCore.OwnedAttribute";
 
+    // The core types the analyzers follow a call chain through, matched by name with CoreTypes.IsCore.
+    internal const string ApiInterface = "IApi";
+    internal const string ApiCallerInterface = "IApiCaller";
+    internal const string ApiQueryInterface = "IApiQuery";
+    internal const string ApiCaller = "ApiCaller";
+    internal const string ApiQuery = "ApiQuery";
+    internal const string VersionedQuery = "VersionedQuery";
+    internal const string ApiResult = "ApiResult";
+
+    /// <summary>
+    /// The metadata name of the type whose presence in the compilation means the OData adapter is referenced.
+    /// </summary>
+    internal const string ODataAdapterMarker = "LittleMonkeyGene.ODataServiceCollectionExtensions";
+
+    /// <summary>
+    /// The metadata name of the type whose presence in the compilation means the GraphQL adapter is referenced.
+    /// </summary>
+    internal const string GraphQLAdapterMarker = "LittleMonkeyGene.GraphQLApiServiceCollectionExtensions";
+
+    // Framework names, compared with ToDisplayString.
+    internal const string EntityFrameworkCoreNamespace = "Microsoft.EntityFrameworkCore";
+    internal const string TasksNamespace = "System.Threading.Tasks";
+    internal const string FlagsAttribute = "System.FlagsAttribute";
+    internal const string GeneratedCodeAttribute = "System.CodeDom.Compiler.GeneratedCodeAttribute";
+
+    /// <summary>
+    /// The display string of the original definition of <c>IQueryable&lt;T&gt;</c>.
+    /// </summary>
+    internal const string Queryable = "System.Linq.IQueryable<T>";
+
     internal static bool TryGetHookKind(string interfaceName, out HookKind kind)
     {
         switch (interfaceName)

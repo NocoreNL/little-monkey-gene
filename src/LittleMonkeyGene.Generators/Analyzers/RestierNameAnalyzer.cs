@@ -33,7 +33,7 @@ public sealed class RestierNameAnalyzer : DiagnosticAnalyzer
         var method = (IMethodSymbol)context.Symbol;
         if (method.MethodKind == MethodKind.Ordinary
             && Convention.IsMatch(method.Name)
-            && method.ContainingType.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute))
+            && CoreTypes.IsApiContext(method.ContainingType))
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.RestierStyleName, method.Locations[0], method.Name));
         }

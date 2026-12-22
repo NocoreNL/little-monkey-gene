@@ -40,33 +40,15 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Finds the required caller context classes the context's project registers: its own, and those referenced
-    /// assemblies list, read as the generator reads them. A class reached twice, as through a linked file or two
+    /// assemblies list, from the same <see cref="ReferencedClasses"/> the generator wires. A class reached twice, as through a linked file or two
     /// listings, counts once, as the local class.
     /// </summary>
     private static ImmutableArray<INamedTypeSymbol> FindRequired(Compilation compilation, CancellationToken cancellationToken)
     {
-        var found = new List<INamedTypeSymbol>();
-        var pending = new Stack<INamespaceOrTypeSymbol>();
-        pending.Push(compilation.Assembly.GlobalNamespace);
-        while (pending.Count > 0)
-        {
-            foreach (var member in pending.Pop().GetMembers())
-            {
-                if (member is INamespaceOrTypeSymbol container)
-                {
-                    pending.Push(container);
-                }
-
-                if (member is INamedTypeSymbol type && IsRequired(type))
-                {
-                    found.Add(type);
-                }
-            }
-        }
-
-        found.AddRange(ReferencedListings.Read(compilation, cancellationToken)
-            .Select(static listed => listed.Type)
-            .Where(static type => ReferencedListings.IsRegistrable(type) && IsRequired(type)));
+        var found = SourceTypes.All(compilation).Where(IsRequired).ToList();
+        found.AddRange(ReferencedClasses.For(compilation, cancellationToken).Merged
+            .Where(static listed => listed.IsRegistrable && IsRequired(listed.Type))
+            .Select(static listed => listed.Type));
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return found
@@ -78,43 +60,17 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
     private static bool IsRequired(INamedTypeSymbol type)
         => type.IsRegistrableCallerContext() && !type.IsOptionalCallerContext();
 
-    private static bool IsCore(INamedTypeSymbol? type, string name)
-        => type is not null
-            && type.OriginalDefinition.Name == name
-            && type.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
-
     private static INamedTypeSymbol? FindApi(INamedTypeSymbol type)
-        => IsCore(type, "IApi") ? type : type.AllInterfaces.FirstOrDefault(static i => IsCore(i, "IApi"));
-
-    private static IOperation? Receiver(IInvocationOperation invocation)
-        => invocation.Instance ?? (invocation.TargetMethod.IsExtensionMethod && invocation.Arguments.Length > 0 ? invocation.Arguments[0].Value : null);
-
-    private static IOperation Strip(IOperation operation)
-    {
-        while (true)
-        {
-            switch (operation)
-            {
-                case IParenthesizedOperation parenthesized:
-                    operation = parenthesized.Operand;
-                    break;
-                case IConversionOperation conversion:
-                    operation = conversion.Operand;
-                    break;
-                default:
-                    return operation;
-            }
-        }
-    }
+        => CoreTypes.IsCore(type, KnownNames.ApiInterface) ? type : type.AllInterfaces.FirstOrDefault(static i => CoreTypes.IsCore(i, KnownNames.ApiInterface));
 
     private static bool IsTerminal(IMethodSymbol method)
-        => (QueryTerminals.Contains(method.Name) && IsCore(method.ContainingType, "ApiQuery"))
-            || (VersionedQueryTerminals.Contains(method.Name) && IsCore(method.ContainingType, "VersionedQuery"))
-            || (CallerTerminals.Contains(method.Name) && IsCore(method.ContainingType, "ApiCaller"))
+        => (QueryTerminals.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiQuery))
+            || (VersionedQueryTerminals.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.VersionedQuery))
+            || (CallerTerminals.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller))
             || (IsGeneratedOperation(method)
                 && method.ReturnType is INamedTypeSymbol { Name: "Task", TypeArguments.Length: 1 } task
-                && task.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks"
-                && IsCore(task.TypeArguments[0] as INamedTypeSymbol, "ApiResult"));
+                && task.ContainingNamespace.ToDisplayString() == KnownNames.TasksNamespace
+                && CoreTypes.IsCore(task.TypeArguments[0], KnownNames.ApiResult));
 
     /// <summary>
     /// Tells whether a method is a typed in-process method the generator wrote for an operation: an extension of
@@ -123,13 +79,13 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
     private static bool IsGeneratedOperation(IMethodSymbol method)
         => method.IsExtensionMethod
             && method.Parameters.Length > 0
-            && IsCore(method.Parameters[0].Type as INamedTypeSymbol, "ApiCaller")
+            && CoreTypes.IsCore(method.Parameters[0].Type, KnownNames.ApiCaller)
             && method.ContainingType is { IsStatic: true } container
             && container.Name.EndsWith("Api", StringComparison.Ordinal)
             && container.GetAttributes().Any(static a =>
-                a.AttributeClass?.ToDisplayString() == "System.CodeDom.Compiler.GeneratedCodeAttribute"
+                a.AttributeClass?.ToDisplayString() == KnownNames.GeneratedCodeAttribute
                 && a.ConstructorArguments.Length > 0
-                && a.ConstructorArguments[0].Value is "LittleMonkeyGene.Generators");
+                && a.ConstructorArguments[0].Value is SourceText.GeneratorName);
 
     private static void AnalyzeInvocation(OperationAnalysisContext context, Lazy<ImmutableArray<INamedTypeSymbol>> required)
     {
@@ -141,10 +97,10 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
 
         var passed = new List<ITypeSymbol>();
         var reachedApi = false;
-        var current = Receiver(terminal);
+        var current = OperationChain.Receiver(terminal);
         while (current is not null)
         {
-            current = Strip(current);
+            current = OperationChain.Strip(current, throughAwait: false);
             if (current is not IInvocationOperation link)
             {
                 break;
@@ -157,30 +113,30 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
             {
                 // Only a marked context of this compilation has its caller context classes known here.
                 // A conditional access (api?.For(user)...) may skip the whole operation; stay silent.
-                reachedApi = Receiver(link) is { } source
-                    && Strip(source) is not IConditionalAccessInstanceOperation
+                reachedApi = OperationChain.Receiver(link) is { } source
+                    && OperationChain.Strip(source, throughAwait: false) is not IConditionalAccessInstanceOperation
                     && api.TypeArguments[0] is INamedTypeSymbol marked
                     && SymbolEqualityComparer.Default.Equals(marked.ContainingAssembly, context.Compilation.Assembly)
-                    && marked.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute);
+                    && CoreTypes.IsApiContext(marked);
                 break;
             }
 
-            if (method.Name == "For" && method.IsExtensionMethod && method.Parameters.Length == 2 && IsCore(method.Parameters[0].Type as INamedTypeSymbol, "ApiCaller"))
+            if (method.Name == "For" && method.IsExtensionMethod && method.Parameters.Length == 2 && CoreTypes.IsCore(method.Parameters[0].Type, KnownNames.ApiCaller))
             {
                 passed.Add(method.Parameters.Last().Type);
             }
-            else if (method.Name == "With" && IsCore(method.ContainingType, "ApiCaller") && method.TypeArguments.Length == 1)
+            else if (method.Name == "With" && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller) && method.TypeArguments.Length == 1)
             {
                 passed.Add(method.TypeArguments[0]);
             }
-            else if (!(method.Name == "Query" && IsCore(method.ContainingType, "ApiCaller"))
-                && !(QueryMembers.Contains(method.Name) && IsCore(method.ContainingType, "ApiQuery"))
-                && !(IsGeneratedOperation(method) && IsCore(method.ReturnType as INamedTypeSymbol, "ApiQuery")))
+            else if (!(method.Name == "Query" && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller))
+                && !(QueryMembers.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiQuery))
+                && !(IsGeneratedOperation(method) && CoreTypes.IsCore(method.ReturnType, KnownNames.ApiQuery)))
             {
                 return;
             }
 
-            current = Receiver(link);
+            current = OperationChain.Receiver(link);
         }
 
         if (!reachedApi)

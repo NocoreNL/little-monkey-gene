@@ -36,7 +36,7 @@ public sealed class ProjectWithoutContextAnalyzer : DiagnosticAnalyzer
                     // Class declarations only, as the generator's pipelines read marked contexts.
                     if (type is { TypeKind: TypeKind.Class, IsRecord: false }
                         && !type.IsOpenGeneric()
-                        && type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute))
+                        && CoreTypes.IsApiContext(type))
                     {
                         Volatile.Write(ref hasMarkedContext, true);
                     }

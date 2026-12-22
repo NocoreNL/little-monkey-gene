@@ -44,24 +44,7 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
         }
 
         var location = type.Locations[0];
-        string? reason = null;
-        if (type.TypeKind == TypeKind.Struct)
-        {
-            reason = "a struct";
-        }
-        else if (type.IsAbstract)
-        {
-            reason = "abstract";
-        }
-        else if (type.IsOpenGeneric())
-        {
-            reason = "generic";
-        }
-        else if (!type.IsAccessibleFromAssembly())
-        {
-            reason = "not nameable by generated code (private, protected or file-local)";
-        }
-
+        var reason = Wiring.Faults(type).Select(static f => Reason(f)).FirstOrDefault(static r => r is not null);
         if (reason is not null)
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.CallerContextCannotBeRegistered, location, type.Name, reason));
@@ -85,6 +68,19 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
             HookClassAnalyzer.AnalyzeConstructors(context, type, location, ConstructorOwner.CallerContext);
         }
     }
+
+    /// <summary>
+    /// Words a structural fault for LMG013, or returns <see langword="null"/> for one the rule does not name.
+    /// </summary>
+    private static string? Reason(WiringFault fault)
+        => fault switch
+        {
+            WiringFault.Struct => "a struct",
+            WiringFault.Abstract => "abstract",
+            WiringFault.Generic => "generic",
+            WiringFault.NotNameable => "not nameable by generated code (private, protected or file-local)",
+            _ => null,
+        };
 
     private static bool IsPrimitive(ITypeSymbol type)
     {

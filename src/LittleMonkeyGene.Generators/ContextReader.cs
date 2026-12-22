@@ -28,11 +28,13 @@ internal static class ContextReader
             return null;
         }
 
+        // The base types keep System.Object, so a hook written against object is registered on every exposed entity.
+        // They are read per entity, not from EntityHierarchy.For, so that an edit to a context walks no other type.
         var entities = ModelReader.ExposedEntities(context, out var entityTypes)
             .Select(s => new EntityModel(
                 s.SetName,
                 s.Entity.FullName(),
-                new EquatableArray<string>(BaseTypes(s.Entity).ToImmutableArray()),
+                new EquatableArray<string>(EntityHierarchy.BaseTypesIncludingObject(s.Entity).Select(static t => t.FullName()).ToImmutableArray()),
                 new EquatableArray<NavigationModel>(ModelReader.Navigations(s.Entity, entityTypes).ToImmutableArray()),
                 NotCreatableBecause(s.Entity, compilation),
                 new EquatableArray<PropertyModel>(Properties(s.Entity, entityTypes, compilation))))
@@ -43,21 +45,7 @@ internal static class ContextReader
             context.FullName(),
             context.IsPublicEverywhere(),
             new EquatableArray<EntityModel>(entities),
-            context.ConfiguresApi());
-    }
-
-    // System.Object is included, so a hook written against object is registered on every exposed entity.
-    private static IEnumerable<string> BaseTypes(INamedTypeSymbol entity)
-    {
-        for (var current = entity.BaseType; current is not null; current = current.BaseType)
-        {
-            yield return current.FullName();
-        }
-
-        foreach (var implemented in entity.AllInterfaces)
-        {
-            yield return implemented.FullName();
-        }
+            context.ConfiguresApi(out _));
     }
 
     /// <summary>

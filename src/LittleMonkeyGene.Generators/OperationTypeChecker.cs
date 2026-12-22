@@ -14,16 +14,19 @@ internal sealed class OperationTypeChecker
     private const string Unsupported = "the adapters cannot carry it; use a primitive, a non-flags enum, a non-generic record class of those, or an IReadOnlyList<T> or array of them";
 
     private readonly INamedTypeSymbol _operation;
-    private readonly EntityTypes _entities;
+    private readonly EntityHierarchy _entities;
     private readonly List<Diagnostic> _found = [];
     private readonly HashSet<ITypeSymbol> _visited = new(SymbolEqualityComparer.Default);
+    private readonly bool _firstFailureOnly;
+    private bool _failed;
     private Location _location;
 
-    private OperationTypeChecker(INamedTypeSymbol operation, EntityTypes entities)
+    private OperationTypeChecker(INamedTypeSymbol operation, EntityHierarchy entities, bool firstFailureOnly)
     {
         _operation = operation;
         _entities = entities;
-        _location = operation.Locations[0];
+        _firstFailureOnly = firstFailureOnly;
+        _location = firstFailureOnly ? Location.None : operation.Locations[0];
     }
 
     /// <summary>
@@ -34,9 +37,9 @@ internal sealed class OperationTypeChecker
     /// <param name="isFunction">Whether the interface is a function interface.</param>
     /// <param name="entities">The entity types of the compilation.</param>
     /// <returns>The LMG023 and LMG024 diagnostics; empty when the types pass.</returns>
-    internal static List<Diagnostic> Check(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityTypes entities)
+    internal static List<Diagnostic> Check(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityHierarchy entities)
     {
-        var checker = new OperationTypeChecker(operation, entities);
+        var checker = new OperationTypeChecker(operation, entities, firstFailureOnly: false);
         var arguments = implemented.TypeArguments;
         checker._location = TypeArgumentLocation(operation, implemented, arguments.Length - 2);
         checker.CheckArguments(arguments[arguments.Length - 2]);
@@ -47,18 +50,35 @@ internal sealed class OperationTypeChecker
     }
 
     /// <summary>
-    /// Tells whether a type is a core library type of the given name.
+    /// Tells whether the arguments and the result of an operation pass <see cref="Check"/>, without building diagnostics
+    /// or locating syntax. It runs the same walk and stops at the first failure, so it is false exactly when
+    /// <see cref="Check"/> returns anything.
     /// </summary>
-    internal static bool IsCore(ITypeSymbol? type, string name)
-        => type is INamedTypeSymbol named
-            && named.OriginalDefinition.Name == name
-            && named.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
+    /// <param name="operation">The operation class.</param>
+    /// <param name="implemented">The operation interface it implements.</param>
+    /// <param name="isFunction">Whether the interface is a function interface.</param>
+    /// <param name="entities">The entity types of the compilation.</param>
+    /// <returns>Whether the types pass.</returns>
+    internal static bool Passes(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityHierarchy entities)
+    {
+        var checker = new OperationTypeChecker(operation, entities, firstFailureOnly: true);
+        var arguments = implemented.TypeArguments;
+        checker.CheckArguments(arguments[arguments.Length - 2]);
+        if (checker._failed)
+        {
+            return false;
+        }
+
+        checker._visited.Clear();
+        checker.CheckResult(arguments[arguments.Length - 1], isFunction);
+        return !checker._failed;
+    }
 
     /// <summary>
     /// Tells whether a type is <c>IQueryable&lt;T&gt;</c>.
     /// </summary>
     internal static bool IsQueryable(ITypeSymbol type)
-        => type is INamedTypeSymbol { TypeArguments.Length: 1 } named && named.OriginalDefinition.ToDisplayString() == "System.Linq.IQueryable<T>";
+        => type is INamedTypeSymbol { TypeArguments.Length: 1 } named && named.OriginalDefinition.ToDisplayString() == KnownNames.Queryable;
 
     /// <summary>
     /// Locates a type argument of the operation interface in the operation's base list, or else the class name.
@@ -156,7 +176,7 @@ internal sealed class OperationTypeChecker
     /// </summary>
     private void CheckResult(ITypeSymbol result, bool isFunction)
     {
-        if (IsCore(result, KnownNames.NoResult))
+        if (CoreTypes.IsCore(result, KnownNames.NoResult))
         {
             return;
         }
@@ -205,6 +225,11 @@ internal sealed class OperationTypeChecker
                     member,
                     "it is a field, and records are described by their properties only; make it a property");
             }
+
+            if (_failed)
+            {
+                return;
+            }
         }
 
         if (!OperationReader.SelectMembers(record, input, out var members) && input)
@@ -220,6 +245,10 @@ internal sealed class OperationTypeChecker
         foreach (var (property, _) in members)
         {
             CheckValue(property.Type, input, $"the member '{record.Name}.{property.Name}'", allowCollection: true);
+            if (_failed)
+            {
+                return;
+            }
         }
     }
 
@@ -236,7 +265,7 @@ internal sealed class OperationTypeChecker
         }
         else if (value.TypeKind == TypeKind.Enum)
         {
-            if (value.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute"))
+            if (value.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.FlagsAttribute))
             {
                 Refuse(value, where, "the adapters cannot carry a flags enum");
             }
@@ -273,7 +302,15 @@ internal sealed class OperationTypeChecker
         => Report(DiagnosticDescriptors.EntityInOperationRecord, entity.Name, where);
 
     private void Report(DiagnosticDescriptor descriptor, params object[] arguments)
-        => _found.Add(Diagnostic.Create(descriptor, _location, [_operation.Name, .. arguments]));
+    {
+        if (_firstFailureOnly)
+        {
+            _failed = true;
+            return;
+        }
+
+        _found.Add(Diagnostic.Create(descriptor, _location, [_operation.Name, .. arguments]));
+    }
 
     /// <summary>
     /// Finds an entity type anywhere inside a type: the type itself, its element or type arguments, or the public

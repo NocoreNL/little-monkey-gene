@@ -63,8 +63,7 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
     {
         // Without a marked context there is nothing to compare with, as for LMG001.
         var type = (INamedTypeSymbol)context.Symbol;
-        if (type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute)
-            && ModelReader.GetsGeneratedCode(type))
+        if (CoreTypes.IsApiContext(type) && ModelReader.GetsGeneratedCode(type))
         {
             contexts.Add(type);
 
@@ -126,7 +125,8 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
         foreach (var type in contexts.Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default))
         {
             // Only the calls in ConfigureApi run when the model is built, wherever it is declared.
-            var configure = ConfigureApiMethod(type)?.OriginalDefinition;
+            type.ConfiguresApi(out var implementation);
+            var configure = implementation?.OriginalDefinition;
             var configured = configure is null
                 ? []
                 : hides.Where(h => SymbolEqualityComparer.Default.Equals(h.WrittenIn, configure)).ToList();
@@ -204,36 +204,12 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Returns the method that implements <c>IConfigureApi&lt;TContext&gt;.ConfigureApi</c> for the context itself.
-    /// </summary>
-    private static IMethodSymbol? ConfigureApiMethod(INamedTypeSymbol context)
-    {
-        foreach (var candidate in context.AllInterfaces)
-        {
-            if (candidate.IsCoreInterface()
-                && candidate.Name == KnownNames.ConfigureApi
-                && SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], context))
-            {
-                foreach (var member in candidate.GetMembers("ConfigureApi"))
-                {
-                    if (context.FindImplementationForInterfaceMember(member) is IMethodSymbol implementation)
-                    {
-                        return implementation;
-                    }
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
     /// Tells whether a method is <c>Hide</c> or <c>NestedOnly</c> of the core's <c>ApiConfiguration&lt;TContext&gt;</c>.
     /// </summary>
     private static bool IsConfigurationCall(IMethodSymbol method)
         => method.Name is "Hide" or "NestedOnly"
             && method.ContainingType is { Name: KnownNames.ApiConfiguration, Arity: 1 } configuration
-            && configuration.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
+            && CoreTypes.IsCoreNamespace(configuration.ContainingNamespace);
 
     /// <summary>
     /// Reads a lambda as the core does: a property access on the lambda's parameter, optionally cast to

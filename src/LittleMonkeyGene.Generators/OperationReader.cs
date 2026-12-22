@@ -22,7 +22,9 @@ internal static class OperationReader
     /// <returns>The operation, or <see langword="null"/>.</returns>
     internal static OperationModel? Read(INamedTypeSymbol type, Compilation compilation)
     {
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        // Only the structural test: an unsealed class or one without a public constructor is still wired, and LMG026
+        // reports it.
+        if (Wiring.Fault(type) is not null)
         {
             return null;
         }
@@ -69,7 +71,7 @@ internal static class OperationReader
             new EquatableArray<ParameterModel>(parameters),
             new EquatableArray<RecordModel>(Close(roots)),
             type.IsPublicEverywhere() && implemented.TypeArguments.All(static a => a.IsPublicEverywhere()),
-            OperationTypeChecker.Check(type, implemented, IsFunction(kind), EntityTypes.For(compilation)).Count == 0);
+            OperationTypeChecker.Passes(type, implemented, IsFunction(kind), EntityHierarchy.For(compilation)));
     }
 
     /// <summary>
@@ -85,8 +87,7 @@ internal static class OperationReader
     {
         foreach (var attribute in type.GetAttributes())
         {
-            if (attribute.AttributeClass is { Name: KnownNames.OperationNameAttribute } attributeClass
-                && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace
+            if (CoreTypes.IsCore(attribute.AttributeClass, KnownNames.OperationNameAttribute)
                 && attribute.ConstructorArguments.Length == 1
                 && attribute.ConstructorArguments[0].Value is string { Length: > 0 } name)
             {
@@ -101,7 +102,7 @@ internal static class OperationReader
     /// Tells whether a type is the core library's <c>NoArgs</c>.
     /// </summary>
     internal static bool IsNoArgs(ITypeSymbol type)
-        => type is INamedTypeSymbol { Name: KnownNames.NoArgs, ContainingNamespace: { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true } };
+        => CoreTypes.IsCore(type, KnownNames.NoArgs);
 
     /// <summary>
     /// Selects the members of a record. For an argument record, the members are what a build sets: the parameters of
@@ -153,8 +154,7 @@ internal static class OperationReader
     /// the framework's and the core library's namespaces. Entity types pass too; the emitter leaves them out.
     /// </summary>
     internal static bool IsRecordCandidate(INamedTypeSymbol type)
-        => type.TypeKind == TypeKind.Class && type.SpecialType == SpecialType.None && !type.IsAbstract && !type.IsStatic
-            && !type.IsOpenGeneric() && type.IsAccessibleFromAssembly() && !IsLibraryType(type);
+        => Wiring.Fault(type) is null && type.SpecialType == SpecialType.None && !IsLibraryType(type);
 
     /// <summary>
     /// Tells whether a type belongs to the framework (a namespace under <c>System</c> or <c>Microsoft</c>) or to the
@@ -169,7 +169,7 @@ internal static class OperationReader
             return false;
         }
 
-        if (root is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true })
+        if (CoreTypes.IsCoreNamespace(root))
         {
             return true;
         }

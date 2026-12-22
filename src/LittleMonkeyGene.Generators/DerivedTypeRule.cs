@@ -1,10 +1,10 @@
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// The rule of LMG009, in one place for <c>HookClassAnalyzer</c>, which checks the project's own hooks, and the
-/// generator, which checks the hooks referenced assemblies list. Only filters are wired for a type derived from an
-/// entity (<c>Emitter.Registration</c>); a step, wrapper, validator or authorizer on such a type is not applied to a row of
-/// it reached through the set of the entity it derives from.
+/// The rule of LMG009, in one place for the two checks of <c>HookClassAnalyzer</c>: of the project's own hooks, and of
+/// the hooks referenced assemblies list. Only filters are wired for a type derived from an entity
+/// (<c>Emitter.Registration</c>); a step, wrapper, validator or authorizer on such a type is not applied to a row of it
+/// reached through the set of the entity it derives from.
 /// </summary>
 internal static class DerivedTypeRule
 {

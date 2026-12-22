@@ -242,6 +242,25 @@ internal static class GeneratorHarness
         => AnalyzeDiagnostics(Compile(sources));
 
     /// <summary>
+    /// Runs the generator over a compilation that references other assemblies, then the analyzers over its output, and
+    /// returns the analyzer diagnostics ordered by ID and message. Unlike <see cref="AnalyzeWithReferences"/> it does
+    /// not require the generator to report no errors, and it reads no source of a diagnostic, so that one at
+    /// <see cref="Location.None"/> can be asserted.
+    /// </summary>
+    internal static async Task<Diagnostic[]> AnalyzeWithGeneratorDiagnostics(IEnumerable<MetadataReference> references, params string[] sources)
+    {
+        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()])
+            .RunGeneratorsAndUpdateCompilation(Compile(sources).AddReferences(references), out var generated, out _, TestContext.Current.CancellationToken);
+        var diagnostics = await generated.WithAnalyzers(AllAnalyzers()).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        return
+        [
+            .. diagnostics
+                .OrderBy(d => d.Id, StringComparer.Ordinal)
+                .ThenBy(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal),
+        ];
+    }
+
+    /// <summary>
     /// Runs the driver of an earlier run again after replacing the source of one of its trees, and returns the
     /// generated text and the reasons of the tracked output steps.
     /// </summary>
@@ -386,8 +405,7 @@ internal static class GeneratorHarness
             .Select(d => d.ToString())
             .ToArray();
         errors.Should().BeEmpty("the analyzed source must compile");
-        var compilation = generated.WithAnalyzers(
-            [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer()]);
+        var compilation = generated.WithAnalyzers(AllAnalyzers());
         var diagnostics = await compilation.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
         return
         [
@@ -396,6 +414,9 @@ internal static class GeneratorHarness
                 .ThenBy(d => d.Location.SourceSpan.Start),
         ];
     }
+
+    private static ImmutableArray<DiagnosticAnalyzer> AllAnalyzers()
+        => [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer()];
 
     private static GeneratorDriverRunResult RunEdited(GeneratorRun first, int tree, Func<string, string> edit)
     {

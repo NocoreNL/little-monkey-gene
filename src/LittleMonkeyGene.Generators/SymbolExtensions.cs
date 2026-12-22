@@ -16,7 +16,7 @@ internal static class SymbolExtensions
     internal static bool IsCoreInterface(this INamedTypeSymbol type)
         => type.TypeKind == TypeKind.Interface
             && type.TypeArguments.Length == 1
-            && type.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
+            && CoreTypes.IsCoreNamespace(type.ContainingNamespace);
 
     /// <summary>
     /// Tells whether a type is one of the core library's generic interfaces with two or three type arguments, as the
@@ -25,7 +25,7 @@ internal static class SymbolExtensions
     internal static bool IsCoreOperationInterface(this INamedTypeSymbol type)
         => type.TypeKind == TypeKind.Interface
             && type.TypeArguments.Length is 2 or 3
-            && type.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
+            && CoreTypes.IsCoreNamespace(type.ContainingNamespace);
 
     /// <summary>
     /// Lists the operation interfaces a type implements, with the interface symbols.
@@ -74,12 +74,7 @@ internal static class SymbolExtensions
     /// can name and that implements a hook interface.
     /// </summary>
     internal static bool IsRegistrableHook(this INamedTypeSymbol type)
-        => type.TypeKind == TypeKind.Class
-            && !type.IsAbstract
-            && !type.IsStatic
-            && !type.IsOpenGeneric()
-            && type.IsAccessibleFromAssembly()
-            && type.HookInterfaces().Any();
+        => Wiring.Fault(type) is null && type.HookInterfaces().Any();
 
     /// <summary>
     /// Tells whether a project without a marked context lists a class in its <c>LittleMonkeyGeneHooks</c> attribute: a
@@ -108,20 +103,13 @@ internal static class SymbolExtensions
     /// generated code can name and that implements <c>ICallerContext</c>.
     /// </summary>
     internal static bool IsRegistrableCallerContext(this INamedTypeSymbol type)
-        => type.TypeKind == TypeKind.Class
-            && !type.IsAbstract
-            && !type.IsStatic
-            && !type.IsOpenGeneric()
-            && type.IsAccessibleFromAssembly()
-            && type.CallerContextValues().Any();
+        => Wiring.Fault(type) is null && type.CallerContextValues().Any();
 
     /// <summary>
     /// Tells whether a type is marked with the core library's <c>OptionalCallerContext</c> attribute.
     /// </summary>
     internal static bool IsOptionalCallerContext(this INamedTypeSymbol type)
-        => type.GetAttributes().Any(static a =>
-            a.AttributeClass is { Name: KnownNames.OptionalCallerContextAttribute } attributeClass
-            && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace);
+        => CoreTypes.HasCoreAttribute(type, KnownNames.OptionalCallerContextAttribute);
 
     /// <summary>
     /// Lists the entity types for which a type declares a scope through <c>IScoped</c>.
@@ -141,19 +129,35 @@ internal static class SymbolExtensions
     /// Tells whether a context implements <c>IConfigureApi</c> for itself, directly or through a base class. A base
     /// class that implements it for another type, such as itself, does not count.
     /// </summary>
-    internal static bool ConfiguresApi(this INamedTypeSymbol context)
+    /// <param name="context">The context.</param>
+    /// <param name="implementation">
+    /// The method that implements <c>ConfigureApi</c> for the context, or <see langword="null"/> when there is none, as
+    /// in code that does not compile; the context still counts as configuring its API then.
+    /// </param>
+    /// <returns>Whether the context implements <c>IConfigureApi</c> for itself.</returns>
+    internal static bool ConfiguresApi(this INamedTypeSymbol context, out IMethodSymbol? implementation)
     {
+        var configures = false;
         foreach (var candidate in context.AllInterfaces)
         {
             if (candidate.IsCoreInterface()
                 && candidate.Name == KnownNames.ConfigureApi
                 && SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], context))
             {
-                return true;
+                configures = true;
+                foreach (var member in candidate.GetMembers("ConfigureApi"))
+                {
+                    if (context.FindImplementationForInterfaceMember(member) is IMethodSymbol method)
+                    {
+                        implementation = method;
+                        return true;
+                    }
+                }
             }
         }
 
-        return false;
+        implementation = null;
+        return configures;
     }
 
     /// <summary>
@@ -265,8 +269,8 @@ internal static class SymbolExtensions
         {
             foreach (var member in current.GetMembers())
             {
-                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false, Type: INamedTypeSymbol { Name: "DbSet", TypeArguments.Length: 1 } set } property
-                    && set.ContainingNamespace.ToDisplayString() == "Microsoft.EntityFrameworkCore"
+                if (member is IPropertySymbol { IsStatic: false, IsIndexer: false, Type: INamedTypeSymbol set } property
+                    && CoreTypes.IsDbSet(set)
                     && set.TypeArguments[0] is INamedTypeSymbol entity
                     && seen.Add(property.Name))
                 {
