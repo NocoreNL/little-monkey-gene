@@ -8,8 +8,6 @@ namespace LittleMonkeyGene.Generators;
 /// </summary>
 internal static class Emitter
 {
-    private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
-
     /// <summary>
     /// Writes the <c>{Context}Api</c> class of a marked context: <c>Add{Context}Api</c>, <c>Validate{Context}Api</c>,
     /// <c>BuildModel</c>, the entity sets, the typed operation methods and the caller value overloads.
@@ -201,16 +199,15 @@ internal static class Emitter
                     /// <summary>
                     /// Checks the generated hook table against the real model of the context and fails with every fault at once.
                     /// The OData and GraphQL adapters run this check when the host starts. A host that uses only the in-process
-                    /// API calls it at startup itself. When the application registers logging, the check logs once what is worth
-                    /// knowing, such as a hook a referenced assembly lists that matches no entity of the context.
+                    /// API calls it at startup itself. The check reads the model from the context factory when one is registered,
+                    /// and otherwise from a context of a new scope. It runs once per application: a later call throws the first
+                    /// failure again. When the application registers logging, the check logs once what is worth knowing, such as
+                    /// a hook a referenced assembly lists that matches no entity of the context.
                     /// </summary>
                     /// <param name="services">The application's service provider.</param>
                     public static void Validate{{context.Name}}Api(this global::System.IServiceProvider services)
                     {
-                        using var scope = {{Provider}}.CreateScope(services);
-                        var context = {{Provider}}.GetRequiredService<{{context.Type}}>(scope.ServiceProvider);
-                        var loggers = {{Provider}}.GetService<global::Microsoft.Extensions.Logging.ILoggerFactory>(services);
-                        {{SourceText.Core}}.ApiModelValidator.Validate({{Provider}}.GetRequiredService<{{SourceText.Core}}.ApiModel>(services), context.Model, loggers?.CreateLogger("LittleMonkeyGene"));
+                        {{SourceText.Core}}.ApiStartup.Validate<{{context.Type}}>(services);
                     }
 
                     /// <summary>

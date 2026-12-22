@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
@@ -7,14 +8,15 @@ using Microsoft.OData.Edm;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Reads the body of an insert or an update, an OData JSON resource, with the asynchronous reader: into a list of the
-/// exposed properties it gives, with their values converted to their CLR types. Only scalar properties of
+/// Reads the body of an insert, an update or a replace, an OData JSON resource, with the asynchronous reader: into a
+/// list of the exposed properties it gives, with their values converted to their CLR types. Only scalar properties of
 /// the EDM model may be given; navigations, nested resources and <c>@odata.bind</c> are refused (deep insert and deep
-/// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a read-only property (one without a
-/// setter) is ignored, as is, in an insert, that of a computed property (a concurrency token, a generated key, or a
-/// property the database generates on insert and update or computes) and, in an update, that of a key or of any property
-/// the database generates (a database default and a value generated on update included). Control annotations such as
-/// <c>@odata.context</c> and <c>@odata.etag</c> are ignored too, so that the body of a read can be sent back as it is.
+/// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a read-only property (one without
+/// a setter) is ignored, as is, in an insert, that of a computed property (a concurrency token, a generated key, or a
+/// property the database generates on insert and update or computes) and, in an update, that of a key or of any
+/// property the database generates (a database default and a value generated on update included), and, in a replace,
+/// that of an alternate key too, which a replace keeps. Control annotations such as <c>@odata.context</c> and
+/// <c>@odata.etag</c> are ignored too, so that the body of a read can be sent back as it is.
 /// </summary>
 internal static class ResourceReader
 {
@@ -29,9 +31,10 @@ internal static class ResourceReader
     /// <param name="set">The descriptor of the set the body is for.</param>
     /// <param name="edmSet">The set in the EDM model.</param>
     /// <param name="maxBodySize">The largest body accepted, in bytes.</param>
-    /// <param name="update">
-    /// Whether the body is an update's, whose key values are ignored, since the URL names the entity; an insert takes
-    /// the value of a key the database does not generate.
+    /// <param name="write">
+    /// The kind of write the body is for: an update's and a replace's key values are ignored, since the URL names the
+    /// entity, and a replace's alternate key values too; an insert takes the value of a key the database does not
+    /// generate.
     /// </param>
     /// <returns>Each property the write takes with its value.</returns>
     /// <exception cref="ODataRequestException">
@@ -45,14 +48,14 @@ internal static class ResourceReader
         EntitySet set,
         IEdmEntitySetBase edmSet,
         long maxBodySize,
-        bool update)
+        BodyWrite write)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(edmSet);
-        var resource = await ReadJsonAsync(http, schema, maxBodySize, reader => ReadResourceAsync(reader, edmSet, update)).ConfigureAwait(false);
-        return Values(schema, set, edmSet.EntityType, resource, update);
+        var resource = await ReadJsonAsync(http, schema, maxBodySize, reader => ReadResourceAsync(reader, edmSet, write)).ConfigureAwait(false);
+        return Values(schema, set, edmSet.EntityType, resource, write);
     }
 
     /// <summary>
@@ -130,9 +133,9 @@ internal static class ResourceReader
         => MediaTypeHeaderValue.TryParse(contentType, out var mediaType)
             && mediaType.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase);
 
-    private static async Task<ODataResource> ReadResourceAsync(ODataMessageReader messageReader, IEdmEntitySetBase edmSet, bool update)
+    private static async Task<ODataResource> ReadResourceAsync(ODataMessageReader messageReader, IEdmEntitySetBase edmSet, BodyWrite write)
     {
-        var unsupported = update ? "deep updates and @odata.bind are not supported" : "deep insert and @odata.bind are not supported";
+        var unsupported = write != BodyWrite.Insert ? "deep updates and @odata.bind are not supported" : "deep insert and @odata.bind are not supported";
         var reader = await messageReader.CreateODataResourceReaderAsync(edmSet, edmSet.EntityType).ConfigureAwait(false);
         ODataResource? resource = null;
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -161,7 +164,7 @@ internal static class ResourceReader
         EntitySet set,
         IEdmEntityType edmType,
         ODataResource resource,
-        bool update)
+        BodyWrite write)
     {
         var values = new List<(EntityProperty Property, object? Value)>();
         foreach (var property in resource.Properties.OfType<ODataProperty>())
@@ -175,7 +178,7 @@ internal static class ResourceReader
 
             // An ignored value is not read at all, so a null or a value of another shape does not refuse the body
             // (OData 4.01 §11.4.2, §11.4.3: the service MUST ignore it).
-            if (!IsIgnored(schema, set, name, update))
+            if (!IsIgnored(schema, set, name, write))
             {
                 values.Add((descriptor, descriptor.ClrValue(Value(name, property.Value, edmProperty.Type))));
             }
@@ -187,10 +190,17 @@ internal static class ResourceReader
     /// <summary>
     /// Decides whether the service ignores a property's value in a body (OData 4.01 §11.4.2, §11.4.3): every value an
     /// insert or an update does not take, such as a read-only property's, a computed one's, and in an update a key's,
-    /// which the URL gives, or a generated one's, which the core refuses to change.
+    /// which the URL gives, or a generated one's, which the core refuses to change; in a replace an alternate key's
+    /// too, which keeps its database value.
     /// </summary>
-    private static bool IsIgnored(ODataSchema schema, EntitySet set, string property, bool update)
-        => !(update ? schema.CanUpdate(set, property) : schema.CanInsert(set, property));
+    private static bool IsIgnored(ODataSchema schema, EntitySet set, string property, BodyWrite write)
+        => write switch
+        {
+            BodyWrite.Insert => !schema.CanInsert(set, property),
+            BodyWrite.Update => !schema.CanUpdate(set, property),
+            BodyWrite.Replace => !schema.CanReplace(set, property),
+            _ => throw new UnreachableException(),
+        };
 
     private static object? Value(string name, object? value, IEdmTypeReference type)
     {

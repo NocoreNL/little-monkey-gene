@@ -19,10 +19,12 @@ public static class GraphQLApiServiceCollectionExtensions
     /// Registers the GraphQL schema of <typeparamref name="TContext"/>: a Hot Chocolate schema named after the context,
     /// whose types and fields come from the EF Core model and the entity sets of the context's entity table, which the
     /// generated <c>Add{Context}Api</c> registers. The generated <c>Add{Context}GraphQL</c> calls both. The schema is
-    /// built once, when the host starts, from a <typeparamref name="TContext"/> resolved in a fresh scope with no caller
-    /// context applied, so a context that reads request state when it is created must allow that state to be missing;
-    /// a descriptor table that does not match the EF Core model, such as a key property without a descriptor, makes
-    /// the host fail to start. When the host starts, the API model is also checked against the EF Core model, and an
+    /// built once, when the host starts, from the EF Core model of a <typeparamref name="TContext"/> resolved in a
+    /// fresh scope with no caller context applied, so a context that reads request state when it is created must allow
+    /// that state to be missing. That context is created once for the context type, and its model and provider name
+    /// are shared with the OData adapter and the in-process API of the same context. A descriptor table that does not
+    /// match the EF Core model, such as a key property without a descriptor, makes the host fail to start. When the
+    /// host starts, the API model is also checked against the EF Core model, once for the context type, and an
     /// <see cref="ApiModelValidationException"/> listing every fault stops the host; so does a schema without a
     /// <c>Query</c> field, when every entity set is hidden or nested-only and there are no functions. The
     /// <see cref="ApiModel"/>, the database context and the hooks are registered by the application. A second call for
@@ -131,6 +133,7 @@ public static class GraphQLApiServiceCollectionExtensions
         where TContext : DbContext
     {
         var name = GraphQLService<TContext>.SchemaName;
+        ContextBootstrap<TContext>.TryAdd(services);
         if (services.Any(d => d.ServiceType == typeof(GraphQLService<TContext>)))
         {
             // AddGraphQL only gives the builder of the named schema; AddGraphQLServer would add its defaults again.
@@ -142,9 +145,11 @@ public static class GraphQLApiServiceCollectionExtensions
         options.Validate();
         services.AddSingleton(sp =>
         {
+            // The sets first: a host without the entity table learns that from them, before the bootstrap needs the
+            // API model.
             var built = sets(sp);
             return new GraphQLService<TContext>(
-                sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<ContextBootstrap<TContext>>(),
                 sp.GetRequiredService<ApiModel>(),
                 sp.GetRequiredService<ILoggerFactory>(),
                 options,

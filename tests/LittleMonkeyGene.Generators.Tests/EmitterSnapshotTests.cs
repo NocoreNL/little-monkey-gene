@@ -209,16 +209,15 @@ public class EmitterSnapshotTests
                     /// <summary>
                     /// Checks the generated hook table against the real model of the context and fails with every fault at once.
                     /// The OData and GraphQL adapters run this check when the host starts. A host that uses only the in-process
-                    /// API calls it at startup itself. When the application registers logging, the check logs once what is worth
-                    /// knowing, such as a hook a referenced assembly lists that matches no entity of the context.
+                    /// API calls it at startup itself. The check reads the model from the context factory when one is registered,
+                    /// and otherwise from a context of a new scope. It runs once per application: a later call throws the first
+                    /// failure again. When the application registers logging, the check logs once what is worth knowing, such as
+                    /// a hook a referenced assembly lists that matches no entity of the context.
                     /// </summary>
                     /// <param name="services">The application's service provider.</param>
                     public static void ValidateShopContextApi(this global::System.IServiceProvider services)
                     {
-                        using var scope = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(services);
-                        var context = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::Shop.ShopContext>(scope.ServiceProvider);
-                        var loggers = global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<global::Microsoft.Extensions.Logging.ILoggerFactory>(services);
-                        global::LittleMonkeyGene.ApiModelValidator.Validate(global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<global::LittleMonkeyGene.ApiModel>(services), context.Model, loggers?.CreateLogger("LittleMonkeyGene"));
+                        global::LittleMonkeyGene.ApiStartup.Validate<global::Shop.ShopContext>(services);
                     }
 
                     /// <summary>

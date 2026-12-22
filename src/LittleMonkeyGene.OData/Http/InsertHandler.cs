@@ -47,7 +47,7 @@ internal static class InsertHandler
         }
 
         var http = request.Http;
-        var values = await ResourceReader.ReadValuesAsync(http, request.Schema, set, edmSet, request.Options.MaxBodySize, update: false).ConfigureAwait(false);
+        var values = await ResourceReader.ReadValuesAsync(http, request.Schema, set, edmSet, request.Options.MaxBodySize, BodyWrite.Insert).ConfigureAwait(false);
         var result = await set.InsertAsync(request.Caller, set.CreateItem(values), http.RequestAborted).ConfigureAwait(false);
         if (result.Problem is { } problem)
         {

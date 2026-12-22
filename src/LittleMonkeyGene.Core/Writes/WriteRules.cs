@@ -54,4 +54,15 @@ internal static class WriteRules
 
         return null;
     }
+
+    /// <summary>
+    /// Decides whether a replace sets a property: the one rule for which properties a replace sets; every other
+    /// property keeps the value the database holds. A replace sets a property that no update refuses to change and
+    /// that the database does not always set, so that a key (an alternate one included), a concurrency token, a
+    /// generated value and a computed column (one whose value generation is reset included) keep theirs.
+    /// </summary>
+    /// <param name="property">A property of the EF Core model.</param>
+    /// <returns>Whether a replace sets the property.</returns>
+    internal static bool IsReplaced(IProperty property)
+        => UpdateRefusal(property) is null && !IsSetByServer(property);
 }

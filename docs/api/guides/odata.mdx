@@ -319,7 +319,7 @@ Writes go through the same pipeline as every other caller: authorization, then a
 | --- | --- | --- |
 | `POST` | `/odata/{Set}` | `201` with the new entity, `Location` and `OData-EntityId`. |
 | `PATCH` | `/odata/{Set}({key})` | `204` with the new ETag. Only the properties in the body change. |
-| `PUT` | `/odata/{Set}({key})` | `204` with the new ETag. Properties the body leaves out are reset. |
+| `PUT` | `/odata/{Set}({key})` | `204` with the new ETag. Properties the body leaves out are reset; keys keep their values. |
 | `DELETE` | `/odata/{Set}({key})` | `204`. |
 
 The body must be `application/json`; any other type is `415`. Writes address an entity set or an entity by key only. Another method on those paths is `405` with an `Allow` header, such as `The entity set 'Products' supports GET, POST only.`
@@ -377,7 +377,7 @@ That mapping holds for a write on its own. A failed save inside an action works 
 
 ### Update and replace
 
-`PATCH` changes the properties the body gives. `PUT` changes them too, and resets every other property OData exposes: a nullable one to `null`, a value type to its default. A non-nullable reference type, such as a string, has no default, so leaving it out of a `PUT` is `400`. Keys, concurrency tokens, generated properties and properties without a setter keep their values, as do properties OData does not expose.
+`PATCH` changes the properties the body gives. `PUT` changes them too, and resets every other property OData exposes: a nullable one to `null`, a value type to its default. A non-nullable reference type, such as a string, has no default, so leaving it out of a `PUT` is `400`. Keys (alternate keys included), concurrency tokens, generated properties and properties without a setter keep their values, as do properties OData does not expose. A `PUT` ignores an alternate key in the body, as it ignores the key, so the body of a read can be sent back; a `PATCH` that sends one is `400`, because a key cannot be changed.
 
 The reset shows in the sample. This `PUT` leaves `TenantId` out, so it would become `0`, and the sample's `TenantCheck` validator refuses the change:
 

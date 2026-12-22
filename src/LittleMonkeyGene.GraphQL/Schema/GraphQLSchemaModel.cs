@@ -97,7 +97,7 @@ internal sealed class GraphQLSchemaModel
     /// <param name="providerName">
     /// The EF Core provider of the context (<c>DbContext.Database.ProviderName</c>), which decides whether nested lists
     /// are limited in the database when <see cref="GraphQLOptions.LimitNestedCollectionsInDatabase"/> is not set (see
-    /// <see cref="LimitsInDatabase"/>); <see langword="null"/> when unknown, which loads them in full.
+    /// <see cref="GraphQLOptions.LateralJoinProviders"/>); <see langword="null"/> when unknown, which loads them in full.
     /// </param>
     /// <param name="canNavigate">
     /// Tells whether the API can follow a navigation, given the parent type, the name, the target type and whether it
@@ -142,45 +142,17 @@ internal sealed class GraphQLSchemaModel
 
         var builder = new GraphQLSchemaBuilder(model, sets, canNavigate, configured);
         var entities = builder.Build(operations ?? [], entries);
-        var limit = LimitsInDatabase(options, providerName);
+        var limit = NestedCollectionPolicy.LimitsInDatabase(options.LimitNestedCollectionsInDatabase, options.LateralJoinProviders, providerName);
         var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings, limit, builder.Operations);
         foreach (var warning in schema.Warnings)
         {
             GraphQLLog.SchemaWarning(logger, warning);
         }
 
-        var listed = IsLateralJoinProvider(options, providerName) ? "is in" : "is not in";
-        var option = options.LimitNestedCollectionsInDatabase?.ToString() ?? "default";
-        GraphQLLog.NestedListLimit(logger, limit, providerName ?? "unknown", listed, option);
+        var (provider, listed, option) = NestedCollectionPolicy.Describe(options.LimitNestedCollectionsInDatabase, options.LateralJoinProviders, providerName);
+        GraphQLLog.NestedListLimit(logger, limit, provider, listed, option);
 
         return schema;
-    }
-
-    /// <summary>
-    /// Tells whether nested lists that select a navigation, which need <c>APPLY</c> or <c>LATERAL</c>, are limited in
-    /// the database: as <see cref="GraphQLOptions.LimitNestedCollectionsInDatabase"/> says where it is set, and
-    /// otherwise exactly when the provider is one of <see cref="GraphQLOptions.LateralJoinProviders"/>; an unknown
-    /// provider loads them in full.
-    /// </summary>
-    /// <param name="options">The adapter's options.</param>
-    /// <param name="providerName">The EF Core provider's name, <c>DbContext.Database.ProviderName</c>, or <see langword="null"/> when it is not known.</param>
-    /// <returns><see langword="true"/> when the database limits them, <see langword="false"/> when they are loaded in full and counted afterwards.</returns>
-    internal static bool LimitsInDatabase(GraphQLOptions options, string? providerName)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        return options.LimitNestedCollectionsInDatabase ?? IsLateralJoinProvider(options, providerName);
-    }
-
-    /// <summary>
-    /// Tells whether a provider is one of <see cref="GraphQLOptions.LateralJoinProviders"/>; an unknown one is not.
-    /// </summary>
-    /// <param name="options">The adapter's options.</param>
-    /// <param name="providerName">The EF Core provider's name, or <see langword="null"/> when it is not known.</param>
-    /// <returns><see langword="true"/> when the provider is listed.</returns>
-    internal static bool IsLateralJoinProvider(GraphQLOptions options, string? providerName)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        return providerName is not null && options.LateralJoinProviders.Contains(providerName);
     }
 
     /// <summary>

@@ -16,13 +16,15 @@ public static class ODataServiceCollectionExtensions
     /// context's entity table, which the generated <c>Add{Context}Api</c> registers. The generated
     /// <c>Add{Context}OData</c> calls both. The operations of the context's operation table, which
     /// <c>Add{Context}Api</c> registers too, become functions and actions; without the table there are none. The EDM
-    /// model is built once, when the host starts, from a <typeparamref name="TContext"/> resolved in a fresh scope
-    /// with no caller context applied, so a context that reads request state when it is created must allow that state
-    /// to be missing. A descriptor table that does not match the EF Core model, such as a key property without a
-    /// descriptor, or an operation named like a type of the model, makes the host fail to start. When the host starts,
-    /// the API model is also checked against the EF Core model, and an <see cref="ApiModelValidationException"/>
-    /// listing every fault stops the host. The <see cref="ApiModel"/>, the database context and the hooks are
-    /// registered by the application. A second call for the same context is ignored.
+    /// model is built once, when the host starts, from the EF Core model of a <typeparamref name="TContext"/> resolved
+    /// in a fresh scope with no caller context applied, so a context that reads request state when it is created must
+    /// allow that state to be missing. That context is created once for the context type, and its model and provider
+    /// name are shared with the GraphQL adapter and the in-process API of the same context. A descriptor table that
+    /// does not match the EF Core model, such as a key property without a descriptor, or an operation named like a
+    /// type of the model, makes the host fail to start. When the host starts, the API model is also checked against
+    /// the EF Core model, once for the context type, and an <see cref="ApiModelValidationException"/> listing every
+    /// fault stops the host. The <see cref="ApiModel"/>, the database context and the hooks are registered by the
+    /// application. A second call for the same context is ignored.
     /// </summary>
     /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
     /// <param name="services">The services of the application.</param>
@@ -77,6 +79,7 @@ public static class ODataServiceCollectionExtensions
         Func<IServiceProvider, Func<IReadOnlyList<EntitySet>>> sets)
         where TContext : DbContext
     {
+        ContextBootstrap<TContext>.TryAdd(services);
         if (services.Any(d => d.ServiceType == typeof(ODataService<TContext>)))
         {
             return services;
@@ -84,9 +87,11 @@ public static class ODataServiceCollectionExtensions
 
         services.AddSingleton(sp =>
         {
+            // The sets first: a host without the entity table learns that from them, before the bootstrap needs the
+            // API model.
             var built = sets(sp);
             return new ODataService<TContext>(
-                sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<ContextBootstrap<TContext>>(),
                 sp.GetRequiredService<ApiModel>(),
                 sp.GetRequiredService<ILoggerFactory>(),
                 built,

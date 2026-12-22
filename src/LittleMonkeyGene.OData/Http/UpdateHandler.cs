@@ -63,7 +63,7 @@ internal static class UpdateHandler
         var http = request.Http;
         var schema = request.Schema;
         var clrKey = schema.KeyOf(set, key);
-        var values = await ResourceReader.ReadValuesAsync(http, schema, set, edmSet, request.Options.MaxBodySize, update: true).ConfigureAwait(false);
+        var values = await ResourceReader.ReadValuesAsync(http, schema, set, edmSet, request.Options.MaxBodySize, replace ? BodyWrite.Replace : BodyWrite.Update).ConfigureAwait(false);
         var changes = values.Select(v => (v.Property.Name, v.Value)).ToList();
         if (replace)
         {
@@ -123,15 +123,15 @@ internal static class UpdateHandler
     }
 
     /// <summary>
-    /// Adds, for a <c>PUT</c>, every exposed property the body left out that an update takes: <see langword="null"/>
-    /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys, concurrency tokens, generated properties
-    /// (database defaults and values generated on update included) and properties without a setter keep their values,
-    /// as do those OData does not expose.
+    /// Adds, for a <c>PUT</c>, every exposed property the body left out that a replace sets: <see langword="null"/>
+    /// for one whose EDM type is nullable, <c>default</c> for a value type. Keys (alternate keys included), concurrency
+    /// tokens, generated properties (database defaults and values generated on update included) and properties without
+    /// a setter keep their values, as do those OData does not expose.
     /// </summary>
     private static void AddDefaults(ODataSchema schema, EntitySet set, IEdmEntitySet edmSet, List<(string Name, object? Value)> changes)
     {
         var given = changes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var property in schema.UpdatableProperties(set))
+        foreach (var property in schema.ReplacedProperties(set))
         {
             var name = property.Name;
             if (given.Contains(name))

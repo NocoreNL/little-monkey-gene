@@ -23,7 +23,7 @@ As with the endpoints, you register the `DbContext` (or an `IDbContextFactory`) 
 
 ### Check the model at startup
 
-The OData and GraphQL adapters check the hook table against the EF Core model when the host starts. A host that uses only the in-process API runs that check itself, with the generated `Validate{Context}Api()` on the service provider. A mismatch throws an [`ApiModelValidationException`](/api-reference/LittleMonkeyGene/ApiModelValidationException) that lists every fault. When logging is registered, the check also logs what is worth knowing: event 3, a warning, for an operation without an authorizer of its own; event 6, at information level, for a hook a referenced assembly lists that matches no entity of the context; and event 7, a warning, for a required [hidden property](/guides/shaping-the-api#hidden-properties) that no insert step sets. A host that skips the check still gets its errors about hidden properties: the first in-process call checks those and throws `InvalidOperationException`. From `tests/LittleMonkeyGene.EndToEnd.Tests/EndToEndTests.cs`:
+The OData and GraphQL adapters check the hook table against the EF Core model when the host starts. A host that uses only the in-process API runs that check itself, with the generated `Validate{Context}Api()` on the service provider. A mismatch throws an [`ApiModelValidationException`](/api-reference/LittleMonkeyGene/ApiModelValidationException) that lists every fault. The check runs once per application, whatever adapters the host serves: a host that serves OData and GraphQL reads the model once, and a later call to `Validate{Context}Api()` rethrows the first failure. It uses the context factory when one is registered. When logging is registered, the check also logs what is worth knowing: event 3, a warning, for an operation without an authorizer of its own; event 6, at information level, for a hook a referenced assembly lists that matches no entity of the context; and event 7, a warning, for a required [hidden property](/guides/shaping-the-api#hidden-properties) that no insert step sets. A host that skips the check still gets its errors about hidden properties: the first in-process call checks those and throws `InvalidOperationException`. From `tests/LittleMonkeyGene.EndToEnd.Tests/EndToEndTests.cs`:
 
 ```csharp
 _provider.ValidateShopContextApi();
@@ -133,7 +133,7 @@ var result = await InProcessAsync(shop, caller => caller.UpdateAsync<Product>(Ha
 
 ### Replace
 
-`ReplaceAsync(item)` replaces the entity with the item's key: every property a caller may set gets the item's value. Keys, generated values, concurrency tokens, shadow properties and hidden properties keep the values the database holds. A replace runs the update hooks. From `tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`, on the tests' own shop model:
+`ReplaceAsync(item)` replaces the entity with the item's key: every property a caller may set gets the item's value. Keys (alternate keys included), generated and computed values, concurrency tokens, shadow properties and hidden properties keep the values the database holds. A replace runs the update hooks. From `tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`, on the tests' own shop model:
 
 ```csharp
 var result = await Shop(1).ReplaceAsync(

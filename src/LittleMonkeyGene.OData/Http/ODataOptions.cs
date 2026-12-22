@@ -157,11 +157,7 @@ public sealed class ODataOptions
     /// <see cref="LimitNestedCollectionsInDatabase"/>, when set, takes precedence over this set.
     /// </para>
     /// </remarks>
-    public ISet<string> LateralJoinProviders { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "Microsoft.EntityFrameworkCore.SqlServer",
-        "Npgsql.EntityFrameworkCore.PostgreSQL",
-    };
+    public ISet<string> LateralJoinProviders { get; } = NestedCollectionPolicy.DefaultLateralJoinProviders();
 
     /// <summary>
     /// Gets or sets the most entities one response holds in all, nested ones included; a larger result is cut short
@@ -216,10 +212,7 @@ public sealed class ODataOptions
     /// <exception cref="ArgumentException">An entry of <see cref="LateralJoinProviders"/> is <see langword="null"/> or blank.</exception>
     internal void Validate()
     {
-        if (LateralJoinProviders.Any(string.IsNullOrWhiteSpace))
-        {
-            throw new ArgumentException("An entry of ODataOptions.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.", nameof(LateralJoinProviders));
-        }
+        NestedCollectionPolicy.ThrowIfBlank(LateralJoinProviders, nameof(ODataOptions));
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(PageSize, MaxPageSize);

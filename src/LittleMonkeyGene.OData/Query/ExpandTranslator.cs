@@ -15,32 +15,6 @@ namespace LittleMonkeyGene;
 internal static class ExpandTranslator
 {
     /// <summary>
-    /// Tells whether expanded collections that need <c>APPLY</c> or <c>LATERAL</c> are limited in the database: as
-    /// <see cref="ODataOptions.LimitNestedCollectionsInDatabase"/> says where it is set, and otherwise exactly when
-    /// the provider is one of <see cref="ODataOptions.LateralJoinProviders"/>; an unknown provider is limited in memory.
-    /// </summary>
-    /// <param name="options">The limits and defaults of the endpoint.</param>
-    /// <param name="providerName">The EF Core provider's name, <c>DbContext.Database.ProviderName</c>, or <see langword="null"/> when it is not known.</param>
-    /// <returns><see langword="true"/> when the database limits them, <see langword="false"/> when the writer does.</returns>
-    internal static bool LimitsInDatabase(ODataOptions options, string? providerName)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        return options.LimitNestedCollectionsInDatabase ?? IsLateralJoinProvider(options, providerName);
-    }
-
-    /// <summary>
-    /// Tells whether a provider is one of <see cref="ODataOptions.LateralJoinProviders"/>; an unknown one is not.
-    /// </summary>
-    /// <param name="options">The limits and defaults of the endpoint.</param>
-    /// <param name="providerName">The EF Core provider's name, or <see langword="null"/> when it is not known.</param>
-    /// <returns><see langword="true"/> when the provider is listed.</returns>
-    internal static bool IsLateralJoinProvider(ODataOptions options, string? providerName)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        return providerName is not null && options.LateralJoinProviders.Contains(providerName);
-    }
-
-    /// <summary>
     /// Translates the select and expand clause of a request.
     /// </summary>
     /// <typeparam name="T">The entity type of the top level.</typeparam>
@@ -49,7 +23,7 @@ internal static class ExpandTranslator
     /// <param name="set">The descriptor of the top-level entity type.</param>
     /// <param name="edmSet">The EDM set the top-level entities belong to.</param>
     /// <param name="clause">The parsed <c>$select</c> and <c>$expand</c>.</param>
-    /// <param name="limitInDatabase">Whether every expanded collection is limited in the database (<see cref="LimitsInDatabase(ODataOptions, string)"/>), rather than those with a navigation below it in memory.</param>
+    /// <param name="limitInDatabase">Whether every expanded collection is limited in the database (<see cref="ODataOptions.LimitNestedCollectionsInDatabase"/> and <see cref="ODataOptions.LateralJoinProviders"/>), rather than those with a navigation below it in memory.</param>
     /// <param name="budget">The navigations the request's filters may still use.</param>
     /// <returns>The tree.</returns>
     /// <exception cref="ODataRequestException">The clause asks for something that cannot be expanded.</exception>

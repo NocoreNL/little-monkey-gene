@@ -286,17 +286,29 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     [Fact]
     public async Task Request_callers_share_the_model_read_for_tokens()
     {
-        var model = _ledgerProvider.GetRequiredService<ApiModel>();
-        Ledger().ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
-        var read = model.EntityModel;
-        await using var scope = _ledgerProvider.CreateAsyncScope();
+        var created = 0;
+        var services = LedgerServices(_ => { });
+        services.AddScoped(_ =>
+        {
+            Interlocked.Increment(ref created);
+            return _ledger.NewContext();
+        });
+        await using var provider = services.BuildServiceProvider();
+        var model = provider.GetRequiredService<ApiModel>();
+        await using var scope = provider.CreateAsyncScope();
 
-        var token = RequestCallers.Create<LedgerContext>(scope.ServiceProvider, model, User, [], null)
+        var ownedToken = provider.GetRequiredService<IApi<LedgerContext>>().For(User)
+            .ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
+        var requestToken = RequestCallers.Create<LedgerContext>(scope.ServiceProvider, model, User, [], null)
             .ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
 
-        token.Should().Be(First);
-        read.Should().NotBeNull();
-        model.EntityModel.Should().BeSameAs(read);
+        // One context read the model for both callers: the bootstrap's, which every runner of the context shares.
+        ownedToken.Should().Be(First);
+        requestToken.Should().Be(First);
+        created.Should().Be(1);
+        var bootstrap = provider.GetRequiredService<ContextBootstrap<LedgerContext>>();
+        new OperationRunner<LedgerContext>(scope.ServiceProvider, model, null).EntityModel.Should().BeSameAs(bootstrap.EntityModel);
+        created.Should().Be(1);
     }
 
     [Fact]

@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
@@ -9,8 +8,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// What every GraphQL request of one context shares: the options, the hook table, the logger, the caller values
 /// callback of the mapping, and the schema model, which is built once, when the host starts
-/// (<see cref="GraphQLSchemaStartup{TContext}"/>), from a context resolved in a fresh scope with no caller context
-/// applied.
+/// (<see cref="GraphQLSchemaStartup{TContext}"/>), from the model the context's <see cref="ContextBootstrap{TContext}"/>
+/// read and checked.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
@@ -21,7 +20,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// </summary>
     internal const string LogCategory = "LittleMonkeyGene.GraphQL";
 
-    private readonly IServiceScopeFactory _scopes;
+    private readonly ContextBootstrap<TContext> _bootstrap;
     private readonly Func<IReadOnlyList<EntitySet>> _sets;
     private readonly OperationTable<TContext>? _operations;
     private readonly Lazy<Task<GraphQLSchemaModel>> _schema;
@@ -30,7 +29,7 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// <summary>
     /// Initializes a new instance of the <see cref="GraphQLService{TContext}"/> class.
     /// </summary>
-    /// <param name="scopes">Creates the scope the schema's context is resolved in.</param>
+    /// <param name="bootstrap">Gives the context's model, checked against the hook table, and its provider name.</param>
     /// <param name="model">The hook table.</param>
     /// <param name="loggers">Creates the adapter's logger.</param>
     /// <param name="options">The validated options.</param>
@@ -40,21 +39,23 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// context has none, which leaves the schema without operations.
     /// </param>
     internal GraphQLService(
-        IServiceScopeFactory scopes,
+        ContextBootstrap<TContext> bootstrap,
         ApiModel model,
         ILoggerFactory loggers,
         GraphQLOptions options,
         Func<IReadOnlyList<EntitySet>> sets,
         OperationTable<TContext>? operations)
     {
-        _scopes = scopes;
+        _bootstrap = bootstrap;
         _sets = sets;
         _operations = operations;
         Model = model;
         Options = options;
         Logger = loggers.CreateLogger(LogCategory);
         PipelineLogger = loggers.CreateLogger(Log.Category);
-        _schema = new Lazy<Task<GraphQLSchemaModel>>(BuildSchemaAsync, LazyThreadSafetyMode.ExecutionAndPublication);
+
+        // Async, so that a failed check or build faults the cached task rather than throwing from GetSchemaAsync.
+        _schema = new Lazy<Task<GraphQLSchemaModel>>(async () => Build(), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>
@@ -110,37 +111,17 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     /// <returns>The schema model.</returns>
     internal Task<GraphQLSchemaModel> GetSchemaAsync() => _schema.Value;
 
-    private async Task<GraphQLSchemaModel> BuildSchemaAsync()
+    // The bootstrap checks the hook table against the context's model first, so that a navigation or entity the model
+    // lacks stops the host with every fault at once. The context the model and the provider name are read from comes
+    // from the same registration as the operations' contexts, so its provider is theirs.
+    private GraphQLSchemaModel Build()
     {
-        var scope = _scopes.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
-        {
-            var services = scope.ServiceProvider;
-            if (services.GetService<IDbContextFactory<TContext>>() is { } factory)
-            {
-                var context = await factory.CreateDbContextAsync().ConfigureAwait(false);
-                await using (context.ConfigureAwait(false))
-                {
-                    return Build(context);
-                }
-            }
-
-            return Build(services.GetRequiredService<TContext>());
-        }
-    }
-
-    // The hook table is checked against the context's model first, so that a navigation or entity the model lacks
-    // stops the host with every fault at once. The context the schema is built from comes from the same registration
-    // as the operations' contexts, so its provider is theirs.
-    private GraphQLSchemaModel Build(TContext context)
-    {
-        ApiModelValidator.Validate(Model, context.Model, PipelineLogger);
         var schema = GraphQLSchemaModel.Build(
-            context.Model,
+            _bootstrap.ValidatedModel,
             _sets(),
             Options,
             Logger,
-            context.Database.ProviderName,
+            _bootstrap.ProviderName,
             Model.CanNavigate,
             Model.Operations,
             _operations?.Entries,

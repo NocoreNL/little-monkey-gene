@@ -88,31 +88,6 @@ public sealed class ExpandProviderTests
         json.RootElement.GetRawText().Should().Be(other.RootElement.GetRawText());
     }
 
-    [Theory]
-    [InlineData(null, "Microsoft.EntityFrameworkCore.SqlServer", true)]
-    [InlineData(null, "Npgsql.EntityFrameworkCore.PostgreSQL", true)]
-    [InlineData(null, "Microsoft.EntityFrameworkCore.Sqlite", false)]
-    [InlineData(null, "Pomelo.EntityFrameworkCore.MySql", false)]
-    [InlineData(null, "microsoft.entityframeworkcore.sqlserver", false)]
-    [InlineData(null, null, false)]
-    [InlineData(true, "Pomelo.EntityFrameworkCore.MySql", true)]
-    [InlineData(false, "Microsoft.EntityFrameworkCore.SqlServer", false)]
-    public void Limiting_follows_the_option_then_the_lateral_join_providers(bool? option, string? provider, bool expected)
-        => ExpandTranslator.LimitsInDatabase(new ODataOptions { LimitNestedCollectionsInDatabase = option }, provider).Should().Be(expected);
-
-    [Fact]
-    public void Added_provider_is_limited_in_the_database()
-    {
-        var options = new ODataOptions();
-        options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql");
-
-        ExpandTranslator.LimitsInDatabase(options, "Pomelo.EntityFrameworkCore.MySql").Should().BeTrue();
-    }
-
-    [Fact]
-    public void Lateral_join_providers_default_to_sql_server_and_postgresql()
-        => new ODataOptions().LateralJoinProviders.Should().BeEquivalentTo("Microsoft.EntityFrameworkCore.SqlServer", "Npgsql.EntityFrameworkCore.PostgreSQL");
-
     [Fact(Skip = SkipReasons.ServerApplyBehaviour, SkipUnless = nameof(TestProviders.IsServer), SkipType = typeof(TestProviders))]
     public async Task On_servers_expanded_collections_are_limited_in_the_database_by_default()
     {
@@ -168,6 +143,26 @@ public sealed class ExpandProviderTests
         message.Should().Be(TestProviders.IsSqlite
             ? $"OData: expanded collections limited in the database: False (provider {host.ProviderName} is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)"
             : $"OData: expanded collections limited in the database: True (provider {host.ProviderName} is in LateralJoinProviders, LimitNestedCollectionsInDatabase default)");
+    }
+
+    [Fact]
+    public async Task Two_endpoints_decide_their_own_policy()
+    {
+        await using var host = await SalesHost.StartAsync(
+            options: o => o.LimitNestedCollectionsInDatabase = false,
+            secondEndpoint: _ => { });
+
+        using var first = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($top=5)");
+        using var second = await GetAsync(host, "/odata2/Customers(1)?$expand=Orders($top=5)");
+
+        var messages = host.Logs.Entries
+            .Where(e => e.Message.StartsWith("OData: expanded collections limited in the database", StringComparison.Ordinal))
+            .Select(e => e.Message)
+            .ToList();
+        messages.Should().HaveCount(2);
+        messages.Should().ContainSingle(m => m.EndsWith("LimitNestedCollectionsInDatabase False)", StringComparison.Ordinal))
+            .Which.Should().Contain("limited in the database: False");
+        messages.Should().ContainSingle(m => m.EndsWith("LimitNestedCollectionsInDatabase default)", StringComparison.Ordinal));
     }
 
     [Theory]
