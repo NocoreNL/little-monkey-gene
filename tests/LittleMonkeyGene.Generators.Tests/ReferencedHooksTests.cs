@@ -416,6 +416,29 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public async Task Two_local_and_one_referenced_source_report_LMG036_at_each_local_and_once_for_all()
+    {
+        // Today both report: the analyzer at each local source, naming the local ones, and the generator once, naming
+        // all three with their assemblies.
+        var hooks = HooksLibrary();
+        Library[] references = [hooks, SourcesLibrary("Sources", hooks, "ProductView")];
+        string[] sources = [Context, QuerySource("ProductSql"), QuerySource("ProductTable")];
+
+        var analyzed = await AnalyzeWithGeneratorDiagnostics(references.Select(static r => r.Reference), sources);
+        var run = RunWithReferences(references.Select(static r => r.Reference), sources);
+
+        analyzed.Select(static d => d.Id + ":" + d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)).Should().BeEquivalentTo(
+            "LMG036:ProductSql", "LMG036:ProductTable");
+        analyzed.Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Distinct().Should().Equal(
+            "'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql', 'Shop.ProductTable'; an entity has at most one source");
+        var generated = Diagnostics(run).Should().ContainSingle().Subject;
+        generated.Id.Should().Be("LMG036");
+        generated.Location.Should().Be(Location.None);
+        generated.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'Shop.Product' has more than one IQuerySource: 'Shop.ProductSql' in assembly 'Sample', 'Shop.ProductTable' in assembly 'Sample', 'Shop.ProductView' in assembly 'Sources'; an entity has at most one source");
+    }
+
+    [Fact]
     public void Referenced_source_not_on_an_exposed_entity_is_only_logged()
     {
         // A hook library may serve several contexts: a source for an interface of an entity here, or for a type of no

@@ -85,8 +85,7 @@ internal static class OperationReader
     {
         foreach (var attribute in type.GetAttributes())
         {
-            if (attribute.AttributeClass is { Name: KnownNames.OperationNameAttribute } attributeClass
-                && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace
+            if (CoreTypes.IsCore(attribute.AttributeClass, KnownNames.OperationNameAttribute)
                 && attribute.ConstructorArguments.Length == 1
                 && attribute.ConstructorArguments[0].Value is string { Length: > 0 } name)
             {
@@ -101,7 +100,7 @@ internal static class OperationReader
     /// Tells whether a type is the core library's <c>NoArgs</c>.
     /// </summary>
     internal static bool IsNoArgs(ITypeSymbol type)
-        => type is INamedTypeSymbol { Name: KnownNames.NoArgs, ContainingNamespace: { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true } };
+        => CoreTypes.IsCore(type, KnownNames.NoArgs);
 
     /// <summary>
     /// Selects the members of a record. For an argument record, the members are what a build sets: the parameters of
@@ -169,7 +168,7 @@ internal static class OperationReader
             return false;
         }
 
-        if (root is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true })
+        if (CoreTypes.IsCoreNamespace(root))
         {
             return true;
         }

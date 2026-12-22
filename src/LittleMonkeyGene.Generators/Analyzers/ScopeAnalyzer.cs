@@ -44,7 +44,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         {
             if (context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is not IMethodSymbol called
                 || called.ContainingType is not { Name: KnownNames.FilterScope } scope
-                || scope.ContainingNamespace.ToDisplayString() != KnownNames.Namespace)
+                || !CoreTypes.IsCoreNamespace(scope.ContainingNamespace))
             {
                 continue;
             }
@@ -108,7 +108,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
                 && access.Expression == identifier
                 && access.Parent is InvocationExpressionSyntax invocation
                 && context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is IMethodSymbol { ContainingType.Name: KnownNames.FilterScope } called
-                && called.ContainingType.ContainingNamespace.ToDisplayString() == KnownNames.Namespace;
+                && CoreTypes.IsCoreNamespace(called.ContainingType.ContainingNamespace);
             if (!isScopeCall)
             {
                 return true;

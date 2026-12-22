@@ -188,8 +188,8 @@ public sealed class ApiGenerator : IIncrementalGenerator
         // only: an edit to a hook or an entity leaves them cached.
         var adapters = context.CompilationProvider
             .Select(static (compilation, _) => new AdapterPresence(
-                compilation.GetTypeByMetadataName(AdapterEmitter.ODataMarker) is not null,
-                compilation.GetTypeByMetadataName(AdapterEmitter.GraphQLMarker) is not null));
+                compilation.GetTypeByMetadataName(KnownNames.ODataAdapterMarker) is not null,
+                compilation.GetTypeByMetadataName(KnownNames.GraphQLAdapterMarker) is not null));
         context.RegisterSourceOutput(
             contexts.Select(static (marked, _) => AdapterContextModel.Of(marked)).WithTrackingName(AdapterContextModelStep).Combine(adapters),
             static (output, input) =>
@@ -259,8 +259,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var order = 0;
         foreach (var attribute in type.GetAttributes())
         {
-            if (attribute.AttributeClass is { Name: KnownNames.HookOrderAttribute } attributeClass
-                && attributeClass.ContainingNamespace.ToDisplayString() == KnownNames.Namespace
+            if (CoreTypes.IsCore(attribute.AttributeClass, KnownNames.HookOrderAttribute)
                 && attribute.ConstructorArguments.Length == 1
                 && attribute.ConstructorArguments[0].Value is int value)
             {

@@ -87,7 +87,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         ConcurrentBag<INamedTypeSymbol> hooks)
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        if (type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute))
+        if (CoreTypes.IsApiContext(type))
         {
             contexts.Add(type);
             if (type.IsOpenGeneric())

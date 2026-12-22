@@ -92,7 +92,7 @@ internal sealed class EntityTypes
                 }
 
                 if (member is INamedTypeSymbol type
-                    && type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.ApiContextAttribute)
+                    && CoreTypes.IsApiContext(type)
                     && ModelReader.GetsGeneratedCode(type))
                 {
                     var sets = type.EntitySets().ToList();

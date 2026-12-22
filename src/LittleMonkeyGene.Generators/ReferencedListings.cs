@@ -27,8 +27,7 @@ internal static class ReferencedListings
 
             foreach (var attribute in assembly.GetAttributes())
             {
-                if (attribute.AttributeClass is not { Name: KnownNames.HooksAttribute } attributeClass
-                    || attributeClass.ContainingNamespace.ToDisplayString() != KnownNames.Namespace
+                if (!CoreTypes.IsCore(attribute.AttributeClass, KnownNames.HooksAttribute)
                     || attribute.ConstructorArguments.Length != 1
                     || attribute.ConstructorArguments[0].Kind != TypedConstantKind.Array)
                 {

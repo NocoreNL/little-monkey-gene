@@ -47,18 +47,10 @@ internal sealed class OperationTypeChecker
     }
 
     /// <summary>
-    /// Tells whether a type is a core library type of the given name.
-    /// </summary>
-    internal static bool IsCore(ITypeSymbol? type, string name)
-        => type is INamedTypeSymbol named
-            && named.OriginalDefinition.Name == name
-            && named.ContainingNamespace is { Name: KnownNames.Namespace, ContainingNamespace.IsGlobalNamespace: true };
-
-    /// <summary>
     /// Tells whether a type is <c>IQueryable&lt;T&gt;</c>.
     /// </summary>
     internal static bool IsQueryable(ITypeSymbol type)
-        => type is INamedTypeSymbol { TypeArguments.Length: 1 } named && named.OriginalDefinition.ToDisplayString() == "System.Linq.IQueryable<T>";
+        => type is INamedTypeSymbol { TypeArguments.Length: 1 } named && named.OriginalDefinition.ToDisplayString() == KnownNames.Queryable;
 
     /// <summary>
     /// Locates a type argument of the operation interface in the operation's base list, or else the class name.
@@ -156,7 +148,7 @@ internal sealed class OperationTypeChecker
     /// </summary>
     private void CheckResult(ITypeSymbol result, bool isFunction)
     {
-        if (IsCore(result, KnownNames.NoResult))
+        if (CoreTypes.IsCore(result, KnownNames.NoResult))
         {
             return;
         }
@@ -236,7 +228,7 @@ internal sealed class OperationTypeChecker
         }
         else if (value.TypeKind == TypeKind.Enum)
         {
-            if (value.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute"))
+            if (value.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == KnownNames.FlagsAttribute))
             {
                 Refuse(value, where, "the adapters cannot carry a flags enum");
             }

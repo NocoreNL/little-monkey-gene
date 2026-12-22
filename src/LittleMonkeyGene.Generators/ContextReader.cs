@@ -43,7 +43,7 @@ internal static class ContextReader
             context.FullName(),
             context.IsPublicEverywhere(),
             new EquatableArray<EntityModel>(entities),
-            context.ConfiguresApi());
+            context.ConfiguresApi(out _));
     }
 
     // System.Object is included, so a hook written against object is registered on every exposed entity.
