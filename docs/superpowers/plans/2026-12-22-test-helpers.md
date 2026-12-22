@@ -43,11 +43,13 @@ The cross-protocol parity tests also get a project of their own.
 Conventions:
 - "O" means `tests/LittleMonkeyGene.OData.Tests`, "G" `tests/LittleMonkeyGene.GraphQL.Tests`, "T" `tests/LittleMonkeyGene.Testing`, "H" `tests/LittleMonkeyGene.Testing.Hosting` and "P" `tests/LittleMonkeyGene.Parity.Tests`.
 - Line numbers are approximate; the code is the authority.
+- An independent review checked this plan against the code, including a throwaway build of H and P in which P ran 26/26 green. Its corrections are folded in.
 
 ### Owner decisions (to confirm before execution)
 
 - **D1. The parity tests move to a new test project, `LittleMonkeyGene.Parity.Tests`,** not to `EndToEnd.Tests`, because of the two hazards above. It holds `ParityTests`, `WriteParityTests`, `OperationParityTests` and `ConfiguredApiParityTests`.
-  - `StockLevelProductCheckTests` stays in G: it drives `GraphQLTestHost` and G's own Shop test model, not the two adapters side by side.
+  - `StockLevelProductCheckTests` stays in G, because it drives the G-only `GraphQLTestHost` (it runs on the sample's model). It moves out of G's `Parity/` folder to G `Http/`, so that no G folder is named after tests it does not hold.
+  - Cost: P is one more test module, so each provider CI job starts one more SQL Server and one more PostgreSQL container.
   - Alternative: leave Parity in G and only share the helpers. That is less churn, but the parity tests then keep looking like GraphQL tests.
 - **D2. Deliberately different models stay per adapter.** Merging Ledger or Shop into one union model would change OData `$metadata` and GraphQL SDL expectations, including #41's snapshots, and the dozens of tests that depend on one side's members. Only identical types are shared.
 - **D3. Two shared libraries, not one.** T stays light (EF, Testcontainers, now Core), because Core.Tests references it. H carries the sample, Mvc.Testing and Autofac.
@@ -59,17 +61,20 @@ Conventions:
   - Each task reports its per-project test counts before and after.
 - **No production code changes.** `src/` and `samples/` are untouched.
 - **Build rules.** Warnings are errors, StyleCop applies, and namespaces are file-scoped (`IDE0161` is an error). In `tests/**`, XML docs and one-type-per-file are not required, but follow the existing convention of `<summary>` docs on shared public types. Shared types in T and H are `public`.
-- **New projects** are added to `LittleMonkeyGene.slnx`. Each test project is `OutputType Exe`, with `<Using>` items for AwesomeAssertions and Xunit and the same coverage and TRX packages as G. Libraries are not Exe and set `IsPackable` false, like T.
+- **New projects** are added to `LittleMonkeyGene.slnx`. Nothing in CI, Sonar or `Directory.Build.props` lists test projects. The solution-wide `dotnet test` picks a new module up.
+  - A test project is `OutputType Exe` with `<Using>` items for AwesomeAssertions and Xunit. It needs `Microsoft.Testing.Extensions.CodeCoverage` and `TrxReport`, because CI passes `--coverage` and `--report-trx` to every module.
+  - A library is not Exe, and sets `IsPackable` false and `<SonarQubeTestProject>true</SonarQubeTestProject>` like T; without that, SonarCloud counts it as production code.
+- **Moved files re-sort their `using`s** (StyleCop SA1210 is an error).
 - **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- **Docs that cite moved test paths are updated in the same task:** `docs/api/guides/in-process-api.mdx` ~92 and every other guide that names a `Parity` file (grep `Parity` under `docs/api/guides`), and `docs/real-database-findings.md` ~202-210 (per-project skip counts).
+- **Docs that cite moved test paths are updated in the same task.** These are `docs/api/guides/in-process-api.mdx` :81, :92, :126, :156 and :183, `docs/api/guides/operations.mdx` :380, and `docs/spike-2-findings.md` :9 (the folder path). Grep `GraphQL.Tests/Parity` across `docs/` to catch any others. `build/check-guides.sh` does not check test paths. `docs/real-database-findings.md`: only line ~202 changes ("Parity.Tests has none", beside Generators.Tests). The parity tests have no skips, and the per-project tables are dated measurements that stay.
 
 ## Review Focus
 
-1. **An OData EDM namespace taken from the model's CLR namespace.** Several O tests build an EDM model from a test context with `ModelOf` and may assert qualified names such as `LittleMonkeyGene.OData.Tests.Models.Note`. Moving `Note`, `ZooContext` and the others to `LittleMonkeyGene.Testing.Models` would change those names. Before moving each type, grep O for its qualified name and for `Namespace` assertions on its model. Task 2 stops and reports a type whose namespace is asserted, rather than rewriting the assertion.
-2. **Log assertions that read tuple fields.** G's collector stores tuples, and the shared one stores `LogEntry` records. Tuple deconstruction (`var (category, level, …) = e`) or `Item1` access will not compile. Rewrite those uses with the record's property names; keep assertion text unchanged.
-3. **`ShopFactory` default arguments.** O calls `ShopFactory.StartAsync(ShopSeed.SmokeBulkProducts)` positionally, and G uses `bulkProducts:`. With G's signature `(services, bulkProducts, container, contextFactory)`, a positional int binds wrongly or fails to compile. O's call sites switch to `bulkProducts:`.
+1. **EDM names derived from the CLR namespace.** Only `ODataService` takes the EDM namespace from `typeof(TContext).Namespace`, and no O host serves any of the nine contexts. The direct `EdmModelFactory.Build` calls pass a literal namespace (`EdmModelFactoryTests` ~614, `ExpandPagingTests` ~269, ~280) or none (`FilterTranslatorTests` ~298, giving `"Default"`). So `EdmModelFactoryTests` ~243 `FindDeclaredType("LittleMonkeyGene.OData.Tests.Models.Dog")` keeps its meaning after the move: that string is the literal namespace. GraphQL type names are CLR simple names. All nine types move. Task 2 stops only if a host that serves one of them appears.
+2. **Log collector call sites.** G reads log entries only through `.Category`, `.Level`, `.Message` and `.Exception`, which the record has. The known break is `SchemaModelTests` ~469 `new Http.LogCollector()`, which becomes `new LogCollector()`. Keep assertion text unchanged.
+3. **`ShopFactory` positional arguments.** O passes an int positionally in 13 places: `Http/PagingTests.cs` ~15, 27, 48, 63, 74, 91, 108, 123, 135, 146, 157 and 169 (`StartAsync(248)`), and `Smoke/InProcessSmokeTests.cs` ~35. Against G's signature `(services, bulkProducts, container, contextFactory)` each fails with CS1503. All become `bulkProducts:`.
 4. **CI's published smoke steps.** The `*PublishedSmokeTests` classes stay in O and G under the same class names, so ci.yml's four filter lines keep working. Task 3 checks this with a filtered local run of each project with the env vars unset: the tests are discovered and skipped.
-5. **The parity project and the generator.** P references the Shop sample, which references the generator as an analyzer. P itself must not run the generator: no `OutputItemType="Analyzer"` reference. Its build output must not contain a generated `Add*Api`. Task 4 checks for that.
+5. **The parity project and the generator.** P references the Shop sample, which references the generator as an analyzer. P itself must not run the generator: no `OutputItemType="Analyzer"` reference. Task 4 checks the compiler's analyzer list (generated files reach `obj/` only with `EmitCompilerGeneratedFiles`, so looking there proves nothing).
 
 ---
 
@@ -77,7 +82,6 @@ Conventions:
 
 **Files:**
 - Create: T `ModelOf.cs` and T `LogCollector.cs`. The latter holds `LogEntry` too, or T `LogEntry.cs` beside it.
-- Modify: T `LittleMonkeyGene.Testing.csproj`, only if `Microsoft.Extensions.Logging.Abstractions` is not already reachable through EF Core.
 - Delete: O `Models/ModelOf.cs` and G `Models/ModelOf.cs`; the `LogEntry` and `LogCollector` in O `Http/ODataTestHost.cs` (~251-275); the `LogCollector` in G `Http/GraphQLTestHost.cs` (~284-326).
 - Modify: every O and G file that uses these, which needs `using LittleMonkeyGene.Testing;` where it is not already there.
 
@@ -89,9 +93,10 @@ public sealed record LogEntry(string Category, LogLevel Level, string Message, E
 public sealed class LogCollector : ILoggerProvider { public IReadOnlyList<LogEntry> Entries { get; } ... }  // O's implementation (ConcurrentQueue)
 ```
 - `ModelOf` uses `Activator.CreateInstance` as today; tests are not trimmed.
-- The ad-hoc `ListLogger`s (O `Http/InsertTests.cs` ~485, G `SchemaModelTests.cs` ~662) and Core.Tests' `RecordingLoggerProvider` stay. They are loggers for direct calls, not host providers. Note them in the report.
+- Logging is reachable through EF Core, so the csproj does not change. `ConcurrentQueue` needs `using System.Collections.Concurrent;`.
+- The other loggers stay: O's `ListLoggerProvider` (`Http/InsertTests.cs` ~485, which records only level and exception), G's `SchemaModelTests` ~662 logger, and Core.Tests' `RecordingLoggerProvider`.
 
-- [ ] **Step 1: Create the T types and delete the four copies.** Fix the call sites (Review Focus 2).
+- [ ] **Step 1: Create the T types and delete the four copies.** Fix the call sites (Review Focus 2), including `SchemaModelTests` ~469.
 - [ ] **Step 2: Build the solution; run O and G.** Expect the same per-project totals as before, 0 failed.
 - [ ] **Step 3: Commit** with `tests: ModelOf and the host log collector are shared`.
 
@@ -112,11 +117,13 @@ public sealed class LogCollector : ILoggerProvider { public IReadOnlyList<LogEnt
 **Interfaces (produced):**
 - `public static class SharedEntries` has one `public static IReadOnlyList<EntitySetEntry> Note { get; }` per shared table (Note, Keyless, Zoo, Widget). Match the shape the existing tables pass to `EntitySets.Build`; read today's O and G tables for the exact entry types.
 - `Supplier` is **not** shared: O's `Address` has `City`.
+- `Keyless` spreads `Note` (O `DescriptorTables.cs` ~127). Static initializers run in textual order, so declare `Note` first in `SharedEntries`; otherwise the type initializer throws.
+- G `RegistrationTests.cs` ~14-15 aliases `Widget` and `WidgetContext` to `LittleMonkeyGene.GraphQL.Tests.Models`; point them at `LittleMonkeyGene.Testing.Models`. Its ~90 reads `WidgetGraphQL.Entries`, so each per-adapter class that had `Entries` keeps `Entries => SharedEntries.X`.
+- Other users that need the new `using`: O `Models/Odd.cs` (`IgnoredContext` uses `Note`), O `ExpandPagingTests` (`KeyedWidgetOData` over `Widget`) and O `FilterTranslatorTests`.
 
-- [ ] **Step 1: Check for namespace assertions first (Review Focus 1).** Grep O and G for `Tests.Models.Note`, `Tests.Models.Zoo`, `Tests.Models.Widget`, `Tests.Models.Keyless`, `Tests.Models.Shadow`, `Tests.Models.Report`, `Tests.Models.Animal` and `Tests.Models.Dog`, and for EDM `Namespace` assertions in tests that use these models.
-  - If a type's qualified name is asserted, leave that type per adapter and list it in the report.
+- [ ] **Step 1: Check the hosts (Review Focus 1).** Grep O's host classes (`ODataTestHost`, `SalesHost`, `LedgerHost`, `ShopFactory`) for the nine contexts. Expect none; if one appears, stop and report.
 - [ ] **Step 2: Move the types and tables;** fix the `using`s.
-- [ ] **Step 3: Build; run O, G and Core.Tests.** Core.Tests references T, so T's new Core reference must not clash with anything. Expect the same per-project totals, 0 failed.
+- [ ] **Step 3: Build; run O, G, Core.Tests and EndToEnd.** Core.Tests and EndToEnd reference T, so T's new Core reference and public types must not clash. Expect the same per-project totals, 0 failed.
 - [ ] **Step 4: Commit** with `tests: the models both adapters test with in the same form are shared`.
 
 ---
@@ -125,10 +132,11 @@ public sealed class LogCollector : ILoggerProvider { public IReadOnlyList<LogEnt
 
 **Files:**
 - Create:
-  - H `LittleMonkeyGene.Testing.Hosting.csproj`: a library, not packable. Packages: Mvc.Testing, Autofac.Extensions.DependencyInjection, EF Sqlite and xunit.v3.extensibility.core. Project references: T, Core and the Shop sample.
+  - H `LittleMonkeyGene.Testing.Hosting.csproj`: a library (Global Constraints). Packages: Mvc.Testing, Autofac.Extensions.DependencyInjection and EF Sqlite. Project references: T, Core and the Shop sample.
   - H `ShopFactory.cs`: G's version, namespace `LittleMonkeyGene.Testing.Hosting`.
   - H `GraphQLClient.cs`: G's `GraphQLResponse` and `GraphQLClient`.
   - H `SmokeEnvironment.cs`.
+  - H `TestContainer.cs`: the `TestContainer` enum moves from G `Http/HostScenarios.cs` ~11-22, because `ShopFactory` takes it. `HostScenarios` itself stays in G. Add `using LittleMonkeyGene.Testing.Hosting;` to its G users: `GraphQLTestHost`, `HostScenarios`, `Containers/AutofacTests`, `ActionFieldTests`, `NestingTests`, `ReadTests` and `InsertTests`.
 - Modify:
   - `LittleMonkeyGene.slnx`;
   - the O and G csproj files, each adding a reference to H;
@@ -141,17 +149,20 @@ public sealed class LogCollector : ILoggerProvider { public IReadOnlyList<LogEnt
 namespace LittleMonkeyGene.Testing.Hosting;
 public sealed class ShopFactory ...  // G's members and signatures unchanged: StartAsync(services, bulkProducts, container, contextFactory), StartWithIdentityKeysAsync, Client(user, tenant)
 public static class GraphQLClient ... ; public sealed record GraphQLResponse(...)  // unchanged
-public sealed record SmokeEnvironment(Uri? Url, bool Aot)
+public enum TestContainer { ... }  // moved unchanged
+public sealed record SmokeEnvironment(string? Url, bool Aot)
 {
-    public static SmokeEnvironment Read(string prefix);   // reads {prefix}_SMOKE_URL and {prefix}_SMOKE_AOT ("1" means AOT), as PublishedSmokeTests does today
-    public bool Reachable { get; }        // Url is not null
+    public static SmokeEnvironment Read(string prefix);   // reads {prefix}_SMOKE_URL and {prefix}_SMOKE_AOT exactly as PublishedSmokeTests does today
+    public bool Reachable { get; }        // !string.IsNullOrEmpty(Url), as today
     public bool DataScenarios { get; }    // Reachable && !Aot
     public bool AotScenario { get; }      // Reachable && Aot
 }
 ```
 - O's `PublishedSmokeTests` reads `SmokeEnvironment.Read("ODATA")` and G's reads `Read("GRAPHQL")`. Each keeps its class name and its hidden statics, which xUnit reads from the derived class, now delegating to one `static readonly SmokeEnvironment`.
 - The skip-message constants in `SmokeScenarios` stay per adapter.
-- O's `ShopFactory.StartAsync(ShopSeed.SmokeBulkProducts)` becomes `StartAsync(bulkProducts: ShopSeed.SmokeBulkProducts)` (Review Focus 3).
+- The URL stays a string. `PublishedSmokeTests` keeps creating its `Uri` per instance as today, so a malformed URL does not become a type-initialisation failure while skips are evaluated.
+- O's 13 positional `StartAsync` calls become `bulkProducts:` (Review Focus 3).
+- Carry O's fuller `bulkProducts` doc comment into H's factory.
 - Behaviour O tests relied on from O's own factory must still hold: same seeding, same `ConfigureWebHost` options swap. Diff the two today and report any O-only behaviour G's version lacks. If there is any, add it to H's factory behind a default that keeps G's behaviour.
 
 - [ ] **Step 1: Create H and move the three helpers;** fix the `using`s and the csproj references.
@@ -166,17 +177,17 @@ public sealed record SmokeEnvironment(Uri? Url, bool Aot)
 **Files:**
 - Create: P `LittleMonkeyGene.Parity.Tests.csproj`.
   - It is an Exe test project.
-  - Packages: AwesomeAssertions, xunit.v3, Microsoft.Testing.Extensions.CodeCoverage and TrxReport, EF Sqlite, Microsoft.Extensions.DependencyInjection, Mvc.Testing and Autofac (only if a moved file needs them).
-  - Project references: T, H, Core, and the Shop sample. Do not add a generator analyzer reference.
+  - Packages: AwesomeAssertions, xunit.v3, Microsoft.Testing.Extensions.CodeCoverage and TrxReport, EF Sqlite, and Microsoft.Extensions.DependencyInjection. Mvc.Testing and Autofac come through H.
+  - Project references: H and the Shop sample. Add Core or T only if a moved file uses them directly. Do not add a generator analyzer reference.
 - Move (`git mv`): G `Parity/ParityTests.cs`, `WriteParityTests.cs`, `OperationParityTests.cs` and `ConfiguredApiParityTests.cs` → P. The namespace becomes `LittleMonkeyGene.Parity.Tests`; fix the `using`s (H instead of `GraphQL.Tests.Http`).
-- Keep: G `Parity/StockLevelProductCheckTests.cs` (D1).
+- Move within G: `Parity/StockLevelProductCheckTests.cs` → G `Http/` (D1). Its namespace becomes `LittleMonkeyGene.GraphQL.Tests.Http`.
 - Modify:
   - `LittleMonkeyGene.slnx`;
   - the docs naming the moved paths (Global Constraints);
   - `docs/real-database-findings.md` per-project counts.
 
 - [ ] **Step 1: Create P and move the four files.**
-- [ ] **Step 2: Build.** Check that P's `obj/` has no generated `*Api.g.cs` (Review Focus 5).
+- [ ] **Step 2: Build.** Run `dotnet build tests/LittleMonkeyGene.Parity.Tests --no-incremental -v:detailed | grep -- '/analyzer:' | grep -i LittleMonkeyGene`; it must print nothing (Review Focus 5).
 - [ ] **Step 3: Run P and G.** P has the moved tests: 26 attributes, 26 runs. G loses exactly those. Run the whole solution's `dotnet test -c Release` once and confirm the total is still 3496 with 0 failed. Run P with `LMG_TEST_PROVIDER=sqlserver` too, since parity runs on every provider.
-- [ ] **Step 4: Docs.** Update the guides' Parity paths and the per-project table in `docs/real-database-findings.md` to the new P/G split.
+- [ ] **Step 4: Docs.** Update the citations listed in Global Constraints.
 - [ ] **Step 5: Commit** with `tests: the cross-protocol parity tests have a project of their own`.
