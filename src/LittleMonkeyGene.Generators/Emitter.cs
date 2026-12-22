@@ -10,6 +10,16 @@ internal static class Emitter
 {
     private const string Provider = "global::Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions";
 
+    /// <summary>
+    /// Writes the <c>{Context}Api</c> class of a marked context: <c>Add{Context}Api</c>, <c>Validate{Context}Api</c>,
+    /// <c>BuildModel</c>, the entity sets, the typed operation methods and the caller value overloads.
+    /// </summary>
+    /// <param name="context">The marked context.</param>
+    /// <param name="hooks">The hook classes of the project and those its references list.</param>
+    /// <param name="callerContexts">The caller context classes of the project and those its references list.</param>
+    /// <param name="operations">The operations of the context.</param>
+    /// <param name="referencedHooks">The hook classes referenced assemblies list.</param>
+    /// <returns>The source of the generated file.</returns>
     internal static string Emit(
         ContextModel context,
         EquatableArray<HookModel> hooks,
@@ -17,10 +27,34 @@ internal static class Emitter
         EquatableArray<OperationModel> operations,
         EquatableArray<ReferencedClass> referencedHooks)
     {
+        // Every section adds the classes it names to the registrations, which the header and shell write first; so the
+        // sections are written into builders of their own before the file is put together.
+        var registrations = new SortedSet<string>(StringComparer.Ordinal);
+        var entities = new StringBuilder();
+        AppendEntityHooks(entities, context, hooks, registrations);
+        var callerContextCalls = new StringBuilder();
+        var overloads = new SortedDictionary<string, bool>(StringComparer.Ordinal);
+        AppendCallerContexts(callerContextCalls, context, callerContexts, registrations, overloads);
+        var operationRegistrations = new StringBuilder();
+        AppendOperations(operationRegistrations, hooks, operations, registrations);
+        var unused = new StringBuilder();
+        AppendUnusedReferenced(unused, context, referencedHooks, registrations);
+
+        var source = new StringBuilder();
+        AppendHeaderAndShell(source, context, operations, registrations);
+        source.Append(entities).Append(callerContextCalls).Append(operationRegistrations).Append(unused);
+        AppendTail(source, context, operations, overloads);
+        return source.ToString();
+    }
+
+    /// <summary>
+    /// Writes the start of <c>BuildModel</c>'s body: the sets, then one statement per entity type that has hooks.
+    /// </summary>
+    private static void AppendEntityHooks(StringBuilder source, ContextModel context, EquatableArray<HookModel> hooks, SortedSet<string> registrations)
+    {
         // The sets and their navigations come from the same entries as the entity table, so the two cannot disagree;
         // an entity gets a statement of its own only for its hooks.
-        var registrations = new SortedSet<string>(StringComparer.Ordinal);
-        var entities = new StringBuilder("            builder.Sets(Sets());\n");
+        source.Append("            builder.Sets(Sets());\n");
         foreach (var entity in context.Entities)
         {
             var calls = new List<string>();
@@ -48,17 +82,27 @@ internal static class Emitter
 
             // One Entity<T>(…) block per entity type: this relies on one entry per entity type, which ModelReader.ExposedEntities
             // guarantees; the builder adds up blocks for the same type, but Build refuses a type registered twice by Sets.
-            entities.Append("            builder.Entity<").Append(entity.Type).Append(">(static entity => entity");
+            source.Append("            builder.Entity<").Append(entity.Type).Append(">(static entity => entity");
             foreach (var call in calls)
             {
-                entities.Append("\n                ").Append(call);
+                source.Append("\n                ").Append(call);
             }
 
-            entities.Append(");\n");
+            source.Append(");\n");
         }
+    }
 
-        var callerContextCalls = new StringBuilder();
-        var overloads = new SortedDictionary<string, bool>(StringComparer.Ordinal);
+    /// <summary>
+    /// Writes the caller context registrations of <c>BuildModel</c>, and collects the value types that get a typed
+    /// overload, with whether the overload is public.
+    /// </summary>
+    private static void AppendCallerContexts(
+        StringBuilder source,
+        ContextModel context,
+        EquatableArray<CallerContextModel> callerContexts,
+        SortedSet<string> registrations,
+        SortedDictionary<string, bool> overloads)
+    {
         foreach (var caller in callerContexts)
         {
             registrations.Add(caller.Type);
@@ -70,34 +114,49 @@ internal static class Emitter
                     overloads[value] = context.IsPublic && !caller.NonPublicValueTypes.Contains(value);
                 }
 
-                callerContextCalls.Append("            builder.CallerContext<").Append(value).Append(", ").Append(caller.Type)
+                source.Append("            builder.CallerContext<").Append(value).Append(", ").Append(caller.Type)
                     .Append(">(").Append(caller.Optional ? "optional: true" : string.Empty).Append(");\n");
             }
         }
+    }
 
-        // An operation class is registered as itself, and so is a hook that authorizes it; a class that is both an
-        // operation and a hook is registered once.
-        var operationRegistrations = new StringBuilder();
+    /// <summary>
+    /// Writes the operation registrations of <c>BuildModel</c>. An operation class is registered as itself, and so is a
+    /// hook that authorizes it; a class that is both an operation and a hook is registered once.
+    /// </summary>
+    private static void AppendOperations(StringBuilder source, EquatableArray<HookModel> hooks, EquatableArray<OperationModel> operations, SortedSet<string> registrations)
+    {
         foreach (var operation in operations)
         {
             registrations.Add(operation.Type);
             var authorizers = OperationEmitter.Authorizers(operation, hooks);
             registrations.UnionWith(authorizers);
-            OperationEmitter.AppendRegistration(operationRegistrations, operation, authorizers);
+            OperationEmitter.AppendRegistration(source, operation, authorizers);
         }
+    }
 
-        // A referenced hook that this context registers nothing for is not used; the startup check logs it, because a
-        // hook library may serve several contexts and LMG001 cannot tell which of them the hook is meant for.
-        var unused = new StringBuilder();
+    /// <summary>
+    /// Writes, in <c>BuildModel</c>, each referenced hook that this context registers nothing for. It is not used; the
+    /// startup check logs it, because a hook library may serve several contexts and LMG001 cannot tell which of them the
+    /// hook is meant for.
+    /// </summary>
+    private static void AppendUnusedReferenced(StringBuilder source, ContextModel context, EquatableArray<ReferencedClass> referencedHooks, SortedSet<string> registrations)
+    {
         foreach (var referenced in referencedHooks.Where(r => !registrations.Contains(r.Type)))
         {
-            unused.Append("            builder.UnusedReferencedHook(")
+            source.Append("            builder.UnusedReferencedHook(")
                 .Append(SymbolDisplay.FormatLiteral(SourceText.WithoutGlobal(referenced.Type), quote: true)).Append(", ")
                 .Append(SymbolDisplay.FormatLiteral(referenced.Assembly, quote: true)).Append(", nameof(")
                 .Append(context.Type).Append("));\n");
         }
+    }
 
-        var source = new StringBuilder();
+    /// <summary>
+    /// Writes the file header and the class up to <c>BuildModel</c>'s first statement: <c>Add{Context}Api</c>, which
+    /// registers every class the sections named, and <c>Validate{Context}Api</c>.
+    /// </summary>
+    private static void AppendHeaderAndShell(StringBuilder source, ContextModel context, EquatableArray<OperationModel> operations, SortedSet<string> registrations)
+    {
         SourceText.AppendHeader(source, nullableAnnotations: true);
         if (context.Namespace is not null)
         {
@@ -163,7 +222,14 @@ internal static class Emitter
                         var builder = new {{SourceText.Core}}.ApiModelBuilder();
 
             """.Replace("\r\n", "\n"));
-        source.Append(entities).Append(callerContextCalls).Append(operationRegistrations).Append(unused);
+    }
+
+    /// <summary>
+    /// Writes the end of <c>BuildModel</c>, the entity sets, the typed operation methods, the caller value overloads and
+    /// the closing braces.
+    /// </summary>
+    private static void AppendTail(StringBuilder source, ContextModel context, EquatableArray<OperationModel> operations, SortedDictionary<string, bool> overloads)
+    {
         if (context.ConfiguresApi)
         {
             // Through the constraint of a generic method, so that an explicit implementation is called too.
@@ -204,8 +270,6 @@ internal static class Emitter
         {
             source.Append("}\n");
         }
-
-        return source.ToString();
     }
 
     private static string? Registration(EntityModel entity, HookModel hook, HookImplementation implementation)
