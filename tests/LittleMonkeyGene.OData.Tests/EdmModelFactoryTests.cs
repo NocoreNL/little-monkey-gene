@@ -148,6 +148,36 @@ public sealed class EdmModelFactoryTests
     }
 
     [Fact]
+    public void Exposed_properties_are_the_same_instance_on_every_call()
+    {
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var products = (EntitySet<Product>)ShopOData.Sets[1];
+
+        shop.ExposedProperties(products).Should().BeSameAs(shop.ExposedProperties(products));
+        shop.ExposedProperties(products).Select(p => p.Name).Should().Contain("Price");
+    }
+
+    [Fact]
+    public void Exposed_navigations_are_the_same_instance_on_every_call()
+    {
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var products = (EntitySet<Product>)ShopOData.Sets[1];
+
+        shop.ExposedNavigations(products).Should().BeSameAs(shop.ExposedNavigations(products));
+        shop.ExposedNavigations(products).Select(n => n.Name).Should().Equal("Category");
+    }
+
+    [Fact]
+    public void Exposed_properties_of_a_set_outside_the_schema_are_empty()
+    {
+        var shop = Build(ModelOf.Build<ShopContext>(), ShopOData.Sets);
+        var notes = (EntitySet<Note>)NoteOData.Sets[0];
+
+        shop.ExposedProperties(notes).Should().BeEmpty();
+        shop.ExposedNavigations(notes).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Schema_lookups_return_exposed_descriptors_only()
     {
         var notes = (EntitySet<Note>)NoteOData.Sets[0];

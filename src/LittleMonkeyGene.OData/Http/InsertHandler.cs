@@ -22,20 +22,12 @@ internal static class InsertHandler
     /// </summary>
     /// <param name="request">The request, whose path is an entity set.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The path, a query option or the body is not supported, or the body is not OData JSON.</exception>
+    /// <exception cref="ODataRequestException">The body is not supported, or is not OData JSON.</exception>
     internal static Task InsertAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Path is not [EntitySetSegment segment])
-        {
-            throw ODataRequestException.BadRequest($"The path '{request.Http.Request.Path}' is not supported for POST; only an entity set accepts inserts.");
-        }
-
-        ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Post);
-
-        var set = request.Schema.FindSet(segment.EntitySet)
-            ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
-        return InsertAsync(request, set, segment.EntitySet);
+        var edmSet = request.Parsed.RootSet!.EntitySet;
+        return InsertAsync(request, request.Schema.SetOf(edmSet), edmSet);
     }
 
     /// <summary>
@@ -78,7 +70,7 @@ internal static class InsertHandler
         if (new ODataHttpRequestMessage(http.Request).PreferHeader().ReturnContent == false)
         {
             ODataHeaders.SetPreferenceApplied(http.Response, ODataHeaders.ReturnMinimal);
-            http.Response.StatusCode = StatusCodes.Status204NoContent;
+            ODataResponses.NoContent(http.Response);
             return;
         }
 

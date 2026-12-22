@@ -43,7 +43,7 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 | `PageSize` | 100 | Entities per page of a collection; a larger result gets a next link. At most 10,000. |
 | `MaxUrlLength` | 4096 | Characters of the path and query. |
 | `MaxBodySize` | 1 MiB | Bytes of a request body; a larger one is `413`. |
-| `MaxFilterDepth` | 32 | Nesting levels of a `$filter`. |
+| `MaxFilterDepth` | 32 | Levels of operator nesting of a `$filter`, at the top level and in `$expand`: each operator, function call, lambda and `not` counts one; parentheses do not. |
 | `MaxFilterNodes` | 200 | Nodes of a `$filter`. |
 | `MaxFilterNavigations` | 16 | Navigations across all the request's filters, each `any` or `all` counted. |
 | `MaxPathNavigations` | 4 | Navigations in a request path; with `$expand`, the path and the expansion together. |

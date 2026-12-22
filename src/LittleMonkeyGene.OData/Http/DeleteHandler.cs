@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
@@ -16,18 +15,13 @@ internal static class DeleteHandler
     /// </summary>
     /// <param name="request">The request, whose path is an entity set and a key.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The request carries a query option, or its <c>If-Match</c> or <c>If-None-Match</c> header is refused.</exception>
+    /// <exception cref="ODataRequestException">The request's <c>If-Match</c> or <c>If-None-Match</c> header is refused.</exception>
     internal static Task DeleteAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Path is not [EntitySetSegment segment, KeySegment key])
-        {
-            throw new InvalidOperationException($"The path '{request.Http.Request.Path}' does not address an entity by key.");
-        }
-
-        ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Delete);
-        var set = request.Schema.FindSet(segment.EntitySet)
-            ?? throw new InvalidOperationException($"The entity set '{segment.Identifier}' has no descriptor.");
+        var edmSet = request.Parsed.RootSet!.EntitySet;
+        var key = request.Parsed.RootKey!;
+        var set = request.Schema.SetOf(edmSet);
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
         return DeleteAsync(request, set, key, expected);
     }
@@ -50,7 +44,6 @@ internal static class DeleteHandler
             return;
         }
 
-        ODataHeaders.SetVersion(http.Response);
-        http.Response.StatusCode = StatusCodes.Status204NoContent;
+        ODataResponses.NoContent(http.Response);
     }
 }

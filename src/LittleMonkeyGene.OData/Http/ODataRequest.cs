@@ -10,20 +10,28 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <param name="Http">The request.</param>
 /// <param name="Schema">The EDM model and its entity sets.</param>
-/// <param name="Parser">The parser, which holds the parsed query options.</param>
-/// <param name="Path">The parsed path.</param>
+/// <param name="Parsed">The parsed and checked URL: its path, its query options and the facts about its path.</param>
 /// <param name="Caller">The caller, whose operations run in the request's scope.</param>
 /// <param name="Options">The limits and defaults of the endpoint.</param>
 /// <param name="Logger">The adapter's logger.</param>
 internal sealed record ODataRequest(
     HttpContext Http,
     ODataSchema Schema,
-    ODataUriParser Parser,
-    ODataPath Path,
+    ParsedRequest Parsed,
     IOperationCaller Caller,
     ODataOptions Options,
     ILogger Logger)
 {
+    /// <summary>
+    /// Gets the parser, which holds the parsed query options.
+    /// </summary>
+    internal ODataUriParser Parser => Parsed.Parser;
+
+    /// <summary>
+    /// Gets the parsed path.
+    /// </summary>
+    internal ODataPath Path => Parsed.Path;
+
     /// <summary>
     /// Gets the navigations the request's filters may still use: one budget for the top-level <c>$filter</c> and every
     /// nested one, from <see cref="ODataOptions.MaxFilterNavigations"/>.

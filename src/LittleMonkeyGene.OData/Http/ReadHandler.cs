@@ -20,34 +20,16 @@ internal static class ReadHandler
     /// <summary>
     /// Reads what the request's path addresses and writes it as OData JSON, or writes the problem that stopped it.
     /// </summary>
-    /// <param name="request">The request, whose path starts at an entity set and goes on through keys and navigations.</param>
+    /// <param name="request">The request, whose path starts at an entity set and goes on through keys and navigations,
+    /// and whose navigation limit and query options dispatch has already checked (<see cref="QueryOptionRules"/>).</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The path or a query option is not supported.</exception>
     internal static Task ReadAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var navigations = ODataPaths.Navigations(request.Path);
-        if (navigations > request.Options.MaxPathNavigations)
-        {
-            throw ODataRequestException.BadRequest(
-                $"The path has {navigations} navigations; at most {request.Options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).");
-        }
-
+        var countOnly = request.Parsed.CountOnly;
         var all = request.Path.ToList();
-        var countOnly = all is [.., CountSegment];
         var segments = countOnly ? all[..^1] : all;
-        var single = segments[^1] switch
-        {
-            KeySegment => true,
-            NavigationPropertySegment navigation => !navigation.NavigationProperty.Type.IsCollection(),
-            _ => false,
-        };
-        if (countOnly && single)
-        {
-            throw ODataRequestException.BadRequest("$count applies to collections only.");
-        }
-
-        ODataQueryOptions.Check(request.Http.Request, single, countOnly);
         ODataWindow.From(request);
         return new PathWalker(request, segments, countOnly).WalkAsync();
     }
@@ -225,8 +207,7 @@ internal static class ReadHandler
             return ODataErrors.WriteProblemAsync(request.Http, KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!)));
         }
 
-        request.Http.Response.StatusCode = StatusCodes.Status204NoContent;
-        ODataHeaders.SetVersion(request.Http.Response);
+        ODataResponses.NoContent(request.Http.Response);
         return Task.CompletedTask;
     }
 
@@ -280,15 +261,15 @@ internal static class ReadHandler
         bool countOnly)
         where T : class
     {
-        var window = ODataWindow.From(request);
-        long? count = null;
-        if (countOnly || window.Count)
+        var page = await CollectionPage.ReadAsync(
+            request,
+            filtered,
+            ordered,
+            (query, ct) => ODataRows.ListAsync(query, versioned, ct),
+            countOnly).ConfigureAwait(false);
+        if (page is not { } read)
         {
-            count = await CountAsync(request, filtered).ConfigureAwait(false);
-            if (count is null)
-            {
-                return;
-            }
+            return;
         }
 
         if (countOnly)
@@ -296,27 +277,18 @@ internal static class ReadHandler
             request.Http.Response.StatusCode = StatusCodes.Status200OK;
             request.Http.Response.ContentType = "text/plain; charset=utf-8";
             ODataHeaders.SetVersion(request.Http.Response);
-            await request.Http.Response.WriteAsync(count!.Value.ToString(CultureInfo.InvariantCulture), request.Http.RequestAborted).ConfigureAwait(false);
+            await request.Http.Response.WriteAsync(read.Count!.Value.ToString(CultureInfo.InvariantCulture), request.Http.RequestAborted).ConfigureAwait(false);
             return;
         }
 
-        var size = window.PageSize(request.Options.PageSize);
-        var result = await ODataRows.ListAsync(window.Page(ordered, size), versioned, request.Http.RequestAborted).ConfigureAwait(false);
-        if (result.Problem is { } problem)
-        {
-            await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
-            return;
-        }
-
-        var (rows, next) = window.Cut(result.Value, size, request.Http.Request);
         await ResourceWriter.WriteFeedAsync(
             request.Http,
             request.Schema,
             request.ParsedUri(),
             edmSet,
             properties,
-            rows,
-            window.Count ? count : null,
-            next).ConfigureAwait(false);
+            read.Rows,
+            read.Window.Count ? read.Count : null,
+            read.NextLink).ConfigureAwait(false);
     }
 }

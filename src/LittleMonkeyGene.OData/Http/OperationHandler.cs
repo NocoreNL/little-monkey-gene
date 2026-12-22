@@ -8,66 +8,26 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Serves a path that ends in a function or an action: checks the method (<c>GET</c> for a function, <c>POST</c> for an
-/// action), reads the arguments (a function's from the URL, an action's from its JSON body), invokes the operation
-/// through the request's caller, and answers its result or the problem that stopped it. A composable function is
-/// composed rather than invoked, and its result read like an entity set, with every query option; an entity or a list
-/// of entities is written as Core read it again from its set, by key, after the body, projected by the selection of
-/// <c>$expand</c> when there is one, so that the endpoint reads nothing of its own; a value is written as it is; an
-/// action without a result answers <c>204</c>. An action takes no query option, and one bound to an entity honours
-/// <c>If-Match</c>. A bound operation at the end of a navigation path runs on what the path addresses, walked as for a
-/// read, so that a hidden or missing entity on the way is <c>404</c>.
+/// Serves a path that ends in a function or an action, whose method, navigation limit and query options dispatch has
+/// already checked (<c>GET</c> for a function, <c>POST</c> for an action; see <see cref="QueryOptionRules"/>): reads
+/// the arguments (a function's from the URL, an action's from its JSON body), invokes the operation through the
+/// request's caller, and answers its result or the problem that stopped it. A composable function is composed rather
+/// than invoked, and its result read like an entity set, with every query option; an entity or a list of entities is
+/// written as Core read it again from its set, by key, after the body, projected by the selection of <c>$expand</c>
+/// when there is one, so that the endpoint reads nothing of its own; a value is written as it is; an action without a
+/// result answers <c>204</c>. An action bound to an entity honours <c>If-Match</c>. A bound operation at the end of a
+/// navigation path runs on what the path addresses, walked as for a read, so that a hidden or missing entity on the way
+/// is <c>404</c>.
 /// </summary>
 internal static class OperationHandler
 {
-    /// <summary>
-    /// Refuses the system query options a function's result does not take, before any of them is parsed: a composable
-    /// function takes those of an entity set (<see cref="ODataQueryOptions.Check"/>); an entity or a list of entities
-    /// takes <c>$select</c> and <c>$expand</c>; a value takes none. Every result takes <c>$format</c>; the response is
-    /// JSON whatever it says.
-    /// </summary>
-    /// <param name="request">The request.</param>
-    /// <param name="operation">The function or action the path ends in.</param>
-    /// <param name="countOnly">Whether the path ends in <c>$count</c> after the operation.</param>
-    /// <exception cref="ODataRequestException">An option is refused (<c>400</c>).</exception>
-    internal static void CheckOptions(HttpRequest request, IEdmOperation operation, bool countOnly)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(operation);
-        if (operation is not IEdmFunction function)
-        {
-            return;
-        }
-
-        if (function.IsComposable)
-        {
-            ODataQueryOptions.Check(request, single: false, countOnly, allowFormat: true);
-            return;
-        }
-
-        var returnType = function.ReturnType;
-        var entity = returnType.IsEntity() || (returnType.IsCollection() && returnType.AsCollection().ElementType().IsEntity());
-        foreach (var name in request.Query.Keys)
-        {
-            // Matched case-insensitively, as ODataLib matches system option names.
-            var lower = name.ToLowerInvariant();
-            if (!name.StartsWith('$') || lower == "$format" || (entity && lower is "$select" or "$expand"))
-            {
-                continue;
-            }
-
-            throw ODataRequestException.BadRequest($"{name} cannot be applied to the result of {function.Name}.");
-        }
-    }
-
     /// <summary>
     /// Serves one operation request.
     /// </summary>
     /// <param name="request">The request, whose path ends in the operation's segment, or in it and <c>$count</c>.</param>
     /// <param name="operation">The operation the segment resolved to.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The method does not suit the operation (<c>405</c>); the path has too
-    /// many navigations, an argument is missing or not valid, an action is given a query option or a precondition it
+    /// <exception cref="ODataRequestException">An argument is missing or not valid, an action is given a precondition it
     /// does not take (<c>400</c>); or an action's body is not OData JSON (<c>415</c>) or is too large
     /// (<c>413</c>).</exception>
     internal static async Task HandleAsync(
@@ -77,28 +37,10 @@ internal static class OperationHandler
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(operation);
         var http = request.Http;
-        if (operation.Edm is IEdmFunction)
-        {
-            if (!HttpMethods.IsGet(http.Request.Method))
-            {
-                throw ODataRequestException.MethodNotAllowed(HttpMethods.Get, $"The function {operation.Entry.Name} answers GET only.");
-            }
-        }
-        else if (!HttpMethods.IsPost(http.Request.Method))
-        {
-            throw ODataRequestException.MethodNotAllowed(HttpMethods.Post, $"The action {operation.Entry.Name} answers POST only.");
-        }
-
-        var navigations = ODataPaths.Navigations(request.Path);
-        if (navigations > request.Options.MaxPathNavigations)
-        {
-            throw ODataRequestException.BadRequest(
-                $"The path has {navigations} navigations; at most {request.Options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).");
-        }
-
+        var navigations = request.Parsed.Navigations;
         var segments = request.Path.ToList();
-        var countOnly = segments is [.., CountSegment];
-        var index = segments.FindLastIndex(s => s is OperationSegment or OperationImportSegment);
+        var countOnly = request.Parsed.CountOnly;
+        var index = OperationIndex(request);
         var before = segments[..index];
         var expected = default(IfMatch);
         IReadOnlyDictionary<string, object?> values;
@@ -108,7 +50,6 @@ internal static class OperationHandler
         }
         else
         {
-            ODataQueryOptions.RefuseAll(http.Request, HttpMethods.Post);
             expected = Precondition(request, operation, before);
             values = await OperationArguments.FromBodyAsync(http, request.Schema, operation, request.Options.MaxBodySize).ConfigureAwait(false);
         }
@@ -123,6 +64,20 @@ internal static class OperationHandler
         }
 
         await RunAsync(request, operation, Bind(request, operation, before, call), expected, countOnly, 0).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gives the index of the operation's segment in the request's path: the last segment, or the one before a
+    /// trailing <c>$count</c>. This holds because the request parser's <c>CheckSegments</c> lets an operation segment
+    /// be only the last segment or the one before a trailing <c>$count</c>.
+    /// </summary>
+    private static int OperationIndex(ODataRequest request)
+    {
+        var index = request.Path.Count - (request.Parsed.CountOnly ? 2 : 1);
+        Debug.Assert(
+            ReferenceEquals(request.Path.ElementAt(index), request.Parsed.OperationSegment),
+            "The operation segment is the last segment or the one before $count.");
+        return index;
     }
 
     /// <summary>
@@ -162,7 +117,7 @@ internal static class OperationHandler
         if (core.Shape == ResultShape.None)
         {
             // An action without a result: 204, with the bound entity's new ETag when its type has a concurrency token.
-            await NoContentAsync(http, result.Value.Token).ConfigureAwait(false);
+            ODataResponses.NoContent(http.Response, result.Value.Token);
             return;
         }
 
@@ -183,7 +138,7 @@ internal static class OperationHandler
         {
             // By key, the set of the key; at the end of a path, the set of the bound type, as the path walker reaches it.
             var set = before is [EntitySetSegment root, KeySegment]
-                ? request.Schema.FindSet(root.EntitySet) ?? throw new InvalidOperationException($"The entity set '{root.Identifier}' has no descriptor.")
+                ? request.Schema.SetOf(root.EntitySet)
                 : request.Schema.FindSet(operation.Core.BoundType!) ?? throw new InvalidOperationException($"{operation.Core.BoundType!.Name} has no entity set.");
             return ETags.Expected(request.Http.Request, request.Schema, set);
         }
@@ -206,7 +161,7 @@ internal static class OperationHandler
             [EntitySetSegment set, KeySegment key] => call with
             {
                 Key = request.Schema.KeyOf(
-                    request.Schema.FindSet(set.EntitySet) ?? throw new InvalidOperationException($"The entity set '{set.Identifier}' has no descriptor."),
+                    request.Schema.SetOf(set.EntitySet),
                     key),
             },
 
@@ -216,21 +171,6 @@ internal static class OperationHandler
     private static EntitySet ResultSet(ODataRequest request, OperationBinding operation)
         => request.Schema.FindSet(operation.ResultEntityType!)
             ?? throw new InvalidOperationException($"The result type {operation.ResultEntityType!.Name} of {operation.Name} has no entity set.");
-
-    /// <summary>
-    /// Answers <c>204</c> with the OData version, and the given concurrency token as the <c>ETag</c> when there is one.
-    /// </summary>
-    private static Task NoContentAsync(HttpContext http, ConcurrencyToken? token = null)
-    {
-        http.Response.StatusCode = StatusCodes.Status204NoContent;
-        ODataHeaders.SetVersion(http.Response);
-        if (token is not null)
-        {
-            http.Response.Headers.ETag = ETags.Format(token);
-        }
-
-        return Task.CompletedTask;
-    }
 
     /// <summary>
     /// Binds an operation to the end of a navigation path and runs it. The path is checked as a read checks it: the
@@ -264,7 +204,7 @@ internal static class OperationHandler
                 // The walked query, the end's key or reference included, is the target: Core locates the entity through
                 // it, every hop filtered, in one query. A missing or hidden one answers as the read of the path does:
                 // by its key, or, for a reference, which has no key in the path, by the path up to the operation.
-                var length = request.Path.ToList().FindLastIndex(s => s is OperationSegment);
+                var length = OperationIndex(request);
                 var missing = target.End == ODataReadEnd.Key
                     ? KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!))
                     : new Problem(ProblemKind.NotFound, $"The path '{ODataPaths.Text(request.Path, length)}' addresses no visible entity.");
@@ -341,7 +281,7 @@ internal static class OperationHandler
             }
 
             // SelectionProblem is set only for an action with a selection, and an action refuses $expand before it is
-            // invoked (ODataQueryOptions.RefuseAll), so its tree is null and no outcome here carries one.
+            // invoked (QueryOptionRules), so its tree is null and no outcome here carries one.
             Debug.Assert(result.Value.SelectionProblem is null, "An action with a selection reached the OData entity result.");
             var value = result.Value.Value;
             IReadOnlyList<T> items = value switch
@@ -354,7 +294,7 @@ internal static class OperationHandler
             if (single && items.Count == 0)
             {
                 // A single entity that is missing or hidden has no representation: OData answers it with 204.
-                await NoContentAsync(http).ConfigureAwait(false);
+                ODataResponses.NoContent(http.Response);
                 return;
             }
 
