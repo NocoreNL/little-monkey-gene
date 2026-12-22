@@ -15,14 +15,7 @@ internal static class Wiring
     /// <param name="type">The type.</param>
     /// <returns>The first fault in the order of <see cref="WiringFault"/>, or <see langword="null"/>.</returns>
     internal static WiringFault? Fault(INamedTypeSymbol type)
-    {
-        foreach (var fault in Faults(type))
-        {
-            return fault;
-        }
-
-        return null;
-    }
+        => Faults(type).Select(static fault => (WiringFault?)fault).FirstOrDefault();
 
     /// <summary>
     /// Lists every reason generated code cannot wire a type, in the order of <see cref="WiringFault"/>. An analyzer
