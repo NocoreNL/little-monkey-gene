@@ -22,12 +22,10 @@ internal static class InsertHandler
     /// </summary>
     /// <param name="request">The request, whose path is an entity set.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The path, a query option or the body is not supported, or the body is not OData JSON.</exception>
+    /// <exception cref="ODataRequestException">The body is not supported, or is not OData JSON.</exception>
     internal static Task InsertAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Post);
-
         var edmSet = request.Parsed.RootSet!.EntitySet;
         return InsertAsync(request, request.Schema.SetOf(edmSet), edmSet);
     }

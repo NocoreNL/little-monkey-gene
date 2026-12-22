@@ -20,24 +20,16 @@ internal static class ReadHandler
     /// <summary>
     /// Reads what the request's path addresses and writes it as OData JSON, or writes the problem that stopped it.
     /// </summary>
-    /// <param name="request">The request, whose path starts at an entity set and goes on through keys and navigations.</param>
+    /// <param name="request">The request, whose path starts at an entity set and goes on through keys and navigations,
+    /// and whose navigation limit and query options dispatch has already checked (<see cref="QueryOptionRules"/>).</param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">The path or a query option is not supported.</exception>
     internal static Task ReadAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var navigations = ODataPaths.CheckNavigations(request.Path, request.Options);
-
         var countOnly = request.Parsed.CountOnly;
-        var single = request.Parsed.Single;
         var all = request.Path.ToList();
         var segments = countOnly ? all[..^1] : all;
-        if (countOnly && single)
-        {
-            throw ODataRequestException.BadRequest("$count applies to collections only.");
-        }
-
-        ODataQueryOptions.Check(request.Http.Request.Query, single, countOnly);
         ODataWindow.From(request);
         return new PathWalker(request, segments, countOnly).WalkAsync();
     }

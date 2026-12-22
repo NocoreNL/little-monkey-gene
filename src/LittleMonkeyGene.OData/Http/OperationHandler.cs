@@ -8,66 +8,25 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Serves a path that ends in a function or an action: checks the method (<c>GET</c> for a function, <c>POST</c> for an
-/// action), reads the arguments (a function's from the URL, an action's from its JSON body), invokes the operation
+/// Serves a path that ends in a function or an action, whose method, navigation limit and query options dispatch has
+/// already checked (<c>GET</c> for a function, <c>POST</c> for an action; see <see cref="QueryOptionRules"/>): reads the
+/// arguments (a function's from the URL, an action's from its JSON body), invokes the operation
 /// through the request's caller, and answers its result or the problem that stopped it. A composable function is
 /// composed rather than invoked, and its result read like an entity set, with every query option; an entity or a list
 /// of entities is written as Core read it again from its set, by key, after the body, projected by the selection of
 /// <c>$expand</c> when there is one, so that the endpoint reads nothing of its own; a value is written as it is; an
-/// action without a result answers <c>204</c>. An action takes no query option, and one bound to an entity honours
-/// <c>If-Match</c>. A bound operation at the end of a navigation path runs on what the path addresses, walked as for a
+/// action without a result answers <c>204</c>. An action bound to an entity honours <c>If-Match</c>. A bound operation at the end of a navigation path runs on what the path addresses, walked as for a
 /// read, so that a hidden or missing entity on the way is <c>404</c>.
 /// </summary>
 internal static class OperationHandler
 {
-    /// <summary>
-    /// Refuses the system query options a function's result does not take, before any of them is parsed: a composable
-    /// function takes those of an entity set (<see cref="ODataQueryOptions.Check"/>); an entity or a list of entities
-    /// takes <c>$select</c> and <c>$expand</c>; a value takes none. Every result takes <c>$format</c>; the response is
-    /// JSON whatever it says.
-    /// </summary>
-    /// <param name="query">The request's query options.</param>
-    /// <param name="operation">The function or action the path ends in.</param>
-    /// <param name="countOnly">Whether the path ends in <c>$count</c> after the operation.</param>
-    /// <exception cref="ODataRequestException">An option is refused (<c>400</c>).</exception>
-    internal static void CheckOptions(IQueryCollection query, IEdmOperation operation, bool countOnly)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(operation);
-        if (operation is not IEdmFunction function)
-        {
-            return;
-        }
-
-        if (function.IsComposable)
-        {
-            ODataQueryOptions.Check(query, single: false, countOnly, allowFormat: true);
-            return;
-        }
-
-        var returnType = function.ReturnType;
-        var entity = returnType.IsEntity() || (returnType.IsCollection() && returnType.AsCollection().ElementType().IsEntity());
-        foreach (var name in query.Keys)
-        {
-            // Matched case-insensitively, as ODataLib matches system option names.
-            var lower = name.ToLowerInvariant();
-            if (!name.StartsWith('$') || lower == "$format" || (entity && lower is "$select" or "$expand"))
-            {
-                continue;
-            }
-
-            throw ODataRequestException.BadRequest($"{name} cannot be applied to the result of {function.Name}.");
-        }
-    }
-
     /// <summary>
     /// Serves one operation request.
     /// </summary>
     /// <param name="request">The request, whose path ends in the operation's segment, or in it and <c>$count</c>.</param>
     /// <param name="operation">The operation the segment resolved to.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The method does not suit the operation (<c>405</c>); the path has too
-    /// many navigations, an argument is missing or not valid, an action is given a query option or a precondition it
+    /// <exception cref="ODataRequestException">An argument is missing or not valid, an action is given a precondition it
     /// does not take (<c>400</c>); or an action's body is not OData JSON (<c>415</c>) or is too large
     /// (<c>413</c>).</exception>
     internal static async Task HandleAsync(
@@ -77,20 +36,7 @@ internal static class OperationHandler
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(operation);
         var http = request.Http;
-        if (operation.Edm is IEdmFunction)
-        {
-            if (!HttpMethods.IsGet(http.Request.Method))
-            {
-                throw ODataRequestException.MethodNotAllowed(HttpMethods.Get, $"The function {operation.Entry.Name} answers GET only.");
-            }
-        }
-        else if (!HttpMethods.IsPost(http.Request.Method))
-        {
-            throw ODataRequestException.MethodNotAllowed(HttpMethods.Post, $"The action {operation.Entry.Name} answers POST only.");
-        }
-
-        var navigations = ODataPaths.CheckNavigations(request.Path, request.Options);
-
+        var navigations = request.Parsed.Navigations;
         var segments = request.Path.ToList();
         var countOnly = request.Parsed.CountOnly;
         var index = OperationIndex(request);
@@ -103,7 +49,6 @@ internal static class OperationHandler
         }
         else
         {
-            ODataQueryOptions.RefuseAll(http.Request, HttpMethods.Post);
             expected = Precondition(request, operation, before);
             values = await OperationArguments.FromBodyAsync(http, request.Schema, operation, request.Options.MaxBodySize).ConfigureAwait(false);
         }
@@ -328,7 +273,7 @@ internal static class OperationHandler
             }
 
             // SelectionProblem is set only for an action with a selection, and an action refuses $expand before it is
-            // invoked (ODataQueryOptions.RefuseAll), so its tree is null and no outcome here carries one.
+            // invoked (QueryOptionRules), so its tree is null and no outcome here carries one.
             Debug.Assert(result.Value.SelectionProblem is null, "An action with a selection reached the OData entity result.");
             var value = result.Value.Value;
             IReadOnlyList<T> items = value switch

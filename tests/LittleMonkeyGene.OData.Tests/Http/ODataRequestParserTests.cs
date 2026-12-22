@@ -9,7 +9,7 @@ namespace LittleMonkeyGene.OData.Tests.Http;
 
 /// <summary>
 /// What <see cref="ODataRequestParser"/> makes of a request without HTTP: the shape of its path and the facts the
-/// handlers need, or the refusal that wins today.
+/// handlers need, or the refusal of its path or of its parsed options.
 /// </summary>
 public sealed class ODataRequestParserTests
 {
@@ -208,11 +208,42 @@ public sealed class ODataRequestParserTests
             .WithMessage("*'x'*");
     }
 
-    private static ParsedRequest Parse(string method, string relative, ODataSchema? schema = null)
+    [Fact]
+    public void A_path_over_the_navigation_limit_is_400()
+    {
+        var act = () => Parse("GET", "Categories(1)/Products?$top=x", options: new ODataOptions { MaxPathNavigations = 0 });
+
+        act.Should().Throw<ODataRequestException>()
+            .Where(e => e.StatusCode == StatusCodes.Status400BadRequest && e.Code == "BadRequest")
+            .WithMessage("The path has 1 navigations; at most 0 are allowed (ODataOptions.MaxPathNavigations).");
+    }
+
+    [Fact]
+    public void A_deep_filter_is_refused_before_the_options_are_parsed()
+    {
+        var deep = new string('(', 33) + "Nope eq 1" + new string(')', 33);
+
+        var act = () => Parse("GET", "Products?$filter=" + Uri.EscapeDataString(deep) + "&$top=x");
+
+        act.Should().Throw<ODataRequestException>()
+            .Where(e => e.StatusCode == StatusCodes.Status400BadRequest)
+            .WithMessage("The $filter is nested deeper than 32 levels.");
+    }
+
+    // The path is parsed and checked first, then, unless it ends in $metadata, its options, as dispatch does once the
+    // method and the query-option rules have been answered.
+    private static ParsedRequest Parse(string method, string relative, ODataSchema? schema = null, ODataOptions? options = null)
     {
         var url = new Uri(Root, relative);
         var query = new QueryCollection(QueryHelpers.ParseQuery(url.Query));
-        return new ODataRequestParser(schema ?? Schema, new ODataOptions()).Parse(method, Root, url.AbsoluteUri, query);
+        var parser = new ODataRequestParser(schema ?? Schema, options ?? new ODataOptions());
+        var parsed = parser.ParsePath(method, Root, url.AbsoluteUri);
+        if (parsed.Shape is not RequestShape.Metadata)
+        {
+            parser.ParseOptions(parsed, query);
+        }
+
+        return parsed;
     }
 
     private static ODataSchema Build(Func<ApiModelBuilder, ApiModelBuilder> configure)

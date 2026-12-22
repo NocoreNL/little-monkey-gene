@@ -28,7 +28,7 @@ internal static class UpdateHandler
     /// </param>
     /// <returns>A task that completes when the response is written.</returns>
     /// <exception cref="ODataRequestException">
-    /// The request carries a query option, its <c>If-Match</c> or <c>If-None-Match</c> header is refused, or its body is
+    /// The request's <c>If-Match</c> or <c>If-None-Match</c> header is refused, or its body is
     /// not OData JSON or gives a value that is not allowed.
     /// </exception>
     internal static Task UpdateAsync(ODataRequest request, bool replace)
@@ -36,7 +36,6 @@ internal static class UpdateHandler
         ArgumentNullException.ThrowIfNull(request);
         var edmSet = request.Parsed.RootSet!.EntitySet;
         var key = request.Parsed.RootKey!;
-        ODataQueryOptions.RefuseAll(request.Http.Request, request.Http.Request.Method);
         var set = request.Schema.SetOf(edmSet);
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
         return UpdateAsync(request, set, edmSet, key, expected, replace);

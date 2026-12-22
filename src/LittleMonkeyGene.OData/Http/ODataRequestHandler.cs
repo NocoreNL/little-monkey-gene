@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OData.Edm;
 using Microsoft.OData.UriParser;
 using Microsoft.OpenApi;
 
@@ -150,16 +151,30 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
 
     /// <summary>
     /// Picks the handler of a parsed path by its shape and the request's method: an operation, an insert, an update, a
-    /// replace, a delete or a read. A method the path does not answer is refused here, before any caller is built.
+    /// replace, a delete or a read. A method the path or its operation does not answer is refused here (<c>405</c>),
+    /// before its query options are checked or parsed and before any caller is built: a function answers <c>GET</c>
+    /// only, an action <c>POST</c> only.
     /// </summary>
     private static Func<ODataRequest, Task> Handler(HttpContext http, ParsedRequest parsed)
     {
+        var method = http.Request.Method;
         if (parsed.Operation is { } operation)
         {
+            if (operation.Edm is IEdmFunction)
+            {
+                if (!HttpMethods.IsGet(method))
+                {
+                    throw ODataRequestException.MethodNotAllowed(HttpMethods.Get, $"The function {operation.Entry.Name} answers GET only.");
+                }
+            }
+            else if (!HttpMethods.IsPost(method))
+            {
+                throw ODataRequestException.MethodNotAllowed(HttpMethods.Post, $"The action {operation.Entry.Name} answers POST only.");
+            }
+
             return request => OperationHandler.HandleAsync(request, operation);
         }
 
-        var method = http.Request.Method;
         var write = HttpMethods.IsPatch(method) || HttpMethods.IsPut(method) || HttpMethods.IsDelete(method);
         switch (parsed.Shape)
         {
@@ -224,8 +239,11 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             return;
         }
 
-        var parsed = new ODataRequestParser(schema, _options)
-            .Parse(http.Request.Method, serviceRoot, http.Request.GetEncodedUrl(), http.Request.Query);
+        // The path first, with its navigation limit; then the method; then the query-option rules; then the options as
+        // ODataLib parses them; only then the caller, for which the host's callback runs, so that a refused request
+        // never runs the callback. $metadata ignores its options, as the service document and $openapi do.
+        var parser = new ODataRequestParser(schema, _options);
+        var parsed = parser.ParsePath(http.Request.Method, serviceRoot, http.Request.GetEncodedUrl());
         if (parsed.Shape is RequestShape.Metadata)
         {
             RequireGet(http, "$metadata");
@@ -233,9 +251,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             return;
         }
 
-        // The caller, for which the host's callback runs, is built only once Handler has refused a method the path does
-        // not answer; an operation's handler checks its method itself.
         var handle = Handler(http, parsed);
+        QueryOptionRules.Check(parsed, http.Request.Method, http.Request.Query);
+        parser.ParseOptions(parsed, http.Request.Query);
         var request = new ODataRequest(http, schema, parsed, Caller(http), _options, _service.Logger);
         await handle(request).ConfigureAwait(false);
     }

@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.OData.UriParser;
 
 namespace LittleMonkeyGene;
@@ -16,13 +15,12 @@ internal static class DeleteHandler
     /// </summary>
     /// <param name="request">The request, whose path is an entity set and a key.</param>
     /// <returns>A task that completes when the response is written.</returns>
-    /// <exception cref="ODataRequestException">The request carries a query option, or its <c>If-Match</c> or <c>If-None-Match</c> header is refused.</exception>
+    /// <exception cref="ODataRequestException">The request's <c>If-Match</c> or <c>If-None-Match</c> header is refused.</exception>
     internal static Task DeleteAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var edmSet = request.Parsed.RootSet!.EntitySet;
         var key = request.Parsed.RootKey!;
-        ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Delete);
         var set = request.Schema.SetOf(edmSet);
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
         return DeleteAsync(request, set, key, expected);

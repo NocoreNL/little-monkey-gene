@@ -5,67 +5,11 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Checks which system query options a read request may carry and works out which properties it selects. Both
-/// refuse what the adapter does not support before any operation runs.
+/// Works out which properties a read request selects, and refuses a selection the adapter does not support before any
+/// operation runs. Which system query options a request may carry is decided by <see cref="QueryOptionRules"/>.
 /// </summary>
 internal static class ODataQueryOptions
 {
-    /// <summary>
-    /// Refuses a query option the request's path does not take, or the adapter does not support.
-    /// </summary>
-    /// <param name="query">The request's query options.</param>
-    /// <param name="single">Whether the path addresses one entity.</param>
-    /// <param name="countOnly">Whether the path ends in <c>$count</c>.</param>
-    /// <param name="allowFormat">Whether <c>$format</c> is accepted, as on the result of an operation.</param>
-    /// <exception cref="ODataRequestException">An option is refused.</exception>
-    internal static void Check(IQueryCollection query, bool single, bool countOnly, bool allowFormat = false)
-    {
-        // ODataLib matches system option names case-insensitively ($FILTER filters), so they are matched the same way
-        // here, so that none is silently ignored and none the parser applies is refused.
-        foreach (var name in query.Keys)
-        {
-            switch (name.ToLowerInvariant())
-            {
-                case "$filter" when !single:
-                case "$format" when allowFormat:
-                    break;
-                case "$select" or "$expand" or "$orderby" or "$top" or "$skip" or "$count" when countOnly:
-                    throw ODataRequestException.BadRequest($"The query option '{name}' does not apply to $count.");
-                case "$select" or "$expand":
-                    break;
-                case "$filter" or "$orderby" or "$top" or "$skip" or "$count" when single:
-                    throw ODataRequestException.BadRequest($"The query option '{name}' applies to collections only.");
-                case "$orderby" or "$top" or "$skip" or "$count":
-                    break;
-                default:
-                    if (name.StartsWith('$'))
-                    {
-                        throw ODataRequestException.BadRequest($"The query option '{name}' is not supported.");
-                    }
-
-                    break;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Refuses every system query option, for a method that takes none, such as a write.
-    /// </summary>
-    /// <param name="request">The request.</param>
-    /// <param name="method">The request's method, for the message.</param>
-    /// <exception cref="ODataRequestException">The request carries a system query option.</exception>
-    internal static void RefuseAll(HttpRequest request, string method)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        foreach (var name in request.Query.Keys)
-        {
-            if (name.StartsWith('$'))
-            {
-                throw ODataRequestException.BadRequest($"The query option '{name}' is not supported on {method}.");
-            }
-        }
-    }
-
     /// <summary>
     /// Works out which properties <c>$select</c> asks for; the key is always among them.
     /// </summary>

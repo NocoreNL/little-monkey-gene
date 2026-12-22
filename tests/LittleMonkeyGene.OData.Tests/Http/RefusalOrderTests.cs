@@ -8,8 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LittleMonkeyGene.OData.Tests.Http;
 
 /// <summary>
-/// Pins which refusal wins when a request has several problems, as the request handler answers today. Each row's letter
-/// is in its test's name, so that a change to the order of the checks names the rows it changes.
+/// Pins which refusal wins when a request has several problems. Each row's letter is in its test's name, so that a
+/// change to the order of the checks names the rows it changes. Rows A–D, F, G, I–K and M–O give the answers of the
+/// order in which the path, the method, the query-option rules, the <c>$filter</c> depth, the parsed options and the
+/// host's values callback are checked since the query-option rules became one table.
 /// </summary>
 public sealed class RefusalOrderTests
 {
@@ -22,43 +24,43 @@ public sealed class RefusalOrderTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Row_A_malformed_top_on_an_entity_is_the_parse_message_not_applies_to_collections_only()
+    public async Task Row_A_malformed_top_on_an_entity_is_applies_to_collections_only_not_the_parse_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync("/odata/Products(1)?$top=x", Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Invalid value 'x' for $top query option found. The $top query option requires a non-negative integer value.");
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option '$top' applies to collections only.");
     }
 
     [Fact]
-    public async Task Row_B_unknown_orderby_property_on_a_count_is_the_bind_message()
+    public async Task Row_B_unknown_orderby_property_on_a_count_is_does_not_apply_to_count_not_the_bind_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync("/odata/Products/$count?$orderby=Nope", Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Could not find a property named 'Nope' on type 'LittleMonkeyGene.OData.Tests.Models.Product'.");
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option '$orderby' does not apply to $count.");
     }
 
     [Fact]
-    public async Task Row_C_malformed_filter_on_a_patch_is_the_parse_message()
+    public async Task Row_C_malformed_filter_on_a_patch_is_not_supported_on_patch_not_the_parse_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await Send(host.Client, "PATCH", "/odata/Products(1)?$filter=Id eq", "{}");
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Expression expected at position 5 in 'Id eq'.");
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option '$filter' is not supported on PATCH.");
     }
 
     [Fact]
-    public async Task Row_D_malformed_top_on_a_delete_of_a_set_is_the_parse_message_not_the_405()
+    public async Task Row_D_malformed_top_on_a_delete_of_a_set_is_the_405_not_the_parse_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await Send(host.Client, "DELETE", "/odata/Products?$top=x");
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Invalid value 'x' for $top query option found. The $top query option requires a non-negative integer value.");
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The entity set 'Products' supports GET, POST only.", allow: "GET, POST");
     }
 
     [Fact]
@@ -72,23 +74,23 @@ public sealed class RefusalOrderTests
     }
 
     [Fact]
-    public async Task Row_F_malformed_filter_on_a_post_to_a_function_is_the_parse_message_not_the_405()
+    public async Task Row_F_malformed_filter_on_a_post_to_a_function_is_the_405_not_the_parse_message()
     {
         await using var shop = await ShopFactory.StartAsync();
 
         var response = await Send(shop.Client(), "POST", "/odata/PriceCount(minPrice=10)?$filter=bad", "{}");
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Could not find a property named 'bad' on type 'Edm.Int32'.");
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The function PriceCount answers GET only.", allow: "GET");
     }
 
     [Fact]
-    public async Task Row_G_deep_filter_with_expand_star_is_the_depth_message()
+    public async Task Row_G_deep_filter_with_expand_star_is_the_expand_star_message_not_the_depth_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(Deep33) + "&$expand=*", Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", ExpandStar);
     }
 
     [Fact]
@@ -102,33 +104,33 @@ public sealed class RefusalOrderTests
     }
 
     [Fact]
-    public async Task Row_I_throwing_values_callback_beats_search()
+    public async Task Row_I_search_beats_a_throwing_values_callback()
     {
         await using var host = await ThrowingHostAsync();
 
         var response = await host.Client.GetAsync("/odata/Products?$search=x", Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The callback refused.");
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option '$search' is not supported.");
     }
 
     [Fact]
-    public async Task Row_J_throwing_values_callback_beats_select_on_a_patch()
+    public async Task Row_J_select_on_a_patch_beats_a_throwing_values_callback()
     {
         await using var host = await ThrowingHostAsync();
 
         var response = await Send(host.Client, "PATCH", "/odata/Products(1)?$select=Name", "{}");
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The callback refused.");
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option '$select' is not supported on PATCH.");
     }
 
     [Fact]
-    public async Task Row_K_throwing_values_callback_beats_the_405_of_a_put_on_a_function()
+    public async Task Row_K_the_405_of_a_put_on_a_function_beats_a_throwing_values_callback()
     {
         await using var host = await ThrowingHostAsync();
 
         var response = await Send(host.Client, "PUT", "/odata/Shelves()", "{}");
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The callback refused.");
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The function Shelves answers GET only.", allow: "GET");
     }
 
     [Fact]
@@ -142,33 +144,33 @@ public sealed class RefusalOrderTests
     }
 
     [Fact]
-    public async Task Row_M_path_over_the_navigation_limit_with_a_malformed_top_is_the_parse_message()
+    public async Task Row_M_path_over_the_navigation_limit_with_a_malformed_top_is_the_navigation_message()
     {
         await using var host = await NavigationHostAsync();
 
         var response = await host.Client.GetAsync("/odata/Categories(1)/Products(1)/Category?$top=x", Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Invalid value 'x' for $top query option found. The $top query option requires a non-negative integer value.");
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The path has 2 navigations; at most 1 are allowed (ODataOptions.MaxPathNavigations).");
     }
 
     [Fact]
-    public async Task Row_N_deep_filter_on_an_entity_is_the_depth_message()
+    public async Task Row_N_deep_filter_on_an_entity_is_applies_to_collections_only_not_the_depth_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync("/odata/Products(1)?$filter=" + Uri.EscapeDataString(Deep33), Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option '$filter' applies to collections only.");
     }
 
     [Fact]
-    public async Task Row_O_deep_filter_on_a_patch_is_the_depth_message()
+    public async Task Row_O_deep_filter_on_a_patch_is_not_supported_on_patch_not_the_depth_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await Send(host.Client, "PATCH", "/odata/Products(1)?$filter=" + Uri.EscapeDataString(Deep33), "{}");
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option '$filter' is not supported on PATCH.");
     }
 
     [Fact]
@@ -350,7 +352,7 @@ public sealed class RefusalOrderTests
     }
 
     // The host's values callback refuses every request, so that a request it answers has got past every check that runs
-    // before the callback.
+    // before the callback, and a refusal it does not answer was made before the callback ran.
     private static Task<ODataTestHost> ThrowingHostAsync()
         => ODataTestHost.StartAsync(
             model: m => m.Function<Shelves, NoArgs, IReadOnlyList<Category>>("Shelves"),
