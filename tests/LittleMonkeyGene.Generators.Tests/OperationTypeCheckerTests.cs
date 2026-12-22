@@ -15,7 +15,7 @@ public class OperationTypeCheckerTests
         + "public sealed record Generic(List<Product> Products); "
         + "public sealed record WithUri(System.Uri Address); "
         + "[System.Flags] public enum Mode { A = 1, B = 2 } public enum Plain { A, B } public sealed record WithFlags(Mode Mode); public sealed record WithPlain(Plain Mode); "
-        + "public sealed record Unusable(int Count) { } public sealed class NoBuilder { public int Count { get; set; } public NoBuilder(string other) { } } ";
+        + "public sealed class NoBuilder { public int Count { get; set; } public NoBuilder(string other) { } } ";
 
     public static TheoryData<string, string, bool> Cases => new()
     {

@@ -194,7 +194,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             entities.OfType<INamedTypeSymbol>().SelectMany(EntityHierarchy.BaseTypesIncludingObject),
             SymbolEqualityComparer.Default);
 
-        // By full name, as the generator compares the hooks referenced assemblies list.
+        // By full name, as AnalyzeReferenced compares the hooks referenced assemblies list.
         var entityNames = hierarchy.EntityNames;
         var assembly = context.Compilation.AssemblyName ?? string.Empty;
         var sources = new Dictionary<ITypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
@@ -214,7 +214,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 // A source is registered on the entity type itself only (Emitter.Registration): one on a base type, an
                 // interface, a derived type or any other type is never applied, so LMG038 reports it in place of
                 // LMG009 or LMG001. Only the project's own sources are reported: a referenced one may be meant for
-                // another context, so the generator leaves it to the startup check's log of unused referenced hooks.
+                // another context, so this analyzer leaves it to the startup check's log of unused referenced hooks.
                 // A class that cannot be registered at all (abstract, generic, static) already has LMG005 and is
                 // neither reported again nor counted as a source.
                 if (kind == HookKind.QuerySource)
@@ -246,10 +246,10 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 }
 
                 // DerivedTypeRule mirrors Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), and
-                // AnalyzeReferenced applies it to referenced hooks, so change the rule there. A type that derives from an entity
-                // and is also the base of another entity (Mammal between the sets of Animal and Dog) gets base
-                // registrations on the derived entity's set, but a Mammal written through the base entity's set skips any
-                // kind but a filter, so that is reported too.
+                // AnalyzeReferenced applies it to referenced hooks; keep both in step. A type that derives from an
+                // entity and is also the base of another entity (Mammal between the sets of Animal and Dog) gets
+                // base registrations on the derived entity's set, but a Mammal written through the base entity's set
+                // skips any kind but a filter, so that is reported too.
                 var derivesFromEntity = DerivedTypeRule.DerivesFromEntity(argument.FullName(), argument.BaseClassNames(), entityNames);
                 if (derivesFromEntity && !DerivedTypeRule.AppliesToDerivedType(kind))
                 {
