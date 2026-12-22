@@ -1,14 +1,13 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
 /// <summary>
 /// What every OData request of one context shares: the hook table, the logger and the schema, which is built once,
-/// when the host starts (<see cref="ODataSchemaStartup{TContext}"/>), from a context resolved in a fresh scope with no
-/// caller context applied.
+/// when the host starts (<see cref="ODataSchemaStartup{TContext}"/>), from the model the context's
+/// <see cref="ContextBootstrap{TContext}"/> read and checked.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
@@ -19,7 +18,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     /// </summary>
     internal const string LogCategory = "LittleMonkeyGene.OData";
 
-    private readonly IServiceScopeFactory _scopes;
+    private readonly ContextBootstrap<TContext> _bootstrap;
     private readonly Func<IReadOnlyList<EntitySet>> _sets;
     private readonly OperationTable<TContext>? _operations;
     private readonly Lazy<Task<ODataSchema>> _schema;
@@ -27,25 +26,27 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataService{TContext}"/> class.
     /// </summary>
-    /// <param name="scopes">Creates the scope the schema's context is resolved in.</param>
+    /// <param name="bootstrap">Gives the context's model, checked against the hook table, and its provider name.</param>
     /// <param name="model">The hook table.</param>
     /// <param name="loggers">Creates the adapter's logger.</param>
     /// <param name="sets">Gives Core's entity sets, built with <see cref="ODataProtocol"/>.</param>
     /// <param name="operations">The operation table, or <see langword="null"/> when none is registered, which leaves every operation out.</param>
     internal ODataService(
-        IServiceScopeFactory scopes,
+        ContextBootstrap<TContext> bootstrap,
         ApiModel model,
         ILoggerFactory loggers,
         Func<IReadOnlyList<EntitySet>> sets,
         OperationTable<TContext>? operations)
     {
-        _scopes = scopes;
+        _bootstrap = bootstrap;
         _sets = sets;
         _operations = operations;
         Model = model;
         Logger = loggers.CreateLogger(LogCategory);
         PipelineLogger = loggers.CreateLogger(Log.Category);
-        _schema = new Lazy<Task<ODataSchema>>(BuildSchemaAsync, LazyThreadSafetyMode.ExecutionAndPublication);
+
+        // Async, so that a failed check or build faults the cached task rather than throwing from GetSchemaAsync.
+        _schema = new Lazy<Task<ODataSchema>>(async () => Build(), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>
@@ -70,32 +71,14 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     /// <returns>The schema.</returns>
     internal Task<ODataSchema> GetSchemaAsync() => _schema.Value;
 
-    private async Task<ODataSchema> BuildSchemaAsync()
+    // The bootstrap checks the hook table against the context's model first, so that a navigation or entity the model
+    // lacks stops the host with every fault at once; its warnings go to the core's category. The context the model and
+    // the provider name are read from comes from the same registration as the operations' contexts, so its provider
+    // is theirs.
+    private ODataSchema Build()
     {
-        var scope = _scopes.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
-        {
-            var services = scope.ServiceProvider;
-            if (services.GetService<IDbContextFactory<TContext>>() is { } factory)
-            {
-                var context = await factory.CreateDbContextAsync().ConfigureAwait(false);
-                await using (context.ConfigureAwait(false))
-                {
-                    return Build(context);
-                }
-            }
-
-            return Build(services.GetRequiredService<TContext>());
-        }
-    }
-
-    // The hook table is checked against the context's model first, so that a navigation or entity the model lacks
-    // stops the host with every fault at once; its warnings go to the core's category.
-    private ODataSchema Build(TContext context)
-    {
-        ApiModelValidator.Validate(Model, context.Model, PipelineLogger);
         var schema = EdmModelFactory.Build(
-            context.Model,
+            _bootstrap.ValidatedModel,
             _sets(),
             Logger,
             typeof(TContext).Namespace,
@@ -103,7 +86,7 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
             Model.Operations,
             _operations?.Entries ?? [],
             Model);
-        schema.ProviderName = context.Database.ProviderName;
+        schema.ProviderName = _bootstrap.ProviderName;
         schema.CheckProjections(Model);
         return schema;
     }
