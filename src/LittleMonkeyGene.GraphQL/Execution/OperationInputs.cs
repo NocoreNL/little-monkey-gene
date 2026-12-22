@@ -21,28 +21,31 @@ internal static class OperationInputs
     /// <param name="context">The root field's resolver context.</param>
     /// <returns>
     /// The key as Core takes it (each part of its key property's type; one value, or an array in key order for a
-    /// composite key), or <see langword="null"/> when the operation is not bound to an entity; and the values by member
-    /// name of the arguments record.
+    /// composite key), or <see langword="null"/> when the operation is not bound to an entity; the values by member
+    /// name of the arguments record; and the input object of an action, which is empty for an action without input, or
+    /// <see langword="null"/> for a function.
     /// </returns>
     /// <exception cref="GraphQLBadRequestException">A key field is missing, or a value is not valid.</exception>
-    internal static (object? Key, IReadOnlyDictionary<string, object?> Values) Read(GraphQLSchemaModel.OperationModel op, IResolverContext context)
+    internal static (object? Key, IReadOnlyDictionary<string, object?> Values, ObjectValueNode? Input) Read(
+        GraphQLSchemaModel.OperationModel op,
+        IResolverContext context)
     {
         ArgumentNullException.ThrowIfNull(op);
         ArgumentNullException.ThrowIfNull(context);
         var bound = op.Core.Binding == BindingKind.Entity ? op.Bound : null;
         Func<string, IValueNode?> argument;
+        ObjectValueNode? input = null;
         object? key = null;
         if (op.IsMutation)
         {
             // An action without parameters that is not bound to an entity has no input.
-            var input = op.InputTypeName is null
+            input = op.InputTypeName is null
                 ? new ObjectValueNode()
-                : context.ArgumentLiteral<IValueNode>(MutationInputs.Argument) as ObjectValueNode
-                    ?? throw new GraphQLBadRequestException($"The argument '{MutationInputs.Argument}' must be an object of {op.InputTypeName}.");
-            argument = name => input.Fields.FirstOrDefault(f => f.Name.Value == name)?.Value;
+                : MutationInputs.Object(context.ArgumentLiteral<IValueNode>(MutationInputs.Argument), op.InputTypeName);
+            argument = MutationInputs.Field(input);
             if (bound is not null)
             {
-                key = EntityKeys.Pack(MutationInputs.Key(bound, input), bound.Set.Name);
+                key = EntityKeys.Pack(MutationInputs.Key(bound, argument, MutationInputs.KeyFieldRequired(bound)), bound.Set.Name);
             }
         }
         else
@@ -50,19 +53,9 @@ internal static class OperationInputs
             argument = name => context.ArgumentLiteral<IValueNode>(name);
             if (bound is not null)
             {
-                var parts = new List<(EntityProperty, object?)>(bound.Keys.Count);
-                foreach (var scalar in bound.Keys)
-                {
-                    var literal = argument(scalar.FieldName);
-                    if (literal is null or NullValueNode)
-                    {
-                        throw new GraphQLBadRequestException($"The key argument '{scalar.FieldName}' of {op.FieldName} is required.");
-                    }
-
-                    parts.Add((scalar.Descriptor, scalar.Descriptor.ClrValue(InputLiterals.Read(bound, scalar, literal))));
-                }
-
-                key = EntityKeys.Pack(parts, bound.Set.Name);
+                key = EntityKeys.Pack(
+                    MutationInputs.Key(bound, argument, scalar => $"The key argument '{scalar.FieldName}' of {op.FieldName} is required."),
+                    bound.Set.Name);
             }
         }
 
@@ -76,7 +69,7 @@ internal static class OperationInputs
             }
         }
 
-        return (key, values);
+        return (key, values, input);
     }
 
     /// <summary>

@@ -92,25 +92,6 @@ internal static class GraphQLTypeFactory
         };
 
     /// <summary>
-    /// Adds one required argument per key property of an entity type, in key order, as the entity's lookup field and a
-    /// function bound to one entity of the type take them.
-    /// </summary>
-    /// <param name="field">The lookup field, or a bound function's field.</param>
-    /// <param name="entity">The entity type whose key the arguments give.</param>
-    internal static void AddKeyArguments(ObjectFieldConfiguration field, GraphQLSchemaModel.Entity entity)
-    {
-        ArgumentNullException.ThrowIfNull(field);
-        ArgumentNullException.ThrowIfNull(entity);
-        foreach (var key in entity.Keys)
-        {
-            field.Arguments.Add(new ArgumentConfiguration(
-                key.FieldName,
-                $"The {key.FieldName} of the {entity.TypeName}.",
-                TypeReference.Parse(key.TypeName + "!")));
-        }
-    }
-
-    /// <summary>
     /// Adds the arguments and the cost directive of a connection field over an entity type: <c>where</c>,
     /// <c>order</c> when the entity type can be ordered, <c>first</c> and <c>after</c>, and
     /// <c>@listSize(slicingArguments: ["first"])</c>.
@@ -157,7 +138,7 @@ internal static class GraphQLTypeFactory
             entity.ListField,
             $"The {entity.Set.Name} the caller may see, a page at a time, in the order asked for and then by key.",
             TypeReference.Parse(entity.ConnectionTypeName),
-            resolver: ReadResolvers.List(schema, entity, logger));
+            resolver: FieldResolution.Root(schema, logger, ReadResolvers.List(schema, entity)));
         AddListArguments(field, schema, entity);
         return field;
     }
@@ -168,8 +149,8 @@ internal static class GraphQLTypeFactory
             entity.LookupField,
             $"The {entity.TypeName} with the given key, or null when there is none the caller may see.",
             TypeReference.Parse(entity.TypeName),
-            resolver: ReadResolvers.Lookup(schema, entity, logger));
-        AddKeyArguments(field, entity);
+            resolver: FieldResolution.Root(schema, logger, ReadResolvers.Lookup(schema, entity)));
+        InputFields.AddKeyArguments(field, entity);
         return field;
     }
 

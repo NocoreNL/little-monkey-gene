@@ -1,0 +1,841 @@
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+type Query {
+  "The Categories the caller may see, a page at a time, in the order asked for and then by key."
+  categories(
+    "Conditions the Categories must meet; through navigations they see only what the caller may see."
+    where: CategoryFilterInput
+    "The order of the Categories, by their own properties; the key breaks ties."
+    order: [CategorySortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): CategoriesConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The Category with the given key, or null when there is none the caller may see."
+  category("The id of the Category." id: Int!): Category @cost(weight: "10")
+  "The Products the caller may see, a page at a time, in the order asked for and then by key."
+  products(
+    "Conditions the Products must meet; through navigations they see only what the caller may see."
+    where: ProductFilterInput
+    "The order of the Products, by their own properties; the key breaks ties."
+    order: [ProductSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): ProductsConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The Product with the given key, or null when there is none the caller may see."
+  product("The id of the Product." id: Int!): Product @cost(weight: "10")
+  "The StockLevels the caller may see, a page at a time, in the order asked for and then by key."
+  stockLevels(
+    "Conditions the StockLevels must meet; through navigations they see only what the caller may see."
+    where: StockLevelFilterInput
+    "The order of the StockLevels, by their own properties; the key breaks ties."
+    order: [StockLevelSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): StockLevelsConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The StockLevel with the given key, or null when there is none the caller may see."
+  stockLevel(
+    "The productId of the StockLevel."
+    productId: Int!
+    "The warehouse of the StockLevel."
+    warehouse: String!
+  ): StockLevel @cost(weight: "10")
+  "The Suppliers the caller may see, a page at a time, in the order asked for and then by key."
+  suppliers(
+    "Conditions the Suppliers must meet; through navigations they see only what the caller may see."
+    where: SupplierFilterInput
+    "The order of the Suppliers, by their own properties; the key breaks ties."
+    order: [SupplierSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): SuppliersConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The Supplier with the given key, or null when there is none the caller may see."
+  supplier("The code of the Supplier." code: String!): Supplier
+    @cost(weight: "10")
+  "Invokes the function CategorySummary, on the Category with the given key."
+  categorySummaryCategory("The id of the Category." id: Int!): CategoryStats
+    @cost(weight: "10")
+  "Invokes the function CheapProducts."
+  cheapProducts(
+    maxPrice: Float!
+    "Conditions the Products must meet; through navigations they see only what the caller may see."
+    where: ProductFilterInput
+    "The order of the Products, by their own properties; the key breaks ties."
+    order: [ProductSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): ProductsConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "Invokes the function PriceCount."
+  priceCount(minPrice: Float!): Int @cost(weight: "10")
+}
+
+type Mutation {
+  "Inserts a Category through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new Category back is an error on its category field alone."
+  createCategory("The values of the new Category." input: CreateCategoryInput!): CreateCategoryPayload
+    @cost(weight: "10")
+  "Updates a Category through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no Category the caller can see has the key. Once updated, the field is not null: a failure to read the Category back is an error on its category field alone."
+  updateCategory(
+    "The key of the Category to update and its new values."
+    input: UpdateCategoryInput!
+  ): UpdateCategoryPayload @cost(weight: "10")
+  "Deletes a Category through the delete hooks; null with an error when the delete is refused, or when no Category the caller can see has the key."
+  deleteCategory(
+    "The key of the Category to delete."
+    input: DeleteCategoryInput!
+  ): DeleteCategoryPayload @cost(weight: "10")
+  "Inserts a Product through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new Product back is an error on its product field alone."
+  createProduct("The values of the new Product." input: CreateProductInput!): CreateProductPayload
+    @cost(weight: "10")
+  "Updates a Product through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no Product the caller can see has the key. Once updated, the field is not null: a failure to read the Product back is an error on its product field alone."
+  updateProduct(
+    "The key of the Product to update and its new values."
+    input: UpdateProductInput!
+  ): UpdateProductPayload @cost(weight: "10")
+  "Deletes a Product through the delete hooks; null with an error when the delete is refused, or when no Product the caller can see has the key."
+  deleteProduct("The key of the Product to delete." input: DeleteProductInput!): DeleteProductPayload
+    @cost(weight: "10")
+  "Inserts a StockLevel through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new StockLevel back is an error on its stockLevel field alone."
+  createStockLevel(
+    "The values of the new StockLevel."
+    input: CreateStockLevelInput!
+  ): CreateStockLevelPayload @cost(weight: "10")
+  "Updates a StockLevel through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no StockLevel the caller can see has the key. Once updated, the field is not null: a failure to read the StockLevel back is an error on its stockLevel field alone."
+  updateStockLevel(
+    "The key of the StockLevel to update and its new values."
+    input: UpdateStockLevelInput!
+  ): UpdateStockLevelPayload @cost(weight: "10")
+  "Deletes a StockLevel through the delete hooks; null with an error when the delete is refused, or when no StockLevel the caller can see has the key."
+  deleteStockLevel(
+    "The key of the StockLevel to delete."
+    input: DeleteStockLevelInput!
+  ): DeleteStockLevelPayload @cost(weight: "10")
+  "Inserts a Supplier through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new Supplier back is an error on its supplier field alone."
+  createSupplier("The values of the new Supplier." input: CreateSupplierInput!): CreateSupplierPayload
+    @cost(weight: "10")
+  "Updates a Supplier through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no Supplier the caller can see has the key. With a concurrencyToken, the update is refused when the Supplier has changed since it was read. Once updated, the field is not null: a failure to read the Supplier back is an error on its supplier field alone."
+  updateSupplier(
+    "The key of the Supplier to update and its new values."
+    input: UpdateSupplierInput!
+  ): UpdateSupplierPayload @cost(weight: "10")
+  "Deletes a Supplier through the delete hooks; null with an error when the delete is refused, or when no Supplier the caller can see has the key. With a concurrencyToken, the delete is refused when the Supplier has changed since it was read."
+  deleteSupplier(
+    "The key of the Supplier to delete."
+    input: DeleteSupplierInput!
+  ): DeleteSupplierPayload @cost(weight: "10")
+  "Invokes the action ArchiveDiscontinued, on the Products the caller may see."
+  archiveDiscontinuedProducts: Int @cost(weight: "10")
+  "Invokes the action Discontinue, on the Product with the given key."
+  discontinueProduct(
+    "The arguments of Discontinue."
+    input: DiscontinueProductInput!
+  ): Product @cost(weight: "10")
+  "Invokes the action RestockAll."
+  restockAll("The arguments of RestockAll." input: RestockAllInput!): Boolean
+    @cost(weight: "10")
+}
+
+"A page of Categories."
+type CategoriesConnection {
+  "The entities of the page."
+  nodes: [Category!]!
+  "The edges of the page, one per entity."
+  edges: [CategoriesEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of Categories."
+type CategoriesEdge {
+  "The entity."
+  node: Category!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+type Category {
+  id: Int!
+  name: String!
+  "The products the caller may see."
+  products: [Product!]! @listSize(assumedSize: 50)
+}
+
+type CategoryStats {
+  products: Int!
+  averagePrice: Float!
+}
+
+"A Category that was inserted."
+type CreateCategoryPayload {
+  "The id of the new Category."
+  id: Int!
+  "The new Category, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  category: Category @cost(weight: "10")
+}
+
+"A Product that was inserted."
+type CreateProductPayload {
+  "The id of the new Product."
+  id: Int!
+  "The new Product, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  product: Product @cost(weight: "10")
+}
+
+"A StockLevel that was inserted."
+type CreateStockLevelPayload {
+  "The productId of the new StockLevel."
+  productId: Int!
+  "The warehouse of the new StockLevel."
+  warehouse: String!
+  "The new StockLevel, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  stockLevel: StockLevel @cost(weight: "10")
+}
+
+"A Supplier that was inserted."
+type CreateSupplierPayload {
+  "The code of the new Supplier."
+  code: String!
+  "The new Supplier, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  supplier: Supplier @cost(weight: "10")
+}
+
+"A Category that was deleted."
+type DeleteCategoryPayload {
+  "The id of the deleted Category."
+  id: Int!
+}
+
+"A Product that was deleted."
+type DeleteProductPayload {
+  "The id of the deleted Product."
+  id: Int!
+}
+
+"A StockLevel that was deleted."
+type DeleteStockLevelPayload {
+  "The productId of the deleted StockLevel."
+  productId: Int!
+  "The warehouse of the deleted StockLevel."
+  warehouse: String!
+}
+
+"A Supplier that was deleted."
+type DeleteSupplierPayload {
+  "The code of the deleted Supplier."
+  code: String!
+}
+
+"Where a page is among the pages of a connection."
+type PageInfo {
+  "Whether more entities follow the page."
+  hasNextPage: Boolean!
+  "Whether entities come before the page; always false, as pages are only read forwards."
+  hasPreviousPage: Boolean!
+  "The cursor of the first entity of the page; null when the page is empty."
+  startCursor: String
+  "The cursor of the last entity of the page, the after argument of the next page; null when the page is empty."
+  endCursor: String
+}
+
+type Product {
+  id: Int!
+  categoryId: Int!
+  costPrice: Decimal
+  discontinued: Boolean!
+  name: String!
+  price: Float!
+  replacedById: Int
+  status: ProductStatus!
+  tenantId: Int!
+  "The category, or null when there is none or the caller may not see it."
+  category: Category
+  "The replacedBy, or null when there is none or the caller may not see it."
+  replacedBy: Product
+  "The stockLevels the caller may see."
+  stockLevels: [StockLevel!]! @listSize(assumedSize: 50)
+}
+
+"A page of Products."
+type ProductsConnection {
+  "The entities of the page."
+  nodes: [Product!]!
+  "The edges of the page, one per entity."
+  edges: [ProductsEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of Products."
+type ProductsEdge {
+  "The entity."
+  node: Product!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+type StockLevel {
+  productId: Int!
+  warehouse: String!
+  quantity: Int!
+  "The product, or null when there is none or the caller may not see it."
+  product: Product
+}
+
+"A page of StockLevels."
+type StockLevelsConnection {
+  "The entities of the page."
+  nodes: [StockLevel!]!
+  "The edges of the page, one per entity."
+  edges: [StockLevelsEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of StockLevels."
+type StockLevelsEdge {
+  "The entity."
+  node: StockLevel!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+type Supplier {
+  code: String!
+  archived: Boolean!
+  name: String!
+  tenantId: Int!
+  "The concurrency token of the Supplier as it was read, which an update or a delete can send to change it only if nobody else did in between."
+  concurrencyToken: String!
+}
+
+"A page of Suppliers."
+type SuppliersConnection {
+  "The entities of the page."
+  nodes: [Supplier!]!
+  "The edges of the page, one per entity."
+  edges: [SuppliersEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of Suppliers."
+type SuppliersEdge {
+  "The entity."
+  node: Supplier!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+"A Category that was updated."
+type UpdateCategoryPayload {
+  "The id of the updated Category."
+  id: Int!
+  "The updated Category, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  category: Category @cost(weight: "10")
+}
+
+"A Product that was updated."
+type UpdateProductPayload {
+  "The id of the updated Product."
+  id: Int!
+  "The updated Product, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  product: Product @cost(weight: "10")
+}
+
+"A StockLevel that was updated."
+type UpdateStockLevelPayload {
+  "The productId of the updated StockLevel."
+  productId: Int!
+  "The warehouse of the updated StockLevel."
+  warehouse: String!
+  "The updated StockLevel, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  stockLevel: StockLevel @cost(weight: "10")
+}
+
+"A Supplier that was updated."
+type UpdateSupplierPayload {
+  "The code of the updated Supplier."
+  code: String!
+  "The updated Supplier, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  supplier: Supplier @cost(weight: "10")
+}
+
+"Conditions on a value of type Boolean."
+input BooleanOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: Boolean
+  "Not equal to the value; null only on a property that can be null."
+  neq: Boolean
+}
+
+"Conditions on a Category, all of which must hold."
+input CategoryFilterInput {
+  "Conditions that must all hold."
+  and: [CategoryFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [CategoryFilterInput!]
+  id: IntOperationFilterInput
+  name: StringOperationFilterInput
+  "Conditions on the products the caller may see."
+  products: ProductListFilterInput
+}
+
+"Conditions on a reference to a Category. A hidden Category matches no condition on its members and reads as null."
+input CategoryReferenceFilterInput {
+  "Conditions that must all hold."
+  and: [CategoryFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [CategoryFilterInput!]
+  "null: there is no Category the caller may see. A filter: there is one, and it matches the filter."
+  eq: CategoryFilterInput
+  "null: there is a Category the caller may see. A filter: there is none that matches the filter."
+  neq: CategoryFilterInput
+  id: IntOperationFilterInput
+  name: StringOperationFilterInput
+  "Conditions on the products the caller may see."
+  products: ProductListFilterInput
+}
+
+"An ordering of Categories by one or more of their properties, in the order given; the key breaks ties."
+input CategorySortInput {
+  id: SortEnumType
+  name: SortEnumType
+}
+
+"The values of a new Category; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateCategoryInput {
+  "Cannot be null; left out, the name keeps its default."
+  name: String
+}
+
+"The values of a new Product; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateProductInput {
+  "Cannot be null; left out, the categoryId keeps its default."
+  categoryId: Int
+  costPrice: Decimal
+  "Cannot be null; left out, the discontinued keeps its default."
+  discontinued: Boolean
+  "Cannot be null; left out, the name keeps its default."
+  name: String
+  "Cannot be null; left out, the price keeps its default."
+  price: Float
+  replacedById: Int
+  "Cannot be null; left out, the status keeps its default."
+  status: ProductStatus
+  "Cannot be null; left out, the tenantId keeps its default."
+  tenantId: Int
+}
+
+"The values of a new StockLevel; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateStockLevelInput {
+  "Cannot be null; left out, the productId keeps its default."
+  productId: Int
+  "Cannot be null; left out, the warehouse keeps its default."
+  warehouse: String
+  "Cannot be null; left out, the quantity keeps its default."
+  quantity: Int
+}
+
+"The values of a new Supplier; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateSupplierInput {
+  "Cannot be null; left out, the code keeps its default."
+  code: String
+  "Cannot be null; left out, the name keeps its default."
+  name: String
+  "Cannot be null; left out, the tenantId keeps its default."
+  tenantId: Int
+}
+
+"Conditions on a value of type Decimal."
+input DecimalOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: Decimal
+  "Not equal to the value; null only on a property that can be null."
+  neq: Decimal
+  "Greater than the value."
+  gt: Decimal
+  "Greater than or equal to the value."
+  gte: Decimal
+  "Less than the value."
+  lt: Decimal
+  "Less than or equal to the value."
+  lte: Decimal
+}
+
+"The key of a Category to delete."
+input DeleteCategoryInput {
+  "The id of the Category."
+  id: Int!
+}
+
+"The key of a Product to delete."
+input DeleteProductInput {
+  "The id of the Product."
+  id: Int!
+}
+
+"The key of a StockLevel to delete."
+input DeleteStockLevelInput {
+  "The productId of the StockLevel."
+  productId: Int!
+  "The warehouse of the StockLevel."
+  warehouse: String!
+}
+
+"The key of a Supplier to delete."
+input DeleteSupplierInput {
+  "The code of the Supplier."
+  code: String!
+  "The concurrencyToken the Supplier was read with; when given, the delete is refused with PRECONDITION_FAILED if the Supplier has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"The arguments of Discontinue."
+input DiscontinueProductInput {
+  "The id of the Product."
+  id: Int!
+  reason: String!
+}
+
+"Conditions on a value of type Float."
+input FloatOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: Float
+  "Not equal to the value; null only on a property that can be null."
+  neq: Float
+  "Greater than the value."
+  gt: Float
+  "Greater than or equal to the value."
+  gte: Float
+  "Less than the value."
+  lt: Float
+  "Less than or equal to the value."
+  lte: Float
+}
+
+"Conditions on a value of type Int."
+input IntOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: Int
+  "Not equal to the value; null only on a property that can be null."
+  neq: Int
+  "Greater than the value."
+  gt: Int
+  "Greater than or equal to the value."
+  gte: Int
+  "Less than the value."
+  lt: Int
+  "Less than or equal to the value."
+  lte: Int
+}
+
+"Conditions on a Product, all of which must hold."
+input ProductFilterInput {
+  "Conditions that must all hold."
+  and: [ProductFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [ProductFilterInput!]
+  id: IntOperationFilterInput
+  categoryId: IntOperationFilterInput
+  costPrice: DecimalOperationFilterInput
+  discontinued: BooleanOperationFilterInput
+  name: StringOperationFilterInput
+  price: FloatOperationFilterInput
+  replacedById: IntOperationFilterInput
+  status: ProductStatusOperationFilterInput
+  tenantId: IntOperationFilterInput
+  "Conditions on the category."
+  category: CategoryReferenceFilterInput
+  "Conditions on the replacedBy."
+  replacedBy: ProductReferenceFilterInput
+  "Conditions on the stockLevels the caller may see."
+  stockLevels: StockLevelListFilterInput
+}
+
+"Conditions on a list of Product, over the ones the caller may see."
+input ProductListFilterInput {
+  "At least one Product matches."
+  some: ProductFilterInput
+  "Every Product matches; true when there are none."
+  all: ProductFilterInput
+  "No Product matches."
+  none: ProductFilterInput
+}
+
+"Conditions on a reference to a Product. A hidden Product matches no condition on its members and reads as null."
+input ProductReferenceFilterInput {
+  "Conditions that must all hold."
+  and: [ProductFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [ProductFilterInput!]
+  "null: there is no Product the caller may see. A filter: there is one, and it matches the filter."
+  eq: ProductFilterInput
+  "null: there is a Product the caller may see. A filter: there is none that matches the filter."
+  neq: ProductFilterInput
+  id: IntOperationFilterInput
+  categoryId: IntOperationFilterInput
+  costPrice: DecimalOperationFilterInput
+  discontinued: BooleanOperationFilterInput
+  name: StringOperationFilterInput
+  price: FloatOperationFilterInput
+  replacedById: IntOperationFilterInput
+  status: ProductStatusOperationFilterInput
+  tenantId: IntOperationFilterInput
+  "Conditions on the category."
+  category: CategoryReferenceFilterInput
+  "Conditions on the replacedBy."
+  replacedBy: ProductReferenceFilterInput
+  "Conditions on the stockLevels the caller may see."
+  stockLevels: StockLevelListFilterInput
+}
+
+"An ordering of Products by one or more of their properties, in the order given; the key breaks ties."
+input ProductSortInput {
+  id: SortEnumType
+  categoryId: SortEnumType
+  costPrice: SortEnumType
+  name: SortEnumType
+  price: SortEnumType
+  replacedById: SortEnumType
+  status: SortEnumType
+  tenantId: SortEnumType
+}
+
+"Conditions on a value of type ProductStatus."
+input ProductStatusOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: ProductStatus
+  "Not equal to the value; null only on a property that can be null."
+  neq: ProductStatus
+  "Greater than the value."
+  gt: ProductStatus
+  "Greater than or equal to the value."
+  gte: ProductStatus
+  "Less than the value."
+  lt: ProductStatus
+  "Less than or equal to the value."
+  lte: ProductStatus
+}
+
+"The arguments of RestockAll."
+input RestockAllInput {
+  quantity: Int!
+}
+
+"Conditions on a StockLevel, all of which must hold."
+input StockLevelFilterInput {
+  "Conditions that must all hold."
+  and: [StockLevelFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [StockLevelFilterInput!]
+  productId: IntOperationFilterInput
+  warehouse: StringOperationFilterInput
+  quantity: IntOperationFilterInput
+  "Conditions on the product."
+  product: ProductReferenceFilterInput
+}
+
+"Conditions on a list of StockLevel, over the ones the caller may see."
+input StockLevelListFilterInput {
+  "At least one StockLevel matches."
+  some: StockLevelFilterInput
+  "Every StockLevel matches; true when there are none."
+  all: StockLevelFilterInput
+  "No StockLevel matches."
+  none: StockLevelFilterInput
+}
+
+"An ordering of StockLevels by one or more of their properties, in the order given; the key breaks ties."
+input StockLevelSortInput {
+  productId: SortEnumType
+  warehouse: SortEnumType
+  quantity: SortEnumType
+}
+
+"Conditions on a value of type String."
+input StringOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: String
+  "Not equal to the value; null only on a property that can be null."
+  neq: String
+  "Greater than the value."
+  gt: String
+  "Greater than or equal to the value."
+  gte: String
+  "Less than the value."
+  lt: String
+  "Less than or equal to the value."
+  lte: String
+  "Contains the value."
+  contains: String
+  "Starts with the value."
+  startsWith: String
+  "Ends with the value."
+  endsWith: String
+}
+
+"Conditions on a Supplier, all of which must hold."
+input SupplierFilterInput {
+  "Conditions that must all hold."
+  and: [SupplierFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [SupplierFilterInput!]
+  code: StringOperationFilterInput
+  archived: BooleanOperationFilterInput
+  name: StringOperationFilterInput
+  tenantId: IntOperationFilterInput
+}
+
+"An ordering of Suppliers by one or more of their properties, in the order given; the key breaks ties."
+input SupplierSortInput {
+  code: SortEnumType
+  name: SortEnumType
+  tenantId: SortEnumType
+}
+
+"The key of a Category to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateCategoryInput {
+  "The id of the Category."
+  id: Int!
+  "Cannot be null; left out, the name is not changed."
+  name: String
+}
+
+"The key of a Product to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateProductInput {
+  "The id of the Product."
+  id: Int!
+  "Cannot be null; left out, the categoryId is not changed."
+  categoryId: Int
+  costPrice: Decimal
+  "Cannot be null; left out, the discontinued is not changed."
+  discontinued: Boolean
+  "Cannot be null; left out, the name is not changed."
+  name: String
+  "Cannot be null; left out, the price is not changed."
+  price: Float
+  replacedById: Int
+  "Cannot be null; left out, the status is not changed."
+  status: ProductStatus
+  "Cannot be null; left out, the tenantId is not changed."
+  tenantId: Int
+}
+
+"The key of a StockLevel to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateStockLevelInput {
+  "The productId of the StockLevel."
+  productId: Int!
+  "The warehouse of the StockLevel."
+  warehouse: String!
+  "Cannot be null; left out, the quantity is not changed."
+  quantity: Int
+}
+
+"The key of a Supplier to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateSupplierInput {
+  "The code of the Supplier."
+  code: String!
+  "Cannot be null; left out, the name is not changed."
+  name: String
+  "Cannot be null; left out, the tenantId is not changed."
+  tenantId: Int
+  "The concurrencyToken the Supplier was read with; when given, the update is refused with PRECONDITION_FAILED if the Supplier has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+enum ProductStatus {
+  ACTIVE
+  RETIRED
+}
+
+"The direction of an ordering."
+enum SortEnumType {
+  "Smallest first; null before every value, on every database."
+  ASC
+  "Largest first; null after every value, on every database."
+  DESC
+}
+
+"The `Decimal` scalar type represents a decimal floating-point number with high precision."
+scalar Decimal
+  @specifiedBy(url: "https://scalars.graphql.org/chillicream/decimal.html")
+
+"The purpose of the `cost` directive is to define a `weight` for GraphQL types, fields, and arguments. Static analysis can use these weights when calculating the overall cost of a query or response."
+directive @cost(
+  "The `weight` argument defines what value to add to the overall cost for every appearance, or possible appearance, of a type, field, argument, etc."
+  weight: String!
+) on
+  | SCALAR
+  | OBJECT
+  | FIELD_DEFINITION
+  | ARGUMENT_DEFINITION
+  | ENUM
+  | INPUT_FIELD_DEFINITION
+
+"The purpose of the `@listSize` directive is to either inform the static analysis about the size of returned lists (if that information is statically available), or to point the analysis to where to find that information."
+directive @listSize(
+  "The `assumedSize` argument can be used to statically define the maximum length of a list returned by a field."
+  assumedSize: Int
+  "The `slicingArguments` argument can be used to define which of the field's arguments with numeric type are slicing arguments, so that their value determines the size of the list returned by that field. It may specify a list of multiple slicing arguments."
+  slicingArguments: [String!]
+  "The `slicingArgumentDefaultValue` argument can be used to define a default value for a slicing argument, which is used if the argument is not present in a query."
+  slicingArgumentDefaultValue: Int
+  "The `sizedFields` argument can be used to define that the value of the `assumedSize` argument or of a slicing argument does not affect the size of a list returned by a field itself, but that of a list returned by one of its sub-fields."
+  sizedFields: [String!]
+  "The `requireOneSlicingArgument` argument can be used to inform the static analysis that it should expect that exactly one of the defined slicing arguments is present in a query. If that is not the case (i.e., if none or multiple slicing arguments are present), the static analysis may throw an error."
+  requireOneSlicingArgument: Boolean = true
+) on FIELD_DEFINITION

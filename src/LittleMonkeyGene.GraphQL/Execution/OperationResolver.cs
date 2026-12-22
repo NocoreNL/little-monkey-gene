@@ -24,20 +24,23 @@ internal static class OperationResolver
     /// </summary>
     /// <param name="op">The function.</param>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate Function(GraphQLSchemaModel.OperationModel op, GraphQLSchemaModel schema, ILogger logger)
+    /// <param name="logger">
+    /// Passed on to the entity-result path, whose server-fault logging serves a selection read after an action has
+    /// committed; a function commits nothing, so nothing of a function's field is logged through it.
+    /// </param>
+    /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
+    internal static RootResolver Function(GraphQLSchemaModel.OperationModel op, GraphQLSchemaModel schema, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(op);
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(logger);
         return op.Core.Shape switch
         {
-            ResultShape.Query => RootField(schema, logger, (context, state) =>
-                op.ResultEntity!.Set.Accept(new Composed(context, state, schema, op.ResultEntity, Call(op, context, schema.Options)))),
-            ResultShape.Entity or ResultShape.EntityList => RootField(schema, logger, (context, state) =>
-                EntitiesAsync(op, schema, context, state, Call(op, context, schema.Options), logger)),
-            _ => RootField(schema, logger, (context, state) => ValueAsync(context, state, Call(op, context, schema.Options))),
+            ResultShape.Query => (context, state) =>
+                op.ResultEntity!.Set.Accept(new Composed(context, state, schema, op.ResultEntity, Call(op, context, schema.Options))),
+            ResultShape.Entity or ResultShape.EntityList => (context, state) =>
+                EntitiesAsync(op, schema, context, state, Call(op, context, schema.Options), logger),
+            _ => (context, state) => ValueAsync(context, state, Call(op, context, schema.Options)),
         };
     }
 
@@ -53,70 +56,62 @@ internal static class OperationResolver
     /// </summary>
     /// <param name="op">The action.</param>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate Action(GraphQLSchemaModel.OperationModel op, GraphQLSchemaModel schema, ILogger logger)
+    /// <param name="logger">Receives, on the entity-result path, the server faults of a selection read after the action has committed.</param>
+    /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
+    internal static RootResolver Action(GraphQLSchemaModel.OperationModel op, GraphQLSchemaModel schema, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(op);
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(logger);
         return op.Core.Shape switch
         {
-            ResultShape.Entity or ResultShape.EntityList => RootField(schema, logger, (context, state) =>
-                EntitiesAsync(op, schema, context, state, ActionCall(op, context, schema.Options), logger)),
-            ResultShape.None => RootField(schema, logger, async (context, state) =>
+            ResultShape.Entity or ResultShape.EntityList => (context, state) =>
+                EntitiesAsync(op, schema, context, state, ActionCall(op, context, schema.Options), logger),
+            ResultShape.None => async (context, state) =>
             {
                 await ValueAsync(context, state, ActionCall(op, context, schema.Options)).ConfigureAwait(false);
                 return true;
-            }),
-            _ => RootField(schema, logger, (context, state) => ValueAsync(context, state, ActionCall(op, context, schema.Options))),
+            },
+            _ => (context, state) => ValueAsync(context, state, ActionCall(op, context, schema.Options)),
         };
     }
 
     /// <summary>
-    /// Gives the resolver of an operation's root field: it counts against the request's root fields
-    /// (<see cref="GraphQLOptions.MaxRootFieldsPerRequest"/>), then resolves the field, its errors mapped as
-    /// <see cref="ReadResolvers.ResolveAsync"/> maps them.
-    /// </summary>
-    private static FieldResolverDelegate RootField(
-        GraphQLSchemaModel schema,
-        ILogger logger,
-        Func<IResolverContext, GraphQLRequestState, Task<object?>> resolve)
-        => context => ReadResolvers.ResolveAsync(context, logger, state =>
-        {
-            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-            return resolve(context, state);
-        });
-
-    /// <summary>
     /// Reads the arguments of an operation's field and gives the call of the operation: its arguments record, the key
-    /// of the entity it is bound to, and the cap of a list result, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.
+    /// of the entity it is bound to, and the cap of a list result, <see cref="GraphQLOptions.MaxEntitiesPerField"/>;
+    /// with the input object an action's input was read from, <see langword="null"/> for a function.
     /// </summary>
-    private static OperationCall Call(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
+    private static (OperationCall Call, ObjectValueNode? Input) Read(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
     {
-        var (key, values) = OperationInputs.Read(op, context);
-        return new OperationCall(op.Core, OperationInputs.CreateArgs(op, values))
+        var (key, values, input) = OperationInputs.Read(op, context);
+        var call = new OperationCall(op.Core, OperationInputs.CreateArgs(op, values))
         {
             Key = key,
             ResultCap = options.MaxEntitiesPerField,
         };
+        return (call, input);
     }
 
     /// <summary>
-    /// Gives the call of an action: <see cref="Call"/>, with the <c>concurrencyToken</c> of its input when it is bound
-    /// to one entity of a type with concurrency, the only input that has the field.
+    /// Gives the call of a function: <see cref="Read"/>, without the input object a function does not have.
+    /// </summary>
+    private static OperationCall Call(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
+        => Read(op, context, options).Call;
+
+    /// <summary>
+    /// Gives the call of an action: <see cref="Read"/>, with the <c>concurrencyToken</c> of its input when it is bound
+    /// to one entity of a type with concurrency, the only input that has the field. The token is read after the
+    /// arguments record is built, from the input object <see cref="Read"/> read.
     /// </summary>
     private static OperationCall ActionCall(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
     {
-        var call = Call(op, context, options);
+        var (call, input) = Read(op, context, options);
         if (op.Core.Binding != BindingKind.Entity || op.Bound is not { HasConcurrency: true })
         {
             return call;
         }
 
-        // Call has read the input as an object already.
-        var input = (ObjectValueNode)context.ArgumentLiteral<IValueNode>(MutationInputs.Argument);
-        return call with { Expected = MutationInputs.Token(input) };
+        return call with { Expected = MutationInputs.Token(input!) };
     }
 
     /// <summary>
@@ -125,13 +120,11 @@ internal static class OperationResolver
     private static async Task<object?> ValueAsync(IResolverContext context, GraphQLRequestState state, OperationCall call)
     {
         var caller = state.Caller(context.Path);
-        var result = await OperationGate.RunAsync(
+        var outcome = await OperationGate.RequireAsync(
+            context,
             state,
-            () => caller.InvokeAsync(call, context.RequestAborted),
-            context.RequestAborted).ConfigureAwait(false);
-        return result.IsSuccess
-            ? result.Value.Value
-            : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
+            () => caller.InvokeAsync(call, context.RequestAborted)).ConfigureAwait(false);
+        return outcome.Value;
     }
 
     /// <summary>
@@ -161,7 +154,7 @@ internal static class OperationResolver
         var selected = selection.Navigations.Count > 0;
         if (selected)
         {
-            call = call with { Selection = selection, CollectionLimit = ReadResolvers.CollectionLimit(schema) };
+            call = call with { Selection = selection, CollectionLimit = EntityLoads.CollectionLimit(schema) };
         }
 
         var caller = state.Caller(context.Path);
@@ -175,10 +168,12 @@ internal static class OperationResolver
         {
             result = await OperationGate.RunAsync(
                 state,
-                () => state.Entities.LoadAsync(
+                () => EntityLoads.LoadAsync(
+                    state,
+                    schema,
+                    entity,
+                    selection,
                     1,
-                    items => ReadResolvers.CountEntities(entity, selection, items),
-                    options.MaxEntitiesPerField,
                     async () =>
                     {
                         var invoked = await caller.InvokeAsync(call, context.RequestAborted).ConfigureAwait(false);
@@ -214,7 +209,7 @@ internal static class OperationResolver
 
         if (!result.IsSuccess)
         {
-            throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
+            throw OperationGate.Refused(result.Problem!, state, context);
         }
 
         var answered = result.Value;

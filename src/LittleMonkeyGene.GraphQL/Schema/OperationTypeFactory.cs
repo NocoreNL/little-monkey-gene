@@ -71,10 +71,10 @@ internal static class OperationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var operation in schema.Operations.Where(o => !o.IsMutation))
         {
-            var field = Field(operation, OperationResolver.Function(operation, schema, logger));
+            var field = Field(operation, FieldResolution.Root(schema, logger, OperationResolver.Function(operation, schema, logger)));
             if (operation.Bound is { } bound && operation.Core.Binding == BindingKind.Entity)
             {
-                GraphQLTypeFactory.AddKeyArguments(field, bound);
+                InputFields.AddKeyArguments(field, bound);
             }
 
             foreach (var argument in operation.Arguments)
@@ -103,7 +103,7 @@ internal static class OperationTypeFactory
         ArgumentNullException.ThrowIfNull(logger);
         foreach (var operation in schema.Operations.Where(o => o.IsMutation))
         {
-            var field = Field(operation, OperationResolver.Action(operation, schema, logger));
+            var field = Field(operation, FieldResolution.Root(schema, logger, OperationResolver.Action(operation, schema, logger)));
             if (operation.InputTypeName is { } input)
             {
                 field.Arguments.Add(new ArgumentConfiguration(
@@ -135,9 +135,12 @@ internal static class OperationTypeFactory
     {
         var type = new InputObjectTypeConfiguration(operation.InputTypeName!, $"The arguments of {operation.Core.Name}.");
         var bound = operation.Core.Binding == BindingKind.Entity ? operation.Bound : null;
-        foreach (var key in bound?.Keys ?? [])
+        if (bound is not null)
         {
-            type.Fields.Add(new InputFieldConfiguration(key.FieldName, $"The {key.FieldName} of the {bound!.TypeName}.", TypeReference.Parse(key.TypeName + "!")));
+            foreach (var key in InputFields.Keys(bound))
+            {
+                type.Fields.Add(key);
+            }
         }
 
         foreach (var argument in operation.Arguments)
@@ -147,10 +150,7 @@ internal static class OperationTypeFactory
 
         if (bound is { HasConcurrency: true })
         {
-            type.Fields.Add(new InputFieldConfiguration(
-                GraphQLNames.ConcurrencyToken,
-                $"The {GraphQLNames.ConcurrencyToken} the {bound.TypeName} was read with; when given, the action is refused with PRECONDITION_FAILED if the {bound.TypeName} has changed since. Left out or null, nothing is compared.",
-                TypeReference.Parse("String")));
+            type.Fields.Add(InputFields.Token(bound, "the action is refused"));
         }
 
         return type;

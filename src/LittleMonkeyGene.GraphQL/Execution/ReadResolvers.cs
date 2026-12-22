@@ -1,9 +1,7 @@
-using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using HotChocolate;
 using HotChocolate.Language;
 using HotChocolate.Resolvers;
-using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene;
 
@@ -28,14 +26,9 @@ internal static class ReadResolvers
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The field's entity type.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver, which answers a <see cref="ConnectionPage"/>.</returns>
-    internal static FieldResolverDelegate List(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
-        => context => ResolveAsync(context, logger, state =>
-        {
-            state.EnterRootField(schema.Options.MaxRootFieldsPerRequest);
-            return PageAsync(context, state, schema, entity, entity.Access);
-        });
+    /// <returns>The resolver, for <see cref="FieldResolution.Root"/>, which answers a <see cref="ConnectionPage"/>.</returns>
+    internal static RootResolver List(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
+        => (context, state) => PageAsync(context, state, schema, entity, entity.Access);
 
     /// <summary>
     /// Answers a root list field whose root is not the set but the query <paramref name="root"/> starts, such as a
@@ -69,19 +62,18 @@ internal static class ReadResolvers
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The field's entity type.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <returns>The resolver.</returns>
-    internal static FieldResolverDelegate Lookup(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
-        => context => ResolveAsync(context, logger, async state =>
+    /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
+    internal static RootResolver Lookup(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
+        => async (context, state) =>
         {
             var options = schema.Options;
-            state.EnterRootField(options.MaxRootFieldsPerRequest);
             var caller = state.Caller(context.Path);
-            IReadOnlyList<(EntityProperty, object?)> key =
-                [.. entity.Keys.Select(k => (k.Descriptor, context.ArgumentValue<object?>(k.FieldName)))];
+
+            // The key arguments cannot be null, so the message for a missing one is never given.
+            var key = MutationInputs.Key(entity, name => context.ArgumentLiteral<IValueNode>(name), MutationInputs.KeyFieldRequired(entity));
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
             return await FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);
-        });
+        };
 
     /// <summary>
     /// Finds one entity by key as one operation of the request, for a lookup field or a mutation payload's re-read,
@@ -107,23 +99,21 @@ internal static class ReadResolvers
         GraphQLSchemaModel schema,
         IResolverContext context)
     {
-        var options = schema.Options;
-        var result = await OperationGate.RunAsync(
+        return await OperationGate.RequireAsync(
+            context,
             state,
-            () => state.Entities.LoadAsync(
+            () => EntityLoads.LoadAsync(
+                state,
+                schema,
+                entity,
+                selection,
                 1,
-                items => CountEntities(entity, selection, items),
-                options.MaxEntitiesPerField,
                 async () =>
                 {
-                    var found = await entity.Set.FindAsync(caller, key, selection, CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
+                    var found = await entity.Set.FindAsync(caller, key, selection, EntityLoads.CollectionLimit(schema), context.RequestAborted).ConfigureAwait(false);
                     IReadOnlyList<object> items = found is { IsSuccess: true, Value: { } item } ? [item] : [];
                     return (found, items, (IReadOnlyList<object>)[]);
-                }),
-            context.RequestAborted).ConfigureAwait(false);
-        return result.IsSuccess
-            ? result.Value
-            : throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
+                })).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -150,77 +140,6 @@ internal static class ReadResolvers
             ? context => descriptor.GetValue(context.Parent<object>()) ?? Array.Empty<object>()
             : context => descriptor.GetValue(context.Parent<object>());
     }
-
-    /// <summary>
-    /// Runs a resolver of the adapter with the request's state, turning every failure but a cancelled request into one
-    /// error on the field: a <see cref="GraphQLException"/> as it is, anything else through
-    /// <see cref="ProblemErrors.FromException"/>.
-    /// </summary>
-    /// <param name="context">The field's resolver context.</param>
-    /// <param name="logger">Receives the server faults.</param>
-    /// <param name="resolve">Resolves the field.</param>
-    /// <returns>The field's value.</returns>
-    internal static async ValueTask<object?> ResolveAsync(
-        IResolverContext context,
-        ILogger logger,
-        Func<GraphQLRequestState, Task<object?>> resolve)
-    {
-        try
-        {
-            // A request without state (a host interceptor replaced the adapter's, or the WebSocket transport) fails
-            // here, as a logged server fault.
-            return await resolve(GraphQLRequestState.Get(context)).ConfigureAwait(false);
-        }
-        catch (GraphQLException)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception e)
-        {
-            throw new GraphQLException(ProblemErrors.FromException(e, context.Path, logger));
-        }
-    }
-
-    /// <summary>
-    /// Counts the entities a field loaded, at every level. The field's cap is checked against the count by
-    /// <see cref="EntityBudget"/>.
-    /// </summary>
-    /// <param name="entity">The field's entity type.</param>
-    /// <param name="selection">What the field loaded of each entity.</param>
-    /// <param name="items">The entities the field loaded.</param>
-    /// <returns>The number of entities.</returns>
-    internal static int CountEntities(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable<object> items)
-    {
-        var count = 0;
-        Count(entity, selection, items, ref count);
-        return count;
-    }
-
-    /// <summary>
-    /// Gives the refusal of a root field that loads more entities than <paramref name="max"/>.
-    /// </summary>
-    /// <param name="max">The field's cap, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.</param>
-    /// <returns>The exception to throw.</returns>
-    internal static GraphQLBadRequestException FieldCapExceeded(int max)
-        => new($"The selection loads more than {max} entities, the most one root field may load; select fewer nested lists or ask for fewer with '{GraphQLArguments.First}'.");
-
-    /// <summary>
-    /// Gives the most elements the database reads of each nested list, per parent, when the schema limits nested lists
-    /// in the database: one more than <see cref="GraphQLOptions.MaxEntitiesPerField"/>, so that a list cut there is
-    /// always over the field's cap (it and its parent are more than the cap) and the field is refused instead of
-    /// answered truncated. <see langword="null"/> when the provider cannot limit them in one statement, and nested
-    /// lists are loaded in full and counted afterwards.
-    /// </summary>
-    /// <param name="schema">The schema model.</param>
-    /// <returns>The limit, or <see langword="null"/>.</returns>
-    internal static int? CollectionLimit(GraphQLSchemaModel schema)
-        => schema.LimitsNestedCollectionsInDatabase
-            ? (schema.Options.MaxEntitiesPerField == int.MaxValue ? int.MaxValue : schema.Options.MaxEntitiesPerField + 1)
-            : null;
 
     /// <summary>
     /// Reads a page of a root list field from its source, as <see cref="List"/> describes.
@@ -262,12 +181,15 @@ internal static class ReadResolvers
         // by side cannot all load past it.
         var take = size == int.MaxValue ? size : size + 1;
         IReadOnlyList<object> nodes = [];
-        var result = await OperationGate.RunAsync(
+        var rows = await OperationGate.RequireAsync(
+            context,
             state,
-            () => state.Entities.LoadAsync(
+            () => EntityLoads.LoadAsync(
+                state,
+                schema,
+                entity,
+                selection,
                 take,
-                items => CountEntities(entity, selection, items),
-                options.MaxEntitiesPerField,
                 async () =>
                 {
                     var loaded = await source.ListAsync(
@@ -278,7 +200,7 @@ internal static class ReadResolvers
                         after,
                         selection,
                         take,
-                        CollectionLimit(schema),
+                        EntityLoads.CollectionLimit(schema),
                         context.RequestAborted).ConfigureAwait(false);
                     IReadOnlyList<object> extra = [];
                     if (loaded.IsSuccess)
@@ -288,26 +210,16 @@ internal static class ReadResolvers
                     }
 
                     return (loaded, nodes, extra);
-                }),
-            context.RequestAborted).ConfigureAwait(false);
-        if (!result.IsSuccess)
-        {
-            throw new GraphQLException(ProblemErrors.ToError(result.Problem!, state.User, context.Path));
-        }
-
-        var rows = result.Value;
+                })).ConfigureAwait(false);
 
         int? total = null;
         if (SelectionBuilder.Selects(context.Selection, context, TotalCount))
         {
             // Its own operation, with the same where and no cursor or paging.
-            var count = await OperationGate.RunAsync(
+            total = await OperationGate.RequireAsync(
+                context,
                 state,
-                () => source.CountAsync(caller, predicate, context.RequestAborted),
-                context.RequestAborted).ConfigureAwait(false);
-            total = count.IsSuccess
-                ? count.Value
-                : throw new GraphQLException(ProblemErrors.ToError(count.Problem!, state.User, context.Path));
+                () => source.CountAsync(caller, predicate, context.RequestAborted)).ConfigureAwait(false);
         }
 
         return new ConnectionPage(
@@ -315,30 +227,5 @@ internal static class ReadResolvers
             rows.Count > size,
             node => CursorCodec.Encode(signature, [.. columns.Select(c => c.Column.Descriptor.GetValue(node))]),
             total);
-    }
-
-    private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count)
-    {
-        var navigations = selection.Navigations
-            .Select(selected => (Selected: selected, Navigation: entity.Navigations.First(n => n.Name == selected.Name)))
-            .ToList();
-        foreach (var item in items)
-        {
-            count++;
-            foreach (var (selected, navigation) in navigations)
-            {
-                switch (navigation.Descriptor.GetValue(item))
-                {
-                    case null:
-                        break;
-                    case IEnumerable children when navigation.IsCollection:
-                        Count(navigation.Target, selected.Child, children, ref count);
-                        break;
-                    case { } child:
-                        Count(navigation.Target, selected.Child, new[] { child }, ref count);
-                        break;
-                }
-            }
-        }
     }
 }

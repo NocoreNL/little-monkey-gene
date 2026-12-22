@@ -144,14 +144,14 @@ internal static class SelectionBuilder
                 {
                     readsTokens = true;
                 }
-                else if (entity.Scalars.FirstOrDefault(s => s.FieldName == field) is { } scalar)
+                else if (entity.ScalarByField(field) is { } scalar)
                 {
                     if (!members.Contains(scalar))
                     {
                         members.Add(scalar);
                     }
                 }
-                else if (hopsLeft > 0 && entity.Navigations.FirstOrDefault(n => n.FieldName == field) is { } navigation)
+                else if (hopsLeft > 0 && entity.NavigationByField(field) is { } navigation)
                 {
                     // Aliases of one navigation load it once: nested lists take no arguments, so they cannot differ.
                     var index = navigations.FindIndex(n => n.Navigation == navigation);
@@ -184,7 +184,8 @@ internal static class SelectionBuilder
         var fields = new List<string>();
         foreach (var name in path.Split('/'))
         {
-            var navigation = entity.Navigations.First(n => n.Name == name);
+            var navigation = entity.NavigationByClrName(name)
+                ?? throw new InvalidOperationException($"Entity type {entity.TypeName} has no navigation '{name}'.");
             fields.Add(navigation.FieldName);
             entity = navigation.Target;
         }

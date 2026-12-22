@@ -52,35 +52,23 @@ internal static class MutationTypeFactory
         var types = new List<ITypeSystemMember>();
         var mutation = new ObjectTypeConfiguration(Mutation);
 
-        // A nested-only entity type is written nowhere.
-        foreach (var entity in schema.Entities.Where(e => !e.NestedOnly))
+        // A nested-only entity type has no mutations, so it is written nowhere.
+        foreach (var entity in schema.Entities)
         {
-            if (entity.CanInsert)
+            foreach (var kind in entity.Mutations)
             {
-                types.Add(InputObjectType.CreateUnsafe(Input(entity)));
-                types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger)));
-                var field = new ObjectFieldConfiguration(
-                    entity.InsertField,
-                    $"Inserts a {entity.TypeName} through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new {entity.TypeName} back is an error on its {entity.LookupField} field alone.",
-                    TypeReference.Parse(entity.InsertPayloadTypeName),
-                    resolver: InsertResolver.Insert(schema, entity, logger));
-                field.Arguments.Add(new ArgumentConfiguration(
-                    InsertResolver.Input,
-                    $"The values of the new {entity.TypeName}.",
-                    TypeReference.Parse(entity.InsertInputTypeName + "!")));
-                mutation.Fields.Add(field);
+                var (wording, values, resolver) = kind switch
+                {
+                    MutationKind.Insert => (MutationWording.Insert, entity.InsertInputs, MutationResolver.Insert(schema, entity)),
+                    MutationKind.Update => (MutationWording.Update, entity.UpdateInputs, MutationResolver.Update(schema, entity)),
+                    _ => (MutationWording.Delete, (IReadOnlyList<GraphQLSchemaModel.Scalar>)[], MutationResolver.Delete(schema, entity)),
+                };
+                var inputTypeName = entity.InputTypeName(kind);
+                var payloadTypeName = entity.PayloadTypeName(kind);
+                types.Add(InputObjectType.CreateUnsafe(InputType(entity, wording, inputTypeName, values, keys: kind != MutationKind.Insert)));
+                types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger, wording, payloadTypeName)));
+                mutation.Fields.Add(Field(schema, entity, logger, wording, entity.MutationField(kind), payloadTypeName, inputTypeName, resolver));
             }
-
-            if (entity.CanUpdate)
-            {
-                types.Add(InputObjectType.CreateUnsafe(UpdateInput(entity)));
-                types.Add(ObjectType.CreateUnsafe(UpdatePayload(schema, entity, logger)));
-                mutation.Fields.Add(UpdateField(schema, entity, logger));
-            }
-
-            types.Add(InputObjectType.CreateUnsafe(DeleteInput(entity)));
-            types.Add(ObjectType.CreateUnsafe(DeletePayload(entity)));
-            mutation.Fields.Add(DeleteField(schema, entity, logger));
         }
 
         foreach (var field in OperationTypeFactory.MutationFields(schema, logger))
@@ -96,135 +84,82 @@ internal static class MutationTypeFactory
         return types;
     }
 
-    private static ObjectFieldConfiguration UpdateField(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
+    private static ObjectFieldConfiguration Field(
+        GraphQLSchemaModel schema,
+        GraphQLSchemaModel.Entity entity,
+        ILogger logger,
+        MutationWording wording,
+        string name,
+        string payloadTypeName,
+        string inputTypeName,
+        RootResolver resolver)
     {
-        var precondition = entity.HasConcurrency
-            ? $" With a {GraphQLNames.ConcurrencyToken}, the update is refused when the {entity.TypeName} has changed since it was read."
-            : string.Empty;
         var field = new ObjectFieldConfiguration(
-            entity.UpdateField,
-            $"Updates a {entity.TypeName} through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no {entity.TypeName} the caller can see has the key.{precondition} Once updated, the field is not null: a failure to read the {entity.TypeName} back is an error on its {entity.LookupField} field alone.",
-            TypeReference.Parse(entity.UpdatePayloadTypeName),
-            resolver: UpdateResolver.Update(schema, entity, logger));
+            name,
+            wording.Field(entity),
+            TypeReference.Parse(payloadTypeName),
+            resolver: FieldResolution.Root(schema, logger, resolver));
         field.Arguments.Add(new ArgumentConfiguration(
             MutationInputs.Argument,
-            $"The key of the {entity.TypeName} to update and its new values.",
-            TypeReference.Parse(entity.UpdateInputTypeName + "!")));
+            wording.Argument(entity),
+            TypeReference.Parse(inputTypeName + "!")));
         return field;
     }
 
-    private static InputObjectTypeConfiguration UpdateInput(GraphQLSchemaModel.Entity entity)
+    /// <summary>
+    /// Builds an input type: the key fields when <paramref name="keys"/>, then one field per value, then the
+    /// concurrency token when the entity type has one and the wording names a <see cref="MutationWording.TokenRefused"/>.
+    /// </summary>
+    private static InputObjectTypeConfiguration InputType(
+        GraphQLSchemaModel.Entity entity,
+        MutationWording wording,
+        string name,
+        IReadOnlyList<GraphQLSchemaModel.Scalar> values,
+        bool keys)
     {
-        var type = new InputObjectTypeConfiguration(
-            entity.UpdateInputTypeName,
-            $"The key of a {entity.TypeName} to update and its new values; a field left out is not changed, and values the database sets are not taken.");
-        foreach (var key in entity.Keys)
+        var type = new InputObjectTypeConfiguration(name, wording.InputType(entity));
+        if (keys)
         {
-            type.Fields.Add(new InputFieldConfiguration(key.FieldName, description: null, TypeReference.Parse(key.TypeName + "!")));
+            foreach (var key in InputFields.Keys(entity))
+            {
+                type.Fields.Add(key);
+            }
         }
 
-        foreach (var scalar in entity.UpdateInputs)
-        {
-            type.Fields.Add(new InputFieldConfiguration(
-                scalar.FieldName,
-                scalar.IsNullable ? null : $"Cannot be null; left out, the {scalar.FieldName} is not changed.",
-                TypeReference.Parse(scalar.TypeName)));
-        }
-
-        if (entity.HasConcurrency)
-        {
-            type.Fields.Add(new InputFieldConfiguration(
-                GraphQLNames.ConcurrencyToken,
-                $"The {GraphQLNames.ConcurrencyToken} the {entity.TypeName} was read with; when given, the update is refused with PRECONDITION_FAILED if the {entity.TypeName} has changed since. Left out or null, nothing is compared.",
-                TypeReference.Parse("String")));
-        }
-
-        return type;
-    }
-
-    private static ObjectTypeConfiguration UpdatePayload(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
-    {
-        var type = new ObjectTypeConfiguration(entity.UpdatePayloadTypeName, $"A {entity.TypeName} that was updated.");
-        AddKeyFields(type, entity, "updated");
-
-        type.Fields.Add(new ObjectFieldConfiguration(
-            entity.LookupField,
-            $"The updated {entity.TypeName}, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed.",
-            TypeReference.Parse(entity.TypeName),
-            resolver: MutationPayloads.ReRead(schema, entity, logger)));
-        return type;
-    }
-
-    private static ObjectFieldConfiguration DeleteField(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
-    {
-        var precondition = entity.HasConcurrency
-            ? $" With a {GraphQLNames.ConcurrencyToken}, the delete is refused when the {entity.TypeName} has changed since it was read."
-            : string.Empty;
-        var field = new ObjectFieldConfiguration(
-            entity.DeleteField,
-            $"Deletes a {entity.TypeName} through the delete hooks; null with an error when the delete is refused, or when no {entity.TypeName} the caller can see has the key.{precondition}",
-            TypeReference.Parse(entity.DeletePayloadTypeName),
-            resolver: DeleteResolver.Delete(schema, entity, logger));
-        field.Arguments.Add(new ArgumentConfiguration(
-            MutationInputs.Argument,
-            $"The key of the {entity.TypeName} to delete.",
-            TypeReference.Parse(entity.DeleteInputTypeName + "!")));
-        return field;
-    }
-
-    private static InputObjectTypeConfiguration DeleteInput(GraphQLSchemaModel.Entity entity)
-    {
-        var type = new InputObjectTypeConfiguration(entity.DeleteInputTypeName, $"The key of a {entity.TypeName} to delete.");
-        foreach (var key in entity.Keys)
-        {
-            type.Fields.Add(new InputFieldConfiguration(key.FieldName, description: null, TypeReference.Parse(key.TypeName + "!")));
-        }
-
-        if (entity.HasConcurrency)
-        {
-            type.Fields.Add(new InputFieldConfiguration(
-                GraphQLNames.ConcurrencyToken,
-                $"The {GraphQLNames.ConcurrencyToken} the {entity.TypeName} was read with; when given, the delete is refused with PRECONDITION_FAILED if the {entity.TypeName} has changed since. Left out or null, nothing is compared.",
-                TypeReference.Parse("String")));
-        }
-
-        return type;
-    }
-
-    private static ObjectTypeConfiguration DeletePayload(GraphQLSchemaModel.Entity entity)
-    {
-        var type = new ObjectTypeConfiguration(entity.DeletePayloadTypeName, $"A {entity.TypeName} that was deleted.");
-        AddKeyFields(type, entity, "deleted");
-
-        return type;
-    }
-
-    private static InputObjectTypeConfiguration Input(GraphQLSchemaModel.Entity entity)
-    {
-        var type = new InputObjectTypeConfiguration(
-            entity.InsertInputTypeName,
-            $"The values of a new {entity.TypeName}; a field left out keeps the property's default, and values the database sets are not taken.");
-        foreach (var scalar in entity.InsertInputs)
+        foreach (var scalar in values)
         {
             type.Fields.Add(new InputFieldConfiguration(
                 scalar.FieldName,
-                scalar.IsNullable ? null : $"Cannot be null; left out, the {scalar.FieldName} keeps its default.",
+                scalar.IsNullable ? null : wording.Value!(scalar.FieldName),
                 TypeReference.Parse(scalar.TypeName)));
+        }
+
+        if (wording.TokenRefused is { } refused && entity.HasConcurrency)
+        {
+            type.Fields.Add(InputFields.Token(entity, refused));
         }
 
         return type;
     }
 
-    private static ObjectTypeConfiguration Payload(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, ILogger logger)
+    private static ObjectTypeConfiguration Payload(
+        GraphQLSchemaModel schema,
+        GraphQLSchemaModel.Entity entity,
+        ILogger logger,
+        MutationWording wording,
+        string name)
     {
-        var type = new ObjectTypeConfiguration(entity.InsertPayloadTypeName, $"A {entity.TypeName} that was inserted.");
-        AddKeyFields(type, entity, "new");
+        var type = new ObjectTypeConfiguration(name, wording.Payload(entity));
+        AddKeyFields(type, entity, wording.Written);
+        if (wording.EntityField is { } description)
+        {
+            type.Fields.Add(new ObjectFieldConfiguration(
+                entity.LookupField,
+                description(entity),
+                TypeReference.Parse(entity.TypeName),
+                resolver: MutationPayloads.ReRead(schema, entity, logger)));
+        }
 
-        type.Fields.Add(new ObjectFieldConfiguration(
-            entity.LookupField,
-            $"The new {entity.TypeName}, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed.",
-            TypeReference.Parse(entity.TypeName),
-            resolver: MutationPayloads.ReRead(schema, entity, logger)));
         return type;
     }
 

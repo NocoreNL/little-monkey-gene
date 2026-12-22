@@ -1,0 +1,992 @@
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+type Query {
+  "The Accounts the caller may see, a page at a time, in the order asked for and then by key."
+  accounts(
+    "Conditions the Accounts must meet; through navigations they see only what the caller may see."
+    where: AccountFilterInput
+    "The order of the Accounts, by their own properties; the key breaks ties."
+    order: [AccountSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): AccountsConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The Account with the given key, or null when there is none the caller may see."
+  account("The id of the Account." id: Int!): Account @cost(weight: "10")
+  "The Postings the caller may see, a page at a time, in the order asked for and then by key."
+  postings(
+    "Conditions the Postings must meet; through navigations they see only what the caller may see."
+    where: PostingFilterInput
+    "The order of the Postings, by their own properties; the key breaks ties."
+    order: [PostingSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): PostingsConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The Posting with the given key, or null when there is none the caller may see."
+  posting("The id of the Posting." id: Int!): Posting @cost(weight: "10")
+  "The LineItems the caller may see, a page at a time, in the order asked for and then by key."
+  lineItems(
+    "Conditions the LineItems must meet; through navigations they see only what the caller may see."
+    where: LineItemFilterInput
+    "The order of the LineItems, by their own properties; the key breaks ties."
+    order: [LineItemSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): LineItemsConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The LineItem with the given key, or null when there is none the caller may see."
+  lineItem(
+    "The orderNo of the LineItem."
+    orderNo: Int!
+    "The lineNo of the LineItem."
+    lineNo: Int!
+  ): LineItem @cost(weight: "10")
+  "The Memos the caller may see, a page at a time, in the order asked for and then by key."
+  memos(
+    "Conditions the Memos must meet; through navigations they see only what the caller may see."
+    where: MemoFilterInput
+    "The order of the Memos, by their own properties; the key breaks ties."
+    order: [MemoSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): MemosConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The Memo with the given key, or null when there is none the caller may see."
+  memo("The id of the Memo." id: Int!): Memo @cost(weight: "10")
+  "The SavingsAccounts the caller may see, a page at a time, in the order asked for and then by key."
+  savingsAccounts(
+    "Conditions the SavingsAccounts must meet; through navigations they see only what the caller may see."
+    where: SavingsAccountFilterInput
+    "The order of the SavingsAccounts, by their own properties; the key breaks ties."
+    order: [SavingsAccountSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): SavingsAccountsConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The SavingsAccount with the given key, or null when there is none the caller may see."
+  savingsAccount("The id of the SavingsAccount." id: Int!): SavingsAccount
+    @cost(weight: "10")
+  "The Branches the caller may see, a page at a time, in the order asked for and then by key."
+  branches(
+    "Conditions the Branches must meet; through navigations they see only what the caller may see."
+    where: BranchFilterInput
+    "The order of the Branches, by their own properties; the key breaks ties."
+    order: [BranchSortInput!]
+    "The most entities to return; at most and by default 100."
+    first: Int
+    "The cursor of the entity after which the page starts, from a page with the same order."
+    after: String
+  ): BranchesConnection
+    @listSize(
+      slicingArguments: ["first"]
+      slicingArgumentDefaultValue: 100
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "The Branch with the given key, or null when there is none the caller may see."
+  branch("The id of the Branch." id: Int!): Branch @cost(weight: "10")
+}
+
+type Mutation {
+  "Inserts a Account through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new Account back is an error on its account field alone."
+  createAccount("The values of the new Account." input: CreateAccountInput!): CreateAccountPayload
+    @cost(weight: "10")
+  "Updates a Account through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no Account the caller can see has the key. With a concurrencyToken, the update is refused when the Account has changed since it was read. Once updated, the field is not null: a failure to read the Account back is an error on its account field alone."
+  updateAccount(
+    "The key of the Account to update and its new values."
+    input: UpdateAccountInput!
+  ): UpdateAccountPayload @cost(weight: "10")
+  "Deletes a Account through the delete hooks; null with an error when the delete is refused, or when no Account the caller can see has the key. With a concurrencyToken, the delete is refused when the Account has changed since it was read."
+  deleteAccount("The key of the Account to delete." input: DeleteAccountInput!): DeleteAccountPayload
+    @cost(weight: "10")
+  "Inserts a Posting through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new Posting back is an error on its posting field alone."
+  createPosting("The values of the new Posting." input: CreatePostingInput!): CreatePostingPayload
+    @cost(weight: "10")
+  "Updates a Posting through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no Posting the caller can see has the key. With a concurrencyToken, the update is refused when the Posting has changed since it was read. Once updated, the field is not null: a failure to read the Posting back is an error on its posting field alone."
+  updatePosting(
+    "The key of the Posting to update and its new values."
+    input: UpdatePostingInput!
+  ): UpdatePostingPayload @cost(weight: "10")
+  "Deletes a Posting through the delete hooks; null with an error when the delete is refused, or when no Posting the caller can see has the key. With a concurrencyToken, the delete is refused when the Posting has changed since it was read."
+  deletePosting("The key of the Posting to delete." input: DeletePostingInput!): DeletePostingPayload
+    @cost(weight: "10")
+  "Inserts a LineItem through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new LineItem back is an error on its lineItem field alone."
+  createLineItem("The values of the new LineItem." input: CreateLineItemInput!): CreateLineItemPayload
+    @cost(weight: "10")
+  "Updates a LineItem through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no LineItem the caller can see has the key. Once updated, the field is not null: a failure to read the LineItem back is an error on its lineItem field alone."
+  updateLineItem(
+    "The key of the LineItem to update and its new values."
+    input: UpdateLineItemInput!
+  ): UpdateLineItemPayload @cost(weight: "10")
+  "Deletes a LineItem through the delete hooks; null with an error when the delete is refused, or when no LineItem the caller can see has the key."
+  deleteLineItem(
+    "The key of the LineItem to delete."
+    input: DeleteLineItemInput!
+  ): DeleteLineItemPayload @cost(weight: "10")
+  "Inserts a Memo through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new Memo back is an error on its memo field alone."
+  createMemo("The values of the new Memo." input: CreateMemoInput!): CreateMemoPayload
+    @cost(weight: "10")
+  "Updates a Memo through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no Memo the caller can see has the key. Once updated, the field is not null: a failure to read the Memo back is an error on its memo field alone."
+  updateMemo(
+    "The key of the Memo to update and its new values."
+    input: UpdateMemoInput!
+  ): UpdateMemoPayload @cost(weight: "10")
+  "Deletes a Memo through the delete hooks; null with an error when the delete is refused, or when no Memo the caller can see has the key."
+  deleteMemo("The key of the Memo to delete." input: DeleteMemoInput!): DeleteMemoPayload
+    @cost(weight: "10")
+  "Inserts a SavingsAccount through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new SavingsAccount back is an error on its savingsAccount field alone."
+  createSavingsAccount(
+    "The values of the new SavingsAccount."
+    input: CreateSavingsAccountInput!
+  ): CreateSavingsAccountPayload @cost(weight: "10")
+  "Updates a SavingsAccount through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no SavingsAccount the caller can see has the key. With a concurrencyToken, the update is refused when the SavingsAccount has changed since it was read. Once updated, the field is not null: a failure to read the SavingsAccount back is an error on its savingsAccount field alone."
+  updateSavingsAccount(
+    "The key of the SavingsAccount to update and its new values."
+    input: UpdateSavingsAccountInput!
+  ): UpdateSavingsAccountPayload @cost(weight: "10")
+  "Deletes a SavingsAccount through the delete hooks; null with an error when the delete is refused, or when no SavingsAccount the caller can see has the key. With a concurrencyToken, the delete is refused when the SavingsAccount has changed since it was read."
+  deleteSavingsAccount(
+    "The key of the SavingsAccount to delete."
+    input: DeleteSavingsAccountInput!
+  ): DeleteSavingsAccountPayload @cost(weight: "10")
+  "Inserts a Branch through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new Branch back is an error on its branch field alone."
+  createBranch("The values of the new Branch." input: CreateBranchInput!): CreateBranchPayload
+    @cost(weight: "10")
+  "Updates a Branch through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no Branch the caller can see has the key. With a concurrencyToken, the update is refused when the Branch has changed since it was read. Once updated, the field is not null: a failure to read the Branch back is an error on its branch field alone."
+  updateBranch(
+    "The key of the Branch to update and its new values."
+    input: UpdateBranchInput!
+  ): UpdateBranchPayload @cost(weight: "10")
+  "Deletes a Branch through the delete hooks; null with an error when the delete is refused, or when no Branch the caller can see has the key. With a concurrencyToken, the delete is refused when the Branch has changed since it was read."
+  deleteBranch("The key of the Branch to delete." input: DeleteBranchInput!): DeleteBranchPayload
+    @cost(weight: "10")
+}
+
+type Account {
+  id: Int!
+  balance: Int!
+  branchId: Int
+  internalNote: String
+  name: String!
+  note: String
+  version: UUID!
+  "The postings the caller may see."
+  postings: [Posting!]! @listSize(assumedSize: 50)
+  "The concurrency token of the Account as it was read, which an update or a delete can send to change it only if nobody else did in between."
+  concurrencyToken: String!
+}
+
+"A page of Accounts."
+type AccountsConnection {
+  "The entities of the page."
+  nodes: [Account!]!
+  "The edges of the page, one per entity."
+  edges: [AccountsEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of Accounts."
+type AccountsEdge {
+  "The entity."
+  node: Account!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+type Branch {
+  id: Int!
+  name: String!
+  "The accounts the caller may see."
+  accounts: [Account!]! @listSize(assumedSize: 50)
+  "The concurrency token of the Branch as it was read, which an update or a delete can send to change it only if nobody else did in between."
+  concurrencyToken: String!
+}
+
+"A page of Branches."
+type BranchesConnection {
+  "The entities of the page."
+  nodes: [Branch!]!
+  "The edges of the page, one per entity."
+  edges: [BranchesEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of Branches."
+type BranchesEdge {
+  "The entity."
+  node: Branch!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+"A Account that was inserted."
+type CreateAccountPayload {
+  "The id of the new Account."
+  id: Int!
+  "The new Account, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  account: Account @cost(weight: "10")
+}
+
+"A Branch that was inserted."
+type CreateBranchPayload {
+  "The id of the new Branch."
+  id: Int!
+  "The new Branch, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  branch: Branch @cost(weight: "10")
+}
+
+"A LineItem that was inserted."
+type CreateLineItemPayload {
+  "The orderNo of the new LineItem."
+  orderNo: Int!
+  "The lineNo of the new LineItem."
+  lineNo: Int!
+  "The new LineItem, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  lineItem: LineItem @cost(weight: "10")
+}
+
+"A Memo that was inserted."
+type CreateMemoPayload {
+  "The id of the new Memo."
+  id: Int!
+  "The new Memo, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  memo: Memo @cost(weight: "10")
+}
+
+"A Posting that was inserted."
+type CreatePostingPayload {
+  "The id of the new Posting."
+  id: Int!
+  "The new Posting, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  posting: Posting @cost(weight: "10")
+}
+
+"A SavingsAccount that was inserted."
+type CreateSavingsAccountPayload {
+  "The id of the new SavingsAccount."
+  id: Int!
+  "The new SavingsAccount, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed."
+  savingsAccount: SavingsAccount @cost(weight: "10")
+}
+
+"A Account that was deleted."
+type DeleteAccountPayload {
+  "The id of the deleted Account."
+  id: Int!
+}
+
+"A Branch that was deleted."
+type DeleteBranchPayload {
+  "The id of the deleted Branch."
+  id: Int!
+}
+
+"A LineItem that was deleted."
+type DeleteLineItemPayload {
+  "The orderNo of the deleted LineItem."
+  orderNo: Int!
+  "The lineNo of the deleted LineItem."
+  lineNo: Int!
+}
+
+"A Memo that was deleted."
+type DeleteMemoPayload {
+  "The id of the deleted Memo."
+  id: Int!
+}
+
+"A Posting that was deleted."
+type DeletePostingPayload {
+  "The id of the deleted Posting."
+  id: Int!
+}
+
+"A SavingsAccount that was deleted."
+type DeleteSavingsAccountPayload {
+  "The id of the deleted SavingsAccount."
+  id: Int!
+}
+
+type LineItem {
+  orderNo: Int!
+  lineNo: Int!
+  text: String!
+}
+
+"A page of LineItems."
+type LineItemsConnection {
+  "The entities of the page."
+  nodes: [LineItem!]!
+  "The edges of the page, one per entity."
+  edges: [LineItemsEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of LineItems."
+type LineItemsEdge {
+  "The entity."
+  node: LineItem!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+type Memo {
+  id: Int!
+  priority: Int!
+  text: String!
+  touched: DateTime!
+}
+
+"A page of Memos."
+type MemosConnection {
+  "The entities of the page."
+  nodes: [Memo!]!
+  "The edges of the page, one per entity."
+  edges: [MemosEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of Memos."
+type MemosEdge {
+  "The entity."
+  node: Memo!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+"Where a page is among the pages of a connection."
+type PageInfo {
+  "Whether more entities follow the page."
+  hasNextPage: Boolean!
+  "Whether entities come before the page; always false, as pages are only read forwards."
+  hasPreviousPage: Boolean!
+  "The cursor of the first entity of the page; null when the page is empty."
+  startCursor: String
+  "The cursor of the last entity of the page, the after argument of the next page; null when the page is empty."
+  endCursor: String
+}
+
+type Posting {
+  id: Int!
+  accountId: Int!
+  amount: Int!
+  "The account, or null when there is none or the caller may not see it."
+  account: Account
+  "The concurrency token of the Posting as it was read, which an update or a delete can send to change it only if nobody else did in between."
+  concurrencyToken: String!
+}
+
+"A page of Postings."
+type PostingsConnection {
+  "The entities of the page."
+  nodes: [Posting!]!
+  "The edges of the page, one per entity."
+  edges: [PostingsEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of Postings."
+type PostingsEdge {
+  "The entity."
+  node: Posting!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+type SavingsAccount {
+  id: Int!
+  balance: Int!
+  branchId: Int
+  internalNote: String
+  name: String!
+  note: String
+  version: UUID!
+  rate: Int!
+  "The postings the caller may see."
+  postings: [Posting!]! @listSize(assumedSize: 50)
+  "The concurrency token of the SavingsAccount as it was read, which an update or a delete can send to change it only if nobody else did in between."
+  concurrencyToken: String!
+}
+
+"A page of SavingsAccounts."
+type SavingsAccountsConnection {
+  "The entities of the page."
+  nodes: [SavingsAccount!]!
+  "The edges of the page, one per entity."
+  edges: [SavingsAccountsEdge!]!
+  "Where the page is among the pages."
+  pageInfo: PageInfo!
+  "How many entities all pages have together, counted on its own when selected; it may differ from the pages when rows change in between."
+  totalCount: Int!
+}
+
+"An entity of a page of SavingsAccounts."
+type SavingsAccountsEdge {
+  "The entity."
+  node: SavingsAccount!
+  "The cursor of the entity, for the after argument of the next page."
+  cursor: String!
+}
+
+"A Account that was updated."
+type UpdateAccountPayload {
+  "The id of the updated Account."
+  id: Int!
+  "The updated Account, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  account: Account @cost(weight: "10")
+}
+
+"A Branch that was updated."
+type UpdateBranchPayload {
+  "The id of the updated Branch."
+  id: Int!
+  "The updated Branch, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  branch: Branch @cost(weight: "10")
+}
+
+"A LineItem that was updated."
+type UpdateLineItemPayload {
+  "The orderNo of the updated LineItem."
+  orderNo: Int!
+  "The lineNo of the updated LineItem."
+  lineNo: Int!
+  "The updated LineItem, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  lineItem: LineItem @cost(weight: "10")
+}
+
+"A Memo that was updated."
+type UpdateMemoPayload {
+  "The id of the updated Memo."
+  id: Int!
+  "The updated Memo, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  memo: Memo @cost(weight: "10")
+}
+
+"A Posting that was updated."
+type UpdatePostingPayload {
+  "The id of the updated Posting."
+  id: Int!
+  "The updated Posting, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  posting: Posting @cost(weight: "10")
+}
+
+"A SavingsAccount that was updated."
+type UpdateSavingsAccountPayload {
+  "The id of the updated SavingsAccount."
+  id: Int!
+  "The updated SavingsAccount, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed."
+  savingsAccount: SavingsAccount @cost(weight: "10")
+}
+
+"Conditions on a Account, all of which must hold."
+input AccountFilterInput {
+  "Conditions that must all hold."
+  and: [AccountFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [AccountFilterInput!]
+  id: IntOperationFilterInput
+  balance: IntOperationFilterInput
+  branchId: IntOperationFilterInput
+  internalNote: StringOperationFilterInput
+  name: StringOperationFilterInput
+  note: StringOperationFilterInput
+  version: UUIDOperationFilterInput
+  "Conditions on the postings the caller may see."
+  postings: PostingListFilterInput
+}
+
+"Conditions on a list of Account, over the ones the caller may see."
+input AccountListFilterInput {
+  "At least one Account matches."
+  some: AccountFilterInput
+  "Every Account matches; true when there are none."
+  all: AccountFilterInput
+  "No Account matches."
+  none: AccountFilterInput
+}
+
+"Conditions on a reference to a Account. A hidden Account matches no condition on its members and reads as null."
+input AccountReferenceFilterInput {
+  "Conditions that must all hold."
+  and: [AccountFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [AccountFilterInput!]
+  "null: there is no Account the caller may see. A filter: there is one, and it matches the filter."
+  eq: AccountFilterInput
+  "null: there is a Account the caller may see. A filter: there is none that matches the filter."
+  neq: AccountFilterInput
+  id: IntOperationFilterInput
+  balance: IntOperationFilterInput
+  branchId: IntOperationFilterInput
+  internalNote: StringOperationFilterInput
+  name: StringOperationFilterInput
+  note: StringOperationFilterInput
+  version: UUIDOperationFilterInput
+  "Conditions on the postings the caller may see."
+  postings: PostingListFilterInput
+}
+
+"An ordering of Accounts by one or more of their properties, in the order given; the key breaks ties."
+input AccountSortInput {
+  id: SortEnumType
+  balance: SortEnumType
+  branchId: SortEnumType
+  internalNote: SortEnumType
+  name: SortEnumType
+  note: SortEnumType
+}
+
+"Conditions on a Branch, all of which must hold."
+input BranchFilterInput {
+  "Conditions that must all hold."
+  and: [BranchFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [BranchFilterInput!]
+  id: IntOperationFilterInput
+  name: StringOperationFilterInput
+  "Conditions on the accounts the caller may see."
+  accounts: AccountListFilterInput
+}
+
+"An ordering of Branches by one or more of their properties, in the order given; the key breaks ties."
+input BranchSortInput {
+  id: SortEnumType
+  name: SortEnumType
+}
+
+"The values of a new Account; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateAccountInput {
+  "Cannot be null; left out, the balance keeps its default."
+  balance: Int
+  branchId: Int
+  internalNote: String
+  "Cannot be null; left out, the name keeps its default."
+  name: String
+  note: String
+}
+
+"The values of a new Branch; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateBranchInput {
+  "Cannot be null; left out, the name keeps its default."
+  name: String
+}
+
+"The values of a new LineItem; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateLineItemInput {
+  "Cannot be null; left out, the orderNo keeps its default."
+  orderNo: Int
+  "Cannot be null; left out, the lineNo keeps its default."
+  lineNo: Int
+  "Cannot be null; left out, the text keeps its default."
+  text: String
+}
+
+"The values of a new Memo; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateMemoInput {
+  "Cannot be null; left out, the priority keeps its default."
+  priority: Int
+  "Cannot be null; left out, the text keeps its default."
+  text: String
+  "Cannot be null; left out, the touched keeps its default."
+  touched: DateTime
+}
+
+"The values of a new Posting; a field left out keeps the property's default, and values the database sets are not taken."
+input CreatePostingInput {
+  "Cannot be null; left out, the accountId keeps its default."
+  accountId: Int
+  "Cannot be null; left out, the amount keeps its default."
+  amount: Int
+}
+
+"The values of a new SavingsAccount; a field left out keeps the property's default, and values the database sets are not taken."
+input CreateSavingsAccountInput {
+  "Cannot be null; left out, the balance keeps its default."
+  balance: Int
+  branchId: Int
+  internalNote: String
+  "Cannot be null; left out, the name keeps its default."
+  name: String
+  note: String
+  "Cannot be null; left out, the rate keeps its default."
+  rate: Int
+}
+
+"Conditions on a value of type DateTime."
+input DateTimeOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: DateTime
+  "Not equal to the value; null only on a property that can be null."
+  neq: DateTime
+  "Greater than the value."
+  gt: DateTime
+  "Greater than or equal to the value."
+  gte: DateTime
+  "Less than the value."
+  lt: DateTime
+  "Less than or equal to the value."
+  lte: DateTime
+}
+
+"The key of a Account to delete."
+input DeleteAccountInput {
+  "The id of the Account."
+  id: Int!
+  "The concurrencyToken the Account was read with; when given, the delete is refused with PRECONDITION_FAILED if the Account has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"The key of a Branch to delete."
+input DeleteBranchInput {
+  "The id of the Branch."
+  id: Int!
+  "The concurrencyToken the Branch was read with; when given, the delete is refused with PRECONDITION_FAILED if the Branch has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"The key of a LineItem to delete."
+input DeleteLineItemInput {
+  "The orderNo of the LineItem."
+  orderNo: Int!
+  "The lineNo of the LineItem."
+  lineNo: Int!
+}
+
+"The key of a Memo to delete."
+input DeleteMemoInput {
+  "The id of the Memo."
+  id: Int!
+}
+
+"The key of a Posting to delete."
+input DeletePostingInput {
+  "The id of the Posting."
+  id: Int!
+  "The concurrencyToken the Posting was read with; when given, the delete is refused with PRECONDITION_FAILED if the Posting has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"The key of a SavingsAccount to delete."
+input DeleteSavingsAccountInput {
+  "The id of the SavingsAccount."
+  id: Int!
+  "The concurrencyToken the SavingsAccount was read with; when given, the delete is refused with PRECONDITION_FAILED if the SavingsAccount has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"Conditions on a value of type Int."
+input IntOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: Int
+  "Not equal to the value; null only on a property that can be null."
+  neq: Int
+  "Greater than the value."
+  gt: Int
+  "Greater than or equal to the value."
+  gte: Int
+  "Less than the value."
+  lt: Int
+  "Less than or equal to the value."
+  lte: Int
+}
+
+"Conditions on a LineItem, all of which must hold."
+input LineItemFilterInput {
+  "Conditions that must all hold."
+  and: [LineItemFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [LineItemFilterInput!]
+  orderNo: IntOperationFilterInput
+  lineNo: IntOperationFilterInput
+  text: StringOperationFilterInput
+}
+
+"An ordering of LineItems by one or more of their properties, in the order given; the key breaks ties."
+input LineItemSortInput {
+  orderNo: SortEnumType
+  lineNo: SortEnumType
+  text: SortEnumType
+}
+
+"Conditions on a Memo, all of which must hold."
+input MemoFilterInput {
+  "Conditions that must all hold."
+  and: [MemoFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [MemoFilterInput!]
+  id: IntOperationFilterInput
+  priority: IntOperationFilterInput
+  text: StringOperationFilterInput
+  touched: DateTimeOperationFilterInput
+}
+
+"An ordering of Memos by one or more of their properties, in the order given; the key breaks ties."
+input MemoSortInput {
+  id: SortEnumType
+  priority: SortEnumType
+  text: SortEnumType
+  touched: SortEnumType
+}
+
+"Conditions on a Posting, all of which must hold."
+input PostingFilterInput {
+  "Conditions that must all hold."
+  and: [PostingFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [PostingFilterInput!]
+  id: IntOperationFilterInput
+  accountId: IntOperationFilterInput
+  amount: IntOperationFilterInput
+  "Conditions on the account."
+  account: AccountReferenceFilterInput
+}
+
+"Conditions on a list of Posting, over the ones the caller may see."
+input PostingListFilterInput {
+  "At least one Posting matches."
+  some: PostingFilterInput
+  "Every Posting matches; true when there are none."
+  all: PostingFilterInput
+  "No Posting matches."
+  none: PostingFilterInput
+}
+
+"An ordering of Postings by one or more of their properties, in the order given; the key breaks ties."
+input PostingSortInput {
+  id: SortEnumType
+  accountId: SortEnumType
+  amount: SortEnumType
+}
+
+"Conditions on a SavingsAccount, all of which must hold."
+input SavingsAccountFilterInput {
+  "Conditions that must all hold."
+  and: [SavingsAccountFilterInput!]
+  "Conditions of which at least one must hold."
+  or: [SavingsAccountFilterInput!]
+  id: IntOperationFilterInput
+  balance: IntOperationFilterInput
+  branchId: IntOperationFilterInput
+  internalNote: StringOperationFilterInput
+  name: StringOperationFilterInput
+  note: StringOperationFilterInput
+  version: UUIDOperationFilterInput
+  rate: IntOperationFilterInput
+  "Conditions on the postings the caller may see."
+  postings: PostingListFilterInput
+}
+
+"An ordering of SavingsAccounts by one or more of their properties, in the order given; the key breaks ties."
+input SavingsAccountSortInput {
+  id: SortEnumType
+  balance: SortEnumType
+  branchId: SortEnumType
+  internalNote: SortEnumType
+  name: SortEnumType
+  note: SortEnumType
+  rate: SortEnumType
+}
+
+"Conditions on a value of type String."
+input StringOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: String
+  "Not equal to the value; null only on a property that can be null."
+  neq: String
+  "Greater than the value."
+  gt: String
+  "Greater than or equal to the value."
+  gte: String
+  "Less than the value."
+  lt: String
+  "Less than or equal to the value."
+  lte: String
+  "Contains the value."
+  contains: String
+  "Starts with the value."
+  startsWith: String
+  "Ends with the value."
+  endsWith: String
+}
+
+"The key of a Account to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateAccountInput {
+  "The id of the Account."
+  id: Int!
+  "Cannot be null; left out, the balance is not changed."
+  balance: Int
+  branchId: Int
+  internalNote: String
+  "Cannot be null; left out, the name is not changed."
+  name: String
+  note: String
+  "The concurrencyToken the Account was read with; when given, the update is refused with PRECONDITION_FAILED if the Account has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"The key of a Branch to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateBranchInput {
+  "The id of the Branch."
+  id: Int!
+  "Cannot be null; left out, the name is not changed."
+  name: String
+  "The concurrencyToken the Branch was read with; when given, the update is refused with PRECONDITION_FAILED if the Branch has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"The key of a LineItem to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateLineItemInput {
+  "The orderNo of the LineItem."
+  orderNo: Int!
+  "The lineNo of the LineItem."
+  lineNo: Int!
+  "Cannot be null; left out, the text is not changed."
+  text: String
+}
+
+"The key of a Memo to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateMemoInput {
+  "The id of the Memo."
+  id: Int!
+  "Cannot be null; left out, the text is not changed."
+  text: String
+}
+
+"The key of a Posting to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdatePostingInput {
+  "The id of the Posting."
+  id: Int!
+  "Cannot be null; left out, the accountId is not changed."
+  accountId: Int
+  "Cannot be null; left out, the amount is not changed."
+  amount: Int
+  "The concurrencyToken the Posting was read with; when given, the update is refused with PRECONDITION_FAILED if the Posting has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"The key of a SavingsAccount to update and its new values; a field left out is not changed, and values the database sets are not taken."
+input UpdateSavingsAccountInput {
+  "The id of the SavingsAccount."
+  id: Int!
+  "Cannot be null; left out, the balance is not changed."
+  balance: Int
+  branchId: Int
+  internalNote: String
+  "Cannot be null; left out, the name is not changed."
+  name: String
+  note: String
+  "Cannot be null; left out, the rate is not changed."
+  rate: Int
+  "The concurrencyToken the SavingsAccount was read with; when given, the update is refused with PRECONDITION_FAILED if the SavingsAccount has changed since. Left out or null, nothing is compared."
+  concurrencyToken: String
+}
+
+"Conditions on a value of type UUID."
+input UUIDOperationFilterInput {
+  "Equal to the value; null only on a property that can be null."
+  eq: UUID
+  "Not equal to the value; null only on a property that can be null."
+  neq: UUID
+}
+
+"The direction of an ordering."
+enum SortEnumType {
+  "Smallest first; null before every value, on every database."
+  ASC
+  "Largest first; null after every value, on every database."
+  DESC
+}
+
+"The `DateTime` scalar type represents a date and time with time zone offset information."
+scalar DateTime
+  @specifiedBy(url: "https://scalars.graphql.org/chillicream/date-time.html")
+
+"The `UUID` scalar type represents a Universally Unique Identifier (UUID) as defined by RFC 9562."
+scalar UUID
+  @specifiedBy(url: "https://scalars.graphql.org/chillicream/uuid.html")
+
+"The purpose of the `cost` directive is to define a `weight` for GraphQL types, fields, and arguments. Static analysis can use these weights when calculating the overall cost of a query or response."
+directive @cost(
+  "The `weight` argument defines what value to add to the overall cost for every appearance, or possible appearance, of a type, field, argument, etc."
+  weight: String!
+) on
+  | SCALAR
+  | OBJECT
+  | FIELD_DEFINITION
+  | ARGUMENT_DEFINITION
+  | ENUM
+  | INPUT_FIELD_DEFINITION
+
+"The purpose of the `@listSize` directive is to either inform the static analysis about the size of returned lists (if that information is statically available), or to point the analysis to where to find that information."
+directive @listSize(
+  "The `assumedSize` argument can be used to statically define the maximum length of a list returned by a field."
+  assumedSize: Int
+  "The `slicingArguments` argument can be used to define which of the field's arguments with numeric type are slicing arguments, so that their value determines the size of the list returned by that field. It may specify a list of multiple slicing arguments."
+  slicingArguments: [String!]
+  "The `slicingArgumentDefaultValue` argument can be used to define a default value for a slicing argument, which is used if the argument is not present in a query."
+  slicingArgumentDefaultValue: Int
+  "The `sizedFields` argument can be used to define that the value of the `assumedSize` argument or of a slicing argument does not affect the size of a list returned by a field itself, but that of a list returned by one of its sub-fields."
+  sizedFields: [String!]
+  "The `requireOneSlicingArgument` argument can be used to inform the static analysis that it should expect that exactly one of the defined slicing arguments is present in a query. If that is not the case (i.e., if none or multiple slicing arguments are present), the static analysis may throw an error."
+  requireOneSlicingArgument: Boolean = true
+) on FIELD_DEFINITION
