@@ -24,6 +24,7 @@ public static class InProcessApiServiceCollectionExtensions
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+        ContextBootstrap<TContext>.TryAdd(services);
         services.TryAddSingleton<IApi<TContext>>(sp => new Api<TContext>(
             sp.GetRequiredService<IServiceScopeFactory>(),
             sp.GetRequiredService<ApiModel>(),

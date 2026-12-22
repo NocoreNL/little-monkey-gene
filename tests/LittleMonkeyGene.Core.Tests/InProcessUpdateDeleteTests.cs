@@ -287,16 +287,20 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     public async Task Request_callers_share_the_model_read_for_tokens()
     {
         var model = _ledgerProvider.GetRequiredService<ApiModel>();
-        Ledger().ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
-        var read = model.EntityModel;
+        var bootstrap = _ledgerProvider.GetRequiredService<ContextBootstrap<LedgerContext>>();
+        var owned = new OperationRunner<LedgerContext>(_ledgerProvider.GetRequiredService<IServiceScopeFactory>(), model, null);
         await using var scope = _ledgerProvider.CreateAsyncScope();
+        var request = new OperationRunner<LedgerContext>(scope.ServiceProvider, model, null);
 
-        var token = RequestCallers.Create<LedgerContext>(scope.ServiceProvider, model, User, [], null)
+        var ownedToken = Ledger().ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
+        var requestToken = RequestCallers.Create<LedgerContext>(scope.ServiceProvider, model, User, [], null)
             .ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
 
-        token.Should().Be(First);
-        read.Should().NotBeNull();
-        model.EntityModel.Should().BeSameAs(read);
+        // Callers do not expose their runner, so a runner of each kind shows where the tokens' model comes from.
+        ownedToken.Should().Be(First);
+        requestToken.Should().Be(First);
+        owned.EntityModel.Should().BeSameAs(bootstrap.EntityModel);
+        request.EntityModel.Should().BeSameAs(bootstrap.EntityModel);
     }
 
     [Fact]
