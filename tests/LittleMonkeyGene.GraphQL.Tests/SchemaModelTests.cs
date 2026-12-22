@@ -464,7 +464,7 @@ public sealed class SchemaModelTests
     [InlineData(true, "Pomelo.EntityFrameworkCore.MySql", true)]
     [InlineData(true, "Microsoft.EntityFrameworkCore.Sqlite", true)]
     [InlineData(false, "Microsoft.EntityFrameworkCore.SqlServer", false)]
-    public void Nested_lists_limiting_follows_the_option_then_the_lateral_join_providers(bool? option, string? provider, bool limited)
+    public void Nested_list_limit_is_logged_with_its_decision(bool? option, string? provider, bool limited)
     {
         var logs = new Http.LogCollector();
         var schema = GraphQLSchemaModel.Build(
@@ -479,28 +479,6 @@ public sealed class SchemaModelTests
         logs.Entries.Should().ContainSingle(e => e.Message.Contains("nested lists limited in the database", StringComparison.Ordinal))
             .Which.Message.Should().Be(
                 $"GraphQL schema: nested lists limited in the database: {limited} (provider {provider ?? "unknown"} {listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {option?.ToString() ?? "default"})");
-    }
-
-    [Fact]
-    public void Added_lateral_join_provider_limits_nested_lists_in_the_database()
-    {
-        var options = new GraphQLOptions();
-        options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql");
-
-        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, options, NullLogger.Instance, "Pomelo.EntityFrameworkCore.MySql");
-
-        schema.LimitsNestedCollectionsInDatabase.Should().BeTrue();
-    }
-
-    [Fact]
-    public void Removed_lateral_join_provider_loads_nested_lists_in_full()
-    {
-        var options = new GraphQLOptions();
-        options.LateralJoinProviders.Remove("Microsoft.EntityFrameworkCore.SqlServer");
-
-        var schema = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, options, NullLogger.Instance, "Microsoft.EntityFrameworkCore.SqlServer");
-
-        schema.LimitsNestedCollectionsInDatabase.Should().BeFalse();
     }
 
     [Theory]

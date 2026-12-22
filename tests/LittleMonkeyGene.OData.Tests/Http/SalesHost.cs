@@ -79,6 +79,10 @@ public sealed class SalesHost : IAsyncDisposable
     /// <see cref="LinesOnlyThroughOrdersFilter"/>, which hides them there.
     /// </param>
     /// <param name="orders">Registers hooks of orders, such as steps.</param>
+    /// <param name="secondEndpoint">
+    /// The options of a second <c>MapOData</c> of the same context under the prefix <c>odata2</c>, or
+    /// <see langword="null"/> for the one endpoint.
+    /// </param>
     /// <returns>The started host.</returns>
     public static async Task<SalesHost> StartAsync(
         Action<ODataOptions>? options = null,
@@ -86,7 +90,8 @@ public sealed class SalesHost : IAsyncDisposable
         IReadOnlyList<OperationEntry>? operations = null,
         Action<IServiceCollection>? services = null,
         bool linesAtRoot = false,
-        Action<EntityBuilder<Order>>? orders = null)
+        Action<EntityBuilder<Order>>? orders = null,
+        Action<ODataOptions>? secondEndpoint = null)
     {
         var db = await TestDatabase.CreateAsync();
         var capture = new CommandCapture();
@@ -146,6 +151,11 @@ public sealed class SalesHost : IAsyncDisposable
 
         var app = builder.Build();
         app.MapOData<SalesContext>("odata", configure: options);
+        if (secondEndpoint is not null)
+        {
+            app.MapOData<SalesContext>("odata2", configure: secondEndpoint);
+        }
+
         string providerName;
         try
         {
