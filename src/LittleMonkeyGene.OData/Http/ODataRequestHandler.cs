@@ -239,7 +239,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             return;
         }
 
-        // The path first, with its navigation limit; then the method; then the query-option rules; then the options as
+        // The path first; then the method; then the navigation limit; then the query-option rules; then the options as
         // ODataLib parses them; only then the caller, for which the host's callback runs, so that a refused request
         // never runs the callback. $metadata ignores its options, as the service document and $openapi do.
         var parser = new ODataRequestParser(schema, _options);
@@ -252,6 +252,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         var handle = Handler(http, parsed);
+        ODataPaths.CheckNavigations(parsed.Path, _options);
         QueryOptionRules.Check(parsed, http.Request.Method, http.Request.Query);
         parser.ParseOptions(parsed, http.Request.Query);
         var request = new ODataRequest(http, schema, parsed, Caller(http), _options, _service.Logger);

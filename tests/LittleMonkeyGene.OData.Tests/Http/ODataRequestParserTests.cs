@@ -208,14 +208,13 @@ public sealed class ODataRequestParserTests
             .WithMessage("*'x'*");
     }
 
+    // The limit is dispatch's, after the method is answered, so that a 405 still beats it.
     [Fact]
-    public void A_path_over_the_navigation_limit_is_400()
+    public void A_path_over_the_navigation_limit_is_counted_not_refused()
     {
-        var act = () => Parse("GET", "Categories(1)/Products?$top=x", options: new ODataOptions { MaxPathNavigations = 0 });
+        var parsed = Parse("POST", "Categories(1)/Products(2)", options: new ODataOptions { MaxPathNavigations = 0 }, parseOptions: false);
 
-        act.Should().Throw<ODataRequestException>()
-            .Where(e => e.StatusCode == StatusCodes.Status400BadRequest && e.Code == "BadRequest")
-            .WithMessage("The path has 1 navigations; at most 0 are allowed (ODataOptions.MaxPathNavigations).");
+        parsed.Navigations.Should().Be(1);
     }
 
     [Fact]
@@ -232,13 +231,13 @@ public sealed class ODataRequestParserTests
 
     // The path is parsed and checked first, then, unless it ends in $metadata, its options, as dispatch does once the
     // method and the query-option rules have been answered.
-    private static ParsedRequest Parse(string method, string relative, ODataSchema? schema = null, ODataOptions? options = null)
+    private static ParsedRequest Parse(string method, string relative, ODataSchema? schema = null, ODataOptions? options = null, bool parseOptions = true)
     {
         var url = new Uri(Root, relative);
         var query = new QueryCollection(QueryHelpers.ParseQuery(url.Query));
         var parser = new ODataRequestParser(schema ?? Schema, options ?? new ODataOptions());
         var parsed = parser.ParsePath(method, Root, url.AbsoluteUri);
-        if (parsed.Shape is not RequestShape.Metadata)
+        if (parseOptions && parsed.Shape is not RequestShape.Metadata)
         {
             parser.ParseOptions(parsed, query);
         }

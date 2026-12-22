@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using LittleMonkeyGene.OData.Tests.Models;
 using LittleMonkeyGene.OData.Tests.Models.Sales;
+using LittleMonkeyGene.OData.Tests.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
@@ -16,6 +17,8 @@ namespace LittleMonkeyGene.OData.Tests.Http;
 public sealed class RefusalOrderTests
 {
     private const string Depth = "The $filter is nested deeper than 32 levels.";
+
+    private const string Navigations = "The path has 2 navigations; at most 1 are allowed (ODataOptions.MaxPathNavigations).";
 
     private const string ExpandStar = "$expand: '$expand=*' is not supported; name each navigation to expand.";
 
@@ -320,6 +323,72 @@ public sealed class RefusalOrderTests
         await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
     }
 
+    // A 405 is answered before the navigation limit, as before the query-option rules became one table.
+    [Fact]
+    public async Task Row_AA_post_past_the_navigation_limit_is_the_405_not_the_navigation_message()
+    {
+        await using var host = await NavigationHostAsync();
+
+        var response = await Send(host.Client, "POST", "/odata/Categories(1)/Products(1)/Category", "{}");
+
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The path 'Category' supports GET only.", allow: "GET");
+    }
+
+    [Fact]
+    public async Task Row_AB_post_to_a_bound_function_past_the_navigation_limit_is_the_405_not_the_navigation_message()
+    {
+        await using var host = await NavigationHostAsync(bound: true);
+
+        var response = await Send(host.Client, "POST", "/odata/Categories(1)/Products(1)/Category/Products(2)/Similar()", "{}");
+
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The function Similar answers GET only.", allow: "GET");
+    }
+
+    // Path-level refusals before option-level: the navigation limit beats the $expand forms and the $filter depth.
+    [Fact]
+    public async Task Row_AC_path_over_the_navigation_limit_with_expand_star_is_the_navigation_message()
+    {
+        await using var host = await NavigationHostAsync();
+
+        var response = await host.Client.GetAsync("/odata/Categories(1)/Products(1)/Category?$expand=*", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Navigations);
+    }
+
+    [Fact]
+    public async Task Row_AD_path_over_the_navigation_limit_with_a_deep_filter_is_the_navigation_message()
+    {
+        await using var host = await NavigationHostAsync();
+
+        var response = await host.Client.GetAsync("/odata/Categories(1)/Products(1)/Category?$filter=" + Uri.EscapeDataString(Deep33), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Navigations);
+    }
+
+    // Path-level refusals before option-level: a 405 beats the $expand forms and the $filter depth.
+    [Fact]
+    public async Task Row_AE_get_of_an_action_with_expand_star_is_the_405()
+    {
+        await using var host = await ODataTestHost.StartAsync(
+            model: m => m.Action<Touch, NoArgs, NoResult>("Touch"),
+            operations: [new OperationEntry<NoArgs>("Touch", typeof(Touch), null, [], [], false, _ => NoArgs.Value)],
+            services: s => s.AddScoped<Touch>());
+
+        var response = await host.Client.GetAsync("/odata/Touch?$expand=*", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The action Touch answers POST only.", allow: "POST");
+    }
+
+    [Fact]
+    public async Task Row_AF_delete_of_a_set_with_a_deep_filter_is_the_405()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await Send(host.Client, "DELETE", "/odata/Products?$filter=" + Uri.EscapeDataString(Deep33));
+
+        await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The entity set 'Products' supports GET, POST only.", allow: "GET, POST");
+    }
+
     private static string NotChain(int count)
         => "/odata/Products?$filter=" + Uri.EscapeDataString(string.Concat(Enumerable.Repeat("not ", count)) + "(Id eq 1)");
 
@@ -360,12 +429,21 @@ public sealed class RefusalOrderTests
             operations: [new OperationEntry<NoArgs>("Shelves", typeof(Shelves), null, [], [], false, _ => NoArgs.Value)],
             services: s => s.AddScoped<Shelves>());
 
-    private static Task<ODataTestHost> NavigationHostAsync()
+    // With bound, a composable function bound to a product, so that a path can end in it past the limit.
+    private static Task<ODataTestHost> NavigationHostAsync(bool bound = false)
         => ODataTestHost.StartAsync(
-            model: m => m
-                .Reference<Product, Category>("Category", p => p.Category)
-                .Collection<Category, Product>("Products", c => c.Products),
-            configure: o => o.MaxPathNavigations = 1);
+            model: m =>
+            {
+                m.Reference<Product, Category>("Category", p => p.Category)
+                    .Collection<Category, Product>("Products", c => c.Products);
+                if (bound)
+                {
+                    m.BoundFunction<Similar, Product, NoArgs, IQueryable<Product>>("Similar");
+                }
+            },
+            configure: o => o.MaxPathNavigations = 1,
+            operations: bound ? [new OperationEntry<NoArgs>("Similar", typeof(Similar), typeof(Product), [], [], false, _ => NoArgs.Value)] : null,
+            services: bound ? s => s.AddScoped<Similar>() : null);
 
     private static Task<SalesHost> NestedOnlyHostAsync()
         => SalesHost.StartAsync(

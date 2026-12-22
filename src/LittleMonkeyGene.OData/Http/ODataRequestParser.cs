@@ -9,8 +9,8 @@ namespace LittleMonkeyGene;
 /// Parses a request URL against the EDM model, without HTTP, in two steps, between which dispatch answers the method
 /// and checks the query-option rules (<see cref="QueryOptionRules"/>). <see cref="ParsePath"/> refuses, in this order,
 /// the path (an unknown one <c>404</c>, a malformed one <c>400</c>), a path that starts at a nested-only set
-/// (<c>404</c>), a write past an entity set and a key (<c>400</c>), a segment the endpoint does not serve, and a path
-/// with more navigations than <see cref="ODataOptions.MaxPathNavigations"/> (<c>400</c>). <see cref="ParseOptions"/>
+/// (<c>404</c>), a write past an entity set and a key (<c>400</c>) and a segment the endpoint does not serve; it counts
+/// the path's navigations, whose limit dispatch checks after the method. <see cref="ParseOptions"/>
 /// then refuses a <c>$filter</c> nested too deep and the query options as ODataLib parses them (<c>400</c>).
 /// </summary>
 internal sealed class ODataRequestParser
@@ -64,7 +64,7 @@ internal sealed class ODataRequestParser
         parser.Settings.MaximumExpansionDepth = _options.MaxExpandDepth + 1;
         parser.Settings.MaximumExpansionCount = _options.MaxExpandCount + 1;
         var path = CheckPath(method, encodedUrl, parser);
-        var navigations = ODataPaths.CheckNavigations(path, _options);
+        var navigations = ODataPaths.Navigations(path);
         var operationSegment = OperationSegment(path);
         var shape = path switch
         {
