@@ -27,7 +27,7 @@ internal static class ResourceWriter
     /// <param name="count">The total number of entities for <c>@odata.count</c>, or <see langword="null"/> to leave it out.</param>
     /// <param name="nextLink">The link to the next page, or <see langword="null"/> when this is the last.</param>
     /// <returns>A task that completes when the feed is written.</returns>
-    internal static async Task WriteFeedAsync<T>(
+    internal static Task WriteFeedAsync<T>(
         HttpContext http,
         ODataSchema schema,
         ODataUri uri,
@@ -38,21 +38,21 @@ internal static class ResourceWriter
         Uri? nextLink = null)
         where T : class
     {
-        http.Response.StatusCode = StatusCodes.Status200OK;
-        var messageWriter = CreateWriter(http, schema, uri);
-        await using (messageWriter.ConfigureAwait(false))
-        {
-            var writer = await messageWriter.CreateODataResourceSetWriterAsync(set, set.EntityType).ConfigureAwait(false);
-            await writer.WriteStartAsync(new ODataResourceSet { Count = count, NextPageLink = nextLink }).ConfigureAwait(false);
-            foreach (var item in items)
+        return WriteSetAsync(
+            http,
+            schema,
+            uri,
+            set,
+            count,
+            nextLink,
+            async writer =>
             {
-                await writer.WriteStartAsync(Resource(item, properties)).ConfigureAwait(false);
-                await writer.WriteEndAsync().ConfigureAwait(false);
-            }
-
-            await writer.WriteEndAsync().ConfigureAwait(false);
-            await writer.FlushAsync().ConfigureAwait(false);
-        }
+                foreach (var item in items)
+                {
+                    await writer.WriteStartAsync(Resource(item, properties)).ConfigureAwait(false);
+                    await writer.WriteEndAsync().ConfigureAwait(false);
+                }
+            });
     }
 
     /// <summary>
@@ -68,7 +68,7 @@ internal static class ResourceWriter
     /// <param name="item">The entity, with its concurrency token, or none when the set has none.</param>
     /// <param name="status">The status code.</param>
     /// <returns>A task that completes when the entity is written.</returns>
-    internal static async Task WriteEntityAsync<T>(
+    internal static Task WriteEntityAsync<T>(
         HttpContext http,
         ODataSchema schema,
         ODataUri uri,
@@ -78,20 +78,18 @@ internal static class ResourceWriter
         int status = StatusCodes.Status200OK)
         where T : class
     {
-        http.Response.StatusCode = status;
-        if (item.Token is { } token)
-        {
-            http.Response.Headers.ETag = ETags.Format(token);
-        }
-
-        var messageWriter = CreateWriter(http, schema, uri);
-        await using (messageWriter.ConfigureAwait(false))
-        {
-            var writer = await messageWriter.CreateODataResourceWriterAsync(set, set.EntityType).ConfigureAwait(false);
-            await writer.WriteStartAsync(Resource(item, properties)).ConfigureAwait(false);
-            await writer.WriteEndAsync().ConfigureAwait(false);
-            await writer.FlushAsync().ConfigureAwait(false);
-        }
+        return WriteSingleAsync(
+            http,
+            schema,
+            uri,
+            set,
+            status,
+            item.Token is { } token ? ETags.Format(token) : null,
+            async writer =>
+            {
+                await writer.WriteStartAsync(Resource(item, properties)).ConfigureAwait(false);
+                await writer.WriteEndAsync().ConfigureAwait(false);
+            });
     }
 
     /// <summary>
@@ -106,7 +104,7 @@ internal static class ResourceWriter
     /// <param name="nextLink">The link to the next page, or <see langword="null"/> when this is the last.</param>
     /// <param name="pages">The pages of the expanded collections, planned for the entities (<see cref="ExpandPages.Plan"/>).</param>
     /// <returns>A task that completes when the feed is written.</returns>
-    internal static async Task WriteExpandedFeedAsync(
+    internal static Task WriteExpandedFeedAsync(
         HttpContext http,
         ODataSchema schema,
         ODataUri uri,
@@ -116,20 +114,20 @@ internal static class ResourceWriter
         Uri? nextLink,
         ExpandPages pages)
     {
-        http.Response.StatusCode = StatusCodes.Status200OK;
-        var messageWriter = CreateWriter(http, schema, uri);
-        await using (messageWriter.ConfigureAwait(false))
-        {
-            var writer = await messageWriter.CreateODataResourceSetWriterAsync(root.EdmSet, root.EdmSet.EntityType).ConfigureAwait(false);
-            await writer.WriteStartAsync(new ODataResourceSet { Count = count, NextPageLink = nextLink }).ConfigureAwait(false);
-            foreach (var item in items)
+        return WriteSetAsync(
+            http,
+            schema,
+            uri,
+            root.EdmSet,
+            count,
+            nextLink,
+            async writer =>
             {
-                await WriteExpandedAsync(writer, root, item, pages).ConfigureAwait(false);
-            }
-
-            await writer.WriteEndAsync().ConfigureAwait(false);
-            await writer.FlushAsync().ConfigureAwait(false);
-        }
+                foreach (var item in items)
+                {
+                    await WriteExpandedAsync(writer, root, item, pages).ConfigureAwait(false);
+                }
+            });
     }
 
     /// <summary>
@@ -143,7 +141,7 @@ internal static class ResourceWriter
     /// <param name="item">The entity, as the projection built it, with its token attached when versioned.</param>
     /// <param name="pages">The pages of the expanded collections, planned for the entity (<see cref="ExpandPages.Plan"/>).</param>
     /// <returns>A task that completes when the entity is written.</returns>
-    internal static async Task WriteExpandedEntityAsync(
+    internal static Task WriteExpandedEntityAsync(
         HttpContext http,
         ODataSchema schema,
         ODataUri uri,
@@ -151,19 +149,14 @@ internal static class ResourceWriter
         object item,
         ExpandPages pages)
     {
-        http.Response.StatusCode = StatusCodes.Status200OK;
-        if (ETagOf(root, item) is { } etag)
-        {
-            http.Response.Headers.ETag = etag;
-        }
-
-        var messageWriter = CreateWriter(http, schema, uri);
-        await using (messageWriter.ConfigureAwait(false))
-        {
-            var writer = await messageWriter.CreateODataResourceWriterAsync(root.EdmSet, root.EdmSet.EntityType).ConfigureAwait(false);
-            await WriteExpandedAsync(writer, root, item, pages).ConfigureAwait(false);
-            await writer.FlushAsync().ConfigureAwait(false);
-        }
+        return WriteSingleAsync(
+            http,
+            schema,
+            uri,
+            root.EdmSet,
+            StatusCodes.Status200OK,
+            ETagOf(root, item),
+            writer => WriteExpandedAsync(writer, root, item, pages));
     }
 
     /// <summary>
@@ -255,6 +248,74 @@ internal static class ResourceWriter
         Enum member => new ODataEnumValue(member.ToString().Replace(", ", ",", StringComparison.Ordinal)),
         _ => value,
     };
+
+    /// <summary>
+    /// Writes a feed with status <c>200</c>: the set's resource set writer with <c>@odata.count</c> and the next link,
+    /// around the items the caller writes.
+    /// </summary>
+    /// <param name="http">The request; its response must not have started.</param>
+    /// <param name="schema">The EDM model.</param>
+    /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
+    /// <param name="set">The entity set the entities belong to.</param>
+    /// <param name="count">The total number of entities for <c>@odata.count</c>, or <see langword="null"/> to leave it out.</param>
+    /// <param name="next">The link to the next page, or <see langword="null"/> when this is the last.</param>
+    /// <param name="items">Writes the entities, each complete, on the resource set writer.</param>
+    /// <returns>A task that completes when the feed is written.</returns>
+    private static async Task WriteSetAsync(
+        HttpContext http,
+        ODataSchema schema,
+        ODataUri uri,
+        IEdmEntitySetBase set,
+        long? count,
+        Uri? next,
+        Func<ODataWriter, Task> items)
+    {
+        http.Response.StatusCode = StatusCodes.Status200OK;
+        var messageWriter = CreateWriter(http, schema, uri);
+        await using (messageWriter.ConfigureAwait(false))
+        {
+            var writer = await messageWriter.CreateODataResourceSetWriterAsync(set, set.EntityType).ConfigureAwait(false);
+            await writer.WriteStartAsync(new ODataResourceSet { Count = count, NextPageLink = next }).ConfigureAwait(false);
+            await items(writer).ConfigureAwait(false);
+            await writer.WriteEndAsync().ConfigureAwait(false);
+            await writer.FlushAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Writes a single entity with the given status, and its ETag in the <c>ETag</c> header when it has one.
+    /// </summary>
+    /// <param name="http">The request; its response must not have started.</param>
+    /// <param name="schema">The EDM model.</param>
+    /// <param name="uri">The request's parsed URI, from which the context URL is made.</param>
+    /// <param name="set">The entity set the entity belongs to.</param>
+    /// <param name="status">The status code.</param>
+    /// <param name="etag">The formatted ETag, or <see langword="null"/> for none.</param>
+    /// <param name="item">Writes the entity, complete, on the resource writer.</param>
+    /// <returns>A task that completes when the entity is written.</returns>
+    private static async Task WriteSingleAsync(
+        HttpContext http,
+        ODataSchema schema,
+        ODataUri uri,
+        IEdmEntitySetBase set,
+        int status,
+        string? etag,
+        Func<ODataWriter, Task> item)
+    {
+        http.Response.StatusCode = status;
+        if (etag is not null)
+        {
+            http.Response.Headers.ETag = etag;
+        }
+
+        var messageWriter = CreateWriter(http, schema, uri);
+        await using (messageWriter.ConfigureAwait(false))
+        {
+            var writer = await messageWriter.CreateODataResourceWriterAsync(set, set.EntityType).ConfigureAwait(false);
+            await item(writer).ConfigureAwait(false);
+            await writer.FlushAsync().ConfigureAwait(false);
+        }
+    }
 
     private static ODataMessageWriter CreateWriter(HttpContext http, ODataSchema schema, ODataUri uri)
     {

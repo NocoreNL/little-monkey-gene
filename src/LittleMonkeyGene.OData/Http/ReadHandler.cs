@@ -274,15 +274,15 @@ internal static class ReadHandler
         bool countOnly)
         where T : class
     {
-        var window = ODataWindow.From(request);
-        long? count = null;
-        if (countOnly || window.Count)
+        var page = await CollectionPage.ReadAsync(
+            request,
+            filtered,
+            ordered,
+            (query, ct) => ODataRows.ListAsync(query, versioned, ct),
+            countOnly).ConfigureAwait(false);
+        if (page is not { } read)
         {
-            count = await CountAsync(request, filtered).ConfigureAwait(false);
-            if (count is null)
-            {
-                return;
-            }
+            return;
         }
 
         if (countOnly)
@@ -290,27 +290,18 @@ internal static class ReadHandler
             request.Http.Response.StatusCode = StatusCodes.Status200OK;
             request.Http.Response.ContentType = "text/plain; charset=utf-8";
             ODataHeaders.SetVersion(request.Http.Response);
-            await request.Http.Response.WriteAsync(count!.Value.ToString(CultureInfo.InvariantCulture), request.Http.RequestAborted).ConfigureAwait(false);
+            await request.Http.Response.WriteAsync(read.Count!.Value.ToString(CultureInfo.InvariantCulture), request.Http.RequestAborted).ConfigureAwait(false);
             return;
         }
 
-        var size = window.PageSize(request.Options.PageSize);
-        var result = await ODataRows.ListAsync(window.Page(ordered, size), versioned, request.Http.RequestAborted).ConfigureAwait(false);
-        if (result.Problem is { } problem)
-        {
-            await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
-            return;
-        }
-
-        var (rows, next) = window.Cut(result.Value, size, request.Http.Request);
         await ResourceWriter.WriteFeedAsync(
             request.Http,
             request.Schema,
             request.ParsedUri(),
             edmSet,
             properties,
-            rows,
-            window.Count ? count : null,
-            next).ConfigureAwait(false);
+            read.Rows,
+            read.Window.Count ? read.Count : null,
+            read.NextLink).ConfigureAwait(false);
     }
 }

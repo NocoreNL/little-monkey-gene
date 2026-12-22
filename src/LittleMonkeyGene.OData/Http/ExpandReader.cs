@@ -34,26 +34,17 @@ internal static class ExpandReader
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(filtered);
         ArgumentNullException.ThrowIfNull(ordered);
-        var window = ODataWindow.From(request);
-        var size = window.PageSize(request.Options.PageSize);
-        long? count = null;
-        if (window.Count)
+        var page = await CollectionPage.ReadAsync(
+            request,
+            filtered,
+            ordered,
+            (query, ct) => query.Project(tree.Selection).ToListAsync(ct)).ConfigureAwait(false);
+        if (page is not { } read)
         {
-            count = await ReadHandler.CountAsync(request, filtered).ConfigureAwait(false);
-            if (count is null)
-            {
-                return;
-            }
-        }
-
-        var result = await window.Page(ordered, size).Project(tree.Selection).ToListAsync(request.Http.RequestAborted).ConfigureAwait(false);
-        if (result.Problem is { } problem)
-        {
-            await ODataErrors.WriteProblemAsync(request.Http, problem).ConfigureAwait(false);
             return;
         }
 
-        var (rows, next) = window.Cut<object>(result.Value, size, request.Http.Request);
+        var (rows, next, count, window, _) = read;
 
         // The pages are counted without links first, so that an entity the cap cuts away never has its links built:
         // a nested link of an entity the response does not write must not turn the cut page into a 400.
