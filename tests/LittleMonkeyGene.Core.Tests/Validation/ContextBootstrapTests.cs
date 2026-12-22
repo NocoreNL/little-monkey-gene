@@ -55,6 +55,27 @@ public sealed class ContextBootstrapTests
     }
 
     [Fact]
+    public void Reads_the_model_from_a_scope_that_holds_an_async_only_disposable()
+    {
+        // A synchronous dispose of the scope would throw for a service that is only asynchronously disposable.
+        var resource = new AsyncOnlyResource();
+        using var provider = new ServiceCollection()
+            .AddScoped(_ => resource)
+            .AddScoped(sp =>
+            {
+                sp.GetRequiredService<AsyncOnlyResource>();
+                return NewContext();
+            })
+            .BuildServiceProvider();
+        var bootstrap = Bootstrap(provider, ValidModel);
+
+        var read = () => bootstrap.ValidatedModel;
+
+        read.Should().NotThrow();
+        resource.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
     public void Validation_failure_is_cached()
     {
         using var provider = ScopedProvider();
@@ -129,6 +150,17 @@ public sealed class ContextBootstrapTests
             .Entity<Product>("Products", _ => { })
             .Collection<Category, Product>("Wares", c => c.Products)
             .Build();
+
+    private sealed class AsyncOnlyResource : IAsyncDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
 
     private sealed class CountingFactory : IDbContextFactory<ShopContext>
     {

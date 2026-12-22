@@ -286,21 +286,29 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
     [Fact]
     public async Task Request_callers_share_the_model_read_for_tokens()
     {
-        var model = _ledgerProvider.GetRequiredService<ApiModel>();
-        var bootstrap = _ledgerProvider.GetRequiredService<ContextBootstrap<LedgerContext>>();
-        var owned = new OperationRunner<LedgerContext>(_ledgerProvider.GetRequiredService<IServiceScopeFactory>(), model, null);
-        await using var scope = _ledgerProvider.CreateAsyncScope();
-        var request = new OperationRunner<LedgerContext>(scope.ServiceProvider, model, null);
+        var created = 0;
+        var services = LedgerServices(_ => { });
+        services.AddScoped(_ =>
+        {
+            Interlocked.Increment(ref created);
+            return _ledger.NewContext();
+        });
+        await using var provider = services.BuildServiceProvider();
+        var model = provider.GetRequiredService<ApiModel>();
+        await using var scope = provider.CreateAsyncScope();
 
-        var ownedToken = Ledger().ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
+        var ownedToken = provider.GetRequiredService<IApi<LedgerContext>>().For(User)
+            .ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
         var requestToken = RequestCallers.Create<LedgerContext>(scope.ServiceProvider, model, User, [], null)
             .ConcurrencyTokenOf(new Account { Version = LedgerDb.FirstVersion });
 
-        // Callers do not expose their runner, so a runner of each kind shows where the tokens' model comes from.
+        // One context read the model for both callers: the bootstrap's, which every runner of the context shares.
         ownedToken.Should().Be(First);
         requestToken.Should().Be(First);
-        owned.EntityModel.Should().BeSameAs(bootstrap.EntityModel);
-        request.EntityModel.Should().BeSameAs(bootstrap.EntityModel);
+        created.Should().Be(1);
+        var bootstrap = provider.GetRequiredService<ContextBootstrap<LedgerContext>>();
+        new OperationRunner<LedgerContext>(scope.ServiceProvider, model, null).EntityModel.Should().BeSameAs(bootstrap.EntityModel);
+        created.Should().Be(1);
     }
 
     [Fact]
