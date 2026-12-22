@@ -1,4 +1,5 @@
 using LittleMonkeyGene.Samples.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;

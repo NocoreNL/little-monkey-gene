@@ -1,5 +1,6 @@
 using HotChocolate.Execution;
 using LittleMonkeyGene.GraphQL.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -466,7 +467,7 @@ public sealed class SchemaModelTests
     [InlineData(false, "Microsoft.EntityFrameworkCore.SqlServer", false)]
     public void Nested_list_limit_is_logged_with_its_decision(bool? option, string? provider, bool limited)
     {
-        var logs = new Http.LogCollector();
+        var logs = new LogCollector();
         var schema = GraphQLSchemaModel.Build(
             ModelOf.Build<SampleContext>(),
             SampleGraphQL.Sets,

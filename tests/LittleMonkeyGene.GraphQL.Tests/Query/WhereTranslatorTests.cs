@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using HotChocolate.Language;
 using LittleMonkeyGene.GraphQL.Tests.Models;
+using LittleMonkeyGene.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Query;
