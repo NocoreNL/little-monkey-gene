@@ -27,6 +27,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.TakesHttpContextAccessor,
         DiagnosticDescriptors.MoreThanOneQuerySource,
         DiagnosticDescriptors.QuerySourceNotOnEntity,
+        DiagnosticDescriptors.ReferencedHookUnavailable,
     ];
 
     /// <inheritdoc />
@@ -244,8 +245,8 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
-                // DerivedTypeRule mirrors Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), and the
-                // generator applies it to referenced hooks, so change the rule there. A type that derives from an entity
+                // DerivedTypeRule mirrors Emitter.Registration's ArgumentBaseClasses.Contains(entity.Type), and
+                // AnalyzeReferenced applies it to referenced hooks, so change the rule there. A type that derives from an entity
                 // and is also the base of another entity (Mammal between the sets of Animal and Dog) gets base
                 // registrations on the derived entity's set, but a Mammal written through the base entity's set skips any
                 // kind but a filter, so that is reported too.
@@ -278,6 +279,81 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             foreach (var hook in pair.Value)
             {
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.MoreThanOneQuerySource, hook.Locations[0], pair.Key.ToDisplayString(), names));
+            }
+        }
+
+        AnalyzeReferenced(context, hooks, entityNames);
+    }
+
+    /// <summary>
+    /// Reports what is wrong with the classes referenced assemblies list, read as the generator wires them: a stale
+    /// listing (LMG035), a referenced hook on a type derived from an entity (LMG009), and more than one source for an
+    /// entity when at least one is referenced (LMG036). A listing is in a compiled assembly, so these have no location,
+    /// and they name types with their namespaces and assemblies. A referenced source gets no LMG009 or LMG038: one
+    /// whose type is not an exposed entity here may be meant for another context, where it is one, so it is not
+    /// registered and the startup check logs it as unused, as it does any referenced hook that matches no entity.
+    /// </summary>
+    private static void AnalyzeReferenced(CompilationAnalysisContext context, IEnumerable<INamedTypeSymbol> hooks, HashSet<string> entityNames)
+    {
+        var referenced = ReferencedClasses.For(context.Compilation, context.CancellationToken);
+
+        // Every stale listing, so that a type listed by two assemblies names both.
+        foreach (var stale in referenced.Listed.Where(static l => !l.IsRegistrable))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ReferencedHookUnavailable, Location.None, stale.Name, stale.Assembly));
+        }
+
+        // The project's own hooks and the referenced ones that are not local, as the generator registers them.
+        var localHooks = hooks
+            .Select(ModelReader.ReadHook)
+            .OfType<HookModel>()
+            .Distinct()
+            .OrderBy(static h => h.Type, StringComparer.Ordinal)
+            .ToList();
+        var referencedHooks = referenced.NotDeclaredLocally(localHooks.Select(static h => h.Type))
+            .Where(static l => l.IsRegistrable)
+            .Select(static l => (Hook: ModelReader.ReadHook(l.Type), l.Assembly))
+            .Where(static r => r.Hook is not null)
+            .Select(static r => (Hook: r.Hook!, r.Assembly))
+            .ToList();
+
+        foreach (var (hook, assembly) in referencedHooks)
+        {
+            foreach (var implementation in hook.Implementations)
+            {
+                if (implementation.Kind != HookKind.QuerySource
+                    && !DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
+                    && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entityNames))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.HookOnDerivedType,
+                        Location.None,
+                        SourceText.WithoutGlobal(hook.Type),
+                        assembly,
+                        "I" + implementation.Kind,
+                        SourceText.WithoutGlobal(implementation.Argument)));
+                }
+            }
+        }
+
+        // Local sources come first, as they are registered first; the project's own sources alone are reported above,
+        // at each of them.
+        var localAssembly = context.Compilation.AssemblyName ?? string.Empty;
+        var sources = localHooks.Select(h => (Hook: h, Assembly: localAssembly, Referenced: false))
+            .Concat(referencedHooks.Select(static r => (r.Hook, r.Assembly, Referenced: true)))
+            .SelectMany(s => s.Hook.Implementations
+                .Where(i => i.Kind == HookKind.QuerySource && entityNames.Contains(i.Argument))
+                .Select(i => (Entity: i.Argument, s.Hook.Type, s.Assembly, s.Referenced)));
+        foreach (var entity in sources.GroupBy(static s => s.Entity, StringComparer.Ordinal).OrderBy(static g => g.Key, StringComparer.Ordinal))
+        {
+            var all = entity.ToList();
+            if (all.Count > 1 && all.Any(static s => s.Referenced))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.MoreThanOneQuerySource,
+                    Location.None,
+                    SourceText.WithoutGlobal(entity.Key),
+                    string.Join(", ", all.Select(static s => $"'{SourceText.WithoutGlobal(s.Type)}' in assembly '{s.Assembly}'"))));
             }
         }
     }

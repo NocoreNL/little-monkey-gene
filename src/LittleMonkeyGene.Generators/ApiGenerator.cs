@@ -57,27 +57,27 @@ public sealed class ApiGenerator : IIncrementalGenerator
             .Select(static (all, _) => new EquatableArray<string>(
                 all.SelectMany(static entities => entities.Select(static e => e.Type)).Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
 
-        // The classes that referenced assemblies list in their LittleMonkeyGeneHooks attribute. The compilation changes
-        // with every edit, but the transform projects it to equatable models, so that the steps after it stay cached.
-        // Local classes come first, then referenced ones, each list ordered by name; a class that is both, as through
-        // a linked file, is registered once, as the local class that C# names.
+        // The classes that referenced assemblies list in their LittleMonkeyGeneHooks attribute, once per type. The
+        // compilation changes with every edit, but the transform projects it to equatable models, so that the steps
+        // after it stay cached. Local classes come first, then referenced ones, each list ordered by name; a class that
+        // is both, as through a linked file, is registered once, as the local class that C# names.
         // Only a project with wired contexts registers referenced classes, so a hook library or a test project reads
-        // nothing.
+        // nothing. HookClassAnalyzer reports what is wrong with them (LMG035, LMG009, LMG036), against the same
+        // listings and entities.
         var hasContexts = contexts.Collect().Select(static (all, _) => !all.IsEmpty);
         var referenced = context.CompilationProvider.Combine(hasContexts).Select(static (input, cancellationToken) =>
             input.Right ? ReadReferenced(input.Left, cancellationToken) : default);
         var allHooks = hooks.Combine(referenced).Select(static (input, _) => new EquatableArray<HookModel>(
-            Merge(input.Left, input.Right.Select(static r => r.Hook).OfType<HookModel>(), static h => h.Type)));
+            WithReferenced(input.Left, input.Right.Select(static r => r.Hook).OfType<HookModel>(), static h => h.Type)));
 
-        // The referenced hooks that survive the merge, for the startup log of those that match no entity.
+        // The referenced hooks that are not local, for the startup log of those that match no entity.
         var referencedHooks = hooks.Combine(referenced).Select(static (input, _) =>
         {
             var local = new HashSet<string>(input.Left.Select(static h => h.Type), StringComparer.Ordinal);
-            return new EquatableArray<ReferencedClass>(
-                Merge([], input.Right.Where(r => r.Hook is not null && !local.Contains(r.Type)), static r => r.Type));
+            return new EquatableArray<ReferencedClass>([.. input.Right.Where(r => r.Hook is not null && !local.Contains(r.Type))]);
         });
         var allCallerContexts = callerContexts.Combine(referenced).Select(static (input, _) => new EquatableArray<CallerContextModel>(
-            Merge(input.Left, input.Right.Select(static r => r.CallerContext).OfType<CallerContextModel>(), static c => c.Type)));
+            WithReferenced(input.Left, input.Right.Select(static r => r.CallerContext).OfType<CallerContextModel>(), static c => c.Type)));
 
         context.RegisterSourceOutput(
             contexts.Combine(allHooks).Combine(allCallerContexts).Combine(operations).Combine(allEntities).Combine(referencedHooks),
@@ -87,78 +87,6 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 output.AddSource(
                     $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
                     Emitter.Emit(marked, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes), referencedHookModels));
-            });
-
-        // Referenced classes are read only where a context is wired, so only there is a stale listing reported.
-        context.RegisterSourceOutput(
-            referenced,
-            static (output, referencedClasses) =>
-            {
-                foreach (var unavailable in referencedClasses.Where(static r => !r.IsAvailable))
-                {
-                    output.ReportDiagnostic(Diagnostic.Create(
-                        Analyzers.DiagnosticDescriptors.ReferencedHookUnavailable, Location.None, unavailable.Type, unavailable.Assembly));
-                }
-            });
-
-        // HookClassAnalyzer reports LMG009 for the project's own hooks; an analyzer does not see what the generator reads
-        // from the listings, so the generator reports it for referenced hooks, by the same rule and against the entities
-        // of every marked context, as the analyzer does. The listing is in a compiled assembly, so it has no location.
-        // A referenced source gets no LMG009 or LMG038: one whose type is not an exposed entity here may be meant for
-        // another context, where it is one, so it is not registered and the startup check logs it as unused, as it does
-        // any referenced hook that matches no entity.
-        context.RegisterSourceOutput(
-            referencedHooks.Combine(allEntities),
-            static (output, input) =>
-            {
-                var entities = new HashSet<string>(input.Right, StringComparer.Ordinal);
-                foreach (var referenced in input.Left)
-                {
-                    foreach (var implementation in referenced.Hook!.Implementations)
-                    {
-                        if (implementation.Kind != HookKind.QuerySource
-                            && !DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
-                            && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entities))
-                        {
-                            output.ReportDiagnostic(Diagnostic.Create(
-                                Analyzers.DiagnosticDescriptors.HookOnDerivedType,
-                                Location.None,
-                                SourceText.WithoutGlobal(referenced.Type),
-                                referenced.Assembly,
-                                "I" + implementation.Kind,
-                                SourceText.WithoutGlobal(implementation.Argument)));
-                        }
-                    }
-                }
-            });
-
-        // HookClassAnalyzer reports LMG036 when two of the project's own classes are sources for one entity; the
-        // generator reports it when at least one of them comes from a referenced assembly, naming each with its
-        // assembly. Local classes come first, as they are registered first.
-        var assemblyName = context.CompilationProvider.Select(static (compilation, _) => compilation.AssemblyName ?? string.Empty);
-        context.RegisterSourceOutput(
-            hooks.Combine(referencedHooks).Combine(allEntities).Combine(assemblyName),
-            static (output, input) =>
-            {
-                var (((localHooks, referencedHookModels), entityTypes), assembly) = input;
-                var entities = new HashSet<string>(entityTypes, StringComparer.Ordinal);
-                var sources = localHooks.Select(h => (Hook: h, Assembly: assembly, Referenced: false))
-                    .Concat(referencedHookModels.Select(static r => (Hook: r.Hook!, r.Assembly, Referenced: true)))
-                    .SelectMany(s => s.Hook.Implementations
-                        .Where(i => i.Kind == HookKind.QuerySource && entities.Contains(i.Argument))
-                        .Select(i => (Entity: i.Argument, s.Hook.Type, s.Assembly, s.Referenced)));
-                foreach (var entity in sources.GroupBy(static s => s.Entity, StringComparer.Ordinal).OrderBy(static g => g.Key, StringComparer.Ordinal))
-                {
-                    var all = entity.ToList();
-                    if (all.Count > 1 && all.Any(static s => s.Referenced))
-                    {
-                        output.ReportDiagnostic(Diagnostic.Create(
-                            Analyzers.DiagnosticDescriptors.MoreThanOneQuerySource,
-                            Location.None,
-                            SourceText.WithoutGlobal(entity.Key),
-                            string.Join(", ", all.Select(static s => $"'{SourceText.WithoutGlobal(s.Type)}' in assembly '{s.Assembly}'"))));
-                    }
-                }
             });
 
         // A project without a marked context lists its hook and caller context classes in an assembly attribute, which
@@ -207,67 +135,31 @@ public sealed class ApiGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// Reads the classes every referenced assembly built against the core library lists in its <c>LittleMonkeyGeneHooks</c> attribute, ordered by name
-    /// and then by the assembly that lists them. A listed type that does not resolve, or is no longer a hook or caller
-    /// context class the context's project can register, is kept without a model, for LMG035.
+    /// Reads, once per type, the classes the referenced assemblies list in their <c>LittleMonkeyGeneHooks</c> attribute,
+    /// as the models the generator wires, ordered by name. A type listed by two assemblies is wired for the
+    /// alphabetically first. A stale listing is left out; <c>HookClassAnalyzer</c> reports it (LMG035).
     /// </summary>
     private static EquatableArray<ReferencedClass> ReadReferenced(Compilation compilation, CancellationToken cancellationToken)
-        => new(ReferencedListings.Read(compilation, cancellationToken)
-            .Select(static listed => ReferencedListings.IsRegistrable(listed.Type)
-                ? new ReferencedClass(listed.Type.FullName(), listed.Assembly.Identity.Name, ReadHook(listed.Type), ModelReader.ReadCallerContext(listed.Type))
-                : new ReferencedClass(listed.Type.ToDisplayString(), listed.Assembly.Identity.Name, null, null))
-            .Distinct()
-            .OrderBy(static r => r.Type, StringComparer.Ordinal)
-            .ThenBy(static r => r.Assembly, StringComparer.Ordinal)
+        => new(ReferencedClasses.For(compilation, cancellationToken).Merged
+            .Where(static listed => listed.IsRegistrable)
+            .Select(static listed => new ReferencedClass(listed.Name, listed.Assembly, ModelReader.ReadHook(listed.Type), ModelReader.ReadCallerContext(listed.Type)))
             .ToImmutableArray());
 
     /// <summary>
-    /// Appends to the local models the referenced ones whose class is not already there, so that a class reachable twice
-    /// is registered once, as the first.
+    /// Appends to the local models the referenced ones whose class is not local, so that a class that is both, as
+    /// through a linked file, is registered once, as the local class that C# names.
     /// </summary>
-    private static ImmutableArray<T> Merge<T>(IEnumerable<T> local, IEnumerable<T> referenced, Func<T, string> type)
+    private static ImmutableArray<T> WithReferenced<T>(IEnumerable<T> local, IEnumerable<T> referenced, Func<T, string> type)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        return [.. local.Concat(referenced).Where(m => seen.Add(type(m)))];
+        var localModels = local.ToList();
+        var localTypes = new HashSet<string>(localModels.Select(type), StringComparer.Ordinal);
+        return [.. localModels.Concat(referenced.Where(m => !localTypes.Contains(type(m))))];
     }
 
     private static ClassModels ReadClass(INamedTypeSymbol type, Compilation compilation)
         => new(
-            ReadHook(type),
+            ModelReader.ReadHook(type),
             ModelReader.ReadCallerContext(type),
             OperationReader.Read(type, compilation),
             type.IsListableFromOtherProject() ? type.FullName() : null);
-
-    private static HookModel? ReadHook(INamedTypeSymbol type)
-    {
-        if (!type.IsRegistrableHook())
-        {
-            return null;
-        }
-
-        var implementations = type.HookInterfaces()
-            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(h.Argument.BaseClassNames().ToImmutableArray())))
-            .Distinct()
-            .OrderBy(h => h.Kind)
-            .ThenBy(h => h.Argument, StringComparer.Ordinal)
-            .ToImmutableArray();
-        if (implementations.IsEmpty)
-        {
-            return null;
-        }
-
-        var order = 0;
-        foreach (var attribute in type.GetAttributes())
-        {
-            if (CoreTypes.IsCore(attribute.AttributeClass, KnownNames.HookOrderAttribute)
-                && attribute.ConstructorArguments.Length == 1
-                && attribute.ConstructorArguments[0].Value is int value)
-            {
-                order = value;
-            }
-        }
-
-        var scopedFor = type.ScopedFor().Select(t => t.FullName()).OrderBy(n => n, StringComparer.Ordinal).ToImmutableArray();
-        return new HookModel(type.FullName(), order, new EquatableArray<HookImplementation>(implementations), new EquatableArray<string>(scopedFor));
-    }
 }

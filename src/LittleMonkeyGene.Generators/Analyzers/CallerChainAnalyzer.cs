@@ -40,15 +40,15 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Finds the required caller context classes the context's project registers: its own, and those referenced
-    /// assemblies list, read as the generator reads them. A class reached twice, as through a linked file or two
+    /// assemblies list, from the same <see cref="ReferencedClasses"/> the generator wires. A class reached twice, as through a linked file or two
     /// listings, counts once, as the local class.
     /// </summary>
     private static ImmutableArray<INamedTypeSymbol> FindRequired(Compilation compilation, CancellationToken cancellationToken)
     {
         var found = SourceTypes.All(compilation).Where(IsRequired).ToList();
-        found.AddRange(ReferencedListings.Read(compilation, cancellationToken)
-            .Select(static listed => listed.Type)
-            .Where(static type => ReferencedListings.IsRegistrable(type) && IsRequired(type)));
+        found.AddRange(ReferencedClasses.For(compilation, cancellationToken).Merged
+            .Where(static listed => listed.IsRegistrable && IsRequired(listed.Type))
+            .Select(static listed => listed.Type));
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return found

@@ -87,6 +87,44 @@ internal static class ModelReader
             || (ElementType(type) is { } element && entityTypes.Contains(element));
 
     /// <summary>
+    /// Reads a hook class, or returns <see langword="null"/> if the type is not one the generator registers: its hook
+    /// interfaces, its order and the entities it declares a scope for. The generator reads the project's own hooks and
+    /// those referenced assemblies list with it, and <c>HookClassAnalyzer</c> reads both alike for LMG009 and LMG036.
+    /// </summary>
+    internal static HookModel? ReadHook(INamedTypeSymbol type)
+    {
+        if (!type.IsRegistrableHook())
+        {
+            return null;
+        }
+
+        var implementations = type.HookInterfaces()
+            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(h.Argument.BaseClassNames().ToImmutableArray())))
+            .Distinct()
+            .OrderBy(h => h.Kind)
+            .ThenBy(h => h.Argument, StringComparer.Ordinal)
+            .ToImmutableArray();
+        if (implementations.IsEmpty)
+        {
+            return null;
+        }
+
+        var order = 0;
+        foreach (var attribute in type.GetAttributes())
+        {
+            if (CoreTypes.IsCore(attribute.AttributeClass, KnownNames.HookOrderAttribute)
+                && attribute.ConstructorArguments.Length == 1
+                && attribute.ConstructorArguments[0].Value is int value)
+            {
+                order = value;
+            }
+        }
+
+        var scopedFor = type.ScopedFor().Select(t => t.FullName()).OrderBy(n => n, StringComparer.Ordinal).ToImmutableArray();
+        return new HookModel(type.FullName(), order, new EquatableArray<HookImplementation>(implementations), new EquatableArray<string>(scopedFor));
+    }
+
+    /// <summary>
     /// Reads a caller context class, or returns <see langword="null"/> if the type is not one the generator registers.
     /// </summary>
     internal static CallerContextModel? ReadCallerContext(INamedTypeSymbol type)

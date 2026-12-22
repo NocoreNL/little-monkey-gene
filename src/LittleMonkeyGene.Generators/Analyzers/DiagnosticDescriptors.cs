@@ -288,17 +288,19 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
-    // Reported by the generator, not by an analyzer, so that only the context's project reads referenced assemblies.
+    // Reported by HookClassAnalyzer, once per stale listing, in a project with a context that gets generated code: only
+    // there are referenced listings wired.
     internal static readonly DiagnosticDescriptor ReferencedHookUnavailable = new(
         "LMG035",
         "Listed hook or caller context class cannot be registered",
         "'{0}' is listed by assembly '{1}' but is not a hook or caller context class that can be registered; rebuild '{1}'",
         Category,
         DiagnosticSeverity.Warning,
-        isEnabledByDefault: true);
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
 
-    // Reported by HookClassAnalyzer for the project's own sources, and by the generator when a referenced assembly
-    // lists one of them.
+    // Reported by HookClassAnalyzer at each of the project's own sources when there are two of them, and once, without
+    // a location, when a referenced assembly lists one of them.
     internal static readonly DiagnosticDescriptor MoreThanOneQuerySource = new(
         "LMG036",
         "More than one IQuerySource for an entity",

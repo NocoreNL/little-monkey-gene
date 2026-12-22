@@ -52,8 +52,8 @@ The table lists every rule of 0.1.0, with the id, severity and title the analyze
 
 ## Notes on some rules
 
-- **LMG001, LMG009, LMG018, LMG033, LMG034, LMG036 and LMG038** look at the whole project, so they are reported when the project is analysed as a whole, such as on build, rather than while you type in one file.
-- **LMG035** comes from the generator of the context's project, and so does LMG009 for a hook that a referenced assembly lists. They name the type and its assembly, but have no source location, because the listing is in a compiled assembly.
+- **LMG001, LMG009, LMG018, LMG033, LMG034, LMG035, LMG036 and LMG038** look at the whole project, so they are reported when the project is analysed as a whole, such as on build, rather than while you type in one file.
+- **LMG035** is reported in the context's project, and so are LMG009 for a hook that a referenced assembly lists and LMG036 when one of the sources is listed there. They name the type and its assembly, but have no source location, because the listing is in a compiled assembly.
 - **LMG023 and LMG024** cannot be lowered or turned off. A type they report would let an entity leave without its filters, or cannot be carried at all.
 - **LMG033** reads the `DbSet` properties of the context, the public properties of its entities and the `Hide` calls it can read in `ConfigureApi`. It cannot see `OnModelCreating`, so a property whose type is configured there as something other than an entity is a known false alarm: an owned type, a value object mapped through a value converter, or a spatial type. Suppress the rule in such a project. Startup checks the real model and is authoritative: it leaves out a navigation to a type without a set, with a warning.
 - **LMG003** stays silent when the scope parameter is passed on to a helper, stored or captured, because it cannot prove then that the scope lists nothing.

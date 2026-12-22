@@ -3,9 +3,9 @@ using Microsoft.CodeAnalysis;
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// Reads the <c>LittleMonkeyGeneHooks</c> attributes of the assemblies a compilation references, for the generator,
-/// which registers the listed classes, and for <c>CallerChainAnalyzer</c>, which checks chains against the listed
-/// required caller context classes. Both read the same assemblies, so they agree on what is wired.
+/// Reads the <c>LittleMonkeyGeneHooks</c> attributes of the assemblies a compilation references, for
+/// <see cref="ReferencedClasses"/>, through which the generator registers the listed classes and the analyzers check
+/// them. All read the same assemblies, so they agree on what is wired.
 /// </summary>
 internal static class ReferencedListings
 {
