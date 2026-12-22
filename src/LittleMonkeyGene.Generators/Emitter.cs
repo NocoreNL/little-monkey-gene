@@ -207,7 +207,6 @@ internal static class Emitter
                     /// <param name="services">The application's service provider.</param>
                     public static void Validate{{context.Name}}Api(this global::System.IServiceProvider services)
                     {
-                        global::System.ArgumentNullException.ThrowIfNull(services);
                         {{SourceText.Core}}.ApiStartup.Validate<{{context.Type}}>(services);
                     }
 

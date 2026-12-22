@@ -220,8 +220,8 @@ public class SalesContext(DbContextOptions<SalesContext> options) : DbContext(op
     {
         modelBuilder.Entity<Customer>(customer =>
         {
-            // The one alternate key of the OData tests: no test inserts or changes a customer, and an alternate key
-            // is not in $metadata.
+            // The one alternate key of the OData tests: no test changes a customer's values (a PUT sends them back
+            // unchanged), and an alternate key is not in $metadata.
             customer.HasAlternateKey(c => c.Name);
             customer.HasMany(c => c.Orders).WithOne(o => o.Customer).HasForeignKey(o => o.CustomerId);
             customer.HasMany(c => c.Addresses).WithOne(a => a.Customer).HasForeignKey(a => a.CustomerId);

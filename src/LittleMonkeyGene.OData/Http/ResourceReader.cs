@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
@@ -7,15 +8,15 @@ using Microsoft.OData.Edm;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Reads the body of an insert or an update, an OData JSON resource, with the asynchronous reader: into a list of the
-/// exposed properties it gives, with their values converted to their CLR types. Only scalar properties of
+/// Reads the body of an insert, an update or a replace, an OData JSON resource, with the asynchronous reader: into a
+/// list of the exposed properties it gives, with their values converted to their CLR types. Only scalar properties of
 /// the EDM model may be given; navigations, nested resources and <c>@odata.bind</c> are refused (deep insert and deep
-/// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a read-only property (one without a
-/// setter) is ignored, as is, in an insert, that of a computed property (a concurrency token, a generated key, or a
-/// property the database generates on insert and update or computes) and, in an update, that of a key or of any property
-/// the database generates (a database default and a value generated on update included), and, in a replace, that of an
-/// alternate key too, which a replace keeps. Control annotations such as
-/// <c>@odata.context</c> and <c>@odata.etag</c> are ignored too, so that the body of a read can be sent back as it is.
+/// update are out of scope). As OData 4.01 §11.4.2 and §11.4.3 require, the value of a read-only property (one without
+/// a setter) is ignored, as is, in an insert, that of a computed property (a concurrency token, a generated key, or a
+/// property the database generates on insert and update or computes) and, in an update, that of a key or of any
+/// property the database generates (a database default and a value generated on update included), and, in a replace,
+/// that of an alternate key too, which a replace keeps. Control annotations such as <c>@odata.context</c> and
+/// <c>@odata.etag</c> are ignored too, so that the body of a read can be sent back as it is.
 /// </summary>
 internal static class ResourceReader
 {
@@ -197,7 +198,8 @@ internal static class ResourceReader
         {
             BodyWrite.Insert => !schema.CanInsert(set, property),
             BodyWrite.Update => !schema.CanUpdate(set, property),
-            _ => !schema.CanReplace(set, property),
+            BodyWrite.Replace => !schema.CanReplace(set, property),
+            _ => throw new UnreachableException(),
         };
 
     private static object? Value(string name, object? value, IEdmTypeReference type)

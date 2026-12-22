@@ -67,12 +67,12 @@ internal sealed class OperationRunner<[DynamicallyAccessedMembers(Trimming.Conte
     /// <summary>
     /// Gets the Entity Framework Core model of <typeparamref name="TContext"/>, for what needs the model outside an
     /// operation, such as the concurrency tokens of an entity. Read once per application by the context's
-    /// <see cref="ContextBootstrap{TContext}"/>, which every runner of the context shares and which the in-process API
-    /// registers: the first read creates a database context in a new scope of its own and disposes it at once. No
+    /// <see cref="ContextBootstrap{TContext}"/>, which every runner of the context shares and which the in-process API,
+    /// <c>AddOData</c> and <c>AddGraphQLApi</c> register: the first read creates a database context in a new scope of its own and disposes it at once. No
     /// caller context class is applied to that scope, so the context must not need the caller's state to be created.
     /// A request's own context is never created this way.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The in-process API is not registered, so there is no bootstrap.</exception>
+    /// <exception cref="InvalidOperationException">No adapter or in-process API registered the context's bootstrap.</exception>
     internal IModel EntityModel => (_bootstrap ??= ResolveBootstrap()).EntityModel;
 
     /// <summary>

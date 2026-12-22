@@ -217,7 +217,6 @@ public class EmitterSnapshotTests
                     /// <param name="services">The application's service provider.</param>
                     public static void ValidateShopContextApi(this global::System.IServiceProvider services)
                     {
-                        global::System.ArgumentNullException.ThrowIfNull(services);
                         global::LittleMonkeyGene.ApiStartup.Validate<global::Shop.ShopContext>(services);
                     }
 

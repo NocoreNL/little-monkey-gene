@@ -2,7 +2,7 @@ using LittleMonkeyGene.Core.Tests.Shop;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace LittleMonkeyGene.Core.Tests;
+namespace LittleMonkeyGene.Core.Tests.InProcess;
 
 /// <summary>
 /// The startup check the generated code calls, on a host that registers the hook table by hand without the
