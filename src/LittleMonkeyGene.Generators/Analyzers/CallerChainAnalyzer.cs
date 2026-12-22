@@ -45,25 +45,7 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private static ImmutableArray<INamedTypeSymbol> FindRequired(Compilation compilation, CancellationToken cancellationToken)
     {
-        var found = new List<INamedTypeSymbol>();
-        var pending = new Stack<INamespaceOrTypeSymbol>();
-        pending.Push(compilation.Assembly.GlobalNamespace);
-        while (pending.Count > 0)
-        {
-            foreach (var member in pending.Pop().GetMembers())
-            {
-                if (member is INamespaceOrTypeSymbol container)
-                {
-                    pending.Push(container);
-                }
-
-                if (member is INamedTypeSymbol type && IsRequired(type))
-                {
-                    found.Add(type);
-                }
-            }
-        }
-
+        var found = SourceTypes.All(compilation).Where(IsRequired).ToList();
         found.AddRange(ReferencedListings.Read(compilation, cancellationToken)
             .Select(static listed => listed.Type)
             .Where(static type => ReferencedListings.IsRegistrable(type) && IsRequired(type)));

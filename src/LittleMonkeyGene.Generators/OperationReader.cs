@@ -22,7 +22,9 @@ internal static class OperationReader
     /// <returns>The operation, or <see langword="null"/>.</returns>
     internal static OperationModel? Read(INamedTypeSymbol type, Compilation compilation)
     {
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract || type.IsStatic || type.IsOpenGeneric() || !type.IsAccessibleFromAssembly())
+        // Only the structural test: an unsealed class or one without a public constructor is still wired, and LMG026
+        // reports it.
+        if (Wiring.Fault(type) is not null)
         {
             return null;
         }
@@ -152,8 +154,7 @@ internal static class OperationReader
     /// the framework's and the core library's namespaces. Entity types pass too; the emitter leaves them out.
     /// </summary>
     internal static bool IsRecordCandidate(INamedTypeSymbol type)
-        => type.TypeKind == TypeKind.Class && type.SpecialType == SpecialType.None && !type.IsAbstract && !type.IsStatic
-            && !type.IsOpenGeneric() && type.IsAccessibleFromAssembly() && !IsLibraryType(type);
+        => Wiring.Fault(type) is null && type.SpecialType == SpecialType.None && !IsLibraryType(type);
 
     /// <summary>
     /// Tells whether a type belongs to the framework (a namespace under <c>System</c> or <c>Microsoft</c>) or to the

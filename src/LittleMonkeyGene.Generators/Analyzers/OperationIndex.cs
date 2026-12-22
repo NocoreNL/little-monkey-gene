@@ -42,21 +42,11 @@ internal sealed class OperationIndex
     internal static OperationIndex Build(Compilation compilation)
     {
         var operations = new List<(INamedTypeSymbol Type, OperationModel Model)>();
-        var pending = new Stack<INamespaceOrTypeSymbol>();
-        pending.Push(compilation.Assembly.GlobalNamespace);
-        while (pending.Count > 0)
+        foreach (var type in SourceTypes.All(compilation))
         {
-            foreach (var member in pending.Pop().GetMembers())
+            if (type.OperationInterfaces().Any() && OperationReader.Read(type, compilation) is { } model)
             {
-                if (member is INamespaceOrTypeSymbol container)
-                {
-                    pending.Push(container);
-                }
-
-                if (member is INamedTypeSymbol type && type.OperationInterfaces().Any() && OperationReader.Read(type, compilation) is { } model)
-                {
-                    operations.Add((type, model));
-                }
+                operations.Add((type, model));
             }
         }
 

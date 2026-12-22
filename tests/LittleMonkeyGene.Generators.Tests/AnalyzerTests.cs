@@ -1273,6 +1273,67 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG026:" + span]);
     }
 
+    /// <summary>
+    /// Pins the reason each analyzer gives for a class that generated code cannot wire, worded for its rule.
+    /// </summary>
+    [Theory]
+    [InlineData("public struct Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is a struct; a hook must be a non-abstract, non-generic class")]
+    [InlineData("public abstract class Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class")]
+    [InlineData("public class Bad<T> : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class")]
+    [InlineData("public class Outer { private class Bad : IFilter<Product> { " + Filter + " } }", "LMG010: 'Bad' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local")]
+    public async Task Hook_class_that_cannot_be_wired_gets_its_reason(string declaration, string expected)
+    {
+        var messages = await Messages(Model, "namespace Shop { " + declaration + " }");
+
+        messages.Should().Equal([expected]);
+    }
+
+    [Fact]
+    public async Task Private_struct_hook_gets_LMG005_and_LMG010()
+    {
+        var messages = await Messages(Model, "namespace Shop { public class Outer { private struct Bad : IFilter<Product> { " + Filter + " } } }");
+
+        messages.Should().Equal(
+        [
+            "LMG005: 'Bad' implements a hook interface but is a struct; a hook must be a non-abstract, non-generic class",
+            "LMG010: 'Bad' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local",
+        ]);
+    }
+
+    /// <summary>
+    /// Pins the one reason the caller context analyzer gives: the first that applies.
+    /// </summary>
+    [Theory]
+    [InlineData("public struct TenantContext : ICallerContext<Tenant> { " + Apply + " }", "a struct")]
+    [InlineData("public abstract class TenantContext : ICallerContext<Tenant> { " + Apply + " }", "abstract")]
+    [InlineData("public class TenantContext<T> : ICallerContext<Tenant> { " + Apply + " }", "generic")]
+    [InlineData("public class Outer { private class TenantContext : ICallerContext<Tenant> { " + Apply + " } }", "not nameable by generated code (private, protected or file-local)")]
+    [InlineData("public class Outer { private struct TenantContext : ICallerContext<Tenant> { " + Apply + " } }", "a struct")]
+    public async Task Caller_context_that_cannot_be_wired_gets_its_first_reason(string declaration, string reason)
+    {
+        var messages = await Messages(Model, "namespace Shop { " + TenantType + " " + declaration + " }");
+
+        messages.Should().Equal(
+            [$"LMG013: 'TenantContext' implements ICallerContext but is {reason}, so it is not registered; a caller context must be a non-abstract, non-generic class that generated code can name"]);
+    }
+
+    /// <summary>
+    /// Pins the one reason the operation analyzer gives: the first that applies.
+    /// </summary>
+    [Theory]
+    [InlineData("public struct Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "is a struct")]
+    [InlineData("public abstract class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "is abstract")]
+    [InlineData("public sealed class Op<T> : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "is generic")]
+    [InlineData("public class Outer { private sealed class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; } }", "is private, protected or file-local, or nested in such a type, so generated code cannot name it")]
+    [InlineData("public class Outer { private struct Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; } }", "is a struct")]
+    public async Task Operation_class_that_cannot_be_wired_gets_its_first_reason(string declaration, string reason)
+    {
+        var messages = await Messages(Model, Operations(declaration));
+
+        messages.Should().Equal(
+            [$"LMG026: 'Op' implements an operation interface but {reason}; an operation must be a sealed, non-generic class with a public constructor that generated code can name, implementing one operation interface"]);
+    }
+
     [Theory]
     [InlineData("IApi<ShopContext> api")]
     [InlineData("ApiCaller<ShopContext> caller")]
@@ -1688,6 +1749,13 @@ public class AnalyzerTests
             "public Category Category { get; set; } = null!;",
             "public Category Category { get; set; } = null!;\n        public Supplier Maker { get; set; } = null!;\n        public List<Tag> Tags { get; set; } = new();",
             StringComparison.Ordinal);
+
+    private static async Task<string[]> Messages(params string[] sources)
+        =>
+        [
+            .. (await AnalyzeDiagnostics(sources))
+                .Select(static d => d.Id + ": " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)),
+        ];
 
     private static string Caller(string declaration, string body = Apply)
         => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";

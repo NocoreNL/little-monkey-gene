@@ -139,20 +139,9 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        string? reason = null;
-        if (type.TypeKind == TypeKind.Struct)
-        {
-            reason = "a struct";
-        }
-        else if (type.IsAbstract)
-        {
-            reason = "abstract";
-        }
-        else if (type.IsOpenGeneric())
-        {
-            reason = "generic";
-        }
-
+        // LMG005 words the structural faults; accessibility has its own rule, LMG010, so a struct that is also private
+        // gets both.
+        var reason = Wiring.Faults(type).Select(static f => Reason(f)).FirstOrDefault(static r => r is not null);
         if (reason is not null)
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.HookCannotBeRegistered, location, type.Name, reason));
@@ -178,6 +167,19 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
         hooks.Add(type);
     }
+
+    /// <summary>
+    /// Words a structural fault for LMG005, or returns <see langword="null"/> for one the rule does not name.
+    /// Accessibility is not among them: LMG010 reports it.
+    /// </summary>
+    private static string? Reason(WiringFault fault)
+        => fault switch
+        {
+            WiringFault.Struct => "a struct",
+            WiringFault.Abstract => "abstract",
+            WiringFault.Generic => "generic",
+            _ => null,
+        };
 
     private static void AnalyzeEntities(
         CompilationAnalysisContext context,

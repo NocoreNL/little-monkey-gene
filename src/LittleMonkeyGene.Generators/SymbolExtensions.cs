@@ -74,12 +74,7 @@ internal static class SymbolExtensions
     /// can name and that implements a hook interface.
     /// </summary>
     internal static bool IsRegistrableHook(this INamedTypeSymbol type)
-        => type.TypeKind == TypeKind.Class
-            && !type.IsAbstract
-            && !type.IsStatic
-            && !type.IsOpenGeneric()
-            && type.IsAccessibleFromAssembly()
-            && type.HookInterfaces().Any();
+        => Wiring.Fault(type) is null && type.HookInterfaces().Any();
 
     /// <summary>
     /// Tells whether a project without a marked context lists a class in its <c>LittleMonkeyGeneHooks</c> attribute: a
@@ -108,12 +103,7 @@ internal static class SymbolExtensions
     /// generated code can name and that implements <c>ICallerContext</c>.
     /// </summary>
     internal static bool IsRegistrableCallerContext(this INamedTypeSymbol type)
-        => type.TypeKind == TypeKind.Class
-            && !type.IsAbstract
-            && !type.IsStatic
-            && !type.IsOpenGeneric()
-            && type.IsAccessibleFromAssembly()
-            && type.CallerContextValues().Any();
+        => Wiring.Fault(type) is null && type.CallerContextValues().Any();
 
     /// <summary>
     /// Tells whether a type is marked with the core library's <c>OptionalCallerContext</c> attribute.

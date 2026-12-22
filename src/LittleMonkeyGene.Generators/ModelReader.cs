@@ -17,7 +17,7 @@ internal static class ModelReader
     /// that it writes <c>Add{Context}Api</c> for exactly the contexts whose adapter registrations call it.
     /// </summary>
     internal static bool GetsGeneratedCode(INamedTypeSymbol context)
-        => !context.IsOpenGeneric() && context.IsAccessibleFromAssembly();
+        => Wiring.CanName(context);
 
     /// <summary>
     /// Lists the entities a context exposes, one per entity type (the first set that names it), ordered by set name,

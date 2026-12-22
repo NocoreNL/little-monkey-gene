@@ -80,28 +80,16 @@ internal sealed class EntityTypes
     {
         var contexts = new List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)>();
         var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        var pending = new Stack<INamespaceOrTypeSymbol>();
-        pending.Push(compilation.Assembly.GlobalNamespace);
-        while (pending.Count > 0)
+        foreach (var type in SourceTypes.All(compilation))
         {
-            foreach (var member in pending.Pop().GetMembers())
+            if (CoreTypes.IsApiContext(type) && ModelReader.GetsGeneratedCode(type))
             {
-                if (member is INamespaceOrTypeSymbol container)
-                {
-                    pending.Push(container);
-                }
-
-                if (member is INamedTypeSymbol type
-                    && CoreTypes.IsApiContext(type)
-                    && ModelReader.GetsGeneratedCode(type))
-                {
-                    var sets = type.EntitySets().ToList();
-                    contexts.Add((
-                        new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
-                        sets.Select(static s => s.SetName).ToList(),
-                        ModelReader.ExposedEntities(type, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal)));
-                    entities.UnionWith(sets.Select(static s => s.Entity));
-                }
+                var sets = type.EntitySets().ToList();
+                contexts.Add((
+                    new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
+                    sets.Select(static s => s.SetName).ToList(),
+                    ModelReader.ExposedEntities(type, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal)));
+                entities.UnionWith(sets.Select(static s => s.Entity));
             }
         }
 

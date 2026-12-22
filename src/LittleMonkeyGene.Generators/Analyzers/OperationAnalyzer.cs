@@ -166,26 +166,17 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    /// <summary>
+    /// Returns why generated code does not wire an operation class, or <see langword="null"/>. The structural faults of
+    /// <see cref="Wiring"/> come first; sealed and a public constructor are this rule's policy only, as the generator
+    /// still wires such a class.
+    /// </summary>
     private static string? CannotBeRegistered(INamedTypeSymbol type, int interfaces)
     {
-        if (type.TypeKind == TypeKind.Struct)
+        var structural = Wiring.Faults(type).Select(static f => Reason(f)).FirstOrDefault(static r => r is not null);
+        if (structural is not null)
         {
-            return "is a struct";
-        }
-
-        if (type.IsAbstract)
-        {
-            return "is abstract";
-        }
-
-        if (type.IsOpenGeneric())
-        {
-            return "is generic";
-        }
-
-        if (!type.IsAccessibleFromAssembly())
-        {
-            return "is private, protected or file-local, or nested in such a type, so generated code cannot name it";
+            return structural;
         }
 
         if (!type.IsSealed)
@@ -200,6 +191,19 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
 
         return interfaces > 1 ? $"implements {interfaces} operation interfaces" : null;
     }
+
+    /// <summary>
+    /// Words a structural fault for LMG026, or returns <see langword="null"/> for one the rule does not name.
+    /// </summary>
+    private static string? Reason(WiringFault fault)
+        => fault switch
+        {
+            WiringFault.Struct => "is a struct",
+            WiringFault.Abstract => "is abstract",
+            WiringFault.Generic => "is generic",
+            WiringFault.NotNameable => "is private, protected or file-local, or nested in such a type, so generated code cannot name it",
+            _ => null,
+        };
 
     private static void AnalyzeConstructors(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
     {
