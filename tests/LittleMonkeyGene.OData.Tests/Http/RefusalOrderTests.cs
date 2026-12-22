@@ -457,6 +457,18 @@ public sealed class RefusalOrderTests
         await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The entity set 'Products' supports GET, POST only.", allow: "GET, POST");
     }
 
+    // A flat chain of `or` binds to the left and FilterDepth measures it as one level, so only MaxFilterNodes (200) refuses it.
+    [Fact]
+    public async Task Row_AH_flat_or_chain_of_more_than_200_nodes_is_the_node_limit_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+        var chain = string.Join(" or ", Enumerable.Range(1, 120).Select(i => $"Id eq {i}"));
+
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(chain), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "$filter: the expression has more than 200 nodes.");
+    }
+
     private static string Nested(int levels)
         => levels == 0 ? "Id gt 0" : $"Id gt 0 and ({Nested(levels - 1)})";
 

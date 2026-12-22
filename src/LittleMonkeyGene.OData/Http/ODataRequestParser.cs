@@ -151,6 +151,7 @@ internal sealed class ODataRequestParser
                 return;
             }
 
+            // The $count/$metadata arm is a backstop: ODataLib's own 404 refuses either before the end of a path first.
             var supported = segment switch
             {
                 EntitySetSegment or KeySegment or NavigationPropertySegment => true,

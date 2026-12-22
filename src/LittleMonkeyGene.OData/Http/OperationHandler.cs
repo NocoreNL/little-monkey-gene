@@ -68,10 +68,17 @@ internal static class OperationHandler
 
     /// <summary>
     /// Gives the index of the operation's segment in the request's path: the last segment, or the one before a
-    /// trailing <c>$count</c>.
+    /// trailing <c>$count</c>. This holds because the request parser's <c>CheckSegments</c> lets an operation segment
+    /// be only the last segment or the one before a trailing <c>$count</c>.
     /// </summary>
     private static int OperationIndex(ODataRequest request)
-        => request.Path.Count - (request.Parsed.CountOnly ? 2 : 1);
+    {
+        var index = request.Path.Count - (request.Parsed.CountOnly ? 2 : 1);
+        Debug.Assert(
+            ReferenceEquals(request.Path.ElementAt(index), request.Parsed.OperationSegment),
+            "The operation segment is the last segment or the one before $count.");
+        return index;
+    }
 
     /// <summary>
     /// Runs a call bound to what it is about: composes a composable function and reads its result, has

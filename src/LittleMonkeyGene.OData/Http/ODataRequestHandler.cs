@@ -10,9 +10,10 @@ using Microsoft.OpenApi;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Serves every request under one OData prefix: checks the URL length, parses the URL against the EDM model,
-/// builds the caller from the request and the host's values, dispatches on the path and the method, and
-/// turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
+/// Serves every request under one OData prefix: checks the URL length, parses the path, answers <c>$metadata</c>, the
+/// service document and <c>$openapi</c>, refuses a method the path does not answer (<c>405</c>), checks the navigation
+/// limit, checks the query-option rules, parses the options, and only then builds the caller from the host's values and
+/// dispatches to the handler for the path and the method. It turns failures into OData error payloads: a parse error, an unsupported construct or a request the host's callback
 /// refuses is <c>400</c>, a method the path does not support <c>405</c>, a body that is too large <c>413</c>, a body that
 /// is not OData JSON <c>415</c>, an
 /// unknown path <c>404</c>, anything else <c>500</c>, which is logged.
@@ -252,7 +253,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         }
 
         var handle = Handler(http, parsed);
-        ODataPaths.CheckNavigations(parsed.Path, _options);
+        ODataPaths.CheckNavigations(parsed.Navigations, _options);
         QueryOptionRules.Check(parsed, http.Request.Method, http.Request.Query);
         parser.ParseOptions(parsed);
         var request = new ODataRequest(http, schema, parsed, Caller(http), _options, _service.Logger);

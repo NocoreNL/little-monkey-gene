@@ -20,21 +20,19 @@ internal static class ODataPaths
     }
 
     /// <summary>
-    /// Counts the navigation segments of a path and refuses a path with more than
-    /// <see cref="ODataOptions.MaxPathNavigations"/>.
+    /// Refuses a path with more than <see cref="ODataOptions.MaxPathNavigations"/> navigation segments.
     /// </summary>
-    /// <param name="path">The path.</param>
+    /// <param name="navigations">The number of navigation segments of the path, as <see cref="Navigations"/> counts them.</param>
     /// <param name="options">The options, which set the limit.</param>
-    /// <returns>The number of navigation segments.</returns>
     /// <exception cref="ODataRequestException">The path has more navigations than the options allow.</exception>
-    internal static int CheckNavigations(ODataPath path, ODataOptions options)
+    internal static void CheckNavigations(int navigations, ODataOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var navigations = Navigations(path);
-        return navigations > options.MaxPathNavigations
-            ? throw ODataRequestException.BadRequest(
-                $"The path has {navigations} navigations; at most {options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).")
-            : navigations;
+        if (navigations > options.MaxPathNavigations)
+        {
+            throw ODataRequestException.BadRequest(
+                $"The path has {navigations} navigations; at most {options.MaxPathNavigations} are allowed (ODataOptions.MaxPathNavigations).");
+        }
     }
 
     /// <summary>
