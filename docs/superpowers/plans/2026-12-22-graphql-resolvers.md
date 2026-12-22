@@ -45,7 +45,7 @@ Conventions:
 - **The public API does not change.** The public types are `GraphQLOptions`, `GraphQLBadRequestException`, `AddGraphQLApi<TContext>` and `MapGraphQLApi<TContext>`. Everything this plan touches is internal.
 - **The generated schema is client-visible API.**
   - Names, types and nullability stay identical.
-  - Descriptions stay identical too. This plan changes no schema text.
+  - Descriptions stay identical, except for Task 4's change C3, which the owner approved.
   - Task 1's SDL snapshots pin all of this.
 - **Every error code, message, path and extension stays verbatim.** The exception is the deliberate changes Task 3 names.
 - **Which error wins when a request has several problems** stays as today. The two exceptions are named in Task 3. In particular:
@@ -216,7 +216,7 @@ Conventions:
 
 ---
 
-### Task 4: Key and token input fields, and mutation wording, built once (no schema change)
+### Task 4: Key and token input fields, and mutation wording, built once
 
 **Files:**
 - Create: G `Schema/InputFields.cs` and G `Schema/MutationWording.cs`.
@@ -224,10 +224,10 @@ Conventions:
 - Test: the Task 1 snapshots.
 
 **Interfaces:**
-- `InputFields.Keys(Entity entity, bool describe)` returns the key `InputFieldConfiguration`s:
+- `InputFields.Keys(Entity entity)` returns the key `InputFieldConfiguration`s:
   - name `key.FieldName`
   - type `key.TypeName + "!"`
-  - description `The {key.FieldName} of the {entity.TypeName}.` when `describe`, else none. The update and delete inputs pass `false`, as today; the action input passes `true`.
+  - description `The {key.FieldName} of the {entity.TypeName}.` (update, delete and action inputs alike)
 - `InputFields.KeyArguments(Entity entity)` returns the same name, type and description as `ArgumentConfiguration`s, and replaces `AddKeyArguments`.
 - `InputFields.Token(Entity entity, string refused)` returns the nullable `String` `concurrencyToken` field. Its description is today's text, with `refused` being "the update is refused", "the delete is refused" or "the action is refused".
 - `MutationWording` is a record with three static instances, `Insert`, `Update` and `Delete`. It holds every description the three mutations differ in:
@@ -237,8 +237,12 @@ Conventions:
   - Every string stays verbatim. Delete has no value fields and no entity field.
 - `AddKeyFields` (payload output keys) and the entity's output `concurrencyToken` field stay as they are.
 
-- [ ] **Step 1: Implement.** The input and payload field order stays as today: update input keys, then values, then the token; action input keys, then parameters, then the token; lookup and bound function key arguments first.
-- [ ] **Step 2: Run GT; expect all to pass, with the three snapshots unchanged.** Commit with `graphql: key and token input fields and the mutation wording are written once`.
+**Deliberate change (approved by the owner).**
+- **C3.** The key fields of the update and delete inputs now carry the description `The {key} of the {T}.`, as action inputs and key arguments already do. Before, they had none.
+
+- [ ] **Step 1: Update the snapshots** so the update and delete input key fields carry that description, and nothing else changes. Run; expect FAIL.
+- [ ] **Step 2: Implement.** The input and payload field order stays as today: update input keys, then values, then the token; action input keys, then parameters, then the token; lookup and bound function key arguments first.
+- [ ] **Step 3: Run GT; expect all to pass.** Commit with `graphql: key and token input fields and the mutation wording are written once`.
 
 ---
 
@@ -311,5 +315,5 @@ Conventions:
   - Run: `dotnet test -c Release --coverage --coverage-output-format cobertura --results-directory /private/tmp/lmg-cov`
 - [ ] **Step 4: Finish.**
   - Set the CI floor to the total minus 10, and the comment's total to the total.
-  - Add under Unreleased, written to match its neighbours: "GraphQL: an update converts its values and packs its key before the caller is built and outside the operation lock, as an insert already converted its values, and a delete packs its key there too; so when the host's caller values fail, a value that does not convert is now refused in its own words. Every root field is counted, mapped and gated by one helper, and the three mutation resolvers, the input readers, the key and token input fields and the filter dispatch are each written once ([issue 41](https://github.com/NocoreNL/little-monkey-gene/issues/41))."
+  - Add under Unreleased, written to match its neighbours: "GraphQL: an update converts its values and packs its key before the caller is built and outside the operation lock, as an insert already converted its values, and a delete packs its key there too; so when the host's caller values fail, a value that does not convert is now refused in its own words. Every root field is counted, mapped and gated by one helper, and the three mutation resolvers, the input readers, the key and token input fields and the filter dispatch are each written once. The key fields of the update and delete inputs now have a description ([issue 41](https://github.com/NocoreNL/little-monkey-gene/issues/41))."
 - [ ] **Step 5: Commit** with `graphql: the entity model lists its generated names and finds its fields by name`.
