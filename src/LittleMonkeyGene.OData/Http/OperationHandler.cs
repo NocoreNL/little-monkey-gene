@@ -26,13 +26,13 @@ internal static class OperationHandler
     /// takes <c>$select</c> and <c>$expand</c>; a value takes none. Every result takes <c>$format</c>; the response is
     /// JSON whatever it says.
     /// </summary>
-    /// <param name="request">The request.</param>
+    /// <param name="query">The request's query options.</param>
     /// <param name="operation">The function or action the path ends in.</param>
     /// <param name="countOnly">Whether the path ends in <c>$count</c> after the operation.</param>
     /// <exception cref="ODataRequestException">An option is refused (<c>400</c>).</exception>
-    internal static void CheckOptions(HttpRequest request, IEdmOperation operation, bool countOnly)
+    internal static void CheckOptions(IQueryCollection query, IEdmOperation operation, bool countOnly)
     {
-        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(operation);
         if (operation is not IEdmFunction function)
         {
@@ -41,13 +41,13 @@ internal static class OperationHandler
 
         if (function.IsComposable)
         {
-            ODataQueryOptions.Check(request, single: false, countOnly, allowFormat: true);
+            ODataQueryOptions.Check(query, single: false, countOnly, allowFormat: true);
             return;
         }
 
         var returnType = function.ReturnType;
         var entity = returnType.IsEntity() || (returnType.IsCollection() && returnType.AsCollection().ElementType().IsEntity());
-        foreach (var name in request.Query.Keys)
+        foreach (var name in query.Keys)
         {
             // Matched case-insensitively, as ODataLib matches system option names.
             var lower = name.ToLowerInvariant();

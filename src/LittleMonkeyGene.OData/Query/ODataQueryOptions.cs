@@ -13,16 +13,16 @@ internal static class ODataQueryOptions
     /// <summary>
     /// Refuses a query option the request's path does not take, or the adapter does not support.
     /// </summary>
-    /// <param name="request">The request.</param>
+    /// <param name="query">The request's query options.</param>
     /// <param name="single">Whether the path addresses one entity.</param>
     /// <param name="countOnly">Whether the path ends in <c>$count</c>.</param>
     /// <param name="allowFormat">Whether <c>$format</c> is accepted, as on the result of an operation.</param>
     /// <exception cref="ODataRequestException">An option is refused.</exception>
-    internal static void Check(HttpRequest request, bool single, bool countOnly, bool allowFormat = false)
+    internal static void Check(IQueryCollection query, bool single, bool countOnly, bool allowFormat = false)
     {
         // ODataLib matches system option names case-insensitively ($FILTER filters), so they are matched the same way
         // here, so that none is silently ignored and none the parser applies is refused.
-        foreach (var name in request.Query.Keys)
+        foreach (var name in query.Keys)
         {
             switch (name.ToLowerInvariant())
             {

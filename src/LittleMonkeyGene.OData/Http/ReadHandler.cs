@@ -42,7 +42,7 @@ internal static class ReadHandler
             throw ODataRequestException.BadRequest("$count applies to collections only.");
         }
 
-        ODataQueryOptions.Check(request.Http.Request, single, countOnly);
+        ODataQueryOptions.Check(request.Http.Request.Query, single, countOnly);
         ODataWindow.From(request);
         return new PathWalker(request, segments, countOnly).WalkAsync();
     }
