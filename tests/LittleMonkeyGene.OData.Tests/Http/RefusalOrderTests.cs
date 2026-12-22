@@ -265,6 +265,38 @@ public sealed class RefusalOrderTests
     }
 
     [Fact]
+    public async Task Row_V_edge_196_nots_are_still_read()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(NotChain(196), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData(197)]
+    [InlineData(248)]
+    public async Task Row_W_edges_197_and_248_nots_are_the_node_limit_message(int count)
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(NotChain(count), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "$filter: the expression has more than 200 nodes.");
+    }
+
+    [Fact]
+    public async Task Row_X_edge_249_nots_are_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(NotChain(249), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+    }
+
+    [Fact]
     public async Task Row_Y_forty_levels_of_redundant_parentheses_are_the_depth_message()
     {
         await using var host = await ODataTestHost.StartAsync();

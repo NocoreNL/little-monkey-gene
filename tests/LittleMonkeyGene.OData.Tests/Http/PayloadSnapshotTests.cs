@@ -167,7 +167,7 @@ public sealed class PayloadSnapshotTests
         (await response.Content.ReadAsStringAsync(Ct)).Should().BeEmpty();
     }
 
-    [Fact(Skip = "The SQL text is the provider's own; it is pinned for SQLite.", SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
+    [Fact(Skip = SkipReasons.SqliteOnly, SkipUnless = nameof(TestProviders.IsSqlite), SkipType = typeof(TestProviders))]
     public async Task Expanded_collection_with_count_sql_is_unchanged()
     {
         await using var host = await SalesHost.StartAsync(o => o.ExpandPageSize = 1);
