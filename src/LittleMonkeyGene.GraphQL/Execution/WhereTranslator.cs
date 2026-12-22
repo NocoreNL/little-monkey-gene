@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Linq.Expressions;
 using HotChocolate.Language;
 using HotChocolate.Types;
@@ -260,7 +261,8 @@ internal static class WhereTranslator
                     condition = Expression.Call(access, method, NotNull(entity, scalar, name, literal));
                     break;
                 default:
-                    throw UnknownField(typeName, name);
+                    // Offers has refused every name the cases above do not take.
+                    throw new UnreachableException();
             }
 
             body = body is null ? condition : Expression.AndAlso(body, condition);
@@ -354,6 +356,8 @@ internal static class WhereTranslator
                         break;
                     case FilterStep.Unknown unknown:
                         throw UnknownField(unknown.TypeName, name);
+                    default:
+                        throw new InvalidOperationException("Unreachable filter step.");
                 }
             }
         }

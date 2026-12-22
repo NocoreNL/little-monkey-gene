@@ -11,6 +11,10 @@ namespace LittleMonkeyGene;
 /// <param name="Value">The description of a value field that cannot be null, from its name; none for a delete.</param>
 /// <param name="Payload">The description of the payload type.</param>
 /// <param name="EntityField">The description of the payload's entity field; none for a delete.</param>
+/// <param name="TokenRefused">
+/// What the concurrency token's description says happens when the entity has changed since it was read; none for an
+/// insert, which takes no token.
+/// </param>
 internal sealed record MutationWording(
     string Written,
     Func<GraphQLSchemaModel.Entity, string> Field,
@@ -18,7 +22,8 @@ internal sealed record MutationWording(
     Func<GraphQLSchemaModel.Entity, string> InputType,
     Func<string, string>? Value,
     Func<GraphQLSchemaModel.Entity, string> Payload,
-    Func<GraphQLSchemaModel.Entity, string>? EntityField)
+    Func<GraphQLSchemaModel.Entity, string>? EntityField,
+    string? TokenRefused)
 {
     /// <summary>
     /// Gets the wording of an insert.
@@ -30,7 +35,8 @@ internal sealed record MutationWording(
         e => $"The values of a new {e.TypeName}; a field left out keeps the property's default, and values the database sets are not taken.",
         name => $"Cannot be null; left out, the {name} keeps its default.",
         e => $"A {e.TypeName} that was inserted.",
-        e => $"The new {e.TypeName}, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed.");
+        e => $"The new {e.TypeName}, read back as the caller sees it; null when the caller may not see it, or with an error when reading it back failed.",
+        null);
 
     /// <summary>
     /// Gets the wording of an update.
@@ -42,7 +48,8 @@ internal sealed record MutationWording(
         e => $"The key of a {e.TypeName} to update and its new values; a field left out is not changed, and values the database sets are not taken.",
         name => $"Cannot be null; left out, the {name} is not changed.",
         e => $"A {e.TypeName} that was updated.",
-        e => $"The updated {e.TypeName}, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed.");
+        e => $"The updated {e.TypeName}, read back as the caller sees it; null when the caller may no longer see it, or with an error when reading it back failed.",
+        "the update is refused");
 
     /// <summary>
     /// Gets the wording of a delete.
@@ -54,7 +61,8 @@ internal sealed record MutationWording(
         e => $"The key of a {e.TypeName} to delete.",
         null,
         e => $"A {e.TypeName} that was deleted.",
-        null);
+        null,
+        "the delete is refused");
 
     private static string Precondition(GraphQLSchemaModel.Entity entity, string verb) =>
         entity.HasConcurrency

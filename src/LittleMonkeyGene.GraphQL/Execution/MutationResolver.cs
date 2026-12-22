@@ -17,34 +17,13 @@ namespace LittleMonkeyGene;
 internal static class MutationResolver
 {
     /// <summary>
-    /// The mutations of an entity type, which differ in what their input holds and what they write.
-    /// </summary>
-    private enum Kind
-    {
-        /// <summary>
-        /// Inserts an entity from the input's values; there is no key to read, nor a token.
-        /// </summary>
-        Insert,
-
-        /// <summary>
-        /// Changes the properties the input's values set, on the entity the input's key names.
-        /// </summary>
-        Update,
-
-        /// <summary>
-        /// Deletes the entity the input's key names; the payload has no entity field.
-        /// </summary>
-        Delete,
-    }
-
-    /// <summary>
     /// Gives the resolver of an insert mutation, which answers a <see cref="MutationPayloads.Payload"/>.
     /// </summary>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The entity type to insert, which <see cref="GraphQLSchemaModel.Entity.CanInsert"/>.</param>
     /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
     internal static RootResolver Insert(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
-        => Resolve(schema, entity, Kind.Insert);
+        => Resolve(schema, entity, MutationKind.Insert);
 
     /// <summary>
     /// Gives the resolver of an update mutation, which answers a <see cref="MutationPayloads.Payload"/>. A field left out
@@ -54,64 +33,66 @@ internal static class MutationResolver
     /// <param name="entity">The entity type to update, which <see cref="GraphQLSchemaModel.Entity.CanUpdate"/>.</param>
     /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
     internal static RootResolver Update(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
-        => Resolve(schema, entity, Kind.Update);
+        => Resolve(schema, entity, MutationKind.Update);
 
     /// <summary>
     /// Gives the resolver of a delete mutation, which answers a <see cref="MutationPayloads.Payload"/> with the key the
-    /// input named. It takes no schema model: the payload has no entity field, so there is no selection to check.
+    /// input named. The payload has no entity field, so there is no selection to check.
     /// </summary>
+    /// <param name="schema">The schema model, whose options apply when the field runs.</param>
     /// <param name="entity">The entity type to delete from.</param>
     /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
-    internal static RootResolver Delete(GraphQLSchemaModel.Entity entity)
-        => Resolve(null, entity, Kind.Delete);
+    internal static RootResolver Delete(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity)
+        => Resolve(schema, entity, MutationKind.Delete);
 
     /// <summary>
     /// Gives the resolver of one mutation. Everything that can be refused without the database is refused before the
-    /// caller is fetched, so that nothing is written: the depth of what the payload's entity field selects, the input
+    /// caller is fetched, so that nothing is written: the depth of what the payload's entity field selects (an insert's
+    /// or an update's; a delete's payload has no entity field), the input
     /// object, the key, the values, the token, and the conversion of the values and the key to the properties' types.
     /// </summary>
-    /// <param name="schema">The schema model; <see langword="null"/> for a delete, which checks no selection.</param>
+    /// <param name="schema">The schema model.</param>
     /// <param name="entity">The entity type of the mutation.</param>
     /// <param name="kind">The mutation.</param>
     /// <returns>The resolver.</returns>
-    private static RootResolver Resolve(GraphQLSchemaModel? schema, GraphQLSchemaModel.Entity entity, Kind kind)
+    private static RootResolver Resolve(GraphQLSchemaModel schema, GraphQLSchemaModel.Entity entity, MutationKind kind)
         => async (context, state) =>
         {
-            if (schema is not null)
+            if (kind != MutationKind.Delete)
             {
                 MutationPayloads.CheckSelection(schema, entity, context);
             }
 
-            var input = MutationInputs.Object(context.ArgumentLiteral<IValueNode>(MutationInputs.Argument), InputTypeName(entity, kind));
-            IReadOnlyList<(EntityProperty Property, object? Value)> key = kind == Kind.Insert
+            var input = MutationInputs.Object(context.ArgumentLiteral<IValueNode>(MutationInputs.Argument), entity.InputTypeName(kind));
+            IReadOnlyList<(EntityProperty Property, object? Value)> key = kind == MutationKind.Insert
                 ? []
                 : MutationInputs.Key(entity, MutationInputs.Field(input), MutationInputs.KeyFieldRequired(entity));
             var values = kind switch
             {
-                Kind.Insert => MutationInputs.InsertValues(entity, input),
-                Kind.Update => MutationInputs.Values(entity, input),
+                MutationKind.Insert => MutationInputs.InsertValues(entity, input),
+                MutationKind.Update => MutationInputs.Values(entity, input),
                 _ => [],
             };
 
             // Only an entity type with concurrency has the field; the core refuses a token for any other.
-            var expected = kind != Kind.Insert && entity.HasConcurrency ? MutationInputs.Token(input) : null;
+            var expected = kind != MutationKind.Insert && entity.HasConcurrency ? MutationInputs.Token(input) : null;
 
             // Converted before the caller is fetched and outside the operation's lock, so that a value that does not fit
             // its property is refused before anything else is asked of the request.
-            var item = kind == Kind.Insert ? entity.Set.CreateItem(values) : null;
-            var changes = kind == Kind.Update ? Changes(values) : null;
-            var packed = kind == Kind.Insert ? null : EntityKeys.Pack(key, entity.Set.Name);
+            var item = kind == MutationKind.Insert ? entity.Set.CreateItem(values) : null;
+            var changes = kind == MutationKind.Update ? Changes(values) : null;
+            var packed = kind == MutationKind.Insert ? null : EntityKeys.Pack(key, entity.Set.Name);
 
             var caller = state.Caller(context.Path);
             switch (kind)
             {
-                case Kind.Insert:
+                case MutationKind.Insert:
                     var inserted = await OperationGate.RequireAsync(
                         context,
                         state,
                         () => entity.Set.InsertAsync(caller, item!, context.RequestAborted)).ConfigureAwait(false);
                     return MutationPayloads.Of(entity, inserted);
-                case Kind.Update:
+                case MutationKind.Update:
                     var updated = await OperationGate.RequireAsync(
                         context,
                         state,
@@ -125,16 +106,6 @@ internal static class MutationResolver
                     return new MutationPayloads.Payload([.. key.Select(k => k.Value)]);
             }
         };
-
-    /// <summary>
-    /// Gives the name of a mutation's input type, named in the messages that refuse its input.
-    /// </summary>
-    private static string InputTypeName(GraphQLSchemaModel.Entity entity, Kind kind) => kind switch
-    {
-        Kind.Insert => entity.InsertInputTypeName,
-        Kind.Update => entity.UpdateInputTypeName,
-        _ => entity.DeleteInputTypeName,
-    };
 
     /// <summary>
     /// Turns the input's values into the changes of the update, each converted to its property's type.

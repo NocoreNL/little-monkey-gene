@@ -74,10 +74,7 @@ internal static class OperationTypeFactory
             var field = Field(operation, FieldResolution.Root(schema, logger, OperationResolver.Function(operation, schema, logger)));
             if (operation.Bound is { } bound && operation.Core.Binding == BindingKind.Entity)
             {
-                foreach (var key in InputFields.KeyArguments(bound))
-                {
-                    field.Arguments.Add(key);
-                }
+                InputFields.AddKeyArguments(field, bound);
             }
 
             foreach (var argument in operation.Arguments)

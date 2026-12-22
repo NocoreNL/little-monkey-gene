@@ -24,7 +24,10 @@ internal static class OperationResolver
     /// </summary>
     /// <param name="op">The function.</param>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
-    /// <param name="logger">Receives the server faults of a selection read after an action has committed.</param>
+    /// <param name="logger">
+    /// Passed on to the entity-result path, whose server-fault logging serves a selection read after an action has
+    /// committed; a function commits nothing, so nothing of a function's field is logged through it.
+    /// </param>
     /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
     internal static RootResolver Function(GraphQLSchemaModel.OperationModel op, GraphQLSchemaModel schema, ILogger logger)
     {
@@ -53,7 +56,7 @@ internal static class OperationResolver
     /// </summary>
     /// <param name="op">The action.</param>
     /// <param name="schema">The schema model, whose options apply when the field runs.</param>
-    /// <param name="logger">Receives the server faults of a selection read after the action has committed.</param>
+    /// <param name="logger">Receives, on the entity-result path, the server faults of a selection read after the action has committed.</param>
     /// <returns>The resolver, for <see cref="FieldResolution.Root"/>.</returns>
     internal static RootResolver Action(GraphQLSchemaModel.OperationModel op, GraphQLSchemaModel schema, ILogger logger)
     {

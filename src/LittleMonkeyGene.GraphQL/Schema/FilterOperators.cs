@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -8,11 +10,41 @@ internal static class FilterOperators
     private const string StringType = "String";
 
     /// <summary>
+    /// The operations of each scalar type asked for so far, so that a filter's every field does not list them anew.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, IReadOnlyList<(string Name, string Description)>> ByType = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Lists the operations of a scalar type's filter, in the order of the filter input's fields.
     /// </summary>
     /// <param name="scalarTypeName">The scalar's or enum's GraphQL name.</param>
     /// <returns>Each operation's field name and description.</returns>
     internal static IReadOnlyList<(string Name, string Description)> For(string scalarTypeName)
+        => ByType.GetOrAdd(scalarTypeName, List);
+
+    /// <summary>
+    /// Tells whether a scalar type's filter offers an operation.
+    /// </summary>
+    /// <param name="scalarTypeName">The scalar's or enum's GraphQL name.</param>
+    /// <param name="op">The operation's field name.</param>
+    /// <returns>Whether the operation is offered.</returns>
+    internal static bool Offers(string scalarTypeName, string op)
+    {
+        foreach (var (name, _) in For(scalarTypeName))
+        {
+            if (name == op)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Builds the list <see cref="For"/> gives for a scalar type.
+    /// </summary>
+    private static IReadOnlyList<(string Name, string Description)> List(string scalarTypeName)
     {
         List<(string, string)> operators =
         [
@@ -34,25 +66,6 @@ internal static class FilterOperators
             operators.Add((GraphQLArguments.EndsWith, "Ends with the value."));
         }
 
-        return operators;
-    }
-
-    /// <summary>
-    /// Tells whether a scalar type's filter offers an operation.
-    /// </summary>
-    /// <param name="scalarTypeName">The scalar's or enum's GraphQL name.</param>
-    /// <param name="op">The operation's field name.</param>
-    /// <returns>Whether the operation is offered.</returns>
-    internal static bool Offers(string scalarTypeName, string op)
-    {
-        foreach (var (name, _) in For(scalarTypeName))
-        {
-            if (name == op)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return operators.AsReadOnly();
     }
 }

@@ -57,13 +57,15 @@ internal static class MutationTypeFactory
         {
             foreach (var kind in entity.Mutations)
             {
-                var (wording, inputTypeName, payloadTypeName, values, keys, refused, resolver) = kind switch
+                var (wording, values, resolver) = kind switch
                 {
-                    MutationKind.Insert => (MutationWording.Insert, entity.InsertInputTypeName, entity.InsertPayloadTypeName, entity.InsertInputs, false, string.Empty, MutationResolver.Insert(schema, entity)),
-                    MutationKind.Update => (MutationWording.Update, entity.UpdateInputTypeName, entity.UpdatePayloadTypeName, entity.UpdateInputs, true, "the update is refused", MutationResolver.Update(schema, entity)),
-                    _ => (MutationWording.Delete, entity.DeleteInputTypeName, entity.DeletePayloadTypeName, (IReadOnlyList<GraphQLSchemaModel.Scalar>)[], true, "the delete is refused", MutationResolver.Delete(entity)),
+                    MutationKind.Insert => (MutationWording.Insert, entity.InsertInputs, MutationResolver.Insert(schema, entity)),
+                    MutationKind.Update => (MutationWording.Update, entity.UpdateInputs, MutationResolver.Update(schema, entity)),
+                    _ => (MutationWording.Delete, (IReadOnlyList<GraphQLSchemaModel.Scalar>)[], MutationResolver.Delete(schema, entity)),
                 };
-                types.Add(InputObjectType.CreateUnsafe(InputType(entity, wording, inputTypeName, values, keys, refused)));
+                var inputTypeName = entity.InputTypeName(kind);
+                var payloadTypeName = entity.PayloadTypeName(kind);
+                types.Add(InputObjectType.CreateUnsafe(InputType(entity, wording, inputTypeName, values, keys: kind != MutationKind.Insert)));
                 types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger, wording, payloadTypeName)));
                 mutation.Fields.Add(Field(schema, entity, logger, wording, entity.MutationField(kind), payloadTypeName, inputTypeName, resolver));
             }
@@ -106,15 +108,14 @@ internal static class MutationTypeFactory
 
     /// <summary>
     /// Builds an input type: the key fields when <paramref name="keys"/>, then one field per value, then the
-    /// concurrency token when the entity type has one and <paramref name="refused"/> is given.
+    /// concurrency token when the entity type has one and the wording names a <see cref="MutationWording.TokenRefused"/>.
     /// </summary>
     private static InputObjectTypeConfiguration InputType(
         GraphQLSchemaModel.Entity entity,
         MutationWording wording,
         string name,
         IReadOnlyList<GraphQLSchemaModel.Scalar> values,
-        bool keys,
-        string refused)
+        bool keys)
     {
         var type = new InputObjectTypeConfiguration(name, wording.InputType(entity));
         if (keys)
@@ -133,7 +134,7 @@ internal static class MutationTypeFactory
                 TypeReference.Parse(scalar.TypeName)));
         }
 
-        if (refused.Length > 0 && entity.HasConcurrency)
+        if (wording.TokenRefused is { } refused && entity.HasConcurrency)
         {
             type.Fields.Add(InputFields.Token(entity, refused));
         }

@@ -48,17 +48,38 @@ public sealed class WhereTranslatorTests
     public void Every_offered_operator_translates()
     {
         var sample = GraphQLSchemaModel.Build(ModelOf.Build<SampleContext>(), SampleGraphQL.Sets, new GraphQLOptions(), NullLogger.Instance);
-        var entities = new[] { Products, Categories, sample.Find(typeof(Sample))! };
+        var samples = sample.Find(typeof(Sample))!;
+
+        // A valid literal per scalar type, from the sample's property of every supported type.
+        var literals = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (field, literal) in new[]
+        {
+            ("id", "1"), ("long", "5000000000"), ("short", "2"), ("byte", "3"), ("decimal", "1.25"), ("double", "2.5"),
+            ("single", "0.5"), ("bool", "true"), ("text", "\"t\""), ("guid", "\"d1b2c3a4-0000-0000-0000-000000000001\""),
+            ("when", "\"2026-12-04T10:00:00+01:00\""), ("day", "\"2026-12-04\""), ("time", "\"10:30:00\""),
+            ("span", "\"PT1H30M\""), ("bytes", "\"AQI=\""),
+        })
+        {
+            literals.TryAdd(samples.ScalarByField(field)!.TypeName, literal);
+        }
+
+        var entities = new[] { Products, Categories, samples };
         var scalars = entities.SelectMany(e => e.Scalars.Select(s => (Entity: e, Scalar: s))).ToList();
         scalars.Select(s => s.Scalar.TypeName).Distinct().Should().HaveCountGreaterThan(5);
 
         foreach (var (entity, scalar) in scalars)
         {
+            var literal = scalar.Enum is { } enumModel ? enumModel.Values[0].Name : literals.GetValueOrDefault(scalar.TypeName);
+            literal.Should().NotBeNull($"the test has a literal of {scalar.TypeName}");
             foreach (var (name, _) in FilterOperators.For(scalar.TypeName))
             {
-                // A null may be refused for its meaning; what must not happen is the operator being unknown.
-                var error = Translate(entity, scalar.FieldName, name);
-                error?.Message.Should().NotContain("does not have", $"{name} is offered on {scalar.TypeName}");
+                var where = $"{{ {scalar.FieldName}: {{ {name}: {literal} }} }}";
+                LambdaExpression? predicate = null;
+                var act = () => predicate = Translate(entity, where);
+
+                act.Should().NotThrow($"{name} is offered on {scalar.TypeName} ({entity.TypeName}.{scalar.FieldName})");
+                predicate.Should().NotBeNull();
+                predicate!.Body.NodeType.Should().Be(NodeType(name), where);
             }
         }
     }
@@ -387,12 +408,23 @@ public sealed class WhereTranslatorTests
         unknown.Should().Throw<GraphQLBadRequestException>().WithMessage("*'nope'*ProductFilterInput*");
     }
 
-    private static Exception? Translate(GraphQLSchemaModel.Entity entity, string field, string operation)
-        => Record.Exception(() => entity.ClrType == typeof(Product)
-            ? WhereTranslator.Translate<Product>(entity, Parse($"{{ {field}: {{ {operation}: null }} }}"), new GraphQLOptions())
+    private static LambdaExpression Translate(GraphQLSchemaModel.Entity entity, string where)
+        => entity.ClrType == typeof(Product)
+            ? Translate<Product>(entity, where)
             : entity.ClrType == typeof(Category)
-                ? WhereTranslator.Translate<Category>(entity, Parse($"{{ {field}: {{ {operation}: null }} }}"), new GraphQLOptions())
-                : WhereTranslator.Translate<Sample>(entity, Parse($"{{ {field}: {{ {operation}: null }} }}"), new GraphQLOptions()));
+                ? Translate<Category>(entity, where)
+                : Translate<Sample>(entity, where);
+
+    private static ExpressionType NodeType(string operation) => operation switch
+    {
+        "eq" => ExpressionType.Equal,
+        "neq" => ExpressionType.NotEqual,
+        "gt" => ExpressionType.GreaterThan,
+        "gte" => ExpressionType.GreaterThanOrEqual,
+        "lt" => ExpressionType.LessThan,
+        "lte" => ExpressionType.LessThanOrEqual,
+        _ => ExpressionType.Call,
+    };
 
     private static Expression<Func<T, bool>> Translate<T>(GraphQLSchemaModel.Entity entity, string where)
         where T : class

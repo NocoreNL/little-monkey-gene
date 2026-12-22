@@ -27,7 +27,7 @@ internal static class MutationInputs
             ?? throw new GraphQLBadRequestException($"The argument '{Argument}' must be an object of {typeName}.");
 
     /// <summary>
-    /// Gives the fields of an input object by name, for <see cref="Key"/>.
+    /// Gives the fields of an input object by name, for <see cref="Key"/> and <see cref="Token"/>.
     /// </summary>
     /// <param name="input">The input object.</param>
     /// <returns>The literal of the field with a name, or <see langword="null"/> when the input leaves it out.</returns>
@@ -129,8 +129,7 @@ internal static class MutationInputs
     internal static ConcurrencyToken? Token(ObjectValueNode input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var literal = input.Fields.FirstOrDefault(f => f.Name.Value == GraphQLNames.ConcurrencyToken)?.Value;
-        return literal switch
+        return Field(input)(GraphQLNames.ConcurrencyToken) switch
         {
             null or NullValueNode => null,
             StringValueNode s when ConcurrencyToken.TryParse(s.Value, out var token) => token,

@@ -484,6 +484,30 @@ internal sealed class GraphQLSchemaModel
         };
 
         /// <summary>
+        /// Gives the name of the input type of one of the entity type's mutations.
+        /// </summary>
+        /// <param name="kind">The mutation.</param>
+        /// <returns><see cref="InsertInputTypeName"/>, <see cref="UpdateInputTypeName"/> or <see cref="DeleteInputTypeName"/>.</returns>
+        internal string InputTypeName(MutationKind kind) => kind switch
+        {
+            MutationKind.Insert => InsertInputTypeName,
+            MutationKind.Update => UpdateInputTypeName,
+            _ => DeleteInputTypeName,
+        };
+
+        /// <summary>
+        /// Gives the name of the payload type of one of the entity type's mutations.
+        /// </summary>
+        /// <param name="kind">The mutation.</param>
+        /// <returns><see cref="InsertPayloadTypeName"/>, <see cref="UpdatePayloadTypeName"/> or <see cref="DeletePayloadTypeName"/>.</returns>
+        internal string PayloadTypeName(MutationKind kind) => kind switch
+        {
+            MutationKind.Insert => InsertPayloadTypeName,
+            MutationKind.Update => UpdatePayloadTypeName,
+            _ => DeletePayloadTypeName,
+        };
+
+        /// <summary>
         /// Finds a scalar property by its GraphQL field name.
         /// </summary>
         /// <param name="fieldName">The field name.</param>
@@ -572,14 +596,14 @@ internal sealed class GraphQLSchemaModel
             };
             foreach (var kind in Mutations)
             {
-                var (verb, input, payload) = kind switch
+                var verb = kind switch
                 {
-                    MutationKind.Insert => ("insert", InsertInputTypeName, InsertPayloadTypeName),
-                    MutationKind.Update => ("update", UpdateInputTypeName, UpdatePayloadTypeName),
-                    _ => ("delete", DeleteInputTypeName, DeletePayloadTypeName),
+                    MutationKind.Insert => "insert",
+                    MutationKind.Update => "update",
+                    _ => "delete",
                 };
-                names.Add((input, $"the {verb} input type of entity type {TypeName}"));
-                names.Add((payload, $"the {verb} payload type of entity type {TypeName}"));
+                names.Add((InputTypeName(kind), $"the {verb} input type of entity type {TypeName}"));
+                names.Add((PayloadTypeName(kind), $"the {verb} payload type of entity type {TypeName}"));
             }
 
             return names;

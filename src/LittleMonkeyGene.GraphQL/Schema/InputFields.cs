@@ -24,17 +24,18 @@ internal static class InputFields
     }
 
     /// <summary>
-    /// Creates one required argument per key property of an entity type, in key order, as the entity's lookup field
-    /// and a function bound to one entity of the type take them.
+    /// Adds one required argument per key property of an entity type to a field, in key order, as the entity's lookup
+    /// field and a function bound to one entity of the type take them.
     /// </summary>
+    /// <param name="field">The field that takes the key.</param>
     /// <param name="entity">The entity type whose key the arguments give.</param>
-    /// <returns>The arguments.</returns>
-    internal static IEnumerable<ArgumentConfiguration> KeyArguments(GraphQLSchemaModel.Entity entity)
+    internal static void AddKeyArguments(ObjectFieldConfiguration field, GraphQLSchemaModel.Entity entity)
     {
+        ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(entity);
         foreach (var key in entity.Keys)
         {
-            yield return new ArgumentConfiguration(key.FieldName, KeyDescription(key, entity), TypeReference.Parse(key.TypeName + "!"));
+            field.Arguments.Add(new ArgumentConfiguration(key.FieldName, KeyDescription(key, entity), TypeReference.Parse(key.TypeName + "!")));
         }
     }
 

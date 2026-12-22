@@ -150,11 +150,7 @@ internal static class GraphQLTypeFactory
             $"The {entity.TypeName} with the given key, or null when there is none the caller may see.",
             TypeReference.Parse(entity.TypeName),
             resolver: FieldResolution.Root(schema, logger, ReadResolvers.Lookup(schema, entity)));
-        foreach (var key in InputFields.KeyArguments(entity))
-        {
-            field.Arguments.Add(key);
-        }
-
+        InputFields.AddKeyArguments(field, entity);
         return field;
     }
 
