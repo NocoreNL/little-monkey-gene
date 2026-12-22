@@ -69,7 +69,7 @@ internal static class OperationReader
             new EquatableArray<ParameterModel>(parameters),
             new EquatableArray<RecordModel>(Close(roots)),
             type.IsPublicEverywhere() && implemented.TypeArguments.All(static a => a.IsPublicEverywhere()),
-            OperationTypeChecker.Check(type, implemented, IsFunction(kind), EntityTypes.For(compilation)).Count == 0);
+            OperationTypeChecker.Passes(type, implemented, IsFunction(kind), EntityTypes.For(compilation)));
     }
 
     /// <summary>

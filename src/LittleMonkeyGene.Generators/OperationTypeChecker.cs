@@ -17,13 +17,16 @@ internal sealed class OperationTypeChecker
     private readonly EntityTypes _entities;
     private readonly List<Diagnostic> _found = [];
     private readonly HashSet<ITypeSymbol> _visited = new(SymbolEqualityComparer.Default);
+    private readonly bool _firstFailureOnly;
+    private bool _failed;
     private Location _location;
 
-    private OperationTypeChecker(INamedTypeSymbol operation, EntityTypes entities)
+    private OperationTypeChecker(INamedTypeSymbol operation, EntityTypes entities, bool firstFailureOnly)
     {
         _operation = operation;
         _entities = entities;
-        _location = operation.Locations[0];
+        _firstFailureOnly = firstFailureOnly;
+        _location = firstFailureOnly ? Location.None : operation.Locations[0];
     }
 
     /// <summary>
@@ -36,7 +39,7 @@ internal sealed class OperationTypeChecker
     /// <returns>The LMG023 and LMG024 diagnostics; empty when the types pass.</returns>
     internal static List<Diagnostic> Check(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityTypes entities)
     {
-        var checker = new OperationTypeChecker(operation, entities);
+        var checker = new OperationTypeChecker(operation, entities, firstFailureOnly: false);
         var arguments = implemented.TypeArguments;
         checker._location = TypeArgumentLocation(operation, implemented, arguments.Length - 2);
         checker.CheckArguments(arguments[arguments.Length - 2]);
@@ -44,6 +47,31 @@ internal sealed class OperationTypeChecker
         checker._location = TypeArgumentLocation(operation, implemented, arguments.Length - 1);
         checker.CheckResult(arguments[arguments.Length - 1], isFunction);
         return checker._found;
+    }
+
+    /// <summary>
+    /// Tells whether the arguments and the result of an operation pass <see cref="Check"/>, without building diagnostics
+    /// or locating syntax. It runs the same walk and stops at the first failure, so it is false exactly when
+    /// <see cref="Check"/> returns anything.
+    /// </summary>
+    /// <param name="operation">The operation class.</param>
+    /// <param name="implemented">The operation interface it implements.</param>
+    /// <param name="isFunction">Whether the interface is a function interface.</param>
+    /// <param name="entities">The entity types of the compilation.</param>
+    /// <returns>Whether the types pass.</returns>
+    internal static bool Passes(INamedTypeSymbol operation, INamedTypeSymbol implemented, bool isFunction, EntityTypes entities)
+    {
+        var checker = new OperationTypeChecker(operation, entities, firstFailureOnly: true);
+        var arguments = implemented.TypeArguments;
+        checker.CheckArguments(arguments[arguments.Length - 2]);
+        if (checker._failed)
+        {
+            return false;
+        }
+
+        checker._visited.Clear();
+        checker.CheckResult(arguments[arguments.Length - 1], isFunction);
+        return !checker._failed;
     }
 
     /// <summary>
@@ -197,6 +225,11 @@ internal sealed class OperationTypeChecker
                     member,
                     "it is a field, and records are described by their properties only; make it a property");
             }
+
+            if (_failed)
+            {
+                return;
+            }
         }
 
         if (!OperationReader.SelectMembers(record, input, out var members) && input)
@@ -212,6 +245,10 @@ internal sealed class OperationTypeChecker
         foreach (var (property, _) in members)
         {
             CheckValue(property.Type, input, $"the member '{record.Name}.{property.Name}'", allowCollection: true);
+            if (_failed)
+            {
+                return;
+            }
         }
     }
 
@@ -265,7 +302,15 @@ internal sealed class OperationTypeChecker
         => Report(DiagnosticDescriptors.EntityInOperationRecord, entity.Name, where);
 
     private void Report(DiagnosticDescriptor descriptor, params object[] arguments)
-        => _found.Add(Diagnostic.Create(descriptor, _location, [_operation.Name, .. arguments]));
+    {
+        if (_firstFailureOnly)
+        {
+            _failed = true;
+            return;
+        }
+
+        _found.Add(Diagnostic.Create(descriptor, _location, [_operation.Name, .. arguments]));
+    }
 
     /// <summary>
     /// Finds an entity type anywhere inside a type: the type itself, its element or type arguments, or the public
