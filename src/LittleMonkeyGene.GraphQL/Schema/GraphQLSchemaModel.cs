@@ -202,6 +202,15 @@ internal sealed class GraphQLSchemaModel
     /// </summary>
     internal sealed class Entity
     {
+        private readonly Dictionary<string, Scalar> _scalarsByField;
+        private readonly Dictionary<string, Scalar> _insertInputsByField;
+        private readonly Dictionary<string, Scalar> _updateInputsByField;
+        private readonly HashSet<string> _keyFields;
+        private Dictionary<string, Navigation> _navigationsByField = new(StringComparer.Ordinal);
+        private Dictionary<string, Navigation> _navigationsByClrName = new(StringComparer.Ordinal);
+        private IReadOnlyList<MutationKind>? _mutations;
+        private IReadOnlyList<(string Name, string What)>? _reservedTypeNames;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="Entity"/> class.
         /// </summary>
@@ -248,6 +257,10 @@ internal sealed class GraphQLSchemaModel
             InsertInputs = insertInputs;
             UpdateInputs = updateInputs;
             ConcurrencyTokenNames = concurrencyTokenNames;
+            _scalarsByField = ByName(scalars, s => s.FieldName);
+            _insertInputsByField = ByName(insertInputs, s => s.FieldName);
+            _updateInputsByField = ByName(updateInputs, s => s.FieldName);
+            _keyFields = new HashSet<string>(keys.Select(k => k.FieldName), StringComparer.Ordinal);
 
             // An input object type needs at least one field.
             CanInsert = set.CanCreate && insertInputs.Count > 0;
@@ -432,10 +445,145 @@ internal sealed class GraphQLSchemaModel
         internal bool HasConcurrency => ConcurrencyTokenNames.Count > 0;
 
         /// <summary>
+        /// Gets the mutations the entity type has, in the order they are written: none when it is nested-only;
+        /// otherwise an insert when it <see cref="CanInsert"/>, an update when it <see cref="CanUpdate"/>, and always a
+        /// delete. Computed on first read, as <see cref="NestedOnly"/> is set after the constructor.
+        /// </summary>
+        internal IReadOnlyList<MutationKind> Mutations => _mutations ??= ListMutations();
+
+        /// <summary>
+        /// Gets the type names the schema reserves for the entity type besides its object type's, each with how a clash
+        /// names it, in the order they are reserved: the connection, edge, filter, reference filter, list filter and
+        /// sort types, then the input and payload types of each of its <see cref="Mutations"/>. The reference filter,
+        /// list filter and sort names are reserved even when their types are not created. Computed on first read, as
+        /// <see cref="NestedOnly"/> is set after the constructor.
+        /// </summary>
+        internal IReadOnlyList<(string Name, string What)> ReservedTypeNames => _reservedTypeNames ??= ListReservedTypeNames();
+
+        /// <summary>
         /// Sets the navigations, once every entity type exists.
         /// </summary>
         /// <param name="navigations">The navigations.</param>
-        internal void SetNavigations(IReadOnlyList<Navigation> navigations) => Navigations = navigations;
+        internal void SetNavigations(IReadOnlyList<Navigation> navigations)
+        {
+            Navigations = navigations;
+            _navigationsByField = ByName(navigations, n => n.FieldName);
+            _navigationsByClrName = ByName(navigations, n => n.Name);
+        }
+
+        /// <summary>
+        /// Gives the name of the field of one of the entity type's mutations.
+        /// </summary>
+        /// <param name="kind">The mutation.</param>
+        /// <returns><see cref="InsertField"/>, <see cref="UpdateField"/> or <see cref="DeleteField"/>.</returns>
+        internal string MutationField(MutationKind kind) => kind switch
+        {
+            MutationKind.Insert => InsertField,
+            MutationKind.Update => UpdateField,
+            _ => DeleteField,
+        };
+
+        /// <summary>
+        /// Finds a scalar property by its GraphQL field name.
+        /// </summary>
+        /// <param name="fieldName">The field name.</param>
+        /// <returns>The scalar property, or <see langword="null"/> when no scalar property has that field name.</returns>
+        internal Scalar? ScalarByField(string fieldName) => _scalarsByField.GetValueOrDefault(fieldName);
+
+        /// <summary>
+        /// Finds a navigation by its GraphQL field name.
+        /// </summary>
+        /// <param name="fieldName">The field name.</param>
+        /// <returns>The navigation, or <see langword="null"/> when no navigation has that field name.</returns>
+        internal Navigation? NavigationByField(string fieldName) => _navigationsByField.GetValueOrDefault(fieldName);
+
+        /// <summary>
+        /// Finds a navigation by its name in the EF Core model and its descriptor.
+        /// </summary>
+        /// <param name="clrName">The navigation's name.</param>
+        /// <returns>The navigation, or <see langword="null"/> when no navigation has that name.</returns>
+        internal Navigation? NavigationByClrName(string clrName) => _navigationsByClrName.GetValueOrDefault(clrName);
+
+        /// <summary>
+        /// Finds a property an insert takes by its GraphQL field name.
+        /// </summary>
+        /// <param name="fieldName">The field name.</param>
+        /// <returns>The property, or <see langword="null"/> when an insert takes none with that field name.</returns>
+        internal Scalar? InsertInput(string fieldName) => _insertInputsByField.GetValueOrDefault(fieldName);
+
+        /// <summary>
+        /// Finds a property an update takes by its GraphQL field name.
+        /// </summary>
+        /// <param name="fieldName">The field name.</param>
+        /// <returns>The property, or <see langword="null"/> when an update takes none with that field name.</returns>
+        internal Scalar? UpdateInput(string fieldName) => _updateInputsByField.GetValueOrDefault(fieldName);
+
+        /// <summary>
+        /// Tells whether a GraphQL field name is the field name of a key property.
+        /// </summary>
+        /// <param name="fieldName">The field name.</param>
+        /// <returns><see langword="true"/> when a key property has that field name.</returns>
+        internal bool IsKeyField(string fieldName) => _keyFields.Contains(fieldName);
+
+        private static Dictionary<string, T> ByName<T>(IEnumerable<T> items, Func<T, string> name)
+        {
+            // The first with a name wins, as a scan from the start would find it.
+            var byName = new Dictionary<string, T>(StringComparer.Ordinal);
+            foreach (var item in items)
+            {
+                byName.TryAdd(name(item), item);
+            }
+
+            return byName;
+        }
+
+        private List<MutationKind> ListMutations()
+        {
+            var mutations = new List<MutationKind>(3);
+            if (NestedOnly)
+            {
+                return mutations;
+            }
+
+            if (CanInsert)
+            {
+                mutations.Add(MutationKind.Insert);
+            }
+
+            if (CanUpdate)
+            {
+                mutations.Add(MutationKind.Update);
+            }
+
+            mutations.Add(MutationKind.Delete);
+            return mutations;
+        }
+
+        private List<(string Name, string What)> ListReservedTypeNames()
+        {
+            var names = new List<(string Name, string What)>
+            {
+                (ConnectionTypeName, $"the connection type of entity set '{Set.Name}'"),
+                (EdgeTypeName, $"the edge type of entity set '{Set.Name}'"),
+                (FilterTypeName, $"the filter input type of entity type {TypeName}"),
+                (ReferenceFilterTypeName, $"the reference filter input type of entity type {TypeName}"),
+                (ListFilterTypeName, $"the list filter input type of entity type {TypeName}"),
+                (SortTypeName, $"the sort input type of entity type {TypeName}"),
+            };
+            foreach (var kind in Mutations)
+            {
+                var (verb, input, payload) = kind switch
+                {
+                    MutationKind.Insert => ("insert", InsertInputTypeName, InsertPayloadTypeName),
+                    MutationKind.Update => ("update", UpdateInputTypeName, UpdatePayloadTypeName),
+                    _ => ("delete", DeleteInputTypeName, DeletePayloadTypeName),
+                };
+                names.Add((input, $"the {verb} input type of entity type {TypeName}"));
+                names.Add((payload, $"the {verb} payload type of entity type {TypeName}"));
+            }
+
+            return names;
+        }
     }
 
     /// <summary>

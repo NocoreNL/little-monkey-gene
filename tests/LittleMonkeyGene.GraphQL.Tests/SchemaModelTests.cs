@@ -1,5 +1,7 @@
+using HotChocolate.Execution;
 using LittleMonkeyGene.GraphQL.Tests.Models;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -613,6 +615,65 @@ public sealed class SchemaModelTests
 
         act.Should().Throw<InvalidOperationException>().WithMessage(
             $"Entity type {type} has concurrency, and its member 'ConcurrencyToken' has the field name 'concurrencyToken' the token field takes; rename the member.");
+    }
+
+    [Fact]
+    public async Task Reserved_names_cover_the_created_types()
+    {
+        // Products insert, update and delete; stock levels, without a factory, only update and delete; categories are
+        // nested-only. Every one is the target of a navigation.
+        var api = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Entity<StockLevel>("StockLevels", _ => { })
+            .Configure(static r => new ApiConfiguration<ShopContext>(r).NestedOnly(db => db.Categories))
+            .Build();
+        var model = GraphQLSchemaModel.Build(
+            ModelOf.Build<ShopContext>(),
+            ShopGraphQL.SetsWithoutStockLevelFactory,
+            new GraphQLOptions(),
+            NullLogger.Instance,
+            configured: api);
+        var builder = new ServiceCollection().AddGraphQLServer();
+        foreach (var type in GraphQLTypeFactory.Create(model, NullLogger.Instance).Concat(MutationTypeFactory.Create(model, NullLogger.Instance)))
+        {
+            builder.AddType((HotChocolate.Types.ITypeDefinition)type);
+        }
+
+        var schema = await builder.BuildSchemaAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var mutationFields = schema.MutationType!.Fields.Select(f => f.Name).ToList();
+        var ignored = new HashSet<string>(StringComparer.Ordinal) { "Query", MutationTypeFactory.Mutation, GraphQLNames.PageInfo, SortInputFactory.Direction };
+        ignored.UnionWith(model.Entities.Select(e => e.TypeName));
+        ignored.UnionWith(model.Enums.Select(e => e.Name));
+        ignored.UnionWith(model.Entities.SelectMany(e => e.Scalars).Select(s => GraphQLNames.OperationFilter(s.TypeName)));
+        var generated = schema.Types
+            .Where(t => t is not HotChocolate.Types.ScalarType && !t.Name.StartsWith("__", StringComparison.Ordinal) && !ignored.Contains(t.Name))
+            .Select(t => t.Name)
+            .ToList();
+
+        model.Find(typeof(Product))!.Mutations.Should().Equal(MutationKind.Insert, MutationKind.Update, MutationKind.Delete);
+        model.Find(typeof(StockLevel))!.Mutations.Should().Equal(MutationKind.Update, MutationKind.Delete);
+        model.Find(typeof(Category))!.NestedOnly.Should().BeTrue();
+        model.Find(typeof(Category))!.Mutations.Should().BeEmpty();
+        generated.Should().Contain(["CategoriesConnection", "CreateProductPayload", "UpdateStockLevelInput"]).And.NotContain(["CreateStockLevelInput", "DeleteCategoryInput"]);
+        generated.Should().BeSubsetOf(model.Entities.SelectMany(e => e.ReservedTypeNames).Select(r => r.Name));
+        foreach (var entity in model.Entities)
+        {
+            var reserved = entity.ReservedTypeNames.Select(r => r.Name).ToList();
+            reserved.Should().OnlyHaveUniqueItems();
+            reserved.Should().HaveCount(6 + (2 * entity.Mutations.Count));
+            string[] prefixes = [entity.TypeName, entity.Set.Name, "Create" + entity.TypeName, "Update" + entity.TypeName, "Delete" + entity.TypeName];
+            generated.Where(n => prefixes.Any(p => n.StartsWith(p, StringComparison.Ordinal))).Should().BeSubsetOf(reserved, entity.TypeName);
+            string[] named = [entity.InsertField, entity.UpdateField, entity.DeleteField];
+            mutationFields.Where(named.Contains).Should().Equal(
+                entity.Mutations.Select(m => m switch
+                {
+                    MutationKind.Insert => entity.InsertField,
+                    MutationKind.Update => entity.UpdateField,
+                    _ => entity.DeleteField,
+                }),
+                entity.TypeName);
+        }
     }
 
     private static GraphQLSchemaModel Build(IModel model, IReadOnlyList<EntitySet> sets)

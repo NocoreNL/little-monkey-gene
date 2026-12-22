@@ -95,12 +95,12 @@ internal static class WhereTranslator
             return new FilterStep.Logical(name == And);
         }
 
-        if (entity.Scalars.FirstOrDefault(s => s.FieldName == name) is { } scalar)
+        if (entity.ScalarByField(name) is { } scalar)
         {
             return new FilterStep.Scalar(scalar);
         }
 
-        if (entity.Navigations.FirstOrDefault(n => n.FieldName == name) is { } navigation)
+        if (entity.NavigationByField(name) is { } navigation)
         {
             return new FilterStep.Navigation(navigation);
         }

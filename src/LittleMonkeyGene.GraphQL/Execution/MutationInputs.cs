@@ -98,7 +98,7 @@ internal static class MutationInputs
     internal static IReadOnlyList<(EntityProperty Property, object? Value)> InsertValues(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return Read(entity, input, entity.InsertInputs, entity.InsertInputTypeName, skipKeyAndToken: false);
+        return Read(entity, input, entity.InsertInput, entity.InsertInputTypeName, skipKeyAndToken: false);
     }
 
     /// <summary>
@@ -117,7 +117,7 @@ internal static class MutationInputs
     internal static IReadOnlyList<(EntityProperty Property, object? Value)> Values(GraphQLSchemaModel.Entity entity, ObjectValueNode input)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return Read(entity, input, entity.UpdateInputs, entity.UpdateInputTypeName, skipKeyAndToken: true);
+        return Read(entity, input, entity.UpdateInput, entity.UpdateInputTypeName, skipKeyAndToken: true);
     }
 
     /// <summary>
@@ -144,7 +144,7 @@ internal static class MutationInputs
     /// </summary>
     /// <param name="entity">The entity type of the mutation.</param>
     /// <param name="input">The input object.</param>
-    /// <param name="scalars">The input type's scalars, which the fields must be.</param>
+    /// <param name="find">Finds the input type's scalar with a field name, which each field must be.</param>
     /// <param name="typeName">The name of the input type, named in the message.</param>
     /// <param name="skipKeyAndToken">
     /// Whether the key fields and, when the entity type has concurrency, <c>concurrencyToken</c> name the entity rather
@@ -154,7 +154,7 @@ internal static class MutationInputs
     private static List<(EntityProperty Property, object? Value)> Read(
         GraphQLSchemaModel.Entity entity,
         ObjectValueNode input,
-        IReadOnlyList<GraphQLSchemaModel.Scalar> scalars,
+        Func<string, GraphQLSchemaModel.Scalar?> find,
         string typeName,
         bool skipKeyAndToken)
     {
@@ -166,12 +166,12 @@ internal static class MutationInputs
 
             // Only an entity type with concurrency has the token field; on any other, a property may have its name.
             if (skipKeyAndToken
-                && ((entity.HasConcurrency && name == GraphQLNames.ConcurrencyToken) || entity.Keys.Any(k => k.FieldName == name)))
+                && ((entity.HasConcurrency && name == GraphQLNames.ConcurrencyToken) || entity.IsKeyField(name)))
             {
                 continue;
             }
 
-            var scalar = scalars.FirstOrDefault(s => s.FieldName == name)
+            var scalar = find(name)
                 ?? throw new GraphQLBadRequestException($"The field '{name}' is not a field of {typeName}.");
             if (field.Value is NullValueNode && !scalar.IsNullable)
             {

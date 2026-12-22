@@ -52,29 +52,21 @@ internal static class MutationTypeFactory
         var types = new List<ITypeSystemMember>();
         var mutation = new ObjectTypeConfiguration(Mutation);
 
-        // A nested-only entity type is written nowhere.
-        foreach (var entity in schema.Entities.Where(e => !e.NestedOnly))
+        // A nested-only entity type has no mutations, so it is written nowhere.
+        foreach (var entity in schema.Entities)
         {
-            if (entity.CanInsert)
+            foreach (var kind in entity.Mutations)
             {
-                var wording = MutationWording.Insert;
-                types.Add(InputObjectType.CreateUnsafe(InputType(entity, wording, entity.InsertInputTypeName, entity.InsertInputs, keys: false, string.Empty)));
-                types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger, wording, entity.InsertPayloadTypeName)));
-                mutation.Fields.Add(Field(schema, entity, logger, wording, entity.InsertField, entity.InsertPayloadTypeName, entity.InsertInputTypeName, MutationResolver.Insert(schema, entity)));
+                var (wording, inputTypeName, payloadTypeName, values, keys, refused, resolver) = kind switch
+                {
+                    MutationKind.Insert => (MutationWording.Insert, entity.InsertInputTypeName, entity.InsertPayloadTypeName, entity.InsertInputs, false, string.Empty, MutationResolver.Insert(schema, entity)),
+                    MutationKind.Update => (MutationWording.Update, entity.UpdateInputTypeName, entity.UpdatePayloadTypeName, entity.UpdateInputs, true, "the update is refused", MutationResolver.Update(schema, entity)),
+                    _ => (MutationWording.Delete, entity.DeleteInputTypeName, entity.DeletePayloadTypeName, (IReadOnlyList<GraphQLSchemaModel.Scalar>)[], true, "the delete is refused", MutationResolver.Delete(entity)),
+                };
+                types.Add(InputObjectType.CreateUnsafe(InputType(entity, wording, inputTypeName, values, keys, refused)));
+                types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger, wording, payloadTypeName)));
+                mutation.Fields.Add(Field(schema, entity, logger, wording, entity.MutationField(kind), payloadTypeName, inputTypeName, resolver));
             }
-
-            if (entity.CanUpdate)
-            {
-                var wording = MutationWording.Update;
-                types.Add(InputObjectType.CreateUnsafe(InputType(entity, wording, entity.UpdateInputTypeName, entity.UpdateInputs, keys: true, "the update is refused")));
-                types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger, wording, entity.UpdatePayloadTypeName)));
-                mutation.Fields.Add(Field(schema, entity, logger, wording, entity.UpdateField, entity.UpdatePayloadTypeName, entity.UpdateInputTypeName, MutationResolver.Update(schema, entity)));
-            }
-
-            var delete = MutationWording.Delete;
-            types.Add(InputObjectType.CreateUnsafe(InputType(entity, delete, entity.DeleteInputTypeName, [], keys: true, "the delete is refused")));
-            types.Add(ObjectType.CreateUnsafe(Payload(schema, entity, logger, delete, entity.DeletePayloadTypeName)));
-            mutation.Fields.Add(Field(schema, entity, logger, delete, entity.DeleteField, entity.DeletePayloadTypeName, entity.DeleteInputTypeName, MutationResolver.Delete(entity)));
         }
 
         foreach (var field in OperationTypeFactory.MutationFields(schema, logger))

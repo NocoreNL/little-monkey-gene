@@ -72,7 +72,7 @@ internal static class EntityLoads
     private static void Count(GraphQLSchemaModel.Entity entity, EntitySelection selection, IEnumerable items, ref int count)
     {
         var navigations = selection.Navigations
-            .Select(selected => (Selected: selected, Navigation: entity.Navigations.First(n => n.Name == selected.Name)))
+            .Select(selected => (Selected: selected, Navigation: entity.NavigationByClrName(selected.Name) ?? throw new InvalidOperationException($"Entity type {entity.TypeName} has no navigation '{selected.Name}'.")))
             .ToList();
         foreach (var item in items)
         {

@@ -79,38 +79,22 @@ internal sealed partial class GraphQLSchemaBuilder
         }
 
         // The connection, edge and filter types of every set are named after it, so they must not take an entity's or
-        // an enum's name either.
+        // an enum's name either; nor may the input and payload types of its mutations, which a nested-only entity type
+        // does not have. A payload holds the key fields beside the entity, so it is checked as soon as it is reserved.
         foreach (var (entity, _) in entities)
         {
-            ReserveTypeName(entity.ConnectionTypeName, $"the connection type of entity set '{entity.Set.Name}'");
-            ReserveTypeName(entity.EdgeTypeName, $"the edge type of entity set '{entity.Set.Name}'");
-            ReserveTypeName(entity.FilterTypeName, $"the filter input type of entity type {entity.TypeName}");
-            ReserveTypeName(entity.ReferenceFilterTypeName, $"the reference filter input type of entity type {entity.TypeName}");
-            ReserveTypeName(entity.ListFilterTypeName, $"the list filter input type of entity type {entity.TypeName}");
-            ReserveTypeName(entity.SortTypeName, $"the sort input type of entity type {entity.TypeName}");
-
-            // A nested-only entity type has no mutations, so their types are not in the schema.
-            if (entity.NestedOnly)
+            foreach (var (name, what) in entity.ReservedTypeNames)
             {
-                continue;
+                ReserveTypeName(name, what);
+                if (name == entity.InsertPayloadTypeName)
+                {
+                    CheckPayloadFields(entity, name, "new");
+                }
+                else if (name == entity.UpdatePayloadTypeName)
+                {
+                    CheckPayloadFields(entity, name, "updated");
+                }
             }
-
-            if (entity.CanInsert)
-            {
-                ReserveTypeName(entity.InsertInputTypeName, $"the insert input type of entity type {entity.TypeName}");
-                ReserveTypeName(entity.InsertPayloadTypeName, $"the insert payload type of entity type {entity.TypeName}");
-                CheckPayloadFields(entity, entity.InsertPayloadTypeName, "new");
-            }
-
-            if (entity.CanUpdate)
-            {
-                ReserveTypeName(entity.UpdateInputTypeName, $"the update input type of entity type {entity.TypeName}");
-                ReserveTypeName(entity.UpdatePayloadTypeName, $"the update payload type of entity type {entity.TypeName}");
-                CheckPayloadFields(entity, entity.UpdatePayloadTypeName, "updated");
-            }
-
-            ReserveTypeName(entity.DeleteInputTypeName, $"the delete input type of entity type {entity.TypeName}");
-            ReserveTypeName(entity.DeletePayloadTypeName, $"the delete payload type of entity type {entity.TypeName}");
         }
 
         // The operation filter input types are named after the scalars and enums the properties have.
@@ -163,27 +147,10 @@ internal sealed partial class GraphQLSchemaBuilder
             "root field");
         CheckFields(
             [
-                .. entities.Where(e => !e.NestedOnly).SelectMany(e => MutationFields(e).Select(f => (f, Owner.Of(e)))),
+                .. entities.SelectMany(e => e.Mutations.Select(m => (e.MutationField(m), Owner.Of(e)))),
                 .. operations.Where(o => o.IsMutation).Select(o => (o.FieldName, Owner.Of(o))),
             ],
             "mutation field");
-    }
-
-    private static string[] MutationFields(Entity entity)
-    {
-        var fields = new List<string>(3);
-        if (entity.CanInsert)
-        {
-            fields.Add(entity.InsertField);
-        }
-
-        if (entity.CanUpdate)
-        {
-            fields.Add(entity.UpdateField);
-        }
-
-        fields.Add(entity.DeleteField);
-        return [.. fields];
     }
 
     private static void CheckFields(IReadOnlyList<(string Field, Owner Owner)> fields, string what)

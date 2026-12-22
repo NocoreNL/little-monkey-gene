@@ -96,8 +96,8 @@ internal static class SortInputFactory
                     continue;
                 }
 
-                var column = entity.Scalars.FirstOrDefault(s => s.FieldName == name && IsSortable(s))
-                    ?? throw new GraphQLBadRequestException(entity.Navigations.Any(n => n.FieldName == name)
+                var column = (entity.ScalarByField(name) is { } scalar && IsSortable(scalar) ? scalar : null)
+                    ?? throw new GraphQLBadRequestException(entity.NavigationByField(name) is not null
                         ? $"The argument '{GraphQLArguments.Order}' cannot order {entity.ListField} through the navigation '{name}'."
                         : $"{entity.SortTypeName} has no field '{name}'.");
                 var descending = field.Value switch
