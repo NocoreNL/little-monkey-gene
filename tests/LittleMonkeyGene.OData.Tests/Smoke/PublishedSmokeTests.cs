@@ -10,28 +10,28 @@ namespace LittleMonkeyGene.OData.Tests.Smoke;
 /// </summary>
 public sealed class PublishedSmokeTests : SmokeScenarios, IDisposable
 {
-    private static readonly SmokeEnvironment Environment = SmokeEnvironment.Read("ODATA");
+    private static readonly SmokeEnvironment Smoke = SmokeEnvironment.Read("ODATA");
 
-    private readonly HttpClient? _client = Environment.Reachable ? new HttpClient { BaseAddress = new Uri(Environment.Url!) } : null;
+    private readonly HttpClient? _client = Smoke.Reachable ? new HttpClient { BaseAddress = new Uri(Smoke.Url!) } : null;
 
     /// <summary>
     /// Gets a value indicating whether <c>ODATA_SMOKE_URL</c> is set.
     /// </summary>
-    public static new bool Reachable => Environment.Reachable;
+    public static new bool Reachable => Smoke.Reachable;
 
     /// <summary>
     /// Gets a value indicating whether the data scenarios run: the sample is reachable and not Native AOT.
     /// </summary>
-    public static new bool DataScenarios => Environment.DataScenarios;
+    public static new bool DataScenarios => Smoke.DataScenarios;
 
     /// <summary>
     /// Gets a value indicating whether the Native AOT scenario runs: the sample is reachable and Native AOT.
     /// </summary>
-    public static new bool AotScenario => Environment.AotScenario;
+    public static new bool AotScenario => Smoke.AotScenario;
 
     protected override HttpClient Client => _client ?? throw new InvalidOperationException("ODATA_SMOKE_URL is not set.");
 
-    protected override bool DataQueriesSupported => !Environment.Aot;
+    protected override bool DataQueriesSupported => !Smoke.Aot;
 
     public void Dispose() => _client?.Dispose();
 }

@@ -199,7 +199,7 @@ The review fixes after these runs added 10 tests (6 on guarded ordering's null r
 
 ## Skips per provider
 
-Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is listed in the Skips tables of the Core, OData and GraphQL sections; here they are by provider. Generators.Tests has none.
+Every skip in the code (`SkipUnless` and `SkipWhen` in `tests/`) is listed in the Skips tables of the Core, OData and GraphQL sections; here they are by provider. Generators.Tests and Parity.Tests have none.
 
 | Provider | Skips | Where |
 | --- | --- | --- |

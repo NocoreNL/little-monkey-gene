@@ -1,14 +1,13 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
-using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
 using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace LittleMonkeyGene.GraphQL.Tests.Parity;
+namespace LittleMonkeyGene.Parity.Tests;
 
 /// <summary>
 /// One question asked of the sample's <c>Program</c> as tenant 1 through OData, GraphQL and the in-process API: all

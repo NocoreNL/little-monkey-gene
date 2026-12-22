@@ -1,11 +1,10 @@
 using System.Security.Claims;
-using LittleMonkeyGene.GraphQL.Tests.Http;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace LittleMonkeyGene.GraphQL.Tests.Parity;
+namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
 /// <summary>
 /// The sample's <see cref="StockLevelProductCheck"/> copies the read filters of <see cref="Product"/> by hand, since a

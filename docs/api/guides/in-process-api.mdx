@@ -78,7 +78,7 @@ var lookup = await tenantOne.Query<Supplier>().Where(s => s.Code == "O'Brien").T
 | `WithConcurrencyTokens` | Reads each row with its concurrency token. |
 | `ToListAsync`, `FirstOrDefaultAsync`, `CountAsync`, `AnyAsync` | Runs the query as one operation. |
 
-The filters of `T` apply at the source, and the filters of every entity a lambda reaches through a navigation apply inside the lambda. So a condition on a navigation cannot match a row the caller may not see. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ParityTests.cs`, a product whose category is hidden from tenant 1:
+The filters of `T` apply at the source, and the filters of every entity a lambda reaches through a navigation apply inside the lambda. So a condition on a navigation cannot match a row the caller may not see. From `tests/LittleMonkeyGene.Parity.Tests/ParityTests.cs`, a product whose category is hidden from tenant 1:
 
 ```csharp
 var categories = await scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1))
@@ -89,7 +89,7 @@ The result is empty: the product is visible, its category is not. `Select` and `
 
 A lambda may use the entity's properties and registered navigations, constants and captured values, `Enumerable` methods such as `Any` over a collection navigation, and the members of `string`, `Math`, the date and time types, `Guid`, `decimal`, nullable values and `EF.Functions`. Anything else, such as a call to a method of your own, throws `NotSupportedException` at the terminal call, before any hook runs. So does a property that `ConfigureApi` hides, with the same reason as a `[NotMapped]` property: `Product.CostPrice is not part of the API.` See [Hidden properties](/guides/shaping-the-api#hidden-properties).
 
-`Query<T>()` refuses a set that is hidden or nested-only, as OData and GraphQL do. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ConfiguredApiParityTests.cs`, where it answers `There is no entity set of StockLevel.`:
+`Query<T>()` refuses a set that is hidden or nested-only, as OData and GraphQL do. From `tests/LittleMonkeyGene.Parity.Tests/ConfiguredApiParityTests.cs`, where it answers `There is no entity set of StockLevel.`:
 
 ```csharp
 var read = await InProcessAsync(shop, caller => caller.Query<StockLevel>().ToListAsync(Ct));
@@ -123,7 +123,7 @@ The result is the object you passed. For a type with hidden properties, the item
 
 ### Update
 
-`UpdateAsync<T>(key, changes)` changes the properties the changes set, and keeps the rest. The entity is found through the filters, as a read finds it, so a hidden row is `NotFound`, the same as a missing one. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/ConfiguredApiParityTests.cs`:
+`UpdateAsync<T>(key, changes)` changes the properties the changes set, and keeps the rest. The entity is found through the filters, as a read finds it, so a hidden row is `NotFound`, the same as a missing one. From `tests/LittleMonkeyGene.Parity.Tests/ConfiguredApiParityTests.cs`:
 
 ```csharp
 var result = await InProcessAsync(shop, caller => caller.UpdateAsync<Product>(Hammer, c => c.Set(p => p.Price, 11.0), cancellationToken: Ct));
@@ -153,7 +153,7 @@ var deleted = await Caller(scope).DeleteAsync<Supplier>("A/B", cancellationToken
 
 ### Concurrency tokens
 
-An update and a replace return a [`Versioned<T>`](/api-reference/LittleMonkeyGene/Versioned): the entity as committed and its [`ConcurrencyToken`](/api-reference/LittleMonkeyGene/ConcurrencyToken), or `null` for a type without one. To make a write conditional, read the token and pass it as `expected`. These lines are from `tests/LittleMonkeyGene.GraphQL.Tests/Parity/WriteParityTests.cs`, on the sample's `Supplier`, whose token is a shadow property:
+An update and a replace return a [`Versioned<T>`](/api-reference/LittleMonkeyGene/Versioned): the entity as committed and its [`ConcurrencyToken`](/api-reference/LittleMonkeyGene/ConcurrencyToken), or `null` for a type without one. To make a write conditional, read the token and pass it as `expected`. These lines are from `tests/LittleMonkeyGene.Parity.Tests/WriteParityTests.cs`, on the sample's `Supplier`, whose token is a shadow property:
 
 ```csharp
 var result = await InProcessAsync(shop, api => api.Query<Supplier>().Where(s => s.Code == code).WithConcurrencyTokens().FirstOrDefaultAsync(Ct));
@@ -180,7 +180,7 @@ A save that fails in the database is `Conflict`, or `PreconditionFailed` when a 
 
 ## Operations
 
-The generator writes a typed method on the caller for each [operation](/guides/operations): `PriceCountAsync`, `DiscontinueProductAsync`, and `CheapProducts` for a composable function, which starts a query you compose further. From `tests/LittleMonkeyGene.GraphQL.Tests/Parity/OperationParityTests.cs`:
+The generator writes a typed method on the caller for each [operation](/guides/operations): `PriceCountAsync`, `DiscontinueProductAsync`, and `CheapProducts` for a composable function, which starts a query you compose further. From `tests/LittleMonkeyGene.Parity.Tests/OperationParityTests.cs`:
 
 ```csharp
 var inProcess = await InProcessAsync(shop, caller => caller.PriceCountAsync(new PriceCountArgs(15), Ct));

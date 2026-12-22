@@ -16,6 +16,7 @@
     <Project Path="tests/LittleMonkeyGene.Generators.Tests/LittleMonkeyGene.Generators.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.EndToEnd.Tests/LittleMonkeyGene.EndToEnd.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.GraphQL.Tests/LittleMonkeyGene.GraphQL.Tests.csproj" />
+    <Project Path="tests/LittleMonkeyGene.Parity.Tests/LittleMonkeyGene.Parity.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.OData.Tests/LittleMonkeyGene.OData.Tests.csproj" />
   </Folder>
 </Solution>
