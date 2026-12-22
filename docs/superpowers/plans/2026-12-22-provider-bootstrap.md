@@ -144,14 +144,14 @@ public static class ApiStartup
 - Modify:
   - O `Http/ODataService.cs` and O `ODataServiceCollectionExtensions.cs`
   - G `Execution/GraphQLService{TContext}.cs` and G `GraphQLApiServiceCollectionExtensions.cs`
-  - O `Edm/ODataSchema.cs`, if `ProviderName` is now set from the bootstrap; Task 3 replaces it
+  - O `Edm/ODataSchema.cs`: `ProviderName` stays, now set from `bootstrap.ProviderName`
 - Test:
   - GT `Http/BootstrapTests.cs`. GT already hosts the Shop sample with both adapters (`ShopFactory`).
 
 **Interfaces:**
 - Consumes `ContextBootstrap<TContext>.ValidatedModel`, `.ProviderName` and `.TryAdd` from Task 1.
 - Both services take a `ContextBootstrap<TContext>` constructor parameter instead of `IServiceScopeFactory`, if that is the factory's only use; keep it if anything else uses it.
-- `BuildSchemaAsync` and the context acquisition are gone. `Build()` reads `bootstrap.ValidatedModel` and builds from it; OData also uses `bootstrap.ProviderName`.
+- `BuildSchemaAsync` and the context acquisition are gone. `Build()` reads `bootstrap.ValidatedModel` and builds from it, with `bootstrap.ProviderName` where it used `context.Database.ProviderName` (OData's `schema.ProviderName`, GraphQL's `providerName` argument).
 - The field stays a `Lazy<Task<…>>`, and its factory is an `async` lambda around `Build()`, so a validation failure faults the cached task rather than throwing synchronously from `GetSchemaAsync()`.
 - Keep `GetSchemaAsync()`'s signature, so `ODataSchemaStartup`, `GraphQLSchemaStartup`, `GraphQLTypeModule` and `ODataRequestHandler` do not change.
 - `AddOData` and `AddGraphQLApi` call `ContextBootstrap<TContext>.TryAdd(services)` before their idempotency check returns. The service factory resolves the bootstrap after the sets lambda (Global Constraints).
