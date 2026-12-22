@@ -5,7 +5,7 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene.OData.Tests.Query;
 
 /// <summary>
-/// How <see cref="FilterDepth"/> counts the nesting of a bound filter, compared with how the top-level parser counts it.
+/// How <see cref="FilterDepth"/> counts the nesting of a bound filter, at the top level and in <c>$expand</c> alike.
 /// </summary>
 public sealed class FilterDepthTests
 {
@@ -35,6 +35,26 @@ public sealed class FilterDepthTests
     [InlineData("Id gt 0 eq true and Id lt 9", 1)]
     public void Relational_and_equality_operators_form_one_chain(string filter, int depth)
         => FilterDepth.Of(Parse(filter).Expression).Should().Be(depth);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(40)]
+    [InlineData(99)]
+    public void Redundant_parentheses_are_not_levels(int parentheses)
+        => FilterDepth.Of(Parse(new string('(', parentheses) + "Id eq 1" + new string(')', parentheses)).Expression).Should().Be(0);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(32)]
+    [InlineData(33)]
+    public void Each_not_is_a_level(int nots)
+        => FilterDepth.Of(Parse(string.Concat(Enumerable.Repeat("not ", nots)) + "(Id eq 1)").Expression).Should().Be(nots);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(33)]
+    public void Each_negation_is_a_level(int negations)
+        => FilterDepth.Of(Parse(string.Concat(Enumerable.Repeat("-", negations)) + "Id eq 1").Expression).Should().Be(negations);
 
     private static FilterClause Parse(string filter)
     {

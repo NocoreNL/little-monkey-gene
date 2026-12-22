@@ -79,9 +79,8 @@ public sealed class SkeletonTests
     public async Task Filter_over_the_depth_limit_is_400()
     {
         await using var host = await ODataTestHost.StartAsync();
-        var filter = new string('(', 40) + "Id eq 1" + new string(')', 40);
 
-        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(Nested(40)), Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await ErrorOf(response)).Message.Should().Contain("nested deeper than 32 levels");
@@ -93,15 +92,42 @@ public sealed class SkeletonTests
     public async Task Filter_depth_limit_boundary(int levels, HttpStatusCode status)
     {
         await using var host = await ODataTestHost.StartAsync();
-        var filter = new string('(', levels) + "Id eq 1" + new string(')', levels);
 
-        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(Nested(levels)), Ct);
 
-        // 32 levels get past the parser and are read; 33 are refused by the depth check.
-        response.StatusCode.Should().Be(status);
+        // 32 levels of operator nesting are read; 33 are refused by the depth check, as in a nested $expand filter.
+        response.StatusCode.Should().Be(status, await response.Content.ReadAsStringAsync(Ct));
         if (status == HttpStatusCode.BadRequest)
         {
             (await ErrorOf(response)).Message.Should().Contain("nested deeper than 32 levels");
+        }
+    }
+
+    // Each chain is as long as MaxUrlLength lets it be, at the top level and in a nested $expand filter: the parser's
+    // and the binder's own limits answer it, or the depth or node limit refuses it, but nothing crashes.
+    [Theory]
+    [InlineData("not ", false)]
+    [InlineData("Id gt 0 and ", false)]
+    [InlineData("not ", true)]
+    [InlineData("Quantity gt 0 and ", true)]
+    public async Task Filters_as_long_as_the_url_allows_answer_without_crashing(string link, bool nested)
+    {
+        await using var sales = await SalesHost.StartAsync();
+        var (prefix, last, suffix) = nested
+            ? ("/odata/Orders(1)?$expand=Lines($filter=", "Quantity gt 0", ")")
+            : ("/odata/Orders?$filter=", "Id gt 0", string.Empty);
+        var unit = Uri.EscapeDataString(link);
+        var tail = Uri.EscapeDataString(last) + suffix;
+        var count = (4096 - prefix.Length - tail.Length) / unit.Length;
+        var url = prefix + string.Concat(Enumerable.Repeat(unit, count)) + tail;
+        url.Length.Should().BeInRange(4096 - unit.Length + 1, 4096);
+
+        var response = await sales.Client.GetAsync(url, Ct);
+
+        response.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.BadRequest], await response.Content.ReadAsStringAsync(Ct));
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            (await ErrorOf(response)).Message.Should().NotContain("The URL is longer");
         }
     }
 
@@ -486,6 +512,9 @@ public sealed class SkeletonTests
 
         act.Should().Throw<ArgumentException>().WithParameterName("prefix");
     }
+
+    private static string Nested(int levels)
+        => levels == 0 ? "Id gt 0" : $"Id gt 0 and ({Nested(levels - 1)})";
 
     private static async Task<JsonDocument> Json(HttpResponseMessage response)
         => await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(Ct), cancellationToken: Ct);

@@ -3,15 +3,16 @@ using Microsoft.OData.UriParser;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Measures how deeply a bound <c>$filter</c> is nested, for the nested filters of an expansion, which reach the
-/// translator already parsed. The top-level filter is limited by the syntactic parser instead, on its text.
+/// Measures how deeply a bound <c>$filter</c> is nested, in levels of operator nesting, for the top-level filter, which
+/// the request parser checks once ODataLib has bound it, and for the nested filters of an expansion, which reach the
+/// translator already bound; redundant parentheses vanish in the bound expression and do not count.
 /// </summary>
 internal static class FilterDepth
 {
     /// <summary>
     /// Measures a filter's nesting in the levels <see cref="ODataOptions.MaxFilterDepth"/> counts: each operator,
-    /// function call, <c>not</c>, <c>any</c> and <c>all</c> inside another is a level, as each pair of parentheses is
-    /// in the text, and a filter without any nesting, such as <c>Quantity gt 1</c>, has none.
+    /// function call, <c>not</c>, <c>any</c> and <c>all</c> inside another is a level, so that each <c>not</c> of a
+    /// chain counts one, and a filter without any nesting, such as <c>Quantity gt 1</c>, has none.
     /// </summary>
     /// <remarks>
     /// A chain of operators of one precedence written without parentheses, <c>a and b and c</c>,

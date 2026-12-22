@@ -254,7 +254,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         var handle = Handler(http, parsed);
         ODataPaths.CheckNavigations(parsed.Path, _options);
         QueryOptionRules.Check(parsed, http.Request.Method, http.Request.Query);
-        parser.ParseOptions(parsed, http.Request.Query);
+        parser.ParseOptions(parsed);
         var request = new ODataRequest(http, schema, parsed, Caller(http), _options, _service.Logger);
         await handle(request).ConfigureAwait(false);
     }

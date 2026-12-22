@@ -1,7 +1,6 @@
 using LittleMonkeyGene.OData.Tests.Models;
 using LittleMonkeyGene.OData.Tests.OpenApi;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OData.UriParser;
 
@@ -218,9 +217,9 @@ public sealed class ODataRequestParserTests
     }
 
     [Fact]
-    public void A_deep_filter_is_refused_before_the_options_are_parsed()
+    public void A_deep_filter_is_refused_before_the_other_options_are_parsed()
     {
-        var deep = new string('(', 33) + "Nope eq 1" + new string(')', 33);
+        var deep = string.Concat(Enumerable.Repeat("not ", 33)) + "(Id eq 1)";
 
         var act = () => Parse("GET", "Products?$filter=" + Uri.EscapeDataString(deep) + "&$top=x");
 
@@ -229,17 +228,38 @@ public sealed class ODataRequestParserTests
             .WithMessage("The $filter is nested deeper than 32 levels.");
     }
 
+    [Fact]
+    public void A_deep_filter_that_does_not_bind_is_refused_with_the_bind_message()
+    {
+        var deep = string.Concat(Enumerable.Repeat("not ", 33)) + "(Nope eq 1)";
+
+        var act = () => Parse("GET", "Products?$filter=" + Uri.EscapeDataString(deep));
+
+        act.Should().Throw<ODataRequestException>()
+            .Where(e => e.StatusCode == StatusCodes.Status400BadRequest)
+            .Which.Message.Should().Contain("Nope").And.NotContain("nested deeper");
+    }
+
+    [Fact]
+    public void Redundant_parentheses_are_not_levels()
+    {
+        var parenthesized = new string('(', 40) + "Id eq 1" + new string(')', 40);
+
+        var parsed = Parse("GET", "Products?$filter=" + Uri.EscapeDataString(parenthesized));
+
+        parsed.Parser.ParseFilter().Should().NotBeNull();
+    }
+
     // The path is parsed and checked first, then, unless it ends in $metadata, its options, as dispatch does once the
     // method and the query-option rules have been answered.
     private static ParsedRequest Parse(string method, string relative, ODataSchema? schema = null, ODataOptions? options = null, bool parseOptions = true)
     {
         var url = new Uri(Root, relative);
-        var query = new QueryCollection(QueryHelpers.ParseQuery(url.Query));
         var parser = new ODataRequestParser(schema ?? Schema, options ?? new ODataOptions());
         var parsed = parser.ParsePath(method, Root, url.AbsoluteUri);
         if (parseOptions && parsed.Shape is not RequestShape.Metadata)
         {
-            parser.ParseOptions(parsed, query);
+            parser.ParseOptions(parsed);
         }
 
         return parsed;

@@ -11,16 +11,10 @@ namespace LittleMonkeyGene;
 /// the path (an unknown one <c>404</c>, a malformed one <c>400</c>), a path that starts at a nested-only set
 /// (<c>404</c>), a write past an entity set and a key (<c>400</c>) and a segment the endpoint does not serve; it counts
 /// the path's navigations, whose limit dispatch checks after the method. <see cref="ParseOptions"/>
-/// then refuses a <c>$filter</c> nested too deep and the query options as ODataLib parses them (<c>400</c>).
+/// then refuses the query options as ODataLib parses them, and a <c>$filter</c> nested too deep (<c>400</c>).
 /// </summary>
 internal sealed class ODataRequestParser
 {
-    // The syntactic parser spends about eight recursion steps per level of parentheses, function call or lambda.
-    private const int RecursionStepsPerLevel = 8;
-
-    // ODataUriParserSettings.DefaultFilterLimit, which ODataUriParser itself applies.
-    private const int ParserDefaultFilterLimit = 800;
-
     private readonly ODataSchema _schema;
     private readonly ODataOptions _options;
 
@@ -97,22 +91,21 @@ internal sealed class ODataRequestParser
 
     /// <summary>
     /// Parses the query options of a request whose path <see cref="ParsePath"/> parsed, on its parser, which keeps them
-    /// for the handlers: first a <c>$filter</c> nested deeper than <see cref="ODataOptions.MaxFilterDepth"/> is refused,
-    /// then ODataLib parses and binds every option it knows, so that a malformed one is refused before any operation
-    /// runs. Never called for <c>$metadata</c>, whose options are ignored.
+    /// for the handlers, so that a malformed one is refused before any operation runs: ODataLib parses and binds
+    /// <c>$filter</c> first, which is refused when <see cref="FilterDepth"/> measures it deeper than
+    /// <see cref="ODataOptions.MaxFilterDepth"/>, as a filter nested in <c>$expand</c> is, and then every other option
+    /// it knows. Never called for <c>$metadata</c>, whose options are ignored.
     /// </summary>
     /// <param name="request">The parsed path.</param>
-    /// <param name="query">The request's query options.</param>
     /// <exception cref="ODataRequestException">A query option is refused (<c>400</c>).</exception>
     /// <exception cref="ODataUnrecognizedPathException">ODataLib refuses an option as an unknown path
     /// (<c>404</c>).</exception>
-    internal void ParseOptions(ParsedRequest request, IQueryCollection query)
+    internal void ParseOptions(ParsedRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(query);
         try
         {
-            CheckFilterDepth(query);
+            CheckFilterDepth(request.Parser.ParseFilter());
             ParseQueryOptions(request.Parser);
         }
         catch (ODataException e) when (e is not ODataUnrecognizedPathException)
@@ -126,8 +119,7 @@ internal sealed class ODataRequestParser
 
     private static void ParseQueryOptions(ODataUriParser parser)
     {
-        // Parsed up front so that a malformed option is refused before any operation runs.
-        parser.ParseFilter();
+        // Parsed up front so that a malformed option is refused before any operation runs; $filter already is.
         parser.ParseOrderBy();
         parser.ParseSelectAndExpand();
         parser.ParseTop();
@@ -251,6 +243,18 @@ internal sealed class ODataRequestParser
     }
 
     /// <summary>
+    /// Refuses a <c>$filter</c> nested deeper than <see cref="ODataOptions.MaxFilterDepth"/>, measured on the bound
+    /// expression as a nested filter is; ODataLib's own limit of 800 recursion steps has already bounded its parsing.
+    /// </summary>
+    private void CheckFilterDepth(FilterClause? filter)
+    {
+        if (filter is not null && FilterDepth.Of(filter.Expression) > _options.MaxFilterDepth)
+        {
+            throw ODataRequestException.BadRequest($"The $filter is nested deeper than {_options.MaxFilterDepth} levels.");
+        }
+    }
+
+    /// <summary>
     /// Runs the checks of the path in their order; an unknown path stays <see cref="ODataUnrecognizedPathException"/>
     /// (<c>404</c>), and every other parse error names the problem (<c>400</c>).
     /// </summary>
@@ -358,51 +362,6 @@ internal sealed class ODataRequestParser
         catch (ODataException)
         {
             return null;
-        }
-    }
-
-    private bool ParsesWithoutLimit(string filter)
-    {
-        // Tells a filter that is only too deep from a malformed one, whose own parse error is the better message.
-        try
-        {
-            new UriQueryExpressionParser(_schema.Model, ParserDefaultFilterLimit).ParseFilter(filter);
-            return true;
-        }
-        catch (ODataException)
-        {
-            return false;
-        }
-    }
-
-    private void CheckFilterDepth(IQueryCollection query)
-    {
-        // ODataLib 9 keeps the URI parser's filter limit internal (default 800), so the raw $filter is first run through
-        // the public syntactic parser with the configured limit, in nesting levels converted to recursion steps.
-        var limit = (_options.MaxFilterDepth + 1) * RecursionStepsPerLevel;
-        foreach (var (name, values) in query)
-        {
-            if (!string.Equals(name, "$filter", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            foreach (var filter in values)
-            {
-                if (string.IsNullOrEmpty(filter))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    new UriQueryExpressionParser(_schema.Model, limit).ParseFilter(filter);
-                }
-                catch (ODataException) when (ParsesWithoutLimit(filter))
-                {
-                    throw ODataRequestException.BadRequest($"The $filter is nested deeper than {_options.MaxFilterDepth} levels.");
-                }
-            }
         }
     }
 }

@@ -19,8 +19,9 @@ public sealed class Rank : IBoundFunction<Product, NoArgs, int>
 /// <summary>
 /// Pins which refusal wins when a request has several problems. Each row's letter is in its test's name, so that a
 /// change to the order of the checks names the rows it changes. Rows A–D, F, G, I–K and M–O give the answers of the
-/// order in which the path, the method, the query-option rules, the <c>$filter</c> depth, the parsed options and the
-/// host's values callback are checked since the query-option rules became one table.
+/// order in which the path, the method, the query-option rules, the parsed <c>$filter</c> and its depth, the other parsed
+/// options and the host's values callback are checked since the query-option rules became one table. Rows V–Z pin the
+/// depth bands since the top-level <c>$filter</c> is measured on its parsed expression, as a nested one is.
 /// </summary>
 public sealed class RefusalOrderTests
 {
@@ -36,7 +37,8 @@ public sealed class RefusalOrderTests
         new OperationEntry<NoArgs>("Rank", typeof(Rank), typeof(Product), [], [], false, _ => NoArgs.Value),
     ];
 
-    private static readonly string Deep33 = new string('(', 33) + "Id eq 1" + new string(')', 33);
+    // Thirty-three levels of operator nesting, one more than MaxFilterDepth allows.
+    private static readonly string Deep33 = Nested(33);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -98,6 +100,18 @@ public sealed class RefusalOrderTests
         var response = await Send(shop.Client(), "POST", "/odata/PriceCount(minPrice=10)?$filter=bad", "{}");
 
         await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The function PriceCount answers GET only.", allow: "GET");
+    }
+
+    // The deep filter the rows below pair with another problem is refused on its own, so that each of those rows tests
+    // which refusal wins.
+    [Fact]
+    public async Task Deep_filter_alone_is_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(Deep33), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
     }
 
     [Fact]
@@ -253,24 +267,26 @@ public sealed class RefusalOrderTests
         json.RootElement.GetProperty("value").GetArrayLength().Should().Be(2);
     }
 
+    // A chain of not counts one level per operator, so the depth limit refuses it from the 33rd not on, before the
+    // node limit, which the translator checks later, could.
     [Fact]
-    public async Task Row_V_forty_nots_are_read()
+    public async Task Row_V_forty_nots_are_the_depth_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync(NotChain(40), Ct);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
     }
 
     [Fact]
-    public async Task Row_W_two_hundred_and_twenty_nots_are_the_node_limit_message()
+    public async Task Row_W_two_hundred_and_twenty_nots_are_the_depth_message()
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync(NotChain(220), Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "$filter: the expression has more than 200 nodes.");
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
     }
 
     [Fact]
@@ -284,57 +300,84 @@ public sealed class RefusalOrderTests
     }
 
     [Fact]
-    public async Task Row_V_edge_196_nots_are_still_read()
+    public async Task Row_V_edge_32_nots_are_still_read()
     {
         await using var host = await ODataTestHost.StartAsync();
 
-        var response = await host.Client.GetAsync(NotChain(196), Ct);
+        var response = await host.Client.GetAsync(NotChain(32), Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    // 675 nots are the longest chain under the default MaxUrlLength; 676 are the URL message.
     [Theory]
+    [InlineData(33)]
+    [InlineData(196)]
     [InlineData(197)]
     [InlineData(248)]
-    public async Task Row_W_edges_197_and_248_nots_are_the_node_limit_message(int count)
+    [InlineData(249)]
+    [InlineData(675)]
+    public async Task Row_V_to_X_edges_from_33_nots_on_are_the_depth_message(int count)
     {
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync(NotChain(count), Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "$filter: the expression has more than 200 nodes.");
-    }
-
-    [Fact]
-    public async Task Row_X_edge_249_nots_are_the_depth_message()
-    {
-        await using var host = await ODataTestHost.StartAsync();
-
-        var response = await host.Client.GetAsync(NotChain(249), Ct);
-
         await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
     }
 
     [Fact]
-    public async Task Row_Y_forty_levels_of_redundant_parentheses_are_the_depth_message()
+    public async Task Row_Y_forty_levels_of_redundant_parentheses_are_read()
     {
         await using var host = await ODataTestHost.StartAsync();
-        var filter = new string('(', 40) + "Id eq 1" + new string(')', 40);
+
+        var response = await host.Client.GetAsync(Parenthesized(40), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    // Past MaxUrlLength, ODataLib's own limit of 800 recursion steps, one per not, ends the band of the depth message.
+    [Theory]
+    [InlineData(784, Depth)]
+    [InlineData(785, "Recursion depth exceeded allowed limit.")]
+    public async Task Row_X_edge_of_odata_libs_own_limit_on_a_not_chain(int count, string message)
+    {
+        await using var host = await ODataTestHost.StartAsync(configure: o => o.MaxUrlLength = 8192);
+
+        var response = await host.Client.GetAsync(NotChain(count), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", message);
+    }
+
+    [Fact]
+    public async Task Row_Y_edge_99_levels_of_redundant_parentheses_are_read()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(Parenthesized(99), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Row_Y_edge_100_levels_of_redundant_parentheses_are_odata_libs_own_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync(Parenthesized(100), Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Recursion depth exceeded allowed limit.");
+    }
+
+    [Fact]
+    public async Task Row_Z_deep_filter_on_an_unknown_property_is_the_bind_message_not_the_depth_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+        var filter = Deep33.Replace("Id gt 0)", "Nope gt 0)", StringComparison.Ordinal);
 
         var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
 
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
-    }
-
-    [Fact]
-    public async Task Row_Z_deep_filter_on_an_unknown_property_is_the_depth_message_not_the_bind_message()
-    {
-        await using var host = await ODataTestHost.StartAsync();
-        var filter = new string('(', 33) + "Nope eq 1" + new string(')', 33);
-
-        var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(filter), Ct);
-
-        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", Depth);
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Could not find a property named 'Nope' on type 'LittleMonkeyGene.OData.Tests.Models.Product'.");
     }
 
     // A 405 is answered before the navigation limit, as before the query-option rules became one table.
@@ -413,6 +456,12 @@ public sealed class RefusalOrderTests
 
         await RefusedAsync(response, HttpStatusCode.MethodNotAllowed, "MethodNotAllowed", "The entity set 'Products' supports GET, POST only.", allow: "GET, POST");
     }
+
+    private static string Nested(int levels)
+        => levels == 0 ? "Id gt 0" : $"Id gt 0 and ({Nested(levels - 1)})";
+
+    private static string Parenthesized(int levels)
+        => "/odata/Products?$filter=" + Uri.EscapeDataString(new string('(', levels) + "Id eq 1" + new string(')', levels));
 
     private static string NotChain(int count)
         => "/odata/Products?$filter=" + Uri.EscapeDataString(string.Concat(Enumerable.Repeat("not ", count)) + "(Id eq 1)");
