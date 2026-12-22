@@ -63,9 +63,9 @@ internal static class MutationTypeFactory
                     entity.InsertField,
                     $"Inserts a {entity.TypeName} through the insert hooks; null with an error when the insert is refused. Once inserted, the field is not null: a failure to read the new {entity.TypeName} back is an error on its {entity.LookupField} field alone.",
                     TypeReference.Parse(entity.InsertPayloadTypeName),
-                    resolver: FieldResolution.Root(schema, logger, InsertResolver.Insert(schema, entity)));
+                    resolver: FieldResolution.Root(schema, logger, MutationResolver.Insert(schema, entity)));
                 field.Arguments.Add(new ArgumentConfiguration(
-                    InsertResolver.Input,
+                    MutationInputs.Argument,
                     $"The values of the new {entity.TypeName}.",
                     TypeReference.Parse(entity.InsertInputTypeName + "!")));
                 mutation.Fields.Add(field);
@@ -105,7 +105,7 @@ internal static class MutationTypeFactory
             entity.UpdateField,
             $"Updates a {entity.TypeName} through the update hooks, changing only the fields the input holds; null with an error when the update is refused, or when no {entity.TypeName} the caller can see has the key.{precondition} Once updated, the field is not null: a failure to read the {entity.TypeName} back is an error on its {entity.LookupField} field alone.",
             TypeReference.Parse(entity.UpdatePayloadTypeName),
-            resolver: FieldResolution.Root(schema, logger, UpdateResolver.Update(schema, entity)));
+            resolver: FieldResolution.Root(schema, logger, MutationResolver.Update(schema, entity)));
         field.Arguments.Add(new ArgumentConfiguration(
             MutationInputs.Argument,
             $"The key of the {entity.TypeName} to update and its new values.",
@@ -164,7 +164,7 @@ internal static class MutationTypeFactory
             entity.DeleteField,
             $"Deletes a {entity.TypeName} through the delete hooks; null with an error when the delete is refused, or when no {entity.TypeName} the caller can see has the key.{precondition}",
             TypeReference.Parse(entity.DeletePayloadTypeName),
-            resolver: FieldResolution.Root(schema, logger, DeleteResolver.Delete(entity)));
+            resolver: FieldResolution.Root(schema, logger, MutationResolver.Delete(entity)));
         field.Arguments.Add(new ArgumentConfiguration(
             MutationInputs.Argument,
             $"The key of the {entity.TypeName} to delete.",

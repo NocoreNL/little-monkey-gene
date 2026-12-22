@@ -68,8 +68,9 @@ internal static class ReadResolvers
         {
             var options = schema.Options;
             var caller = state.Caller(context.Path);
-            IReadOnlyList<(EntityProperty, object?)> key =
-                [.. entity.Keys.Select(k => (k.Descriptor, context.ArgumentValue<object?>(k.FieldName)))];
+
+            // The key arguments cannot be null, so the message for a missing one is never given.
+            var key = MutationInputs.Key(entity, name => context.ArgumentLiteral<IValueNode>(name), MutationInputs.KeyFieldRequired(entity));
             var selection = SelectionBuilder.Build(entity, context.Selection, context, options.MaxSelectionDepth);
             return await FindAsync(state, entity, caller, key, selection, schema, context).ConfigureAwait(false);
         };

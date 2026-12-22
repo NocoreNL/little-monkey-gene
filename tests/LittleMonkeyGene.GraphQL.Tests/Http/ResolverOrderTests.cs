@@ -16,7 +16,8 @@ namespace LittleMonkeyGene.GraphQL.Tests.Http;
 /// <summary>
 /// Which error a request with two problems answers, per kind of root field: insert and update check the selection's
 /// depth before they read the input, while actions check it after (D1); and each resolver fetches the caller at its own
-/// point, so a failed caller-values callback wins over some problems of the input and loses to others (D2). Also that a
+/// point, so a failed caller-values callback wins over some problems of the input and loses to others (D2); since
+/// change C1, update converts its values before it fetches the caller, as insert does. Also that a
 /// lookup's key and an update's input still work when they arrive as variables.
 /// </summary>
 public sealed class ResolverOrderTests
@@ -135,7 +136,7 @@ public sealed class ResolverOrderTests
     }
 
     [Fact]
-    public async Task D2c_update_fetches_the_caller_before_converting_its_values()
+    public async Task D2c_update_converts_its_values_before_the_caller()
     {
         await using var host = await SampleHost.StartAsync();
 
@@ -143,7 +144,8 @@ public sealed class ResolverOrderTests
             "mutation { updateSample(input: { id: 1, single: 1e39 }) { id } }",
             cancellationToken: Ct);
 
-        AssertError(response, "updateSample", "INVALID_ARGUMENT", TenantRefused);
+        // Change C1 of issue 41: update converts its values before the caller is fetched, as insert does.
+        AssertError(response, "updateSample", "INVALID_ARGUMENT", "The value '1E+39' is not valid for property 'Single' of type Single.");
     }
 
     [Fact]

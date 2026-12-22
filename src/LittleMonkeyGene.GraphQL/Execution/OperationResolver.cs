@@ -75,33 +75,40 @@ internal static class OperationResolver
 
     /// <summary>
     /// Reads the arguments of an operation's field and gives the call of the operation: its arguments record, the key
-    /// of the entity it is bound to, and the cap of a list result, <see cref="GraphQLOptions.MaxEntitiesPerField"/>.
+    /// of the entity it is bound to, and the cap of a list result, <see cref="GraphQLOptions.MaxEntitiesPerField"/>;
+    /// with the input object an action's input was read from, <see langword="null"/> for a function.
     /// </summary>
-    private static OperationCall Call(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
+    private static (OperationCall Call, ObjectValueNode? Input) Read(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
     {
-        var (key, values) = OperationInputs.Read(op, context);
-        return new OperationCall(op.Core, OperationInputs.CreateArgs(op, values))
+        var (key, values, input) = OperationInputs.Read(op, context);
+        var call = new OperationCall(op.Core, OperationInputs.CreateArgs(op, values))
         {
             Key = key,
             ResultCap = options.MaxEntitiesPerField,
         };
+        return (call, input);
     }
 
     /// <summary>
-    /// Gives the call of an action: <see cref="Call"/>, with the <c>concurrencyToken</c> of its input when it is bound
-    /// to one entity of a type with concurrency, the only input that has the field.
+    /// Gives the call of a function: <see cref="Read"/>, without the input object a function does not have.
+    /// </summary>
+    private static OperationCall Call(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
+        => Read(op, context, options).Call;
+
+    /// <summary>
+    /// Gives the call of an action: <see cref="Read"/>, with the <c>concurrencyToken</c> of its input when it is bound
+    /// to one entity of a type with concurrency, the only input that has the field. The token is read after the
+    /// arguments record is built, from the input object <see cref="Read"/> read.
     /// </summary>
     private static OperationCall ActionCall(GraphQLSchemaModel.OperationModel op, IResolverContext context, GraphQLOptions options)
     {
-        var call = Call(op, context, options);
+        var (call, input) = Read(op, context, options);
         if (op.Core.Binding != BindingKind.Entity || op.Bound is not { HasConcurrency: true })
         {
             return call;
         }
 
-        // Call has read the input as an object already.
-        var input = (ObjectValueNode)context.ArgumentLiteral<IValueNode>(MutationInputs.Argument);
-        return call with { Expected = MutationInputs.Token(input) };
+        return call with { Expected = MutationInputs.Token(input!) };
     }
 
     /// <summary>
