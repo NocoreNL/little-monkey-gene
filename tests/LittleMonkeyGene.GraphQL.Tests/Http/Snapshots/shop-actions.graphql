@@ -521,22 +521,27 @@ input DecimalOperationFilterInput {
 
 "The key of a Category to delete."
 input DeleteCategoryInput {
+  "The id of the Category."
   id: Int!
 }
 
 "The key of a Product to delete."
 input DeleteProductInput {
+  "The id of the Product."
   id: Int!
 }
 
 "The key of a StockLevel to delete."
 input DeleteStockLevelInput {
+  "The productId of the StockLevel."
   productId: Int!
+  "The warehouse of the StockLevel."
   warehouse: String!
 }
 
 "The key of a Supplier to delete."
 input DeleteSupplierInput {
+  "The code of the Supplier."
   code: String!
   "The concurrencyToken the Supplier was read with; when given, the delete is refused with PRECONDITION_FAILED if the Supplier has changed since. Left out or null, nothing is compared."
   concurrencyToken: String
@@ -756,6 +761,7 @@ input SupplierSortInput {
 
 "The key of a Category to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateCategoryInput {
+  "The id of the Category."
   id: Int!
   "Cannot be null; left out, the name is not changed."
   name: String
@@ -763,6 +769,7 @@ input UpdateCategoryInput {
 
 "The key of a Product to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateProductInput {
+  "The id of the Product."
   id: Int!
   "Cannot be null; left out, the categoryId is not changed."
   categoryId: Int
@@ -782,7 +789,9 @@ input UpdateProductInput {
 
 "The key of a StockLevel to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateStockLevelInput {
+  "The productId of the StockLevel."
   productId: Int!
+  "The warehouse of the StockLevel."
   warehouse: String!
   "Cannot be null; left out, the quantity is not changed."
   quantity: Int
@@ -790,6 +799,7 @@ input UpdateStockLevelInput {
 
 "The key of a Supplier to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateSupplierInput {
+  "The code of the Supplier."
   code: String!
   "Cannot be null; left out, the name is not changed."
   name: String

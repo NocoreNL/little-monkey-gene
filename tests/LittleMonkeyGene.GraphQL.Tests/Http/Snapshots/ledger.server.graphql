@@ -690,6 +690,7 @@ input DateTimeOperationFilterInput {
 
 "The key of a Account to delete."
 input DeleteAccountInput {
+  "The id of the Account."
   id: Int!
   "The concurrencyToken the Account was read with; when given, the delete is refused with PRECONDITION_FAILED if the Account has changed since. Left out or null, nothing is compared."
   concurrencyToken: String
@@ -697,6 +698,7 @@ input DeleteAccountInput {
 
 "The key of a Branch to delete."
 input DeleteBranchInput {
+  "The id of the Branch."
   id: Int!
   "The concurrencyToken the Branch was read with; when given, the delete is refused with PRECONDITION_FAILED if the Branch has changed since. Left out or null, nothing is compared."
   concurrencyToken: String
@@ -704,17 +706,21 @@ input DeleteBranchInput {
 
 "The key of a LineItem to delete."
 input DeleteLineItemInput {
+  "The orderNo of the LineItem."
   orderNo: Int!
+  "The lineNo of the LineItem."
   lineNo: Int!
 }
 
 "The key of a Memo to delete."
 input DeleteMemoInput {
+  "The id of the Memo."
   id: Int!
 }
 
 "The key of a Posting to delete."
 input DeletePostingInput {
+  "The id of the Posting."
   id: Int!
   "The concurrencyToken the Posting was read with; when given, the delete is refused with PRECONDITION_FAILED if the Posting has changed since. Left out or null, nothing is compared."
   concurrencyToken: String
@@ -722,6 +728,7 @@ input DeletePostingInput {
 
 "The key of a SavingsAccount to delete."
 input DeleteSavingsAccountInput {
+  "The id of the SavingsAccount."
   id: Int!
   "The concurrencyToken the SavingsAccount was read with; when given, the delete is refused with PRECONDITION_FAILED if the SavingsAccount has changed since. Left out or null, nothing is compared."
   concurrencyToken: String
@@ -864,6 +871,7 @@ input StringOperationFilterInput {
 
 "The key of a Account to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateAccountInput {
+  "The id of the Account."
   id: Int!
   "Cannot be null; left out, the balance is not changed."
   balance: Int
@@ -878,6 +886,7 @@ input UpdateAccountInput {
 
 "The key of a Branch to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateBranchInput {
+  "The id of the Branch."
   id: Int!
   "Cannot be null; left out, the name is not changed."
   name: String
@@ -887,7 +896,9 @@ input UpdateBranchInput {
 
 "The key of a LineItem to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateLineItemInput {
+  "The orderNo of the LineItem."
   orderNo: Int!
+  "The lineNo of the LineItem."
   lineNo: Int!
   "Cannot be null; left out, the text is not changed."
   text: String
@@ -895,6 +906,7 @@ input UpdateLineItemInput {
 
 "The key of a Memo to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateMemoInput {
+  "The id of the Memo."
   id: Int!
   "Cannot be null; left out, the text is not changed."
   text: String
@@ -902,6 +914,7 @@ input UpdateMemoInput {
 
 "The key of a Posting to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdatePostingInput {
+  "The id of the Posting."
   id: Int!
   "Cannot be null; left out, the accountId is not changed."
   accountId: Int
@@ -913,6 +926,7 @@ input UpdatePostingInput {
 
 "The key of a SavingsAccount to update and its new values; a field left out is not changed, and values the database sets are not taken."
 input UpdateSavingsAccountInput {
+  "The id of the SavingsAccount."
   id: Int!
   "Cannot be null; left out, the balance is not changed."
   balance: Int
