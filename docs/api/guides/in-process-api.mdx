@@ -133,7 +133,7 @@ var result = await InProcessAsync(shop, caller => caller.UpdateAsync<Product>(Ha
 
 ### Replace
 
-`ReplaceAsync(item)` replaces the entity with the item's key: every property a caller may set gets the item's value. Keys, generated values, concurrency tokens, shadow properties and hidden properties keep the values the database holds. A replace runs the update hooks. From `tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`, on the tests' own shop model:
+`ReplaceAsync(item)` replaces the entity with the item's key: every property a caller may set gets the item's value. Keys (alternate keys included), generated and computed values, concurrency tokens, shadow properties and hidden properties keep the values the database holds. A replace runs the update hooks. From `tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`, on the tests' own shop model:
 
 ```csharp
 var result = await Shop(1).ReplaceAsync(

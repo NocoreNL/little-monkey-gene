@@ -29,4 +29,12 @@ internal sealed record ExposedProperty<TProperty>(
     bool IsSetByServer,
     bool CanInsert,
     bool CanUpdate)
-    where TProperty : class, IPropertyDescriptor;
+    where TProperty : class, IPropertyDescriptor
+{
+    /// <summary>
+    /// Gets a value indicating whether a replace takes a value for the property: an update would take one, and
+    /// <see cref="WriteRules.IsReplaced"/> lets a replace set it. An alternate key is updatable (the core refuses a
+    /// change to it, so a <c>PATCH</c> that sends one is refused) but not replaced: a replace keeps its database value.
+    /// </summary>
+    internal bool CanReplace => CanUpdate && WriteRules.IsReplaced(Property);
+}

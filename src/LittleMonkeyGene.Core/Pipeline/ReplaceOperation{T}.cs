@@ -6,9 +6,9 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// The replace of one entity by an item, through the update hooks: the key and the new values are read from the item,
-/// which is never tracked. Every property a caller may set is copied, members of owned references included; keys,
-/// generated values, concurrency tokens, shadow properties, owned collections and complex properties keep the values
-/// the database holds.
+/// which is never tracked. Every property a caller may set that <see cref="WriteRules.IsReplaced"/> lets a replace set
+/// is copied, members of owned references included; keys (alternate keys included), generated and computed values,
+/// concurrency tokens, shadow properties, owned collections and complex properties keep the values the database holds.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
 internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : ChangeOperation<T>
@@ -115,7 +115,7 @@ internal sealed class ReplaceOperation<[DynamicallyAccessedMembers(Trimming.Enti
     {
         foreach (var property in type.GetProperties())
         {
-            if (WriteRules.UpdateRefusal(property) is null
+            if (WriteRules.IsReplaced(property)
                 && !property.IsShadowProperty()
                 && property.PropertyInfo?.SetMethod is not null
                 && !model.IsHiddenProperty(type.ClrType, property.Name))

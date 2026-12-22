@@ -246,22 +246,23 @@ public class ExposedModelTests
     }
 
     [Theory]
-    [InlineData("Id", false, false)]
-    [InlineData("Plain", true, true)]
-    [InlineData("Defaulted", true, false)]
-    [InlineData("Stamped", true, false)]
-    [InlineData("Revision", false, false)]
-    [InlineData("Total", false, false)]
-    [InlineData("Version", false, false)]
-    [InlineData("Frozen", false, false)]
-    [InlineData("Pinned", false, false)]
-    [InlineData("Code", true, true)]
-    public void Insert_and_update_take_what_the_write_rules_allow(string property, bool canInsert, bool canUpdate)
+    [InlineData("Id", false, false, false)]
+    [InlineData("Plain", true, true, true)]
+    [InlineData("Defaulted", true, false, false)]
+    [InlineData("Stamped", true, false, false)]
+    [InlineData("Revision", false, false, false)]
+    [InlineData("Total", false, false, false)]
+    [InlineData("Version", false, false, false)]
+    [InlineData("Frozen", false, false, false)]
+    [InlineData("Pinned", false, false, false)]
+    [InlineData("Code", true, true, false)]
+    public void Insert_and_update_take_what_the_write_rules_allow(string property, bool canInsert, bool canUpdate, bool canReplace)
     {
         var exposed = GaugeProperty(property);
 
         exposed.CanInsert.Should().Be(canInsert);
         exposed.CanUpdate.Should().Be(canUpdate);
+        exposed.CanReplace.Should().Be(canReplace);
     }
 
     [Theory]
@@ -275,6 +276,27 @@ public class ExposedModelTests
         using var context = new GaugeContext();
 
         WriteRules.UpdateRefusal(context.Model.FindEntityType(typeof(Gauge))!.FindProperty(property)!).Should().Be(reason);
+    }
+
+    [Theory]
+    [InlineData("Id", false)]
+    [InlineData("Plain", true)]
+    [InlineData("Defaulted", false)]
+    [InlineData("Stamped", false)]
+    [InlineData("Revision", false)]
+    [InlineData("Total", false)]
+    [InlineData("Version", false)]
+    [InlineData("Frozen", true)]
+    [InlineData("Pinned", false)]
+    [InlineData("Code", false)]
+    public void Is_replaced_names_the_replace_rule(string property, bool replaced)
+    {
+        // Only a property with no update refusal that the database does not set is replaced: an alternate key and a
+        // computed column whose value generation was reset keep their database values. Whether the caller can write
+        // the property (Frozen) is the exposure's concern, not the rule's.
+        using var context = new GaugeContext();
+
+        WriteRules.IsReplaced(context.Model.FindEntityType(typeof(Gauge))!.FindProperty(property)!).Should().Be(replaced);
     }
 
     private static ExposedProperty<TestProperty> GaugeProperty(string property)

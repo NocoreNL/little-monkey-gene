@@ -186,7 +186,49 @@ public sealed class PutTests
         (await AccountAsync(host, 1)).Name.Should().Be("N");
     }
 
-    private static async Task<HttpResponseMessage> PutAsync(LedgerHost host, string url, string json, string? ifMatch = null)
+    [Fact]
+    public async Task Put_on_an_entity_with_an_alternate_key_keeps_it()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var response = await PutAsync(host.Client, "/odata/Customers(1)", "{}");
+
+        // A replace keeps every key, alternate keys included, as the core's replace does (#45).
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await CustomerNameAsync(host, 1)).Should().Be("Ada");
+    }
+
+    [Fact]
+    public async Task Put_of_a_read_body_with_an_alternate_key_sent_back_verbatim()
+    {
+        await using var host = await SalesHost.StartAsync();
+        var read = await host.Client.GetAsync("/odata/Customers(1)", Ct);
+        var body = JsonNode.Parse(await read.Content.ReadAsStringAsync(Ct))!.AsObject();
+        body.Should().ContainKeys("Id", "Name");
+
+        var response = await PutAsync(host.Client, "/odata/Customers(1)", body.ToJsonString());
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await CustomerNameAsync(host, 1)).Should().Be("Ada");
+    }
+
+    [Fact]
+    public async Task Put_ignores_a_changed_alternate_key_in_the_body()
+    {
+        await using var host = await SalesHost.StartAsync();
+
+        var response = await PutAsync(host.Client, "/odata/Customers(1)", """{"Name":"Other"}""");
+
+        // Like the primary key in an update's body (OData 4.01 §11.4.3), an alternate key in a PUT body is ignored; a
+        // PATCH that sends one is refused as part of the key.
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await CustomerNameAsync(host, 1)).Should().Be("Ada");
+    }
+
+    private static Task<HttpResponseMessage> PutAsync(LedgerHost host, string url, string json, string? ifMatch = null)
+        => PutAsync(host.Client, url, json, ifMatch);
+
+    private static async Task<HttpResponseMessage> PutAsync(HttpClient client, string url, string json, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, url)
         {
@@ -197,8 +239,11 @@ public sealed class PutTests
             request.Headers.TryAddWithoutValidation("If-Match", ifMatch).Should().BeTrue();
         }
 
-        return await host.Client.SendAsync(request, Ct);
+        return await client.SendAsync(request, Ct);
     }
+
+    private static Task<string> CustomerNameAsync(SalesHost host, int id)
+        => host.InScopeAsync(c => c.Customers.AsNoTracking().Where(x => x.Id == id).Select(x => x.Name).SingleAsync(Ct));
 
     private static Task<Models.Account> AccountAsync(LedgerHost host, int id)
         => host.InScopeAsync(c => c.Accounts.AsNoTracking().SingleAsync(a => a.Id == id, Ct));

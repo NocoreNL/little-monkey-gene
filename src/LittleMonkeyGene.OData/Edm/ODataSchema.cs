@@ -361,6 +361,23 @@ internal sealed class ODataSchema
     }
 
     /// <summary>
+    /// Decides whether a replace (<c>PUT</c>) takes the value a body gives a property of a set: an update would take
+    /// it, and the core's replace sets it (<see cref="WriteRules.IsReplaced"/>). An alternate key is not replaced: its
+    /// value is ignored, like the key's (OData 4.01 §11.4.3), and it keeps the value the database holds.
+    /// </summary>
+    /// <param name="set">An entity set of this schema.</param>
+    /// <param name="property">The name of the property.</param>
+    /// <returns>
+    /// Whether a replace takes the value; <see langword="false"/> if the set is not in this schema or the property is
+    /// not exposed.
+    /// </returns>
+    internal bool CanReplace(EntitySet set, string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return Find(set, property) is { CanReplace: true };
+    }
+
+    /// <summary>
     /// Decides whether a set's entities carry a concurrency token: the EF Core model marks at least one property of the
     /// entity type, exposed or not, shadow properties included, as a concurrency token.
     /// </summary>
@@ -370,12 +387,12 @@ internal sealed class ODataSchema
         => Entity(set) is { } entity && ConcurrencyTokens.Of(entity.EntityType).Count > 0;
 
     /// <summary>
-    /// Gives the exposed properties of a set that an update takes (<see cref="CanUpdate"/>), in descriptor order, as
+    /// Gives the exposed properties of a set that a replace sets (<see cref="CanReplace"/>), in descriptor order, as
     /// <see cref="ExposedProperties{T}(EntitySet{T})"/> gives them.
     /// </summary>
     /// <param name="set">An entity set of this schema.</param>
     /// <returns>The descriptors; empty if the set is not in this schema.</returns>
-    internal IReadOnlyList<EntityProperty> UpdatableProperties(EntitySet set)
+    internal IReadOnlyList<EntityProperty> ReplacedProperties(EntitySet set)
     {
         ArgumentNullException.ThrowIfNull(set);
         if (Entity(set) is not { } entity)
@@ -383,8 +400,8 @@ internal sealed class ODataSchema
             return [];
         }
 
-        var updatable = entity.Properties.Where(p => p.CanUpdate).Select(p => p.Property.Name).ToHashSet(StringComparer.Ordinal);
-        return [.. set.Accept(PropertyList.Instance).Where(p => updatable.Contains(p.Name))];
+        var replaced = entity.Properties.Where(p => p.CanReplace).Select(p => p.Property.Name).ToHashSet(StringComparer.Ordinal);
+        return [.. set.Accept(PropertyList.Instance).Where(p => replaced.Contains(p.Name))];
     }
 
     /// <summary>
