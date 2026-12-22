@@ -281,26 +281,32 @@ internal static class GeneratorHarness
     }
 
     /// <summary>
-    /// Returns the statement that registers one entity set in the hook table, so that a test can assert what is inside
-    /// it. The marker names the hook table's lambda, because the entity table names the same sets.
+    /// Returns the statement that registers the hooks of the entity type of one set in the hook table, so that a test
+    /// can assert what is inside it, or an empty string when the entity has no hooks and so no statement. The entity
+    /// type is read from the set's entry, because the hook statement names the type, not the set.
     /// </summary>
     internal static string EntityBlock(string generated, string setName)
     {
-        var marker = $">(\"{setName}\", static entity =>";
-        var start = generated.IndexOf(marker, StringComparison.Ordinal);
-        (start >= 0).Should().BeTrue($"No entity set '{setName}' in:\n{generated}");
-        start = generated.LastIndexOf("builder.Entity<", start, StringComparison.Ordinal);
+        var entry = TableEntityBlock(generated, setName);
+        var type = entry[entry.IndexOf('<', StringComparison.Ordinal)..(entry.IndexOf(">(\n", StringComparison.Ordinal) + 1)];
+        var start = generated.IndexOf("builder.Entity" + type + "(static entity =>", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return string.Empty;
+        }
+
         var end = generated.IndexOf(");\n", start, StringComparison.Ordinal);
         return generated[start..end];
     }
 
     /// <summary>
-    /// Returns the entry of one entity set in the generated entity table, so that a test can assert what is inside it.
+    /// Returns the entry of one entity set in the generated <c>Sets()</c> list, which both the entity table and the hook
+    /// table read, so that a test can assert what is inside it.
     /// </summary>
     internal static string TableEntityBlock(string generated, string setName)
     {
-        var table = generated.IndexOf("EntityTable<", StringComparison.Ordinal);
-        (table >= 0).Should().BeTrue($"No entity table in:\n{generated}");
+        var table = generated.IndexOf(" Sets() =>", StringComparison.Ordinal);
+        (table >= 0).Should().BeTrue($"No entity sets in:\n{generated}");
         var marker = $">(\n                    \"{setName}\",\n";
         var start = generated.IndexOf(marker, table, StringComparison.Ordinal);
         (start >= 0).Should().BeTrue($"No entity set '{setName}' in the table of:\n{generated}");

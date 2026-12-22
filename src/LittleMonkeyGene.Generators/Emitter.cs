@@ -17,8 +17,10 @@ internal static class Emitter
         EquatableArray<OperationModel> operations,
         EquatableArray<ReferencedClass> referencedHooks)
     {
+        // The sets and their navigations come from the same entries as the entity table, so the two cannot disagree;
+        // an entity gets a statement of its own only for its hooks.
         var registrations = new SortedSet<string>(StringComparer.Ordinal);
-        var entities = new StringBuilder();
+        var entities = new StringBuilder("            builder.Sets(Sets());\n");
         foreach (var entity in context.Entities)
         {
             var calls = new List<string>();
@@ -39,35 +41,21 @@ internal static class Emitter
                 }
             }
 
-            entities.Append("            builder.Entity<").Append(entity.Type).Append(">(\"").Append(entity.SetName).Append("\", static entity => ");
             if (calls.Count == 0)
             {
-                entities.Append("{ }");
+                continue;
             }
-            else
+
+            entities.Append("            builder.Entity<").Append(entity.Type).Append(">(static entity => entity");
+            foreach (var call in calls)
             {
-                entities.Append("entity");
-                foreach (var call in calls)
-                {
-                    entities.Append("\n                ").Append(call);
-                }
+                entities.Append("\n                ").Append(call);
             }
 
             entities.Append(");\n");
         }
 
-        var relations = new StringBuilder();
-        foreach (var entity in context.Entities)
-        {
-            foreach (var navigation in entity.Navigations)
-            {
-                relations.Append("            builder.")
-                    .Append(navigation.IsCollection ? "Collection" : "Reference")
-                    .Append('<').Append(entity.Type).Append(", ").Append(navigation.Target).Append(">(\"")
-                    .Append(navigation.Name).Append("\", static parent => parent.").Append(SourceText.Identifier(navigation.Name)).Append("!);\n");
-            }
-        }
-
+        var callerContextCalls = new StringBuilder();
         var overloads = new SortedDictionary<string, bool>(StringComparer.Ordinal);
         foreach (var caller in callerContexts)
         {
@@ -80,7 +68,7 @@ internal static class Emitter
                     overloads[value] = context.IsPublic && !caller.NonPublicValueTypes.Contains(value);
                 }
 
-                relations.Append("            builder.CallerContext<").Append(value).Append(", ").Append(caller.Type)
+                callerContextCalls.Append("            builder.CallerContext<").Append(value).Append(", ").Append(caller.Type)
                     .Append(">(").Append(caller.Optional ? "optional: true" : string.Empty).Append(");\n");
             }
         }
@@ -178,7 +166,7 @@ internal static class Emitter
                         var builder = new {{SourceText.Core}}.ApiModelBuilder();
 
             """.Replace("\r\n", "\n"));
-        source.Append(entities).Append(relations).Append(operationRegistrations).Append(unused);
+        source.Append(entities).Append(callerContextCalls).Append(operationRegistrations).Append(unused);
         if (context.ConfiguresApi)
         {
             // Through the constraint of a generic method, so that an explicit implementation is called too.
@@ -187,6 +175,7 @@ internal static class Emitter
         }
 
         source.Append("            return builder.Build();\n        }\n");
+        TableEmitter.AppendSets(source, context);
         foreach (var (operation, method) in OperationEmitter.Methods(context, operations))
         {
             OperationEmitter.AppendMethod(source, context, operation, method);

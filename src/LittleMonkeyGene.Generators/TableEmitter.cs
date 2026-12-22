@@ -4,9 +4,9 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// Writes the registration of the neutral entity table of one marked context: one closed generic entry per entity set,
-/// property and navigation, built from compiler-written lambdas, from which every adapter builds its descriptors
-/// without reflection.
+/// Writes the neutral entity entries of one marked context and the registration of its entity table: one closed generic
+/// entry per entity set, property and navigation, built from compiler-written lambdas, from which every adapter builds
+/// its descriptors without reflection and the hook table takes its sets and navigations.
 /// </summary>
 internal static class TableEmitter
 {
@@ -14,7 +14,8 @@ internal static class TableEmitter
     private const string EntityIndent = "                ";
 
     /// <summary>
-    /// Writes the statement that registers the entity table, inside the body of <c>Add{Context}Api</c>.
+    /// Writes the statement that registers the entity table, inside the body of <c>Add{Context}Api</c>. The table
+    /// reads the entries of <c>Sets()</c>, which <see cref="AppendSets"/> writes.
     /// </summary>
     /// <param name="source">The source to append to.</param>
     /// <param name="context">The context, whose entities the table describes.</param>
@@ -24,14 +25,31 @@ internal static class TableEmitter
         // are built on first use, so a second registration costs one delegate.
         source.Append(Indent).Append(SourceText.TryAdd).Append(".TryAddSingleton(\n")
             .Append(Indent).Append("    services,\n")
-            .Append(Indent).Append("    new ").Append(SourceText.Core).Append(".EntityTable<").Append(context.Type).Append(">(static () =>\n")
-            .Append(Indent).Append("    [\n");
+            .Append(Indent).Append("    new ").Append(SourceText.Core).Append(".EntityTable<").Append(context.Type).Append(">(Sets));\n");
+    }
+
+    /// <summary>
+    /// Writes the private method <c>Sets()</c>, which lists one entry per entity set of the context with its properties
+    /// and navigations. The entity table and <c>BuildModel</c> both read it, so the sets and navigations of the two
+    /// cannot disagree; each call builds new entries, so the two share no instance.
+    /// </summary>
+    /// <param name="source">The source to append to.</param>
+    /// <param name="context">The context, whose entities the entries describe.</param>
+    internal static void AppendSets(StringBuilder source, ContextModel context)
+    {
+        source.Append("\n        /// <summary>\n")
+            .Append("        /// Lists the entity sets of the context with their properties and navigations, for the entity table and the\n")
+            .Append("        /// hook table alike. Each call builds new entries.\n")
+            .Append("        /// </summary>\n")
+            .Append("        /// <returns>The entries of the entity sets.</returns>\n")
+            .Append("        private static global::System.Collections.Generic.IReadOnlyList<").Append(SourceText.Core).Append(".EntitySetEntry> Sets() =>\n")
+            .Append(Indent).Append("[\n");
         foreach (var entity in context.Entities)
         {
             AppendEntity(source, entity);
         }
 
-        source.Append(Indent).Append("    ]));\n");
+        source.Append(Indent).Append("];\n");
     }
 
     /// <summary>
