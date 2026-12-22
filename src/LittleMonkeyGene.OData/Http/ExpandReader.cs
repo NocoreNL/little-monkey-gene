@@ -218,7 +218,7 @@ internal static class ExpandReader
     private static ExpandLinks Links(ODataRequest request, ExpandLevel root, bool requestIsCollection)
     {
         var serviceRoot = request.Parser.ServiceRoot;
-        if (request.Path.Any(s => s is OperationSegment or OperationImportSegment))
+        if (request.Parsed.OperationSegment is not null)
         {
             return new ExpandLinks(request.Options, serviceRoot, Uri.EscapeDataString(root.EdmSet.Name), requestIsCollection: true);
         }

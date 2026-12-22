@@ -92,8 +92,8 @@ internal static class OperationHandler
         var navigations = ODataPaths.CheckNavigations(request.Path, request.Options);
 
         var segments = request.Path.ToList();
-        var countOnly = segments is [.., CountSegment];
-        var index = segments.FindLastIndex(s => s is OperationSegment or OperationImportSegment);
+        var countOnly = request.Parsed.CountOnly;
+        var index = OperationIndex(request);
         var before = segments[..index];
         var expected = default(IfMatch);
         IReadOnlyDictionary<string, object?> values;
@@ -119,6 +119,13 @@ internal static class OperationHandler
 
         await RunAsync(request, operation, Bind(request, operation, before, call), expected, countOnly, 0).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Gives the index of the operation's segment in the request's path: the last segment, or the one before a
+    /// trailing <c>$count</c>.
+    /// </summary>
+    private static int OperationIndex(ODataRequest request)
+        => request.Path.Count - (request.Parsed.CountOnly ? 2 : 1);
 
     /// <summary>
     /// Runs a call bound to what it is about: composes a composable function and reads its result, has
@@ -244,7 +251,7 @@ internal static class OperationHandler
                 // The walked query, the end's key or reference included, is the target: Core locates the entity through
                 // it, every hop filtered, in one query. A missing or hidden one answers as the read of the path does:
                 // by its key, or, for a reference, which has no key in the path, by the path up to the operation.
-                var length = request.Path.ToList().FindLastIndex(s => s is OperationSegment);
+                var length = OperationIndex(request);
                 var missing = target.End == ODataReadEnd.Key
                     ? KeyText.NotFound(target.Set.Name, request.Schema.KeyOf(target.Set, target.Key!))
                     : new Problem(ProblemKind.NotFound, $"The path '{ODataPaths.Text(request.Path, length)}' addresses no visible entity.");

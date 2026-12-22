@@ -20,13 +20,10 @@ internal static class DeleteHandler
     internal static Task DeleteAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Path is not [EntitySetSegment segment, KeySegment key])
-        {
-            throw new InvalidOperationException($"The path '{request.Http.Request.Path}' does not address an entity by key.");
-        }
-
+        var edmSet = request.Parsed.RootSet!.EntitySet;
+        var key = request.Parsed.RootKey!;
         ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Delete);
-        var set = request.Schema.SetOf(segment.EntitySet);
+        var set = request.Schema.SetOf(edmSet);
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
         return DeleteAsync(request, set, key, expected);
     }

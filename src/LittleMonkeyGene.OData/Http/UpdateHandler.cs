@@ -34,15 +34,12 @@ internal static class UpdateHandler
     internal static Task UpdateAsync(ODataRequest request, bool replace)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Path is not [EntitySetSegment segment, KeySegment key])
-        {
-            throw new InvalidOperationException($"The path '{request.Http.Request.Path}' does not address an entity by key.");
-        }
-
+        var edmSet = request.Parsed.RootSet!.EntitySet;
+        var key = request.Parsed.RootKey!;
         ODataQueryOptions.RefuseAll(request.Http.Request, request.Http.Request.Method);
-        var set = request.Schema.SetOf(segment.EntitySet);
+        var set = request.Schema.SetOf(edmSet);
         var expected = ETags.Expected(request.Http.Request, request.Schema, set);
-        return UpdateAsync(request, set, segment.EntitySet, key, expected, replace);
+        return UpdateAsync(request, set, edmSet, key, expected, replace);
     }
 
     /// <summary>

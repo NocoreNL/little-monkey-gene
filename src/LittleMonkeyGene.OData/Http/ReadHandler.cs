@@ -28,15 +28,10 @@ internal static class ReadHandler
         ArgumentNullException.ThrowIfNull(request);
         var navigations = ODataPaths.CheckNavigations(request.Path, request.Options);
 
+        var countOnly = request.Parsed.CountOnly;
+        var single = request.Parsed.Single;
         var all = request.Path.ToList();
-        var countOnly = all is [.., CountSegment];
         var segments = countOnly ? all[..^1] : all;
-        var single = segments[^1] switch
-        {
-            KeySegment => true,
-            NavigationPropertySegment navigation => !navigation.NavigationProperty.Type.IsCollection(),
-            _ => false,
-        };
         if (countOnly && single)
         {
             throw ODataRequestException.BadRequest("$count applies to collections only.");

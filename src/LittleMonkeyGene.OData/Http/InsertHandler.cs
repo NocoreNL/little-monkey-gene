@@ -26,15 +26,10 @@ internal static class InsertHandler
     internal static Task InsertAsync(ODataRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Path is not [EntitySetSegment segment])
-        {
-            throw ODataRequestException.BadRequest($"The path '{request.Http.Request.Path}' is not supported for POST; only an entity set accepts inserts.");
-        }
-
         ODataQueryOptions.RefuseAll(request.Http.Request, HttpMethods.Post);
 
-        var set = request.Schema.SetOf(segment.EntitySet);
-        return InsertAsync(request, set, segment.EntitySet);
+        var edmSet = request.Parsed.RootSet!.EntitySet;
+        return InsertAsync(request, request.Schema.SetOf(edmSet), edmSet);
     }
 
     /// <summary>
