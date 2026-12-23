@@ -31,8 +31,10 @@ public sealed class ODataOptions
 
     /// <summary>
     /// Gets or sets the deepest <c>$filter</c> expression accepted, in levels of operator nesting: each operator,
-    /// function call, lambda and <c>not</c> counts one level; parentheses do not. The same measure applies to filters
-    /// nested in <c>$expand</c>. A deeper one is refused with <c>400</c>. The default is 32.
+    /// function call, lambda, <c>not</c> and unary minus counts one level, and a chain of operators of one precedence
+    /// written without parentheses, such as <c>a and b and c</c>, is as deep as <c>a and b</c>; parentheses do not
+    /// count. The same measure applies to filters nested in <c>$expand</c>. A deeper one is refused with <c>400</c>.
+    /// The default is 32.
     /// </summary>
     /// <remarks>
     /// ODataLib refuses an expression more than about 99 parentheses deep on its own.

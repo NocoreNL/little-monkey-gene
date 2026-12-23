@@ -41,9 +41,9 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 | Option | Default | What it limits |
 | --- | --- | --- |
 | `PageSize` | 100 | Entities per page of a collection; a larger result gets a next link. At most 10,000. |
-| `MaxUrlLength` | 4096 | Characters of the path and query. |
+| `MaxUrlLength` | 4096 | Characters of the path and query. The next links of expanded collections are held to it too: a request whose nested next link would be longer is refused. |
 | `MaxBodySize` | 1 MiB | Bytes of a request body; a larger one is `413`. |
-| `MaxFilterDepth` | 32 | Levels of operator nesting of a `$filter`, at the top level and in `$expand`: each operator, function call, lambda and `not` counts one; parentheses do not. |
+| `MaxFilterDepth` | 32 | Levels of operator nesting of a `$filter`, at the top level and in `$expand`: each operator, function call, lambda, `not` and unary minus counts one, and a chain of operators of one precedence without parentheses, such as `a and b and c`, is as deep as `a and b`; parentheses do not count. |
 | `MaxFilterNodes` | 200 | Nodes of a `$filter`. |
 | `MaxFilterNavigations` | 16 | Navigations across all the request's filters, each `any` or `all` counted. |
 | `MaxPathNavigations` | 4 | Navigations in a request path; with `$expand`, the path and the expansion together. |
@@ -145,7 +145,7 @@ Any other system query option is refused with `400`, before anything runs:
 | `GET /odata/Products/$count?$top=1` | `The query option '$top' does not apply to $count.` |
 | `GET /odata/Products?top=1` | `The query option 'top' needs a '$': system query options are written '$top'.` |
 
-`$compute`, `$skiptoken` and `$levels` are refused the same way. `$format` is accepted only on the result of an operation. A query option on a write is refused as well, such as `The query option '$select' is not supported on PATCH.`
+`$compute`, `$skiptoken` and `$levels` are refused the same way. `$format` is accepted only on the result of a function; an action refuses it like any other write. A query option on a write is refused as well, such as `The query option '$select' is not supported on PATCH.`
 
 The names `filter`, `apply`, `orderby`, `select`, `expand`, `skip`, `skiptoken`, `deltatoken`, `id`, `top`, `index`, `count`, `format`, `search` and `compute` are refused without their `$`, whatever their case, on every request except `$metadata`, the service document and `$openapi`, which ignore them. A host that reads its own query parameter named like one of them (`id`, `format`, `search`, `count`, `index`, …) must rename it.
 
@@ -158,7 +158,7 @@ A collection holds at most `PageSize` entities, or `$top` when that is smaller. 
 There are two forms:
 
 - `$count=true` adds `@odata.count` to a collection, as in the example above. It counts every row the filters and `$filter` let through, not just the page.
-- `/$count` at the end of a path answers the number alone, as `text/plain`. It takes `$filter`, and refuses `$select`, `$expand`, `$orderby`, `$top` and `$skip`.
+- `/$count` at the end of a path answers the number alone, as `text/plain`. It takes `$filter`, and refuses `$select`, `$expand`, `$orderby`, `$top`, `$skip` and `$count`.
 
 ```http
 GET /odata/Products/$count?$filter=Price gt 5
@@ -299,7 +299,7 @@ An expanded collection that is limited (by `$top`, `$skip` or its page) and has 
 - `LateralJoinProviders` names the EF Core providers that translate those, by `Database.ProviderName`, compared case-sensitively. The default holds `Microsoft.EntityFrameworkCore.SqlServer` and `Npgsql.EntityFrameworkCore.PostgreSQL`. A null or blank entry is refused.
 - `LimitNestedCollectionsInDatabase`, `true` or `false`, overrides the list for the whole endpoint. The default, `null`, follows the list.
 
-On a provider that is not listed, SQLite among them, such a collection is limited in memory while the response is written. The response stays bounded, but the database reads all of the collection's rows, and `MaxExpandRows` does not bound that read. Forcing `true` on SQLite makes such a request fail with `500`. To add a provider that does translate them, such as MySQL 8.0.14 or later, add its name. This line is from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/ExpandProviderTests.cs`):
+On a provider that is not listed, SQLite among them, such a collection is limited in memory while the response is written. The response stays bounded, but the database reads all of the collection's rows, and `MaxExpandRows` does not bound that read. Forcing `true` on SQLite makes such a request fail with `500`. To add a provider that does translate them, such as MySQL 8.0.14 or later, add its name to the endpoint's options:
 
 ```csharp
 options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql");

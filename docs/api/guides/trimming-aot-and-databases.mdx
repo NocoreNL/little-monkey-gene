@@ -129,7 +129,7 @@ On a provider that is not listed, the response is still bounded, but the databas
 
 A listed provider that has neither `APPLY` nor `LATERAL` fails such a request: OData answers `500`, GraphQL `INTERNAL`. The same happens when you force `LimitNestedCollectionsInDatabase = true` on SQLite.
 
-In production, use a database that has `APPLY` or `LATERAL`, and list its provider if it is not listed already. To add MySQL 8.0.14 or later, add its provider's name. This line is from the library's tests (`tests/LittleMonkeyGene.OData.Tests/Http/ExpandProviderTests.cs`):
+In production, use a database that has `APPLY` or `LATERAL`, and list its provider if it is not listed already. To add MySQL 8.0.14 or later, add its provider's name to the options of each endpoint you serve:
 
 ```csharp
 options.LateralJoinProviders.Add("Pomelo.EntityFrameworkCore.MySql");
