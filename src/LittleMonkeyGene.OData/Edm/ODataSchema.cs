@@ -276,17 +276,22 @@ internal sealed class ODataSchema
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
+
+        // Computed once per set; two requests that race build the same list, and one of them is kept. Only sets
+        // that are in the model are cached, so a hit needs no lookup of the entity type.
+        if (_exposedProperties.TryGetValue(set, out var cached))
+        {
+            return (IReadOnlyList<EntityProperty<T>>)cached;
+        }
+
         if (Entity(set) is not { } entity)
         {
             return [];
         }
 
-        // Computed once per set; two requests that race build the same list, and one of them is kept.
-        return _exposedProperties.TryGetValue(set, out var cached)
-            ? (IReadOnlyList<EntityProperty<T>>)cached
-            : (IReadOnlyList<EntityProperty<T>>)_exposedProperties.GetOrAdd(
-                set,
-                set.Properties.Where(p => entity.Property(p.Name) is not null).ToArray());
+        return (IReadOnlyList<EntityProperty<T>>)_exposedProperties.GetOrAdd(
+            set,
+            set.Properties.Where(p => entity.Property(p.Name) is not null).ToArray());
     }
 
     /// <summary>
@@ -299,17 +304,22 @@ internal sealed class ODataSchema
         where T : class
     {
         ArgumentNullException.ThrowIfNull(set);
+
+        // Computed once per set; two requests that race build the same list, and one of them is kept. Only sets
+        // that are in the model are cached, so a hit needs no lookup of the entity type.
+        if (_exposedNavigations.TryGetValue(set, out var cached))
+        {
+            return (IReadOnlyList<EntityNavigation<T>>)cached;
+        }
+
         if (Entity(set) is not { } entity)
         {
             return [];
         }
 
-        // Computed once per set; two requests that race build the same list, and one of them is kept.
-        return _exposedNavigations.TryGetValue(set, out var cached)
-            ? (IReadOnlyList<EntityNavigation<T>>)cached
-            : (IReadOnlyList<EntityNavigation<T>>)_exposedNavigations.GetOrAdd(
-                set,
-                set.Navigations.Where(n => entity.Navigation(n.Name) is not null).ToArray());
+        return (IReadOnlyList<EntityNavigation<T>>)_exposedNavigations.GetOrAdd(
+            set,
+            set.Navigations.Where(n => entity.Navigation(n.Name) is not null).ToArray());
     }
 
     /// <summary>

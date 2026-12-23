@@ -277,6 +277,8 @@ internal static class ReadHandler
             request.Http.Response.StatusCode = StatusCodes.Status200OK;
             request.Http.Response.ContentType = "text/plain; charset=utf-8";
             ODataHeaders.SetVersion(request.Http.Response);
+
+            // A page read with countOnly always has its Count set (see CollectionPage.ReadAsync).
             await request.Http.Response.WriteAsync(read.Count!.Value.ToString(CultureInfo.InvariantCulture), request.Http.RequestAborted).ConfigureAwait(false);
             return;
         }
