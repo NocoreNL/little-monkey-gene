@@ -93,7 +93,7 @@ GET /odata/Products?$filter=Price gt 5&$orderby=Price desc&$select=Name,Price&$c
 }
 ```
 
-The key is always written, whatever `$select` asks for. Option names match without regard to case, so `$FILTER` works. An option given twice is `400`.
+The key is always written, whatever `$select` asks for. Option names match without regard to case, so `$FILTER` works. A system option without its `$` (`top=1`), which OData 4.01 allows, is refused with `400`; write it `$top`. An option given twice is `400`.
 
 A key lookup is `/odata/Products(1)`; a string key is quoted, `/odata/Suppliers('A%2FB')`, and a composite key is named, `(ProductId=1,Warehouse='North')`. A key that no visible row has is `404`. A row a filter hides answers the same as a missing one, so a caller cannot tell them apart:
 
@@ -143,8 +143,11 @@ Any other system query option is refused with `400`, before anything runs:
 | `GET /odata/Products?$format=json` | `The query option '$format' is not supported.` |
 | `GET /odata/Products(1)?$top=1` | `The query option '$top' applies to collections only.` |
 | `GET /odata/Products/$count?$top=1` | `The query option '$top' does not apply to $count.` |
+| `GET /odata/Products?top=1` | `The query option 'top' needs a '$': system query options are written '$top'.` |
 
 `$compute`, `$skiptoken` and `$levels` are refused the same way. `$format` is accepted only on the result of an operation. A query option on a write is refused as well, such as `The query option '$select' is not supported on PATCH.`
+
+The names `filter`, `apply`, `orderby`, `select`, `expand`, `skip`, `skiptoken`, `deltatoken`, `id`, `top`, `index`, `count`, `format`, `search` and `compute` are refused without their `$`, whatever their case, on every request except `$metadata`, the service document and `$openapi`, which ignore them. A host that reads its own query parameter named like one of them (`id`, `format`, `search`, `count`, `index`, …) must rename it.
 
 ### Paging
 

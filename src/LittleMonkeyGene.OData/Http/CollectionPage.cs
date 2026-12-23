@@ -17,7 +17,7 @@ internal static class CollectionPage
     /// <param name="ordered">The collection with its <c>$filter</c> and <c>$orderby</c>, for the page.</param>
     /// <param name="list">Lists the rows of the page query, as the caller reads them.</param>
     /// <param name="countOnly">Whether only the count is wanted: it is read, and no rows are.</param>
-    /// <returns>The page, or <see langword="null"/> when a problem has been written.</returns>
+    /// <returns>The page, or <see langword="null"/> when a problem has been written. When <paramref name="countOnly"/> is set or the window asks for <c>$count</c>, a page's <c>Count</c> is set.</returns>
     internal static async Task<CollectionRows<TRow>?> ReadAsync<T, TRow>(
         ODataRequest request,
         ApiQuery<T> filtered,

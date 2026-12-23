@@ -103,19 +103,20 @@ public sealed class SkeletonTests
         }
     }
 
-    // Each chain is as long as MaxUrlLength lets it be, at the top level and in a nested $expand filter: the parser's
-    // and the binder's own limits answer it, or the depth or node limit refuses it, but nothing crashes.
+    // Each chain is as long as MaxUrlLength lets it be, at the top level and in a nested $expand filter. The "not" chains
+    // end in a parenthesised comparison, so the depth check answers them (they are well under ODataLib's recursion limit);
+    // the "and" chains answer the node limit.
     [Theory]
-    [InlineData("not ", false)]
-    [InlineData("Id gt 0 and ", false)]
-    [InlineData("not ", true)]
-    [InlineData("Quantity gt 0 and ", true)]
-    public async Task Filters_as_long_as_the_url_allows_answer_without_crashing(string link, bool nested)
+    [InlineData("not ", false, "(Id gt 0)", "The $filter is nested deeper than 32 levels.")]
+    [InlineData("Id gt 0 and ", false, "Id gt 0", "$filter: the expression has more than 200 nodes.")]
+    [InlineData("not ", true, "(Quantity gt 0)", "The $filter is nested deeper than 32 levels.")]
+    [InlineData("Quantity gt 0 and ", true, "Quantity gt 0", "$filter: the expression has more than 200 nodes.")]
+    public async Task Filters_as_long_as_the_url_allows_answer_in_our_words(string link, bool nested, string last, string expected)
     {
         await using var sales = await SalesHost.StartAsync();
-        var (prefix, last, suffix) = nested
-            ? ("/odata/Orders(1)?$expand=Lines($filter=", "Quantity gt 0", ")")
-            : ("/odata/Orders?$filter=", "Id gt 0", string.Empty);
+        var (prefix, suffix) = nested
+            ? ("/odata/Orders(1)?$expand=Lines($filter=", ")")
+            : ("/odata/Orders?$filter=", string.Empty);
         var unit = Uri.EscapeDataString(link);
         var tail = Uri.EscapeDataString(last) + suffix;
         var count = (4096 - prefix.Length - tail.Length) / unit.Length;
@@ -124,11 +125,8 @@ public sealed class SkeletonTests
 
         var response = await sales.Client.GetAsync(url, Ct);
 
-        response.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.BadRequest], await response.Content.ReadAsStringAsync(Ct));
-        if (response.StatusCode == HttpStatusCode.BadRequest)
-        {
-            (await ErrorOf(response)).Message.Should().NotContain("The URL is longer");
-        }
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync(Ct));
+        (await ErrorOf(response)).Message.Should().Be(expected);
     }
 
     [Fact]
