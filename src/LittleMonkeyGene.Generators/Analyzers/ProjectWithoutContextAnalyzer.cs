@@ -23,7 +23,9 @@ public sealed class ProjectWithoutContextAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.EnableConcurrentExecution();
-        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+
+        // A marked context or a class in a generated-code file counts as any other, as HookClassAnalyzer explains.
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
         context.RegisterCompilationStartAction(static start =>
         {
             var registrable = new ConcurrentBag<INamedTypeSymbol>();
