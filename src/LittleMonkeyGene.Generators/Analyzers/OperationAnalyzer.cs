@@ -33,7 +33,9 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.EnableConcurrentExecution();
-        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+
+        // An operation class in a generated-code file is checked as any other, as HookClassAnalyzer explains.
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
         context.RegisterCompilationStartAction(static start =>
         {
             var index = new Lazy<OperationIndex>(() => OperationIndex.Build(start.Compilation));

@@ -477,6 +477,27 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task Step_on_a_type_derived_from_an_entity_only_a_private_context_exposes_gets_LMG001()
+    {
+        // The entity set of a context without generated code is empty, so a derived type is no entity, not a derived one (LMG009).
+        var diagnostics = await Analyze(
+            Model,
+            PrivateThingContext.Replace("public class Outer", "public class SubThing : Thing { } public class Outer", StringComparison.Ordinal),
+            "namespace Shop { public class SubCheck : IValidate<SubThing> { public ValueTask<HookResult> Validate(SubThing item, WriteContext<SubThing> context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG001:SubCheck", "LMG019:Db"]);
+    }
+
+    [Fact]
+    public async Task Two_sources_on_an_entity_only_a_private_context_exposes_get_LMG038_not_LMG036()
+    {
+        var diagnostics = await Analyze(Model, PrivateThingContext, QuerySource("ThingA", "Thing"), QuerySource("ThingB", "Thing"));
+
+        // The two sources sit at the same offset in their files, so the order of the pair is not defined.
+        diagnostics.Should().BeEquivalentTo(["LMG019:Db", "LMG038:ThingA", "LMG038:ThingB"]);
+    }
+
+    [Fact]
     public async Task A_project_whose_only_context_is_generic_gets_no_hook_diagnostics()
     {
         // No context gets generated code, so there is nothing to compare hooks against, as without a marked context.
@@ -1316,12 +1337,31 @@ public class AnalyzerTests
     [InlineData("public struct Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is a struct; a hook must be a non-abstract, non-generic class")]
     [InlineData("public abstract class Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class")]
     [InlineData("public class Bad<T> : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class")]
+    [InlineData("public class Outer<T> { public class Bad<U> : IFilter<Product> { " + Filter + " } }", "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class")]
+    [InlineData("public abstract class Bad<T> : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class")]
     [InlineData("public class Outer { private class Bad : IFilter<Product> { " + Filter + " } }", "LMG010: 'Bad' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local")]
     public async Task Hook_class_that_cannot_be_wired_gets_its_reason(string declaration, string expected)
     {
         var messages = await Messages(Model, "namespace Shop { " + declaration + " }");
 
         messages.Should().Equal([expected]);
+    }
+
+    /// <summary>
+    /// A static class cannot implement an interface (CS0714), so these sources do not compile and the analyzer diagnostics
+    /// are read separately. The rule lives in <c>Wiring.cs</c>: a class gets the first fault the analyzer has wording for,
+    /// and static has none.
+    /// </summary>
+    [Theory]
+    [InlineData("public static class Bad : IFilter<Product> { }", new string[0])]
+    [InlineData("public static class Bad<T> : IFilter<Product> { }", new[] { "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class" })]
+    public async Task Static_hook_class_gets_the_first_reason_the_analyzer_has_words_for(string declaration, string[] expected)
+    {
+        var sources = new[] { Model, "namespace Shop { " + declaration + " }" };
+
+        Compile(sources).GetDiagnostics(TestContext.Current.CancellationToken).Select(static d => d.Id).Should().Contain("CS0714");
+        var diagnostics = await AnalyzeWithGeneratorDiagnostics([], sources);
+        diagnostics.Where(static d => d.Id.StartsWith("LMG", StringComparison.Ordinal)).Select(Message).Should().Equal(expected);
     }
 
     [Fact]
@@ -1334,6 +1374,139 @@ public class AnalyzerTests
             "LMG005: 'Bad' implements a hook interface but is a struct; a hook must be a non-abstract, non-generic class",
             "LMG010: 'Bad' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local",
         ]);
+    }
+
+    [Fact]
+    public async Task Hook_in_a_generated_code_file_gets_its_reason()
+    {
+        // The generator wires a class in a generated-code file as any other, so the analyzers check it there too.
+        var diagnostics = await AnalyzeDiagnostics(("Model.cs", Model), ("Bad.g.cs", "namespace Shop { public abstract class Bad : IFilter<Product> { " + Filter + " } }"));
+
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        $"{diagnostic.Location.SourceTree!.FilePath} {diagnostic.Location.SourceTree.GetText(TestContext.Current.CancellationToken).ToString(diagnostic.Location.SourceSpan)}".Should().Be("Bad.g.cs Bad");
+        Message(diagnostic).Should().Be("LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class");
+    }
+
+    [Fact]
+    public async Task Scope_in_a_generated_code_file_is_checked()
+    {
+        var diagnostics = await Analyze(("Model.cs", Model), ("Scoped.g.cs", Scoped("scope.AtRoot().Except<Category>(c => c.Products);")));
+
+        diagnostics.Should().Equal(["LMG004:Scope"]);
+    }
+
+    [Fact]
+    public async Task Operation_in_a_generated_code_file_is_checked()
+    {
+        var diagnostics = await AnalyzeDiagnostics(
+            ("Model.cs", Model),
+            ("Op.g.cs", Operations("public abstract class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }")));
+
+        diagnostics.Should().ContainSingle().Subject.Should().Match<Diagnostic>(
+            static d => d.Id == "LMG026"
+                && d.Location.SourceTree!.FilePath == "Op.g.cs"
+                && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                    == "'Op' implements an operation interface but is abstract; an operation must be a sealed, non-generic class with a public constructor that generated code can name, implementing one operation interface");
+    }
+
+    [Fact]
+    public async Task Caller_context_in_a_generated_code_file_is_checked()
+    {
+        var diagnostics = await AnalyzeDiagnostics(
+            ("Model.cs", Model),
+            ("Caller.g.cs", Caller("public abstract class TenantContext : ICallerContext<Tenant>", "public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken);")));
+
+        diagnostics.Should().ContainSingle().Subject.Should().Match<Diagnostic>(
+            static d => d.Id == "LMG013"
+                && d.Location.SourceTree!.FilePath == "Caller.g.cs"
+                && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                    == "'TenantContext' implements ICallerContext but is abstract, so it is not registered; a caller context must be a non-abstract, non-generic class that generated code can name");
+    }
+
+    [Fact]
+    public async Task ConfigureApi_context_in_a_generated_code_file_is_checked()
+    {
+        var model = Model.Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<OtherDb>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<OtherDb> api) { }",
+                StringComparison.Ordinal);
+
+        var diagnostics = await AnalyzeDiagnostics(
+            ("ShopContext.g.cs", model),
+            ("Other.cs", "namespace Shop { public class OtherDb : DbContext { } }"));
+
+        diagnostics.Should().ContainSingle().Subject.Should().Match<Diagnostic>(
+            static d => d.Id == "LMG037"
+                && d.Location.SourceTree!.FilePath == "ShopContext.g.cs"
+                && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                    == "'ShopContext' is marked [ApiContext] but implements IConfigureApi<OtherDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
+    }
+
+    [Fact]
+    public async Task Migration_designer_file_gets_no_diagnostic()
+    {
+        // The files EF Core writes for a migration and the model snapshot: the designer file and the snapshot are
+        // generated code, which the analyzers now check, and neither declares a class the generator wires.
+        const string Up = """
+            using Microsoft.EntityFrameworkCore.Migrations;
+
+            namespace Shop.Migrations
+            {
+                public partial class Init : Migration
+                {
+                    protected override void Up(MigrationBuilder migrationBuilder)
+                        => migrationBuilder.CreateTable(
+                            name: "Products",
+                            columns: table => new { Id = table.Column<int>(nullable: false), Name = table.Column<string>(nullable: false) },
+                            constraints: table => table.PrimaryKey("PK_Products", x => x.Id));
+
+                    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "Products");
+                }
+            }
+            """;
+        const string TargetModel = """
+            modelBuilder.Entity("Shop.Product", b =>
+            {
+                b.Property<int>("Id").ValueGeneratedOnAdd();
+                b.Property<string>("Name").IsRequired();
+                b.Property<int>("CategoryId");
+                b.HasKey("Id");
+                b.HasIndex("CategoryId");
+                b.ToTable("Products");
+            });
+            modelBuilder.Entity("Shop.Product", b => b.HasOne("Shop.Category", "Category").WithMany("Products").HasForeignKey("CategoryId"));
+            """;
+        const string Designer = "// <auto-generated />\n"
+            + "using Microsoft.EntityFrameworkCore.Infrastructure;\nusing Microsoft.EntityFrameworkCore.Migrations;\n"
+            + "namespace Shop.Migrations { [DbContext(typeof(ShopContext))] [Migration(\"1_Init\")] partial class Init { "
+            + "protected override void BuildTargetModel(ModelBuilder modelBuilder) { " + TargetModel + " } } }";
+        const string Snapshot = "// <auto-generated />\n"
+            + "using Microsoft.EntityFrameworkCore.Infrastructure;\n"
+            + "namespace Shop.Migrations { [DbContext(typeof(ShopContext))] partial class ShopContextModelSnapshot : ModelSnapshot { "
+            + "protected override void BuildModel(ModelBuilder modelBuilder) { " + TargetModel + " } } }";
+
+        var diagnostics = await Analyze(
+            ("Model.cs", Model),
+            ("Migrations/1_Init.cs", Up),
+            ("Migrations/1_Init.Designer.cs", Designer),
+            ("Migrations/ShopContextModelSnapshot.cs", Snapshot));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Internal_hook_in_a_project_whose_context_is_in_a_generated_code_file_gets_no_LMG034()
+    {
+        // The generator wires the hook locally, as it does with the context in a plain file.
+        const string Context = "namespace Shop { public class Thing { public int Id { get; set; } } [ApiContext] public class ThingContext : DbContext { "
+            + "public ThingContext(DbContextOptions<ThingContext> options) : base(options) { } public DbSet<Thing> Things => Set<Thing>(); } }";
+
+        var diagnostics = await Analyze(
+            ("ThingContext.g.cs", Context),
+            ("Hook.cs", "namespace Shop { internal sealed class ThingFilter : IFilter<Thing> { public Expression<Func<Thing, bool>> Filter(ReadContext context) => t => true; } }"));
+
+        diagnostics.Should().BeEmpty();
     }
 
     /// <summary>
@@ -1787,11 +1960,10 @@ public class AnalyzerTests
             StringComparison.Ordinal);
 
     private static async Task<string[]> Messages(params string[] sources)
-        =>
-        [
-            .. (await AnalyzeDiagnostics(sources))
-                .Select(static d => d.Id + ": " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)),
-        ];
+        => [.. (await AnalyzeDiagnostics(sources)).Select(Message)];
+
+    private static string Message(Diagnostic diagnostic)
+        => diagnostic.Id + ": " + diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 
     private static string Caller(string declaration, string body = Apply)
         => "namespace Shop { " + TenantType + " " + declaration + " { " + body + " } }";

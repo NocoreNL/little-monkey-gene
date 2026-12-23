@@ -131,11 +131,15 @@ internal static class GeneratorHarness
     ];
 
     internal static CSharpCompilation Compile(params string[] sources)
-        => CSharpCompilation.Create(
-            "Sample",
-            sources.Select(s => CSharpSyntaxTree.ParseText(Usings + s, cancellationToken: TestContext.Current.CancellationToken)),
-            References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        => Compile(sources.Select(s => CSharpSyntaxTree.ParseText(Usings + s, cancellationToken: TestContext.Current.CancellationToken)));
+
+    /// <summary>
+    /// Compiles each source under its file path, so that a test can name a file the compiler takes for generated
+    /// code, such as <c>*.g.cs</c>. A source that starts with a comment, such as <c>// &lt;auto-generated/&gt;</c>, keeps
+    /// that line first and gets the usings after it, so that the compiler still sees the header.
+    /// </summary>
+    internal static CSharpCompilation Compile(params (string Path, string Text)[] sources)
+        => Compile(sources.Select(s => CSharpSyntaxTree.ParseText(WithUsings(s.Text), path: s.Path, cancellationToken: TestContext.Current.CancellationToken)));
 
     internal static GeneratorRun Run(params string[] sources)
         => Run(null, sources);
@@ -236,9 +240,27 @@ internal static class GeneratorHarness
         ];
 
     /// <summary>
+    /// Runs the analyzers over sources compiled under their file paths and returns their diagnostics as
+    /// "ID:reported text".
+    /// </summary>
+    internal static async Task<string[]> Analyze(params (string Path, string Text)[] sources)
+        =>
+        [
+            .. (await AnalyzeDiagnostics(sources))
+                .Select(d => $"{d.Id}:{d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)}"),
+        ];
+
+    /// <summary>
     /// Runs the analyzers and returns their diagnostics ordered by ID and position.
     /// </summary>
     internal static Task<Diagnostic[]> AnalyzeDiagnostics(params string[] sources)
+        => AnalyzeDiagnostics(Compile(sources));
+
+    /// <summary>
+    /// Runs the analyzers over sources compiled under their file paths and returns their diagnostics ordered by ID and
+    /// position.
+    /// </summary>
+    internal static Task<Diagnostic[]> AnalyzeDiagnostics(params (string Path, string Text)[] sources)
         => AnalyzeDiagnostics(Compile(sources));
 
     /// <summary>
@@ -248,17 +270,26 @@ internal static class GeneratorHarness
     /// <see cref="Location.None"/> can be asserted.
     /// </summary>
     internal static async Task<Diagnostic[]> AnalyzeWithGeneratorDiagnostics(IEnumerable<MetadataReference> references, params string[] sources)
-    {
-        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator()])
-            .RunGeneratorsAndUpdateCompilation(Compile(sources).AddReferences(references), out var generated, out _, TestContext.Current.CancellationToken);
-        var diagnostics = await generated.WithAnalyzers(AllAnalyzers()).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
-        return
-        [
-            .. diagnostics
-                .OrderBy(d => d.Id, StringComparer.Ordinal)
-                .ThenBy(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal),
-        ];
-    }
+        => (await AnalyzeWithGenerators([], Compile(sources).AddReferences(references))).Diagnostics;
+
+    /// <summary>
+    /// Does what <see cref="AnalyzeWithGeneratorDiagnostics(IEnumerable{MetadataReference}, string[])"/> does, over
+    /// sources compiled under their file paths.
+    /// </summary>
+    internal static async Task<Diagnostic[]> AnalyzeWithGeneratorDiagnostics(IEnumerable<MetadataReference> references, params (string Path, string Text)[] sources)
+        => (await AnalyzeWithGenerators([], Compile(sources).AddReferences(references))).Diagnostics;
+
+    /// <summary>
+    /// Does what <see cref="AnalyzeWithGeneratorDiagnostics(IEnumerable{MetadataReference}, string[])"/> does, with other
+    /// generators running beside the generator, and also returns the output compilation, so that a test can read what
+    /// each generator added. A test that needs the generator's own file picks the tree whose path ends in
+    /// <c>Api.g.cs</c>.
+    /// </summary>
+    internal static Task<(Diagnostic[] Diagnostics, Compilation Output)> AnalyzeWithGeneratorDiagnostics(
+        IEnumerable<MetadataReference> references,
+        IIncrementalGenerator[] extra,
+        params (string Path, string Text)[] sources)
+        => AnalyzeWithGenerators(extra, Compile(sources).AddReferences(references));
 
     /// <summary>
     /// Runs the driver of an earlier run again after replacing the source of one of its trees, and returns the
@@ -357,6 +388,45 @@ internal static class GeneratorHarness
         }
 
         return context.LoadFromStream(stream);
+    }
+
+    private static CSharpCompilation Compile(IEnumerable<SyntaxTree> trees)
+        => CSharpCompilation.Create(
+            "Sample",
+            trees,
+            References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+    // The usings go after a leading comment line, so that a header such as "// <auto-generated/>" stays first, where
+    // the compiler looks for it.
+    private static string WithUsings(string text)
+    {
+        if (!text.StartsWith("//", StringComparison.Ordinal))
+        {
+            return Usings + text;
+        }
+
+        if (!text.Contains('\n', StringComparison.Ordinal))
+        {
+            text += "\n";
+        }
+
+        var end = text.IndexOf('\n', StringComparison.Ordinal) + 1;
+        return text[..end] + Usings + text[end..];
+    }
+
+    private static async Task<(Diagnostic[] Diagnostics, Compilation Output)> AnalyzeWithGenerators(IIncrementalGenerator[] extra, Compilation input)
+    {
+        CSharpGeneratorDriver.Create([new ApiGenerator().AsSourceGenerator(), .. extra.Select(static g => g.AsSourceGenerator())])
+            .RunGeneratorsAndUpdateCompilation(input, out var generated, out _, TestContext.Current.CancellationToken);
+        var diagnostics = await generated.WithAnalyzers(AllAnalyzers()).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        return (
+            [
+                .. diagnostics
+                    .OrderBy(d => d.Id, StringComparer.Ordinal)
+                    .ThenBy(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal),
+            ],
+            generated);
     }
 
     private static GeneratorRun RunOData(bool withPackage, CSharpParseOptions? parseOptions, string[] sources)
