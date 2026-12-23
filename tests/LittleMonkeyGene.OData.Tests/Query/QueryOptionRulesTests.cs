@@ -43,7 +43,8 @@ public sealed class QueryOptionRulesTests
     [InlineData("Products?$filter=Id eq&$orderby=Nope&$top=x&$skip=1&$count=true&$select=Name&$expand=Category")]
     [InlineData("Products(1)?$select=Name&$expand=Category")]
     [InlineData("Products/$count?$filter=Id eq 1")]
-    [InlineData("Products?filter=bad&custom=1")]
+    [InlineData("Products?custom=1&topper=1&levels=2")]
+    [InlineData("Products?$top=1&@p=1")]
     public void A_read_takes_the_options_of_its_path(string relative)
         => Refused("GET", relative).Should().BeNull();
 
@@ -62,7 +63,7 @@ public sealed class QueryOptionRulesTests
     [Theory]
     [InlineData("POST", "Products?custom=1")]
     [InlineData("DELETE", "Products(1)")]
-    [InlineData("POST", "Touch?filter=1")]
+    [InlineData("POST", "Touch?custom=1")]
     public void A_write_or_an_action_takes_other_options(string method, string relative)
         => Refused(method, relative).Should().BeNull();
 
@@ -99,6 +100,33 @@ public sealed class QueryOptionRulesTests
     [InlineData("Products(1)/Similar()?$search=x&$expand=*", "The query option '$search' is not supported.")]
     public void The_function_result_rule_beats_the_expand_forms(string relative, string message)
         => Refused("GET", relative).Should().Be(message);
+
+    [Theory]
+    [InlineData("GET", "Products?top=1", "The query option 'top' needs a '$': system query options are written '$top'.")]
+    [InlineData("GET", "Products(1)?TOP=1", "The query option 'TOP' needs a '$': system query options are written '$top'.")]
+    [InlineData("GET", "Products/$count?Filter=Id eq 1", "The query option 'Filter' needs a '$': system query options are written '$filter'.")]
+    [InlineData("GET", "Products(1)?select=Name&$search=x", "The query option 'select' needs a '$': system query options are written '$select'.")]
+    [InlineData("GET", "Products(1)?$search=x&select=Name", "The query option 'select' needs a '$': system query options are written '$select'.")]
+    [InlineData("PATCH", "Products(1)?select=Name", "The query option 'select' needs a '$': system query options are written '$select'.")]
+    [InlineData("DELETE", "Products(1)?expand=Category", "The query option 'expand' needs a '$': system query options are written '$expand'.")]
+    [InlineData("POST", "Touch?filter=1", "The query option 'filter' needs a '$': system query options are written '$filter'.")]
+    [InlineData("GET", "Total()?filter=true", "The query option 'filter' needs a '$': system query options are written '$filter'.")]
+    [InlineData("GET", "Products(1)/Similar()?top=1", "The query option 'top' needs a '$': system query options are written '$top'.")]
+    [InlineData("GET", "Shelves()?top=1", "The query option 'top' needs a '$': system query options are written '$top'.")]
+    [InlineData("POST", "Products?$select=Name&select=Name", "The query option 'select' needs a '$': system query options are written '$select'.")]
+    [InlineData("GET", "Products?skiptoken=a", "The query option 'skiptoken' needs a '$': system query options are written '$skiptoken'.")]
+    [InlineData("GET", "Products?deltatoken=a", "The query option 'deltatoken' needs a '$': system query options are written '$deltatoken'.")]
+    [InlineData("GET", "Products?id=1", "The query option 'id' needs a '$': system query options are written '$id'.")]
+    [InlineData("GET", "Products?index=1", "The query option 'index' needs a '$': system query options are written '$index'.")]
+    [InlineData("GET", "Products?compute=a", "The query option 'compute' needs a '$': system query options are written '$compute'.")]
+    [InlineData("GET", "Products?apply=a", "The query option 'apply' needs a '$': system query options are written '$apply'.")]
+    [InlineData("GET", "Products?format=a", "The query option 'format' needs a '$': system query options are written '$format'.")]
+    [InlineData("GET", "Products?search=a", "The query option 'search' needs a '$': system query options are written '$search'.")]
+    [InlineData("GET", "Products?orderby=a", "The query option 'orderby' needs a '$': system query options are written '$orderby'.")]
+    [InlineData("GET", "Products?skip=1", "The query option 'skip' needs a '$': system query options are written '$skip'.")]
+    [InlineData("GET", "Products?count=1", "The query option 'count' needs a '$': system query options are written '$count'.")]
+    public void A_system_option_without_its_dollar_is_refused(string method, string relative, string message)
+        => Refused(method, relative).Should().Be(message);
 
     private static string? Refused(string method, string relative)
     {

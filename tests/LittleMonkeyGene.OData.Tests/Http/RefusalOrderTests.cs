@@ -22,13 +22,16 @@ public sealed class Rank : IBoundFunction<Product, NoArgs, int>
 /// change to the order of the checks names the rows it changes. Rows A–D, F, G, I–K and M–O give the answers of the
 /// order in which the path, the method, the query-option rules, the parsed <c>$filter</c> and its depth, the other parsed
 /// options and the host's values callback are checked since the query-option rules became one table. Rows V–Z pin the
-/// depth bands since the top-level <c>$filter</c> is measured on its parsed expression, as a nested one is.
+/// depth bands since the top-level <c>$filter</c> is measured on its parsed expression, as a nested one is. Rows AI–AN pin
+/// the refusal of a system option sent without its <c>$</c>, which comes before every other query-option rule.
 /// </summary>
 public sealed class RefusalOrderTests
 {
     private const string Depth = "The $filter is nested deeper than 32 levels.";
 
     private const string Navigations = "The path has 2 navigations; at most 1 are allowed (ODataOptions.MaxPathNavigations).";
+
+    private const string NoDollarTop = "The query option 'top' needs a '$': system query options are written '$top'.";
 
     private const string ExpandStar = "$expand: '$expand=*' is not supported; name each navigation to expand.";
 
@@ -468,6 +471,67 @@ public sealed class RefusalOrderTests
         var response = await host.Client.GetAsync("/odata/Products?$filter=" + Uri.EscapeDataString(chain), Ct);
 
         await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "$filter: the expression has more than 200 nodes.");
+    }
+
+    [Fact]
+    public async Task Row_AI_top_without_its_dollar_on_a_set_is_the_no_dollar_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products?top=1", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", NoDollarTop);
+    }
+
+    [Fact]
+    public async Task Row_AJ_top_without_its_dollar_on_an_entity_is_the_no_dollar_message_not_applies_to_collections_only()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products(1)?top=1", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", NoDollarTop);
+    }
+
+    [Fact]
+    public async Task Row_AK_select_without_its_dollar_on_a_patch_beats_the_404_and_a_throwing_values_callback()
+    {
+        await using var host = await ThrowingHostAsync();
+
+        var response = await Send(host.Client, "PATCH", "/odata/Products(1)?select=Name", "{}");
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "The query option 'select' needs a '$': system query options are written '$select'.");
+    }
+
+    [Fact]
+    public async Task Row_AL_metadata_ignores_top_without_its_dollar()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/$metadata?top=1", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/xml");
+    }
+
+    [Fact]
+    public async Task Row_AM_service_document_ignores_top_without_its_dollar()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata?top=1", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Row_AN_top_without_its_dollar_inside_an_expand_is_odata_libs_term_message()
+    {
+        await using var host = await ODataTestHost.StartAsync();
+
+        var response = await host.Client.GetAsync("/odata/Products?$expand=Category(top=1)", Ct);
+
+        await RefusedAsync(response, HttpStatusCode.BadRequest, "BadRequest", "Term '(top=1)' is not valid in a $select or $expand expression.");
     }
 
     private static string Nested(int levels)

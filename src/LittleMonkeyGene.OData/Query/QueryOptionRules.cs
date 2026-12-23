@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Microsoft.AspNetCore.Http;
 using Microsoft.OData.Edm;
 
@@ -8,13 +9,21 @@ namespace LittleMonkeyGene;
 /// method and the operation it ends in. Dispatch checks it once, after the method is answered and before the options
 /// are parsed or the caller is built, so that an option the request does not take is refused in its own words, before
 /// ODataLib's parse or bind message and before the host's values callback runs. Names are matched case-insensitively,
-/// as ODataLib matches them, and given in the message as the client typed them.
+/// as ODataLib matches them, and given in the message as the client typed them. A system option sent without its
+/// <c>$</c> (<c>top=1</c>), which OData 4.01 allows, is refused in every request, not mapped to the option.
 /// </summary>
 internal static class QueryOptionRules
 {
     /// <summary>
-    /// Refuses a system query option the request does not take, in three tiers, so that the first refusal wins in this
-    /// order: the options a function's result does not take (a <c>GET</c> of a function); the <c>$expand</c> forms
+    /// The names ODataLib treats as system query options, which a request must write with a <c>$</c>.
+    /// </summary>
+    private static readonly FrozenSet<string> SystemOptions = FrozenSet.ToFrozenSet(
+        ["filter", "apply", "orderby", "select", "expand", "skip", "skiptoken", "deltatoken", "id", "top", "index", "count", "format", "search", "compute"],
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Refuses a system query option the request does not take, in four tiers, so that the first refusal wins in this
+    /// order: a system option without its <c>$</c> (any request); the options a function's result does not take (a <c>GET</c> of a function); the <c>$expand</c> forms
     /// <c>*</c> and <c>$levels</c> (any <c>GET</c>); then the options of the path's shape and method. Within a tier the
     /// first offending option in query-string order wins.
     /// </summary>
@@ -28,6 +37,14 @@ internal static class QueryOptionRules
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(query);
+        foreach (var name in query.Keys)
+        {
+            if (NoDollar(name) is { } message)
+            {
+                throw ODataRequestException.BadRequest(message);
+            }
+        }
+
         var get = HttpMethods.IsGet(method);
         var rule = Rule(request, method);
         var functionResult = get && request.Operation?.Edm is IEdmFunction;
@@ -46,6 +63,15 @@ internal static class QueryOptionRules
             Apply(query, rule);
         }
     }
+
+    /// <summary>
+    /// The refusal of one of the 15 system option names written without its <c>$</c>, in any case; null for any other
+    /// name.
+    /// </summary>
+    private static string? NoDollar(string name)
+        => SystemOptions.Contains(name)
+            ? $"The query option '{name}' needs a '$': system query options are written '${name.ToLowerInvariant()}'."
+            : null;
 
     /// <summary>
     /// The table: gives the rule of a request's options by the shape of its path, its method and its operation. A
