@@ -17,6 +17,13 @@ public sealed class FilterScope<T>
     private bool _exclusion;
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="FilterScope{T}"/> class. Only the library creates one.
+    /// </summary>
+    internal FilterScope()
+    {
+    }
+
+    /// <summary>
     /// Applies the filter where the entity is the root of the request.
     /// </summary>
     /// <returns>This scope.</returns>

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -8,6 +9,11 @@ namespace LittleMonkeyGene;
 /// Registers the <see cref="ApiModel"/> of the one context marked <see cref="ApiContextAttribute"/>. Generated code
 /// calls this; an application does not need to.
 /// </summary>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class ApiModelServiceCollectionExtensions
 {
     /// <summary>

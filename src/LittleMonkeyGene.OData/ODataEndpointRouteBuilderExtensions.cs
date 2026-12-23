@@ -33,8 +33,7 @@ public static class ODataEndpointRouteBuilderExtensions
     /// <param name="configure">Changes the limits and defaults.</param>
     /// <returns>The route group, so that the host can add authorization, rate limiting or CORS to the whole service.</returns>
     /// <exception cref="InvalidOperationException">
-    /// <see cref="ODataServiceCollectionExtensions.AddOData{TContext}(Microsoft.Extensions.DependencyInjection.IServiceCollection)"/>
-    /// was not called, or the generated <c>Add{Context}Api</c> was not.
+    /// The generated <c>Add{Context}OData</c> was not called.
     /// </exception>
     public static RouteGroupBuilder MapOData<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IEndpointRouteBuilder endpoints,
@@ -57,7 +56,7 @@ public static class ODataEndpointRouteBuilderExtensions
         }
 
         var service = endpoints.ServiceProvider.GetService<ODataService<TContext>>()
-            ?? throw new InvalidOperationException($"Call AddOData<{typeof(TContext).Name}> on the services before MapOData.");
+            ?? throw new InvalidOperationException($"Call the generated Add{GeneratedNames.Of(typeof(TContext))}OData() on the services before MapOData.");
         var options = new ODataOptions();
         configure?.Invoke(options);
         options.Validate();

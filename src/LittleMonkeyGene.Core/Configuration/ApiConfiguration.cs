@@ -6,6 +6,10 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// Runs a context's API configuration for generated code.
 /// </summary>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ApiConfiguration
 {

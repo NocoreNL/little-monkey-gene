@@ -34,8 +34,7 @@ public static class GraphQLApiEndpointRouteBuilderExtensions
     /// Nitro tool on with <c>WithOptions</c>.
     /// </returns>
     /// <exception cref="InvalidOperationException">
-    /// <see cref="GraphQLApiServiceCollectionExtensions.AddGraphQLApi{TContext}(IServiceCollection, Action{GraphQLOptions})"/>
-    /// was not called, the generated <c>Add{Context}Api</c> was not, or the endpoint is already mapped.
+    /// The generated <c>Add{Context}GraphQL</c> was not called, or the endpoint is already mapped.
     /// </exception>
     public static GraphQLEndpointConventionBuilder MapGraphQLApi<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>(
         this IEndpointRouteBuilder endpoints,
@@ -58,7 +57,7 @@ public static class GraphQLApiEndpointRouteBuilderExtensions
 
         var service = endpoints.ServiceProvider.GetService<GraphQLService<TContext>>()
             ?? throw new InvalidOperationException(
-                $"Call Add{typeof(TContext).Name}GraphQL (AddGraphQLApi<{typeof(TContext).Name}>) on the services before MapGraphQLApi.");
+                $"Call the generated Add{GeneratedNames.Of(typeof(TContext))}GraphQL() on the services before MapGraphQLApi.");
         service.Map(values);
         return endpoints
             .MapGraphQL("/" + trimmed, GraphQLService<TContext>.SchemaName)

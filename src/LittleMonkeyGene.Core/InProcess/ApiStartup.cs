@@ -10,6 +10,10 @@ namespace LittleMonkeyGene;
 /// The startup check of a database context's API. Generated code calls this; an application calls the generated
 /// <c>Validate{Context}Api</c> instead.
 /// </summary>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ApiStartup
 {
@@ -26,7 +30,7 @@ public static class ApiStartup
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // A host that registers the hook table by hand, without the in-process API, has no bootstrap; it still validates.
+        // A host with the hook table but without the in-process API, such as a test host, has no bootstrap; it still validates.
         var bootstrap = services.GetService<ContextBootstrap<TContext>>()
             ?? new ContextBootstrap<TContext>(
                 services.GetRequiredService<IServiceScopeFactory>(),

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -5,8 +6,13 @@ namespace LittleMonkeyGene;
 
 /// <summary>
 /// The hook table: which entities are exposed, how they are related, and which hooks run for each of them.
-/// It is filled by generated code, or by hand through <see cref="ApiModelBuilder"/>.
+/// Generated code fills it through <see cref="ApiModelBuilder"/>.
 /// </summary>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class ApiModel
 {
     private readonly Dictionary<string, EntityBinding> _bySet;
