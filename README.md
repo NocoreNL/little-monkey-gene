@@ -45,6 +45,7 @@ Requires the .NET SDK from `global.json`. The OpenAPI converter is a git submodu
 
 ```bash
 git clone --recursive https://github.com/NocoreNL/little-monkey-gene.git
+cd little-monkey-gene
 dotnet build
 dotnet test
 ```

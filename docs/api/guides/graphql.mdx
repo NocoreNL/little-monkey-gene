@@ -81,6 +81,8 @@ enum ProductStatus {
 }
 ```
 
+A property the schema cannot represent is left out, and the schema build logs a warning for it (event 200), such as `GraphQL schema: Property 'At' of entity type Meeting has type DateTime, which the GraphQL schema does not support (use DateTimeOffset); it is left out.` That covers `DateTime` (use `DateTimeOffset`), a flags enum, a type without a GraphQL scalar and a property without a setter. When such a property is part of the key, the schema build fails instead.
+
 A set hidden by [`ConfigureApi`](/guides/shaping-the-api) is not in the schema, and a nested-only set, such as `StockLevels`, has no root fields: it is reached through `stockLevels` on a product. Asking for one is refused by the schema, before anything runs: `{ stockLevels { nodes { warehouse } } }` answers ``The field `stockLevels` does not exist on the type `Query`.``
 
 ### Lookups

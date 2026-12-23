@@ -68,22 +68,22 @@ Use a source to choose *where* rows come from, such as a view, not *which* rows 
 
 ## What a source may not do
 
-The source's query is checked each time it is used. These are refused:
+The source's query is checked each time it is used. These are refused, checked in this order; the first that fails names the problem:
 
 - No query at all: a source that returns `null`.
+- A query that does not run on the operation's context, `ReadContext.DbContext`, such as one over a context the source creates itself.
 - `Include` and `ThenInclude`. Related entities are read through `$expand` or a projection, with their own filters.
 - `IgnoreQueryFilters`. The host's own EF Core query filters apply to every read.
-- A query that does not run on the operation's context, `ReadContext.DbContext`, such as one over a context the source creates itself.
 
-The last check compares query providers. So it also refuses a query whose provider wraps EF Core's, such as LinqKit's `AsExpandable`, and an in-memory `AsQueryable()`. Raw SQL on the operation's context passes, as `FromSql` does in the sample. The check guards against mistakes; a source is your own code, and it is trusted as such.
+The context check compares query providers. So it also refuses a query whose provider wraps EF Core's, such as LinqKit's `AsExpandable`, and an in-memory `AsQueryable()`. Raw SQL on the operation's context passes, as `FromSql` does in the sample. The check guards against mistakes; a source is your own code, and it is trusted as such.
 
 A refusal throws an `InvalidOperationException` that names the source:
 
 ```text
 The query source {Source} of {Entity} returned no query.
+The query source {Source} of {Entity} returned a query that does not run on the operation's DbContext; start it from ReadContext.DbContext.
 The query source {Source} of {Entity} uses Include; related entities are read through $expand or a projection, and the host's query filters apply to every read.
 The query source {Source} of {Entity} uses IgnoreQueryFilters; related entities are read through $expand or a projection, and the host's query filters apply to every read.
-The query source {Source} of {Entity} returned a query that does not run on the operation's DbContext; start it from ReadContext.DbContext.
 ```
 
 `ThenInclude` is reported as `Include`. OData answers the request with `500` and GraphQL with `INTERNAL`, both without the message, and both log the exception. The in-process API lets the exception through.

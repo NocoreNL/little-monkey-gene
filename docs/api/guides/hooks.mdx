@@ -423,7 +423,7 @@ For each value type, the generator writes an `Add` overload for the endpoints an
         static options => options.ConfigureOpenApi = DescribeShop);
     ```
 
-    An `ODataBadRequestException` from the callback answers `400` with its message; in GraphQL, a `GraphQLBadRequestException` answers `INVALID_ARGUMENT`. A request that is refused for its path, method or query options never runs the callback, and its refusal wins over an error the callback throws.
+    An `ODataBadRequestException` from the callback answers `400` with its message. Over OData, a request that is refused for its path, method or query options never runs the callback, and its refusal wins over an error the callback throws. In GraphQL, a `GraphQLBadRequestException` fails every field that needs the caller with `INVALID_ARGUMENT` and its message; any other exception from the callback is logged and fails those fields with `INTERNAL`.
   </Tab>
   <Tab title="In-process">
     Pass the user to `For`, then each value to the generated `For` overload. The sample has no in-process caller; this line is from the library's tests (`tests/LittleMonkeyGene.Core.Tests/SampleQuerySourceTests.cs`), on the Shop sample's context:
