@@ -254,9 +254,11 @@ public sealed class RefusalOrderTests
         await using var host = await ODataTestHost.StartAsync();
 
         var response = await host.Client.GetAsync("/odata/$metadata?$filter=bad", Ct);
+        var plain = await host.Client.GetAsync("/odata/$metadata", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/xml");
+        (await response.Content.ReadAsByteArrayAsync(Ct)).Should().Equal(await plain.Content.ReadAsByteArrayAsync(Ct));
     }
 
     [Fact]
@@ -267,8 +269,8 @@ public sealed class RefusalOrderTests
         var response = await host.Client.GetAsync("/odata?$filter=bad", Ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
-        json.RootElement.GetProperty("value").GetArrayLength().Should().Be(2);
+        (await response.Content.ReadAsStringAsync(Ct)).Should().Be(
+            """{"@odata.context":"http://localhost/odata/$metadata","value":[{"name":"Categories","kind":"EntitySet","url":"Categories"},{"name":"Products","kind":"EntitySet","url":"Products"}]}""");
     }
 
     // A chain of not counts one level per operator, so the depth limit refuses it from the 33rd not on, before the

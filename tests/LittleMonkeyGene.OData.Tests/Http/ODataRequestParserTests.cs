@@ -205,7 +205,7 @@ public sealed class ODataRequestParserTests
 
         act.Should().Throw<ODataRequestException>()
             .Where(e => e.StatusCode == StatusCodes.Status400BadRequest)
-            .WithMessage("*'x'*");
+            .WithMessage("Invalid value 'x' for $top query option found. The $top query option requires a non-negative integer value.");
     }
 
     // The limit is dispatch's, after the method is answered, so that a 405 still beats it.
