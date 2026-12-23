@@ -62,7 +62,7 @@ public sealed class ApiQuery<T>
     /// </summary>
     /// <param name="predicate">The predicate.</param>
     /// <returns>A new description.</returns>
-    /// <exception cref="InvalidOperationException">The query is already paged.</exception>
+    /// <exception cref="InvalidOperationException">The query is already paged or projected.</exception>
     public ApiQuery<T> Where(Expression<Func<T, bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
@@ -76,7 +76,7 @@ public sealed class ApiQuery<T>
     /// <typeparam name="TKey">The type of the key.</typeparam>
     /// <param name="key">The key.</param>
     /// <returns>A new description.</returns>
-    /// <exception cref="InvalidOperationException">The query is already paged.</exception>
+    /// <exception cref="InvalidOperationException">The query is already paged or projected.</exception>
     public ApiQuery<T> OrderBy<TKey>(Expression<Func<T, TKey>> key) => Order(key, descending: false, then: false, nameof(OrderBy));
 
     /// <summary>
@@ -85,7 +85,7 @@ public sealed class ApiQuery<T>
     /// <typeparam name="TKey">The type of the key.</typeparam>
     /// <param name="key">The key.</param>
     /// <returns>A new description.</returns>
-    /// <exception cref="InvalidOperationException">The query is already paged.</exception>
+    /// <exception cref="InvalidOperationException">The query is already paged or projected.</exception>
     public ApiQuery<T> OrderByDescending<TKey>(Expression<Func<T, TKey>> key)
         => Order(key, descending: true, then: false, nameof(OrderByDescending));
 
@@ -95,7 +95,7 @@ public sealed class ApiQuery<T>
     /// <typeparam name="TKey">The type of the key.</typeparam>
     /// <param name="key">The key.</param>
     /// <returns>A new description.</returns>
-    /// <exception cref="InvalidOperationException">The query is not ordered yet, or is already paged.</exception>
+    /// <exception cref="InvalidOperationException">The query is not ordered yet, or is already paged or projected.</exception>
     public ApiQuery<T> ThenBy<TKey>(Expression<Func<T, TKey>> key) => Order(key, descending: false, then: true, nameof(ThenBy));
 
     /// <summary>
@@ -104,7 +104,7 @@ public sealed class ApiQuery<T>
     /// <typeparam name="TKey">The type of the key.</typeparam>
     /// <param name="key">The key.</param>
     /// <returns>A new description.</returns>
-    /// <exception cref="InvalidOperationException">The query is not ordered yet, or is already paged.</exception>
+    /// <exception cref="InvalidOperationException">The query is not ordered yet, or is already paged or projected.</exception>
     public ApiQuery<T> ThenByDescending<TKey>(Expression<Func<T, TKey>> key)
         => Order(key, descending: true, then: true, nameof(ThenByDescending));
 
@@ -116,6 +116,7 @@ public sealed class ApiQuery<T>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="count"/> is negative, or the skips of the query add up to more than <see cref="int.MaxValue"/>.
     /// </exception>
+    /// <exception cref="InvalidOperationException">The query is already projected.</exception>
     public ApiQuery<T> Skip(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -133,6 +134,7 @@ public sealed class ApiQuery<T>
     /// <param name="count">The largest number of rows to return.</param>
     /// <returns>A new description.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
+    /// <exception cref="InvalidOperationException">The query is already projected.</exception>
     public ApiQuery<T> Take(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -152,7 +154,7 @@ public sealed class ApiQuery<T>
     /// <exception cref="NotSupportedException">
     /// The lambda is not a registered reference navigation of <typeparamref name="T"/>.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The query is already ordered or paged.</exception>
+    /// <exception cref="InvalidOperationException">The query is already ordered, paged or projected.</exception>
     public ApiQuery<TChild> Select<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(Expression<Func<T, TChild?>> navigation)
         where TChild : class
         => Hop<TChild>(navigation, collection: false, nameof(Select));
@@ -168,7 +170,7 @@ public sealed class ApiQuery<T>
     /// <exception cref="NotSupportedException">
     /// The lambda is not a registered collection navigation of <typeparamref name="T"/>.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The query is already ordered or paged.</exception>
+    /// <exception cref="InvalidOperationException">The query is already ordered, paged or projected.</exception>
     public ApiQuery<TChild> SelectMany<[DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild>(Expression<Func<T, IEnumerable<TChild>>> navigation)
         where TChild : class
         => Hop<TChild>(navigation, collection: true, nameof(SelectMany));
