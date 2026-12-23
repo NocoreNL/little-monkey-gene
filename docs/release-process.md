@@ -1,6 +1,6 @@
 # Release process
 
-> **Status on 2026-12-08.** SonarCloud, Aikido and Azure signing are in place since 2026-12-03 (the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages), and the API docs are live at https://nocore.mintlify.site since 2026-12-04. The repository is prepared for `v0.1.0`: the analyzer rules are shipped under `## Release 0.1.0`, `CHANGELOG.md` has a `0.1.0` section, and a local dry run (pack as 0.1.0, package layout check, consumer project) passed. Open before the tag: nuget.org trusted publishing and the `NUGET_USER` variable (step 4), the decision on the GraphQL package (`GRAPHQL_NUGET_RELEASE` is unset, so it goes to GitHub Packages only), and the `main` and tag rulesets (step 5).
+> **Status on 2026-12-23.** SonarCloud, Aikido and Azure signing are in place since 2026-12-03 (the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages), and the API docs are live at https://nocore.mintlify.site since 2026-12-04. The repository is prepared for `v0.1.0`: the analyzer rules are shipped under `## Release 0.1.0`, `CHANGELOG.md` has a `0.1.0` section, and a local dry run (pack as 0.1.0, package layout check, consumer project) passed. The `main` and release-tag rulesets are active and the `NUGET_USER` variable is set since 2026-12-10 (steps 4 and 5). No `v*` tag exists yet. Open before the tag: nuget.org trusted publishing (step 4), and the decision on the GraphQL package (`GRAPHQL_NUGET_RELEASE` is unset, so it goes to GitHub Packages only).
 
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
@@ -10,8 +10,8 @@ The OData package compiles Microsoft's OpenAPI converter from a git submodule (`
 
 | Event | `ci.yml` jobs | Result |
 |---|---|---|
-| Pull request to `main` | `build`, `aikido-cli` | Build (warnings as errors), tests with coverage, SonarCloud analysis, pack, package layout check, install in a consumer project; the locked Aikido CLI installs and starts |
-| Push to `main` | `build`, `sign`, `publish-preview` | Signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set. When the commit already carries its `v*` tag, the version is a release and only the tag run publishes it |
+| Pull request to `main` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `aikido-cli`; `sonar-skipped` on Dependabot pull requests | Build (warnings as errors), tests with coverage, SonarCloud analysis, pack, package layout check, install in a consumer project; the whole suite on SQL Server and PostgreSQL; the trimmed and Native AOT publishes of the sample with their smoke lists; the locked Aikido CLI installs and starts |
+| Push to `main` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `sign`, `publish-preview` | The same build, test and publish jobs as a pull request, then a signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed, once `test-provider` has passed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set. When the commit already carries its `v*` tag, the version is a release and only the tag run publishes it |
 | Tag `v*` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org (the GraphQL package only when `GRAPHQL_NUGET_RELEASE` is `'true'`, see "The GraphQL package and nuget.org") and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
 
 `docs.yml` builds the API reference with DotNetDocs on changes to `src/`, `docs/api/` or the build configuration, and on `main` publishes it to the `docs-site` branch that Mintlify deploys (see "API docs").
@@ -48,8 +48,8 @@ In place since 2026-12-03, in the Noclan tenant (`762a0d46-b8f8-40fe-a246-1c4cbb
 ### 4. nuget.org
 
 - [ ] Add a trusted publishing policy (account menu → Trusted Publishing): repository owner `NocoreNL`, repository `little-monkey-gene`, workflow file `ci.yml`, environment `nuget-org`. **The environment is required, not optional:** the `build` job also holds an OIDC token (for SonarCloud) on pull requests from branches of this repository, and only the environment keeps it from being exchanged for a nuget.org key.
-  The `publish-release` job presents the immutable-ID subject `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:nuget-org` (as for signing in step 3, where Entra refused the name-only form `repo:NocoreNL/little-monkey-gene:...`). Check that the policy accepts it; if it does not, `NuGet/login` fails and nothing is published.
-- [ ] Repository variable `NUGET_USER`: the nuget.org profile name (not the e-mail address) of the account that owns the package.
+  The `publish-release` job presents the immutable-ID subject `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:nuget-org` (as for signing in step 3, where Entra refused the name-only form `repo:NocoreNL/little-monkey-gene:...`). Check that the policy accepts it; if it does not, `NuGet/login` fails and nothing is published. The policy cannot be seen from GitHub; check it on nuget.org.
+- [x] Repository variable `NUGET_USER`: the nuget.org profile name (not the e-mail address) of the account that owns the package. Set 2026-12-10.
 - [ ] **Do not register a signing certificate on nuget.org.** Artifact Signing renews its certificate daily; once any certificate is registered, nuget.org accepts only packages signed with a registered one, and every release after the next renewal would fail validation. Without a registered certificate nuget.org accepts the author signature from any valid certificate.
 - [ ] Optional: reserve the `LittleMonkeyGene.` ID prefix.
 
@@ -59,10 +59,11 @@ Deferred on 2026-12-03 until the first release. Nothing needs it before a `v*` t
 
 The repository is public, so the Free plan allows these.
 
-- [x] Environments `signing` (`main`, tags `v*`) and `nuget-org` (tags `v*`), created 2026-12-03.
-- [ ] The `main` ruleset and the tag ruleset below: not applied yet. (Checked 2026-12-05: a lighter ruleset, "Protect main branch", has been active since 2026-12-04. It blocks deletion and force pushes of the default branch, with bypass for organisation and repository admins; it requires neither a pull request nor a green `build`, and there is no tag ruleset.) With the `main` ruleset, every change to `main`, also by admins, needs a pull request and passing `build`, `test-provider (sqlserver)` and `test-provider (postgres)` checks (the last two run the whole suite on SQL Server and PostgreSQL).
+- [x] Environments `signing` (`main`, tags `v*`) and `nuget-org` (tags `v*`), created 2026-12-03. No reviewers are required on either.
+- A third environment, `staging` (created 2026-12-04, no protection rules), belongs to Mintlify: its GitHub app records its preview deployments of the `docs-site` branch there. No workflow uses it.
+- [x] The `main` ruleset ("Protect main branch") and the tag ruleset ("Protect release tags") below, active since 2026-12-10 (checked 2026-12-23). Every change to `main` needs a pull request, with its review threads resolved, and passing `build`, `test-provider (sqlserver)`, `test-provider (postgres)`, `publish-trimmed`, `publish-aot`, `aikido-cli` and `SonarCloud Code Analysis` checks (the `test-provider` runs are the whole suite on SQL Server and PostgreSQL). Deletion and force pushes of `main` are blocked. Only admins may create, move or delete `v*` tags. Organisation and repository admins may bypass both rulesets.
 
-The commands, to run once as a repository admin (the environment commands are already done):
+The commands that set this up, as a repository admin. All of them have been run; they are kept to recreate the setup:
 
 ```bash
 repo=NocoreNL/little-monkey-gene
@@ -80,13 +81,15 @@ gh api -X PUT "repos/$repo/environments/nuget-org" --input - <<'JSON'
 JSON
 gh api -X POST "repos/$repo/environments/nuget-org/deployment-branch-policies" -f name='v*' -f type=tag
 
-# main: changes through pull requests, the build and the SQL Server and PostgreSQL test runs must pass, no force pushes or deletion.
+# main: changes through pull requests, the required checks must pass, no force pushes or deletion; admins may bypass.
 gh api -X POST "repos/$repo/rulesets" --input - <<'JSON'
 {
-  "name": "main",
+  "name": "Protect main branch",
   "target": "branch",
   "enforcement": "active",
   "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "bypass_actors": [ { "actor_type": "OrganizationAdmin", "bypass_mode": "always" },
+                     { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" } ],
   "rules": [
     { "type": "deletion" },
     { "type": "non_fast_forward" },
@@ -95,25 +98,30 @@ gh api -X POST "repos/$repo/rulesets" --input - <<'JSON'
         "dismiss_stale_reviews_on_push": false,
         "require_code_owner_review": false,
         "require_last_push_approval": false,
-        "required_review_thread_resolution": false } },
+        "required_review_thread_resolution": true } },
     { "type": "required_status_checks", "parameters": {
         "strict_required_status_checks_policy": false,
         "required_status_checks": [ { "context": "build" },
                                  { "context": "test-provider (sqlserver)" },
-                                 { "context": "test-provider (postgres)" } ] } }
+                                 { "context": "test-provider (postgres)" },
+                                 { "context": "publish-trimmed" },
+                                 { "context": "publish-aot" },
+                                 { "context": "aikido-cli" },
+                                 { "context": "SonarCloud Code Analysis" } ] } }
   ]
 }
 JSON
 
-# v* tags: only repository admins may create, move or delete them.
+# v* tags: only organisation and repository admins may create, move or delete them.
 gh api -X POST "repos/$repo/rulesets" --input - <<'JSON'
 {
-  "name": "release tags",
+  "name": "Protect release tags",
   "target": "tag",
   "enforcement": "active",
   "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
   "rules": [ { "type": "creation" }, { "type": "update" }, { "type": "deletion" } ],
-  "bypass_actors": [ { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" } ]
+  "bypass_actors": [ { "actor_type": "OrganizationAdmin", "bypass_mode": "always" },
+                     { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" } ]
 }
 JSON
 ```
@@ -157,7 +165,7 @@ The assembly version is `<major>.0.0.0`; the file version and informational vers
 
 ## API docs
 
-`docs.yml` builds the API reference with DotNetDocs on every pull request and push that touches `src/`, `docs/api/` or the build configuration. On a push to `main`, the `publish` job force-pushes the generated site (`docs.json`, `index.mdx`, `api-reference/`) as a single commit to the **`docs-site`** branch. Mintlify deploys that branch. `main` never holds generated pages.
+`docs.yml` builds the API reference with DotNetDocs on every pull request and push that touches `src/`, `docs/api/` or the build configuration. On a push to `main`, the `publish` job force-pushes the site as a single commit to the **`docs-site`** branch: the generated `docs.json` and `api-reference/`, with `index.mdx` and `guides/` from `docs/api/`. Mintlify deploys that branch. `main` never holds generated pages.
 
 Site settings (name, colours, links) live in `docs/api/docs.template.json`; DotNetDocs adds the API reference navigation to it. The workflow removes empty navigation groups, because DotNetDocs adds an empty "Getting Started" group when there are no conceptual pages.
 
@@ -174,9 +182,9 @@ The `docs-site` branch exists after the first push to `main` that runs `docs.yml
 
 ## Open work
 
-As of 2026-12-03:
+As of 2026-12-23:
 
 1. ~~Connecting Mintlify~~ Done 2026-12-04: https://nocore.mintlify.site deploys the `docs-site` branch.
-2. **Rulesets for `main` and `v*` tags** (step 5): commands ready, not applied; a lighter "Protect main branch" ruleset is active since 2026-12-04 (see step 5).
+2. ~~Rulesets for `main` and `v*` tags~~ Done 2026-12-10 (see step 5).
 3. **nuget.org trusted publishing** (step 4): before the first release. Check that nuget.org accepts the immutable-ID subject `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:nuget-org`.
-4. **First release** `v0.1.0`: the analyzer release notes and `CHANGELOG.md` are prepared (2026-12-08); date the `0.1.0` heading in the tagged commit (see "Cutting a release").
+4. **First release** `v0.1.0`, not tagged yet: the analyzer release notes and `CHANGELOG.md` are prepared (2026-12-08); date the `0.1.0` heading in the tagged commit (see "Cutting a release").
