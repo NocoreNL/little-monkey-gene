@@ -477,6 +477,27 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task Step_on_a_type_derived_from_an_entity_only_a_private_context_exposes_gets_LMG001()
+    {
+        // The entity set of a context without generated code is empty, so a derived type is no entity, not a derived one (LMG009).
+        var diagnostics = await Analyze(
+            Model,
+            PrivateThingContext.Replace("public class Outer", "public class SubThing : Thing { } public class Outer", StringComparison.Ordinal),
+            "namespace Shop { public class SubCheck : IValidate<SubThing> { public ValueTask<HookResult> Validate(SubThing item, WriteContext<SubThing> context) => HookResult.Continue; } }");
+
+        diagnostics.Should().Equal(["LMG001:SubCheck", "LMG019:Db"]);
+    }
+
+    [Fact]
+    public async Task Two_sources_on_an_entity_only_a_private_context_exposes_get_LMG038_not_LMG036()
+    {
+        var diagnostics = await Analyze(Model, PrivateThingContext, QuerySource("ThingA", "Thing"), QuerySource("ThingB", "Thing"));
+
+        // The two sources sit at the same offset in their files, so the order of the pair is not defined.
+        diagnostics.Should().BeEquivalentTo(["LMG019:Db", "LMG038:ThingA", "LMG038:ThingB"]);
+    }
+
+    [Fact]
     public async Task A_project_whose_only_context_is_generic_gets_no_hook_diagnostics()
     {
         // No context gets generated code, so there is nothing to compare hooks against, as without a marked context.
@@ -1316,12 +1337,31 @@ public class AnalyzerTests
     [InlineData("public struct Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is a struct; a hook must be a non-abstract, non-generic class")]
     [InlineData("public abstract class Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class")]
     [InlineData("public class Bad<T> : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class")]
+    [InlineData("public class Outer<T> { public class Bad<U> : IFilter<Product> { " + Filter + " } }", "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class")]
+    [InlineData("public abstract class Bad<T> : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class")]
     [InlineData("public class Outer { private class Bad : IFilter<Product> { " + Filter + " } }", "LMG010: 'Bad' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local")]
     public async Task Hook_class_that_cannot_be_wired_gets_its_reason(string declaration, string expected)
     {
         var messages = await Messages(Model, "namespace Shop { " + declaration + " }");
 
         messages.Should().Equal([expected]);
+    }
+
+    /// <summary>
+    /// A static class cannot implement an interface (CS0714), so these sources do not compile and the analyzer diagnostics
+    /// are read separately. The rule lives in <c>Wiring.cs</c>: a class gets the first fault the analyzer has wording for,
+    /// and static has none.
+    /// </summary>
+    [Theory]
+    [InlineData("public static class Bad : IFilter<Product> { }", new string[0])]
+    [InlineData("public static class Bad<T> : IFilter<Product> { }", new[] { "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class" })]
+    public async Task Static_hook_class_gets_the_first_reason_the_analyzer_has_words_for(string declaration, string[] expected)
+    {
+        var sources = new[] { Model, "namespace Shop { " + declaration + " }" };
+
+        Compile(sources).GetDiagnostics(TestContext.Current.CancellationToken).Select(static d => d.Id).Should().Contain("CS0714");
+        var diagnostics = await AnalyzeWithGeneratorDiagnostics([], sources);
+        diagnostics.Where(static d => d.Id.StartsWith("LMG", StringComparison.Ordinal)).Select(Message).Should().Equal(expected);
     }
 
     [Fact]

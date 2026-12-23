@@ -613,6 +613,67 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public async Task Referenced_hook_and_source_on_an_entity_only_a_private_context_exposes_are_not_reported()
+    {
+        // The generator wires nothing for the private context, so neither the library's hook on a type derived from its
+        // entity nor its source is applied; the startup check logs both. ShopContext must be there: without a context
+        // that gets generated code the analyzers compare nothing.
+        var hooks = HooksLibrary();
+        const string Things = """
+            namespace Shop
+            {
+                public class Thing { public int Id { get; set; } }
+
+                public class ThingMid : Thing { }
+
+                public sealed class ThingRef : IQuerySource<Thing>
+                {
+                    public System.Linq.IQueryable<Thing> Source(ReadContext context) => context.DbContext.Set<Thing>();
+                }
+
+                public sealed class MidRef : IValidate<ThingMid>
+                {
+                    public ValueTask<HookResult> Validate(ThingMid item, WriteContext<ThingMid> context) => HookResult.Continue;
+                }
+            }
+
+            """;
+        var things = BuildLibrary("ThingHooks", generate: true, [], Things);
+        const string Project = """
+            namespace Shop
+            {
+                public class Outer
+                {
+                    [ApiContext]
+                    private class Db : DbContext
+                    {
+                        public DbSet<Thing> Things => Set<Thing>();
+                    }
+                }
+
+                public sealed class ThingA : IQuerySource<Thing>
+                {
+                    public System.Linq.IQueryable<Thing> Source(ReadContext context) => context.DbContext.Set<Thing>();
+                }
+            }
+
+            """;
+        MetadataReference[] references = [hooks.Reference, things.Reference];
+
+        var run = RunWithReferences(references, Context, Project);
+        var diagnostics = await AnalyzeWithGeneratorDiagnostics(references, Context, Project);
+
+        run.Problems.Should().BeEmpty();
+        diagnostics.Select(static d => d.Id + " @" + d.Location.SourceTree!.GetText(TestContext.Current.CancellationToken).ToString(d.Location.SourceSpan))
+            .Should().Equal("LMG019 @Db", "LMG038 @ThingA");
+        diagnostics.Single(static d => d.Id == "LMG038").GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
+            "'ThingA' implements IQuerySource<Thing>, which is not an exposed entity; a query source applies only to the entity type itself");
+        run.Single.Should()
+            .Contain("builder.UnusedReferencedHook(\"Shop.ThingRef\", \"ThingHooks\", nameof(global::Shop.ShopContext));")
+            .And.Contain("builder.UnusedReferencedHook(\"Shop.MidRef\", \"ThingHooks\", nameof(global::Shop.ShopContext));");
+    }
+
+    [Fact]
     public async Task Referenced_required_caller_context_reports_LMG017()
     {
         const string Chains = """
