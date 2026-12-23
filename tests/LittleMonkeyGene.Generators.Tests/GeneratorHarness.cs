@@ -406,6 +406,11 @@ internal static class GeneratorHarness
             return Usings + text;
         }
 
+        if (!text.Contains('\n', StringComparison.Ordinal))
+        {
+            text += "\n";
+        }
+
         var end = text.IndexOf('\n', StringComparison.Ordinal) + 1;
         return text[..end] + Usings + text[end..];
     }

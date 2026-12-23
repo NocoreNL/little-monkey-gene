@@ -1396,6 +1396,54 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task Operation_in_a_generated_code_file_is_checked()
+    {
+        var diagnostics = await AnalyzeDiagnostics(
+            ("Model.cs", Model),
+            ("Op.g.cs", Operations("public abstract class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }")));
+
+        diagnostics.Should().ContainSingle().Subject.Should().Match<Diagnostic>(
+            static d => d.Id == "LMG026"
+                && d.Location.SourceTree!.FilePath == "Op.g.cs"
+                && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                    == "'Op' implements an operation interface but is abstract; an operation must be a sealed, non-generic class with a public constructor that generated code can name, implementing one operation interface");
+    }
+
+    [Fact]
+    public async Task Caller_context_in_a_generated_code_file_is_checked()
+    {
+        var diagnostics = await AnalyzeDiagnostics(
+            ("Model.cs", Model),
+            ("Caller.g.cs", Caller("public abstract class TenantContext : ICallerContext<Tenant>", "public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken);")));
+
+        diagnostics.Should().ContainSingle().Subject.Should().Match<Diagnostic>(
+            static d => d.Id == "LMG013"
+                && d.Location.SourceTree!.FilePath == "Caller.g.cs"
+                && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                    == "'TenantContext' implements ICallerContext but is abstract, so it is not registered; a caller context must be a non-abstract, non-generic class that generated code can name");
+    }
+
+    [Fact]
+    public async Task ConfigureApi_context_in_a_generated_code_file_is_checked()
+    {
+        var model = Model.Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, IConfigureApi<OtherDb>", StringComparison.Ordinal)
+            .Replace(
+                "public DbSet<Product> Products => Set<Product>();",
+                "public DbSet<Product> Products => Set<Product>();\n        public static void ConfigureApi(ApiConfiguration<OtherDb> api) { }",
+                StringComparison.Ordinal);
+
+        var diagnostics = await AnalyzeDiagnostics(
+            ("ShopContext.g.cs", model),
+            ("Other.cs", "namespace Shop { public class OtherDb : DbContext { } }"));
+
+        diagnostics.Should().ContainSingle().Subject.Should().Match<Diagnostic>(
+            static d => d.Id == "LMG037"
+                && d.Location.SourceTree!.FilePath == "ShopContext.g.cs"
+                && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+                    == "'ShopContext' is marked [ApiContext] but implements IConfigureApi<OtherDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
+    }
+
+    [Fact]
     public async Task Migration_designer_file_gets_no_diagnostic()
     {
         // The files EF Core writes for a migration and the model snapshot: the designer file and the snapshot are
