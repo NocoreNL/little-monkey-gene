@@ -5,7 +5,7 @@
   <ItemGroup>
     <PackageVersion Include="Autofac.Extensions.DependencyInjection" Version="11.0.3" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
-    <PackageVersion Include="HotChocolate.AspNetCore" Version="16.8.2" />
+    <PackageVersion Include="HotChocolate.AspNetCore" Version="16.8.3" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
     <!--
       The generator ships inside the LittleMonkeyGene.Core package as an analyzer, so this is the oldest compiler they load in (an older one
@@ -14,16 +14,16 @@
       consumer therefore has it or later. Do not raise it beyond the Roslyn of the oldest supported SDK; lower it only
       if the packages start targeting an older framework.
     -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.OData.Core" Version="9.1.0" />
-    <PackageVersion Include="Microsoft.OData.Edm" Version="9.1.0" />
+    <PackageVersion Include="Microsoft.OData.Core" Version="9.1.2" />
+    <PackageVersion Include="Microsoft.OData.Edm" Version="9.1.2" />
     <!-- The version OpenAPI.NET.OData (the submodule under src/LittleMonkeyGene.OData/OpenApi/Upstream) builds against. -->
-    <PackageVersion Include="Microsoft.OpenApi" Version="3.10.2" />
+    <PackageVersion Include="Microsoft.OpenApi" Version="3.11.1" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
     <PackageVersion Include="MinVer" Version="8.0.0" />
