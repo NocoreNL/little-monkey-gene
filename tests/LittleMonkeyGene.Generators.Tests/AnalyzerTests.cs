@@ -708,6 +708,33 @@ public class AnalyzerTests
         diagnostics.Should().Equal([$"LMG017:{Terminal}"]);
     }
 
+    // Every query member the analyzer walks through and every terminal it starts from, one at a time: a chain that
+    // misses the tenant warns whichever of them it uses.
+    [Theory]
+    [InlineData("api.For(user).Query<Product>().Where(p => p.Id > 0).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().Select(p => p.Category).ToListAsync()")]
+    [InlineData("api.For(user).Query<Category>().SelectMany(c => c.Products).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().OrderBy(p => p.Id).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().OrderByDescending(p => p.Id).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().OrderBy(p => p.Name).ThenBy(p => p.Id).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().OrderBy(p => p.Name).ThenByDescending(p => p.Id).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().Skip(1).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().Take(1).ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().FirstOrDefaultAsync()")]
+    [InlineData("api.For(user).Query<Product>().CountAsync()")]
+    [InlineData("api.For(user).Query<Product>().AnyAsync()")]
+    [InlineData("api.For(user).Query<Product>().WithConcurrencyTokens().ToListAsync()")]
+    [InlineData("api.For(user).Query<Product>().WithConcurrencyTokens().FirstOrDefaultAsync()")]
+    [InlineData("api.For(user).UpdateAsync<Product>(1, changes => { })")]
+    [InlineData("api.For(user).ReplaceAsync(new Product())")]
+    [InlineData("api.For(user).DeleteAsync<Product>(1)")]
+    public async Task LMG017_through_every_query_member_and_terminal(string expression)
+    {
+        var diagnostics = await Analyze(Model, Chain(expression));
+
+        diagnostics.Should().Equal([$"LMG017:{expression}"]);
+    }
+
     [Fact]
     public async Task LMG017_silent_with_tenant()
     {

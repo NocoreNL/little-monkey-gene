@@ -88,6 +88,18 @@ reportgenerator "-reports:TestResults/*.xml" -targetdir:TestResults/CoverageRepo
 
 Read only the top-level `TestResults/*.xml`: the folders below it hold copies of the same coverage.
 
+## Mutation testing
+
+Coverage shows which lines the tests run; mutation testing shows whether the tests fail when those lines are wrong. [Stryker.NET](https://stryker-mutator.io/docs/stryker-net/introduction/) (pinned as a local tool in `.config/dotnet-tools.json`) changes the code of one project at a time, one small fault per mutant, and runs that project's tests against each one. `build/mutation/verify-mutation.py` writes Stryker's configuration from `build/mutation/mutation-required.json` and checks the score against the thresholds there: an overall minimum per project and minimums for pinned files.
+
+```bash
+build/mutation/verify-mutation.py --set Generators    # one project: Core, Generators, OData or GraphQL
+build/mutation/verify-mutation.py                     # all four (an hour or more)
+build/mutation/verify-mutation.py --merge-base main   # only the projects this branch touches
+```
+
+The HTML report is in `TestResults/Mutation/<set>/full/reports/mutation-report.html`; its surviving mutants are the faults no test notices. The `mutation` workflow runs the projects a pull request touches, and every project weekly. Raise a threshold when a score rises; never lower one to pass a run.
+
 ## Known issues
 
 ### The GraphQL adapter pulls in a non-MIT package
