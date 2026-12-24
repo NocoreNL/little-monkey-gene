@@ -61,3 +61,29 @@ Date: 2026-12-03. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`. P
 
 - `DocsJsonTemplatePath` takes a `docs.json` template for the site settings; DotNetDocs appends the API reference navigation. `ConceptualDocsEnabled=false` and `ShowPlaceholders=false` stop the placeholder `.mdz` pages, but an empty "Getting Started" group is still added; the workflow removes empty groups with `jq` before publishing.
 - The site is published to an orphan `docs-site` branch (one force-pushed commit per publication) so that `main` holds no generated files and Mintlify deploys a branch that contains only the site.
+
+## Mutation testing (2026-12-24)
+
+Stryker.NET 5.2.0, set up after the mutation leg of the peppol-factory gate: a manifest of projects and thresholds (`build/mutation/mutation-required.json`), a script that writes Stryker's configuration and judges the JSON report (`build/mutation/verify-mutation.py`, with its tests in `verify-mutation.test.py`), and a workflow (`.github/workflows/mutation.yml`). The factory's trust split (a trusted judge running untrusted agent code) and its incremental baselines were not carried over; every run here is a full run of the projects it selects.
+
+- The tests run on Microsoft.Testing.Platform, so Stryker uses its `mtp` runner (`test-runner: mtp`, still marked preview). Per-test coverage works with it: each mutant runs only the tests that cover it. xunit v3 has no `--filter` option, so a `testCaseFilter` in the manifest is applied by Stryker itself and accepts only `FullyQualifiedName`, `Name`, `DisplayName` and `ClassName`, not traits.
+- Mutants in `static readonly` field initializers are under-reported: the runner reuses its test hosts, so a type's statics are initialised under whichever mutant was active first. In `DiagnosticDescriptors.cs`, every other descriptor's id, message and `isEnabledByDefault` mutant still "survived" after `DiagnosticCatalogueTests` was added, although changing `"LMG019"` to `""` by hand fails that test. That file is therefore not pinned.
+- Stryker's safe mode turns a whole method into `CompileError` when one of its mutants leaves a local unassigned (CS0165): 746 of 2941 mutants in the generators, 688 of 4382 in Core. Those are not scored, so the score covers less than the full code.
+- The OData project compiles the OpenAPI converter's submodule; its mutants are created and then dropped by the `!**/OpenApi/Upstream/**` filter (7465 of 11655), which costs compile time but no test time.
+- Each set is scored with its own test project only. Core is also exercised by the OData, GraphQL, parity and end-to-end tests, but adding them would multiply the run time; its score is that of `LittleMonkeyGene.Core.Tests`.
+
+Calibration on `main` at 25ea743 (local, Apple silicon, the four projects at once on 16 cores):
+
+| Set | Mutants (created / scored) | Score | Time |
+|---|---|---|---|
+| Core | 4382 / 2931 | 69.3% | 24 min, 4 test hosts |
+| Generators | 2941 / 1839 | 81.6%, then 90.6% with the new tests | 1 h 15 min, 8 hosts; 1 h 47 min, 6 hosts |
+| OData | 11655 / 2222 | 68.6% | 2 h 20 min, 4 hosts |
+| GraphQL | 1978 / 1438 | 73.4% | 2 h 54 min, 4 hosts |
+
+The first generators run showed two gaps, closed in the same change:
+
+- `DiagnosticDescriptors.cs` scored 15.2%: the analyzer tests compare reported ids with the descriptors themselves, so an emptied id, title or message, or `isEnabledByDefault: false`, failed nothing. `DiagnosticCatalogueTests` holds every descriptor against `AnalyzerReleases.Shipped.md` (now embedded in the test assembly): 83.5%, the rest being the static-initializer effect above.
+- `CallerChainAnalyzer.cs` scored 37.5%: LMG017 was tested through `Where`, `Skip` and `ToListAsync` only, so removing any other query member or terminal from its lists went unnoticed. `LMG017_through_every_query_member_and_terminal` covers each one: 87.5%.
+
+The thresholds sit about 5 to 6 points below these scores, and each pinned file must keep at least 70% of its measured mutants. The weakest files with many surviving mutants, where new tests buy the most: OData `Http/ResourceWriter.cs` (49.3% of 136), `Edm/ODataSchema.cs` (42.6% of 61) and `Http/ExpandReader.cs` (49.2% of 59); Core `Sets/EntitySet{T}.cs` (36.2% of 47), `Pipeline/TargetLocator{T}.cs` (52.6% of 76) and `Operations/Running/OperationSteps.cs` (59.3% of 91); GraphQL `Schema/FilterOperators.cs` (14.3% of 21), `Execution/GraphQLRequestState.cs` (46.2% of 26) and `Execution/OperationResolver.cs` (57.8% of 45).

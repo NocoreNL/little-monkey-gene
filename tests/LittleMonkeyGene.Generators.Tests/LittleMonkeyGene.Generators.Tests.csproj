@@ -24,6 +24,10 @@
     <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The shipped analyzer release, which DiagnosticCatalogueTests holds the descriptors against. -->
+    <EmbeddedResource Include="..\..\src\LittleMonkeyGene.Generators\AnalyzerReleases.Shipped.md" LogicalName="AnalyzerReleases.Shipped.md" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="AwesomeAssertions" />
     <Using Include="Xunit" />
   </ItemGroup>

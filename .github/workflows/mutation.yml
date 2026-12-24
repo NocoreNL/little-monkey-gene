@@ -1,0 +1,92 @@
+# Mutation testing with Stryker.NET (build/mutation/verify-mutation.py against build/mutation/mutation-required.json).
+# Pull requests score only the projects they touch (their source, their tests, a shared test path or a root build
+# file); main was scored when that code merged. The weekly run and a manual run score every project.
+# Each project is a job of its own, so they run side by side; the HTML reports are uploaded per project.
+name: mutation
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 2 * * 1" # Mondays 02:23 UTC, every project
+  workflow_dispatch:
+    inputs:
+      set:
+        description: "One set from build/mutation/mutation-required.json (Core, Generators, OData, GraphQL); empty for all"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sets: ${{ steps.sets.outputs.sets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the merge base with main
+
+      - name: Test the mutation script
+        run: python3 build/mutation/verify-mutation.test.py
+
+      - name: Choose the projects to score
+        id: sets
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          SET: ${{ inputs.set }}
+        run: |
+          args=()
+          if [[ "$EVENT" == "pull_request" ]]; then
+            args+=(--merge-base "origin/${BASE_REF}")
+          elif [[ -n "$SET" ]]; then
+            args+=(--set "$SET")
+          fi
+          sets="$(python3 build/mutation/verify-mutation.py --list "${args[@]}")"
+          echo "sets=${sets}" >> "$GITHUB_OUTPUT"
+          echo "Projects to score: ${sets}"
+
+  stryker:
+    needs: plan
+    if: needs.plan.outputs.sets != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300 # locally, with four projects sharing 16 cores, GraphQL took 2 h 54 min and OData 2 h 20 min
+    strategy:
+      fail-fast: false
+      matrix:
+        set: ${{ fromJSON(needs.plan.outputs.sets) }}
+    name: stryker (${{ matrix.set }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # the OpenAPI converter, src/LittleMonkeyGene.OData/OpenApi/Upstream
+          fetch-depth: 0 # MinVer
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Mutation testing of ${{ matrix.set }}
+        env:
+          SET: ${{ matrix.set }}
+        run: python3 build/mutation/verify-mutation.py --set "$SET"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutation-${{ matrix.set }}
+          path: |
+            TestResults/Mutation/${{ matrix.set }}/full/reports
+            TestResults/Mutation/${{ matrix.set }}/full.log
+          if-no-files-found: ignore
