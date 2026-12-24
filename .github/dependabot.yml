@@ -7,6 +7,10 @@ updates:
     groups:
       nuget:
         patterns: ["*"]
+    ignore:
+      # The generator ships as an analyzer; its Roslyn must not be newer than the compiler of the oldest
+      # supported SDK (CS9057 otherwise). Raised by hand only; see the comment in Directory.Packages.props.
+      - dependency-name: Microsoft.CodeAnalysis.CSharp
   - package-ecosystem: github-actions
     directory: /
     schedule:
