@@ -95,6 +95,8 @@ LMG009 also warns when such a type is the base of another entity with a set. Wit
 
 Filters are the exception. A filter on a derived type does apply: it follows its rows through the base set and through navigations typed as the base.
 
+A derived type *with* a set of its own keeps its hooks. With sets `Animals` and `Dogs`, a dog cannot be inserted, replaced, updated or deleted through `Animals`, nor can a base-bound operation run on it there: the request is refused and names the set to use (`change it through the set of Dogs`). A read of `Animals`, or of a navigation typed `Animal`, returns the dogs, so it runs the `Read` authorizers of `Dog` as well as those of `Animal`, and a refusal refuses the whole read. An `IAuthorize<Dog>` that refuses reads therefore also refuses reading `Animals`; to hide only some dogs, use a filter on `Dog`, which follows the dogs through `Animals`.
+
 ### Order
 
 Base-type hooks and the entity's own hooks run as one list per kind. Steps, wrappers, validators and after-commit steps are ordered by `[HookOrder]`, then by the full name of the hook class, wherever the hook was written. Authorizers run in registration order, and the first refusal wins.

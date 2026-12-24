@@ -152,7 +152,7 @@ public sealed class ProductAuthorizer : IAuthorize<Product>
 
 The [`AuthorizeContext`](/api-reference/LittleMonkeyGene/AuthorizeContext) carries the `User` and the `Operation`: `Read`, `Insert`, `Update` (which a replace uses too) or `Delete`. Return a rejection for the operations you refuse, and `HookResult.Continue` for the rest.
 
-- **On a read,** every entity type the request reads is authorized once for `Read`: the root, each type reached through `$expand` or a nested field, and each type that the request's own filter or ordering reaches through a navigation. One refusal refuses the whole read; no partial result is returned.
+- **On a read,** every entity type the request reads is authorized once for `Read`: the root, each type reached through `$expand` or a nested field, and each type that the request's own filter or ordering reaches through a navigation. A type also stands for the entity types derived from it that have a set of their own: with sets `Animals` and `Dogs`, a read of `Animals`, or of a navigation typed `Animal`, runs the `Read` authorizers of `Dog` too, because it returns the dogs. One refusal refuses the whole read; no partial result is returned.
 - **On a write,** the authorizers run before the target is looked up and before any step.
 - **Every authorizer must allow.** They run in registration order, and the first refusal wins.
 

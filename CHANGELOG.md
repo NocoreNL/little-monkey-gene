@@ -71,7 +71,11 @@ The first release, in preparation: it is not tagged yet, and the entries below a
 - Usage guides: a host's own registration of a hook class, made before or after `Add{Context}Api()`, takes precedence over the generated one; `ProblemKind` may gain kinds, so a switch over it needs a default case; and there is no public interface for adapters before 1.0, so another protocol is served through the in-process API.
 - Usage guides on the documentation site.
 
+- Core: a read through a base set, or through a navigation typed as the base, runs the `Read` authorizers of every entity type derived from it that has a set of its own, since it returns their rows: with sets `Animals` and `Dogs`, `GET /odata/Animals`, `$expand` of a navigation typed `Animal`, a GraphQL `animals` field, `Query<Animal>()`, a function bound to `Animal` and an operation returning `Animal` all run `IAuthorize<Dog>` for `Read`, each type once per request. Before, they returned the dogs without it, so an authorizer that refused reading dogs could be bypassed through `Animals`. Writes of a dog through `Animals` were already refused.
+
 ### Heads-up
+
+- An `IAuthorize<Dog>` that refuses `Read` now also refuses every read that can return dogs through a base type (`Animals`, a navigation typed `Animal`), with its own problem. To keep such reads working while hiding some dogs, filter `Dog` instead.
 
 - Code that creates a `ReadContext`, `WriteContext<T>`, `AuthorizeContext`, `FilterScope<T>` or `Changes<T>` itself, such as a unit test of a hook, no longer compiles: test hooks through the in-process API. Code that builds an `ApiModel` with `ApiModelBuilder` still compiles, but is not supported and can break in any release.
 - OData refuses a system query option without its `$` (`top=1`) with `400`. A host that reads its own query parameter named like one (`id`, `format`, `search`, `count`, `index`, …) must rename it ([issue 55](https://github.com/NocoreNL/little-monkey-gene/issues/55)).

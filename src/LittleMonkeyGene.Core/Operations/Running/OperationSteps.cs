@@ -72,9 +72,17 @@ internal static class OperationSteps
         var bound = operation.BoundType is { } boundType
             ? model.FindEntity(boundType) ?? throw new InvalidOperationException($"{boundType.Name} is not registered in the API model.")
             : null;
-        return bound is not null && await bound.AuthorizeAsync(boundOperation, scope, ct).ConfigureAwait(false) is { } boundDenied
-            ? (boundDenied, bound)
-            : (null, bound);
+        if (bound is null)
+        {
+            return (null, null);
+        }
+
+        // A function reads the bound type, so the read authorizers of its registered derived types run too, as for any
+        // read through a base set; an action's bound authorization is that of the write.
+        var boundDenied = boundOperation == Operation.Read
+            ? await ReadAuthorization.RunAsync([bound], scope, ct).ConfigureAwait(false)
+            : await bound.AuthorizeAsync(boundOperation, scope, ct).ConfigureAwait(false);
+        return (boundDenied, bound);
     }
 
     /// <summary>
@@ -117,27 +125,19 @@ internal static class OperationSteps
             : bound.Accept(new BoundTarget(call, model, scope, api, mode, ct));
 
     /// <summary>
-    /// Authorizes the read of every entity type <see cref="FunctionContext.Query"/> handed out.
+    /// Authorizes the read of every entity type <see cref="FunctionContext.Query"/> handed out, and of every registered
+    /// entity type derived from one.
     /// </summary>
     /// <param name="query">The sets of the context.</param>
     /// <param name="scope">The invocation's scope.</param>
     /// <param name="ct">Signals cancellation.</param>
     /// <returns>The first denial, or <see langword="null"/>.</returns>
     internal static async Task<Problem?> AuthorizeTouchedAsync(ApiQuerySource query, OperationScope scope, CancellationToken ct)
-    {
-        foreach (var touched in query.Touched())
-        {
-            if (await touched.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } denied)
-            {
-                return denied;
-            }
-        }
-
-        return null;
-    }
+        => await ReadAuthorization.RunAsync(query.Touched(), scope, ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Authorizes the read of an operation's result entity type, for the shapes that have one.
+    /// Authorizes the read of an operation's result entity type, and of every registered entity type derived from it, for
+    /// the shapes that have one.
     /// </summary>
     /// <param name="model">The hook table.</param>
     /// <param name="scope">The scope the result is read on, without the invocation.</param>
@@ -147,7 +147,7 @@ internal static class OperationSteps
     /// <exception cref="InvalidOperationException">The result entity type is not registered in the API model.</exception>
     internal static async Task<Problem?> AuthorizeResultAsync(ApiModel model, OperationScope scope, OperationBinding operation, CancellationToken ct)
         => operation.Shape is ResultShape.Entity or ResultShape.EntityList
-            ? await ResultBinding(model, operation).AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false)
+            ? await ReadAuthorization.RunAsync([ResultBinding(model, operation)], scope, ct).ConfigureAwait(false)
             : null;
 
     /// <summary>
@@ -196,7 +196,7 @@ internal static class OperationSteps
         }
 
         var binding = ResultBinding(model, operation);
-        if (!resultAuthorized && await binding.AuthorizeAsync(Operation.Read, scope, ct).ConfigureAwait(false) is { } denied)
+        if (!resultAuthorized && await ReadAuthorization.RunAsync([binding], scope, ct).ConfigureAwait(false) is { } denied)
         {
             return ApiResult<OperationOutcome>.Failure(denied);
         }
