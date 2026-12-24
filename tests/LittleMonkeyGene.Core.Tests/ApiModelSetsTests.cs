@@ -57,7 +57,7 @@ public sealed class ApiModelSetsTests
 
         model.FindEntity("Categories").Should().NotBeNull();
         model.FindEntity("Products").Should().NotBeNull();
-        model.FindEntity(typeof(Product))!.SetName.Should().Be("Products");
+        model.FindEntity<Product>()!.SetName.Should().Be("Products");
     }
 
     [Fact]

@@ -699,6 +699,7 @@ public sealed class ActionTests : IDisposable
                     new EntitySelection(SalesSelections.Create(() => new Branch()), [SalesSelections.M((Branch b) => b.Id), SalesSelections.M((Branch b) => b.Name)], [])),
             ]);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The tests call members ApiCaller implements explicitly.")]
     private IOperationCaller LedgerCaller(LedgerDb ledger, Action<EntityBuilder<Branch>>? branch = null)
     {
         Revise.Ran = false;

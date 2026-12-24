@@ -226,7 +226,7 @@ public sealed class SampleOperationTests : IDisposable
             .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");
     }
 
-    private ApiCaller<ShopContext> Caller(AsyncServiceScope scope)
+    private static ApiCaller<ShopContext> Caller(AsyncServiceScope scope)
         => scope.ServiceProvider.GetRequiredService<IApi<ShopContext>>().For(Alice).For(new Tenant(1));
 
     private async Task<Product> Stored(int id)

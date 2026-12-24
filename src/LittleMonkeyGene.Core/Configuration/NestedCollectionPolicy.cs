@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
@@ -24,13 +26,17 @@ internal static class NestedCollectionPolicy
     /// </summary>
     /// <param name="providers">The providers an options type holds.</param>
     /// <param name="optionsName">The name of the options type, as the message names it.</param>
+    /// <param name="paramName">The name the exception gives: the caller's expression for <paramref name="providers"/>.</param>
     /// <exception cref="ArgumentException">An entry is <see langword="null"/> or blank.</exception>
-    internal static void ThrowIfBlank(ISet<string> providers, string optionsName)
+    internal static void ThrowIfBlank(
+        ISet<string> providers,
+        string optionsName,
+        [CallerArgumentExpression(nameof(providers))] string? paramName = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
         if (providers.Any(string.IsNullOrWhiteSpace))
         {
-            throw new ArgumentException($"An entry of {optionsName}.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.", "LateralJoinProviders");
+            throw new ArgumentException($"An entry of {optionsName}.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.", paramName);
         }
     }
 

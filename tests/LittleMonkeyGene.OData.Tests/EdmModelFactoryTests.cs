@@ -566,7 +566,7 @@ public sealed class EdmModelFactoryTests
             .WithMessage("The operation Odd has two parameters named price in the OData model;*");
     }
 
-    private static OperationEntry Entry(string name, Type operationType, Type? boundType, IReadOnlyList<ParameterEntry> parameters, IReadOnlyList<RecordEntry> records)
+    private static OperationEntry<NoArgs> Entry(string name, Type operationType, Type? boundType, IReadOnlyList<ParameterEntry> parameters, IReadOnlyList<RecordEntry> records)
         => new OperationEntry<NoArgs>(name, operationType, boundType, parameters, records, false, _ => NoArgs.Value);
 
     private static List<EntitySet> CategoriesOnly() => [.. ShopOData.Sets.Where(s => s.Name == "Categories")];

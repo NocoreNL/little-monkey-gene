@@ -8,7 +8,7 @@ using static LittleMonkeyGene.GraphQL.Tests.Http.ReadTests;
 
 namespace LittleMonkeyGene.GraphQL.Tests.Http;
 
-public abstract class NestingTests : HostScenarios
+public abstract partial class NestingTests : HostScenarios
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -394,11 +394,14 @@ public abstract class NestingTests : HostScenarios
 
         var sdl = await host.Client().GetStringAsync(GraphQLClient.Path + "?sdl", Ct);
 
-        var flat = System.Text.RegularExpressions.Regex.Replace(sdl, @"\s+", " ");
+        var flat = Whitespace().Replace(sdl, " ");
         flat.Should().Contain("stockLevels: [StockLevel!]! @listSize(assumedSize: 7)");
         flat.Should().Contain(
             """after: String ): ProductsConnection @listSize( slicingArguments: ["first"] slicingArgumentDefaultValue: 100 sizedFields: ["edges", "nodes"] requireOneSlicingArgument: false )""");
     }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
 
     /// <summary>
     /// Denies every read of stock levels.

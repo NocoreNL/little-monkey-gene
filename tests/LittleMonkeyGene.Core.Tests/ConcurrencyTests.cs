@@ -202,7 +202,7 @@ public sealed class ConcurrencyTests : IDisposable
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         var changes = new Changes<Product>().Set(p => p.Price, 11).List;
 
-        var act = () => TestWrites.UpdateAsync(model.FindEntity(typeof(Product))!, 1, changes, First, operation, null, Ct);
+        var act = () => TestWrites.UpdateAsync(model.FindEntity<Product>()!, 1, changes, First, operation, null, Ct);
 
         (await act.Should().ThrowAsync<ArgumentException>())
             .Which.Message.Should().StartWith("The entities of 'Products' have no concurrency token");
@@ -275,7 +275,7 @@ public sealed class ConcurrencyTests : IDisposable
     private static Account Item(string name)
         => new() { Id = 1, Name = name, Balance = 100, BranchId = 1, Address = new Address { City = "Amsterdam" } };
 
-    private static LambdaExpression M<T, TValue>(Expression<Func<T, TValue>> member) => member;
+    private static Expression<Func<T, TValue>> M<T, TValue>(Expression<Func<T, TValue>> member) => member;
 
     private static NewExpression Create<T>(Expression<Func<T>> create) => (NewExpression)create.Body;
 

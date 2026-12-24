@@ -116,7 +116,7 @@ public sealed class DeletePipelineTests : IDisposable
         await using var context = _ledger.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
 
-        var result = await TestWrites.DeleteAsync(model.FindEntity(typeof(Branch))!, 1, null, operation, null, Ct);
+        var result = await TestWrites.DeleteAsync(model.FindEntity<Branch>()!, 1, null, operation, null, Ct);
 
         result.Problem.Should().Be(new Problem(
             ProblemKind.Conflict,
@@ -142,7 +142,7 @@ public sealed class DeletePipelineTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         await using var context = _db.NewContext();
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        return await TestWrites.DeleteAsync(model.FindEntity(typeof(Product))!, key, null, operation, null, Ct);
+        return await TestWrites.DeleteAsync(model.FindEntity<Product>()!, key, null, operation, null, Ct);
     }
 
     private ServiceCollection Services()

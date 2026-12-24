@@ -199,6 +199,7 @@ public sealed class RegistrationTests
     /// Host fields added to the generated schema through the builder the registration returns.
     /// </summary>
     [ExtendObjectType("Query")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Hot Chocolate makes fields of instance methods only.")]
     public sealed class TestQueryFields
     {
         private static readonly ConditionalWeakTable<object, string> Ids = new();

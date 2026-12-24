@@ -343,7 +343,7 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
         (await context.Savings.SingleAsync(s => s.Id == 3, Ct)).Rate.Should().Be(0.02m);
     }
 
-    private static LambdaExpression M<T, TValue>(Expression<Func<T, TValue>> member) => member;
+    private static Expression<Func<T, TValue>> M<T, TValue>(Expression<Func<T, TValue>> member) => member;
 
     private static NewExpression Create<T>(Expression<Func<T>> create) => (NewExpression)create.Body;
 

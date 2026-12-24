@@ -40,14 +40,14 @@ public sealed class ConfiguredApiTests : IDisposable
     {
         var model = Configured();
 
-        model.FindEntity(typeof(Address)).Should().BeNull();
+        model.FindEntity<Address>().Should().BeNull();
         model.FindEntity("Addresses").Should().BeNull();
         model.FindNavigation(typeof(Customer), "Address").Should().BeNull();
         model.FindNavigation(typeof(OrderLine), "ShipTo").Should().BeNull();
         model.FindNavigation(typeof(Order), "Customer").Should().BeNull();
         model.FindNavigation(typeof(Order), "Lines").Should().NotBeNull();
-        model.FindEntity(typeof(OrderLine))!.NestedOnly.Should().BeTrue();
-        model.FindEntity(typeof(Order))!.NestedOnly.Should().BeFalse();
+        model.FindEntity<OrderLine>()!.NestedOnly.Should().BeTrue();
+        model.FindEntity<Order>()!.NestedOnly.Should().BeFalse();
         model.IsNestedOnly(typeof(OrderLine)).Should().BeTrue();
         model.IsNestedOnly(typeof(Order)).Should().BeFalse();
         model.IsNestedOnly(typeof(Address)).Should().BeFalse();
@@ -260,8 +260,8 @@ public sealed class ConfiguredApiTests : IDisposable
     {
         var model = Hierarchy(typeof(HideHierarchyContext)).Build();
 
-        model.FindEntity(typeof(Animal)).Should().BeNull();
-        model.FindEntity(typeof(Dog)).Should().BeNull();
+        model.FindEntity<Animal>().Should().BeNull();
+        model.FindEntity<Dog>().Should().BeNull();
         model.FindNavigation(typeof(Animal), "Owner").Should().BeNull();
     }
 
@@ -357,7 +357,7 @@ public sealed class ConfiguredApiTests : IDisposable
         model.IsHiddenProperty(typeof(Vault), "Pin").Should().BeTrue();
         model.IsHiddenProperty(typeof(Vault), "Code").Should().BeFalse();
         model.IsHiddenProperty(typeof(Keeper), "Notes").Should().BeFalse();
-        model.FindEntity(typeof(Vault)).Should().NotBeNull();
+        model.FindEntity<Vault>().Should().NotBeNull();
         var validate = () => ApiModelValidator.Validate(model, context.Model);
         validate.Should().NotThrow();
     }
@@ -590,7 +590,7 @@ public sealed class ConfiguredApiTests : IDisposable
         // count; with Addresses hidden, their registrations go with the set, as direct ones do.
         using var context = Db.NewContext();
         var unconfigured = SalesModel.Build(address: BaseHooksOnAddresses);
-        unconfigured.FindEntity(typeof(Address))!.DeleteHooks.Any.Should().BeTrue();
+        unconfigured.FindEntity<Address>()!.DeleteHooks.Any.Should().BeTrue();
         var validateUnconfigured = () => ApiModelValidator.Validate(unconfigured, context.Model);
         validateUnconfigured.Should().Throw<ApiModelValidationException>().Which.Errors.Should().ContainSingle()
             .Which.Should().Contain("does not lead to Address");
@@ -599,7 +599,7 @@ public sealed class ConfiguredApiTests : IDisposable
             address: BaseHooksOnAddresses,
             extra: b => b.Configure(static r => ApiConfiguration.Run<ConfiguredSalesContext>(r)));
 
-        model.FindEntity(typeof(Address)).Should().BeNull();
+        model.FindEntity<Address>().Should().BeNull();
         model.Entities.Should().NotContain(e => e.EntityType == typeof(Address));
         var validate = () => ApiModelValidator.Validate(model, context.Model);
         validate.Should().NotThrow();

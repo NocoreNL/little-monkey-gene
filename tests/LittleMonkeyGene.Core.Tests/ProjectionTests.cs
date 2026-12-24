@@ -263,7 +263,7 @@ public sealed class ProjectionTests : IDisposable
         ((Action)(() => Customers([M((Customer c) => c.Name.Length)]))).Should().Throw<ArgumentException>();
         ((Action)(() => Customers([M((Order o) => o.Id)]))).Should().Throw<ArgumentException>();
         ((Action)(() => Customers([M((Customer c) => ((INamed)c).Name)]))).Should().Throw<ArgumentException>();
-        ((Action)(() => new EntitySelection(Create(() => new Tenant(1)), [], []))).Should().Throw<ArgumentException>();
+        ((Action)(() => _ = new EntitySelection(Create(() => new Tenant(1)), [], []))).Should().Throw<ArgumentException>();
 
         var address = new NavigationSelection("Address", Addresses([M((Address a) => a.Id)]));
         ((Action)(() => Customers([M((Customer c) => c.Id)], address, address))).Should().Throw<ArgumentException>();

@@ -76,6 +76,15 @@ internal sealed partial class GraphQLSchemaBuilder
         }
     }
 
+    private static void CheckRecordFields(Type record, IEnumerable<(string Field, string Member)> fields)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (field, member) in fields)
+        {
+            AddField(seen, record.Name, member, field);
+        }
+    }
+
     private IReadOnlyList<GraphQLSchemaModel.OperationModel> BuildOperations(
         IReadOnlyList<Entity> entities,
         IReadOnlyList<OperationBinding> operations,
@@ -273,15 +282,6 @@ internal sealed partial class GraphQLSchemaBuilder
         }
 
         return record;
-    }
-
-    private void CheckRecordFields(Type record, IEnumerable<(string Field, string Member)> fields)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (field, member) in fields)
-        {
-            AddField(seen, record.Name, member, field);
-        }
     }
 
     private void ReserveInputTypeNames(IReadOnlyList<GraphQLSchemaModel.OperationModel> operations)

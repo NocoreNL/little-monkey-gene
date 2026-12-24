@@ -54,7 +54,7 @@ public sealed class NestedCollectionPolicyTests
         var providers = NestedCollectionPolicy.DefaultLateralJoinProviders();
         providers.Add(provider!);
 
-        var act = () => NestedCollectionPolicy.ThrowIfBlank(providers, "ODataOptions");
+        var act = () => NestedCollectionPolicy.ThrowIfBlank(providers, "ODataOptions", "LateralJoinProviders");
 
         act.Should().Throw<ArgumentException>()
             .WithMessage("An entry of ODataOptions.LateralJoinProviders is null or blank; name each provider as DbContext.Database.ProviderName gives it.*")
@@ -63,7 +63,11 @@ public sealed class NestedCollectionPolicyTests
 
     [Fact]
     public void Default_entries_are_not_blank()
-        => NestedCollectionPolicy.ThrowIfBlank(NestedCollectionPolicy.DefaultLateralJoinProviders(), "GraphQLOptions");
+    {
+        var act = () => NestedCollectionPolicy.ThrowIfBlank(NestedCollectionPolicy.DefaultLateralJoinProviders(), "GraphQLOptions");
+
+        act.Should().NotThrow();
+    }
 
     [Fact]
     public void Describe_gives_the_log_arguments()
