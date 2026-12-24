@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
@@ -7,6 +8,11 @@ namespace LittleMonkeyGene;
 /// An entity set of the neutral descriptor table, with its properties and navigations.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class EntitySetEntry<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : EntitySetEntry
     where T : class
 {

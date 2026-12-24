@@ -35,6 +35,17 @@ The generator registers each hook class as a scoped service, so its constructor 
 
 A hook for a type that is not an entity of a marked context, nor a base type of one, gets LMG001. The [analyzer rules](/guides/analyzer-rules) list every rule.
 
+### Registering a hook class yourself
+
+Your own registration of a hook class takes precedence over the generator's, so you can build a hook yourself, for example to give it a fixed clock in a test. The generated `Add{Context}Api()` registers each class with `TryAddScoped`: a registration you make before that call is kept, and one you make after it is the one the container resolves. Either way, register the class itself as a scoped service. For an authorizer whose constructor takes a `TimeProvider`:
+
+```csharp
+services.AddScoped(_ => new OpeningHoursAuthorizer(fakeTime));
+services.AddShopContextOData();
+```
+
+The pipeline resolves the hook by its own class, so registering it under an interface it implements changes nothing. Which hooks run is fixed at compile time: a registration can change how a hook class is built, but it cannot add a hook or remove one. To switch a hook on and off at run time, for example with a feature flag, check the flag inside the hook.
+
 ## How a hook refuses
 
 Authorizers, steps, wrappers and validators return a [`HookResult`](/api-reference/LittleMonkeyGene/HookResult): `HookResult.Continue` to go on, or `HookResult.Reject(kind, message)` to stop the request. The message is shown to the caller, so keep it safe to show. The first rejection wins: no later hook of the request runs, and a write is rolled back.
@@ -48,6 +59,8 @@ The [`ProblemKind`](/api-reference/LittleMonkeyGene/ProblemKind) decides what ea
 | `Invalid` | `400` | `INVALID` |
 | `Conflict` | `409` | `CONFLICT` |
 | `PreconditionFailed` | `412` | `PRECONDITION_FAILED` |
+
+Later versions may add kinds to `ProblemKind`. When you switch over a problem's kind, for example in an in-process caller, give the switch a default case.
 
 The in-process API returns the same problem in its result's `Problem` property. For messages per property, reject with a [`Problem`](/api-reference/LittleMonkeyGene/Problem) and its `Details`; OData lists them in the error's `details`, and GraphQL in the error's `details` extension.
 
@@ -448,26 +461,9 @@ An optional class is skipped when its value is missing. A value that no class ta
 
 The analyzers check caller context classes too. A class that cannot be registered is LMG013. A class for a type derived from `ClaimsPrincipal` is LMG015, because that value is bound as the user and the class never runs. A class for a primitive type such as `int` gets LMG016: wrap the value in a type of its own, as `Tenant` wraps the tenant's number.
 
-## Hand-built tables
+## Generated wiring
 
-The generator writes the hook table for you. Tests, and applications that do not use the generator, can build one by hand with [`ApiModelBuilder`](/api-reference/LittleMonkeyGene/ApiModelBuilder): expose each set with `Entity<T>`, register its hooks on the [`EntityBuilder<T>`](/api-reference/LittleMonkeyGene/EntityBuilder), and register the hook classes as scoped services yourself. This setup comes from the library's tests (`tests/LittleMonkeyGene.Core.Tests/InProcessUpdateDeleteTests.cs`), on the tests' own shop model:
-
-```csharp
-var shop = new ServiceCollection();
-shop.AddScoped(_ => _shop.NewContext());
-shop.AddScoped<MutableTenant>();
-shop.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
-shop.AddScoped<TenantFilter>();
-shop.AddScoped<ShopTenantContext>();
-shop.AddSingleton(new ApiModelBuilder()
-    .Entity<Category>("Categories", _ => { })
-    .Entity<Product>("Products", p => p.BaseFilter<ITenantOwned, TenantFilter>())
-    .CallerContext<ShopTenant, ShopTenantContext>()
-    .Build());
-shop.AddInProcessApi<ShopContext>();
-```
-
-The step methods take an optional `order` in place of `[HookOrder]`. A hand-built table serves the in-process API only: the OData and GraphQL adapters also need the descriptor tables that the generator writes, and without them the host fails to start, naming the missing `Add{Context}Api()`.
+The generator writes the hook table, the descriptor tables and the registration methods for you. The types that code calls, such as `ApiModelBuilder`, `EntityBuilder<T>`, `EntitySetEntry<T>` and `AddOData<TContext>()`, are public only because generated code in your assembly must reach them. They are hidden from IntelliSense, they are not a supported API, and they can change in any release; the generator ships with the library, so the code it writes always matches. Call the generated `Add{Context}Api()`, `Add{Context}OData()` or `Add{Context}GraphQL()` instead.
 
 ## Where to go next
 

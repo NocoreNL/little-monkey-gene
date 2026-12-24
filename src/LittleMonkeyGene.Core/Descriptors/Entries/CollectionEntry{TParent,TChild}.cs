@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
@@ -8,6 +9,11 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="TParent">The parent entity type.</typeparam>
 /// <typeparam name="TChild">The element entity type.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class CollectionEntry<TParent, [DynamicallyAccessedMembers(Trimming.EntityMembers)] TChild> : NavigationEntry<TParent>
     where TChild : class
 {

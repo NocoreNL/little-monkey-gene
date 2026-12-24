@@ -13,6 +13,13 @@ public sealed class WriteContext<T> : HookContext
     private IReadOnlySet<string> _changedProperties = new HashSet<string>();
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="WriteContext{T}"/> class. Only the library creates one.
+    /// </summary>
+    internal WriteContext()
+    {
+    }
+
+    /// <summary>
     /// Gets the write that is being performed.
     /// </summary>
     public required Operation Operation { get; init; }

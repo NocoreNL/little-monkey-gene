@@ -8,6 +8,10 @@ namespace LittleMonkeyGene;
 /// to be applied by hand.
 /// </summary>
 /// <param name="types">The public hook and caller context classes of the assembly, ordered by full name.</param>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = false)]
 public sealed class LittleMonkeyGeneHooksAttribute(params Type[] types) : Attribute

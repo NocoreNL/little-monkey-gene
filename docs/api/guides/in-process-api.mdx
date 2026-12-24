@@ -192,6 +192,10 @@ var result = await InProcessAsync(shop, caller => caller.DiscontinueProductAsync
 
 The arguments are the operation's own record, so a missing argument is a compile error. An operation's authorizers run as for any caller. [Operations](/guides/operations#typed-in-process-methods) lists how the methods are named.
 
+## Serving another protocol
+
+The OData and GraphQL adapters are built on the library's internals, and each depends on exactly the version of `LittleMonkeyGene.Core` it was built with. There is no public interface for writing an adapter of your own, and none is planned before 1.0, so that the pipeline can still change. To serve the model another way, such as your own minimal API endpoints, a message handler or a gRPC service, call the in-process API from it: [`IApi<TContext>`](/api-reference/LittleMonkeyGene/IApi) gives you a caller for the request's user and values, and every call runs the same hooks as OData and GraphQL.
+
 ## Where to go next
 
 - [Hooks](/guides/hooks): the filters, authorizers and write steps every call runs, and caller contexts.

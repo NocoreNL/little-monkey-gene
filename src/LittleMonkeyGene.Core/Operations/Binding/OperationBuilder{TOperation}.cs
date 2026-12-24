@@ -7,6 +7,11 @@ namespace LittleMonkeyGene;
 /// Registers the hooks of one operation. Every hook class is resolved from the request's services as itself.
 /// </summary>
 /// <typeparam name="TOperation">The operation class.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class OperationBuilder<TOperation>
     where TOperation : class
 {

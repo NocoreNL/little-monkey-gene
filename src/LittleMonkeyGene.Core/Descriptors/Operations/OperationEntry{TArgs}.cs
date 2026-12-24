@@ -6,6 +6,10 @@ namespace LittleMonkeyGene;
 /// One operation of the neutral descriptor table, with a typed factory for its arguments.
 /// </summary>
 /// <typeparam name="TArgs">The arguments record type.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class OperationEntry<TArgs> : OperationEntry
     where TArgs : notnull
