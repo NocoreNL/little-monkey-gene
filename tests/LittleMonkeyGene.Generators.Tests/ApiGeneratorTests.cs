@@ -257,7 +257,7 @@ public partial class ApiGeneratorTests
         var run = Run(Model, source);
         run.Problems.Should().BeEmpty();
         var text = run.Single;
-        Regex.Count(text, "TryAddScoped<global::Shop.Both>").Should().Be(1);
+        BothRegistration().Count(text).Should().Be(1);
         var block = EntityBlock(text, "Products");
         block.Should().Contain(".BeforeInsert<global::Shop.Both>()");
         block.Should().Contain(".BaseBeforeInsert<global::Shop.ITenantOwned, global::Shop.Both>()");

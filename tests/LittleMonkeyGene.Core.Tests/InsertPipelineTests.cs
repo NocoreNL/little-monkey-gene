@@ -256,7 +256,7 @@ public sealed class InsertPipelineTests : IDisposable
         var posting = new Ledger.Posting { Id = 10, AccountId = 1, Amount = 5 };
         context.Entry(posting).Property("Stamp").CurrentValue = 42L;
 
-        var result = await TestWrites.InsertAsync(model.FindEntity(typeof(Ledger.Posting))!, posting, operation, null, TestContext.Current.CancellationToken);
+        var result = await TestWrites.InsertAsync(model.FindEntity<Ledger.Posting>()!, posting, operation, null, TestContext.Current.CancellationToken);
 
         result.Problem.Should().BeNull();
         result.Token.Should().Be(ConcurrencyToken.From([42L]));
@@ -301,7 +301,7 @@ public sealed class InsertPipelineTests : IDisposable
         await using var context = _db.NewContext(retrying: retrying);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
         item ??= new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 };
-        var result = await TestWrites.InsertAsync(model.FindEntity(typeof(Product))!, item, operation, logger, TestContext.Current.CancellationToken);
+        var result = await TestWrites.InsertAsync(model.FindEntity<Product>()!, item, operation, logger, TestContext.Current.CancellationToken);
         inspect?.Invoke(context);
         return result;
     }

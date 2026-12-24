@@ -315,6 +315,7 @@ public sealed class ParallelTests
     /// A host root field that answers a fixed value, so that a test can tell it apart from the API's root fields.
     /// </summary>
     [ExtendObjectType("Query")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Hot Chocolate makes fields of instance methods only.")]
     public sealed class HostPingField
     {
         /// <summary>

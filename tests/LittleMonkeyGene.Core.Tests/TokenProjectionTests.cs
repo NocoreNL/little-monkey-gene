@@ -182,7 +182,7 @@ public sealed class TokenProjectionTests : IDisposable
     private static void ShouldCarryPostingTokens(IEnumerable<Posting> postings)
         => postings.Should().AllSatisfy(p => TokenTable.Find(p).Should().Be(ConcurrencyToken.From([p.Id * 100L])));
 
-    private static LambdaExpression M<T, TValue>(Expression<Func<T, TValue>> member) => member;
+    private static Expression<Func<T, TValue>> M<T, TValue>(Expression<Func<T, TValue>> member) => member;
 
     private static NewExpression Create<T>(Expression<Func<T>> create) => (NewExpression)create.Body;
 

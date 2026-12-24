@@ -290,7 +290,7 @@ public sealed class ApiCaller<[DynamicallyAccessedMembers(Trimming.ContextMember
         var result = await _runner.RunAsync(
             _user,
             _values,
-            static (model, _) => model.FindEntity(typeof(T)) is not { NestedOnly: false }
+            static (model, _) => model.FindEntity<T>() is not { NestedOnly: false }
                 ? new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.")
                 : null,
             (model, scope, _, ct) => write(model.FindEntity<T>()!, scope, _runner.Logger, ct),

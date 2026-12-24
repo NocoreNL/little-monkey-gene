@@ -11,6 +11,8 @@ public sealed class QuerySourceTests : IDisposable
     private const int Hammer = 1;
     private const int Saw = 2;
 
+    private static readonly string[] HammerAndSaw = ["HAMMER", "SAW"];
+
     private static readonly ClaimsPrincipal User = new(new ClaimsIdentity([new Claim("sub", "user")], "test"));
 
     private readonly ShopDb _shop = ShopDb.CreateSeeded();
@@ -68,8 +70,8 @@ public sealed class QuerySourceTests : IDisposable
         count.Value.Should().Be(2);
         lookup.Value!.Name.Should().Be("SAW");
         composed.Value.Select(p => p.Name).Should().Equal("HAMMER", "SAW");
-        set.Value.Value.Should().BeEquivalentTo(new[] { "HAMMER", "SAW" }, o => o.WithStrictOrdering());
-        collection.Value.Value.Should().BeEquivalentTo(new[] { "HAMMER", "SAW" }, o => o.WithStrictOrdering());
+        set.Value.Value.Should().BeEquivalentTo(HammerAndSaw, o => o.WithStrictOrdering());
+        collection.Value.Value.Should().BeEquivalentTo(HammerAndSaw, o => o.WithStrictOrdering());
         _recorder.Events.Should().Contain("source Read [] none")
             .And.Contain("source Read [] AllProducts")
             .And.Contain("source Read [] NamesAsync")
@@ -259,8 +261,8 @@ public sealed class QuerySourceTests : IDisposable
             .Configure(static r => ApiConfiguration.Run<HideProductsContext>(r))
             .Build();
 
-        model.FindEntity(typeof(Product)).Should().BeNull();
-        model.FindEntity(typeof(Category)).Should().NotBeNull();
+        model.FindEntity<Product>().Should().BeNull();
+        model.FindEntity<Category>().Should().NotBeNull();
     }
 
     private static ApiQuery<Product> Compose(ApiCaller<ShopContext> caller, string name)

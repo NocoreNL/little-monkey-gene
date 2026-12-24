@@ -74,10 +74,10 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         // A tracking query for a write, which changes the entity it loads; an untracked one for a read, which reads the
         // token values beside the entity, as the tracker is not there to give them. The filters come first, as in a read.
         // Neither loads the navigations the model auto-includes: their targets' filters would not apply.
-        var source = tracked ? QueryOperators.IgnoreAutoIncludes(db.Set<T>()) : binding.Query(db);
+        var source = tracked ? QueryOperators.IgnoreAutoIncludes(db.Set<T>()) : EntityBinding<T>.Query(db);
         var query = await binding.FilteredAsync(source, path, operation, scope, ct).ConfigureAwait(false);
         query = QueryOperators.Where(query, KeyPredicate.For<T>(type.FindPrimaryKey()!.Properties, values));
-        return await FindAsync(query, key, KeyText.NotFound(binding.SetName, key), null, expected, tokens, model, db, ct, tracked).ConfigureAwait(false);
+        return await FindAsync(query, key, KeyText.NotFound(binding.SetName, key), null, expected, tokens, model, db, tracked, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -137,7 +137,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         var tooMany = $"The target of operation {operationName} addresses more than one entity.";
         var keyNames = type.FindPrimaryKey()!.Properties.Select(p => p.Name).ToList();
         var ordered = KeyOrdering.OrderByKey(tracked ? QueryOperators.AsTracking(query) : query, keyNames);
-        return FindAsync(ordered, null, notFound, tooMany, expected, tokens, model, db, ct, tracked);
+        return FindAsync(ordered, null, notFound, tooMany, expected, tokens, model, db, tracked, ct);
     }
 
     /// <summary>
@@ -158,7 +158,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         object?[] values = key is object?[] parts ? parts : [key];
         if (values.Length != properties.Count)
         {
-            throw WrongKey(setName, properties);
+            throw WrongKey(setName, properties, nameof(key));
         }
 
         for (var i = 0; i < values.Length; i++)
@@ -166,7 +166,7 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
             var expected = Nullable.GetUnderlyingType(properties[i].ClrType) ?? properties[i].ClrType;
             if (values[i]?.GetType() != expected)
             {
-                throw WrongKey(setName, properties);
+                throw WrongKey(setName, properties, nameof(key));
             }
         }
 
@@ -189,8 +189,8 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         IReadOnlyList<IProperty> tokens,
         ApiModel model,
         DbContext db,
-        CancellationToken ct,
-        bool tracked)
+        bool tracked,
+        CancellationToken ct)
     {
         T? target;
         TokenValues? read = null;
@@ -279,11 +279,11 @@ internal static class TargetLocator<[DynamicallyAccessedMembers(Trimming.EntityM
         return values.Length == 1 ? values[0]! : values;
     }
 
-    private static ArgumentException WrongKey(string setName, IReadOnlyList<IProperty> properties)
+    private static ArgumentException WrongKey(string setName, IReadOnlyList<IProperty> properties, string paramName)
     {
         var types = string.Join(", ", properties.Select(p => TypeNames.Of(Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType)));
         return properties.Count == 1
-            ? new ArgumentException($"The key of '{setName}' must be a {types}.", "key")
-            : new ArgumentException($"The key of '{setName}' must be an object[] of {types}, in key order.", "key");
+            ? new ArgumentException($"The key of '{setName}' must be a {types}.", paramName)
+            : new ArgumentException($"The key of '{setName}' must be an object[] of {types}, in key order.", paramName);
     }
 }

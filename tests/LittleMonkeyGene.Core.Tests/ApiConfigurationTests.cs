@@ -49,7 +49,7 @@ public sealed class ApiConfigurationTests
     }
 
     [Theory]
-    [MemberData(nameof(NonPropertyLambdas))]
+    [MemberData(nameof(NonPropertyLambdas), DisableDiscoveryEnumeration = true)]
     public void Non_property_lambda_throws(Action<ApiConfiguration<ShopContext>> configure, string lambda)
     {
         var api = new ApiConfiguration<ShopContext>(new ApiConfigurationRecord());

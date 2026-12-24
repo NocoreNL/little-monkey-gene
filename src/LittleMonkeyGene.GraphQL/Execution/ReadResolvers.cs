@@ -41,7 +41,6 @@ internal static class ReadResolvers
     /// <param name="state">The request's state.</param>
     /// <param name="schema">The schema model, whose options apply.</param>
     /// <param name="entity">The field's entity type, of <typeparamref name="T"/>.</param>
-    /// <param name="access">The adapter's access to the entity type's set.</param>
     /// <param name="root">Starts the query on the request's caller.</param>
     /// <returns>The <see cref="ConnectionPage"/>.</returns>
     /// <exception cref="GraphQLException">An operation was stopped by a problem.</exception>
@@ -51,10 +50,9 @@ internal static class ReadResolvers
         GraphQLRequestState state,
         GraphQLSchemaModel schema,
         GraphQLSchemaModel.Entity entity,
-        GraphQLSetAccess<T> access,
         Func<IApiCaller, ApiQuery<T>> root)
         where T : class
-        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(access, root, context.Selection.Field.Name));
+        => PageAsync(context, state, schema, entity, new GraphQLComposedSet<T>(root, context.Selection.Field.Name));
 
     /// <summary>
     /// Gives the resolver of a root lookup field: the entity whose key the arguments give, one argument per key
