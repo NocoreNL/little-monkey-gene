@@ -99,7 +99,7 @@ public sealed class ApiModelRegistrationTests
 
         var binding = model.FindEntity<Product>();
 
-        binding.Should().BeSameAs(model.FindEntity(typeof(Product))).And.BeOfType<EntityBinding<Product>>();
+        binding.Should().BeSameAs(model.FindEntity<Product>()).And.BeOfType<EntityBinding<Product>>();
     }
 
     [Fact]

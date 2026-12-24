@@ -39,7 +39,7 @@ public sealed class TransactionProtocolTests : IDisposable
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
 
         var result = await TestWrites.InsertAsync(
-            model.FindEntity(typeof(Product))!,
+            model.FindEntity<Product>()!,
             new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 },
             operation,
             null,
@@ -61,7 +61,7 @@ public sealed class TransactionProtocolTests : IDisposable
         var changes = new Changes<Product>();
         changes.Set(p => p.Price, 11);
 
-        var result = await TestWrites.UpdateAsync(model.FindEntity(typeof(Product))!, Hammer, changes.List, null, operation, null, Ct);
+        var result = await TestWrites.UpdateAsync(model.FindEntity<Product>()!, Hammer, changes.List, null, operation, null, Ct);
 
         result.Problem.Should().BeNull();
         _recorder.Events.Count(e => e == "authorize").Should().Be(1);
@@ -101,7 +101,7 @@ public sealed class TransactionProtocolTests : IDisposable
         var changes = new Changes<Product>();
         changes.Set(p => p.Price, 11);
 
-        var update = () => TestWrites.UpdateAsync(model.FindEntity(typeof(Product))!, Hammer, changes.List, null, operation, null, Ct);
+        var update = () => TestWrites.UpdateAsync(model.FindEntity<Product>()!, Hammer, changes.List, null, operation, null, Ct);
 
         (await update.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*pending changes*");
         _recorder.Events.Should().BeEmpty();
@@ -139,7 +139,7 @@ public sealed class TransactionProtocolTests : IDisposable
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
 
         var result = await TestWrites.InsertAsync(
-            model.FindEntity(typeof(Product))!,
+            model.FindEntity<Product>()!,
             new Product { Name = "Nail", Price = 1, TenantId = 1, CategoryId = 1 },
             operation,
             null,

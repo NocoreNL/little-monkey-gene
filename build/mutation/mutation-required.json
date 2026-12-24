@@ -1,0 +1,133 @@
+{
+  "_comment": "Mutation testing (build/mutation/verify-mutation.py, .github/workflows/mutation.yml). Stryker.NET over each production project with its own test project, config written by the script. score=(Killed+Timeout)/(Killed+Timeout+Survived+NoCoverage). Calibrated 2026-12-24 on main 25ea743 plus the Generators tests added with this setup: overall Core 69.3%, Generators 90.6%, OData 68.6%, GraphQL 73.4%; overall and pinned-file minimums sit about 5-6 points below the measured scores, minMutants at 70% of the measured count, so a pinned file cannot be emptied. Raise them as tests improve; never lower one to pass a run. The version must match dotnet-stryker in .config/dotnet-tools.json.",
+  "stryker": {
+    "package": "dotnet-stryker",
+    "version": "5.2.0"
+  },
+  "sharedPaths": [
+    "samples",
+    "tests/LittleMonkeyGene.Testing",
+    "tests/LittleMonkeyGene.Testing.Hosting"
+  ],
+  "sets": {
+    "Core": {
+      "project": "src/LittleMonkeyGene.Core/LittleMonkeyGene.Core.csproj",
+      "testProjects": [
+        "tests/LittleMonkeyGene.Core.Tests/LittleMonkeyGene.Core.Tests.csproj"
+      ],
+      "overall": 64,
+      "files": {
+        "Guards/GuardRewriter.cs": {
+          "min": 68,
+          "minMutants": 151
+        },
+        "Model/ApiModelBuilder.cs": {
+          "min": 65,
+          "minMutants": 107
+        },
+        "Validation/ApiModelValidator.cs": {
+          "min": 72,
+          "minMutants": 103
+        },
+        "InProcess/ApiQuery.cs": {
+          "min": 65,
+          "minMutants": 99
+        },
+        "Projection/ProjectionBuilder.cs": {
+          "min": 67,
+          "minMutants": 81
+        }
+      }
+    },
+    "Generators": {
+      "project": "src/LittleMonkeyGene.Generators/LittleMonkeyGene.Generators.csproj",
+      "testProjects": [
+        "tests/LittleMonkeyGene.Generators.Tests/LittleMonkeyGene.Generators.Tests.csproj"
+      ],
+      "overall": 85,
+      "files": {
+        "TableEmitter.cs": {
+          "min": 92,
+          "minMutants": 133
+        },
+        "Analyzers/OperationAnalyzer.cs": {
+          "min": 75,
+          "minMutants": 114
+        },
+        "OperationEmitter.cs": {
+          "min": 91,
+          "minMutants": 112
+        },
+        "Emitter.cs": {
+          "min": 90,
+          "minMutants": 107
+        },
+        "OperationReader.cs": {
+          "min": 75,
+          "minMutants": 88
+        },
+        "Analyzers/HookClassAnalyzer.cs": {
+          "min": 88,
+          "minMutants": 86
+        },
+        "Analyzers/CallerChainAnalyzer.cs": {
+          "min": 81,
+          "minMutants": 33
+        }
+      }
+    },
+    "OData": {
+      "project": "src/LittleMonkeyGene.OData/LittleMonkeyGene.OData.csproj",
+      "testProjects": [
+        "tests/LittleMonkeyGene.OData.Tests/LittleMonkeyGene.OData.Tests.csproj"
+      ],
+      "exclude": [
+        "**/OpenApi/Upstream/**"
+      ],
+      "overall": 63,
+      "files": {
+        "Query/FilterTranslator.cs": {
+          "min": 63,
+          "minMutants": 105
+        },
+        "Http/ODataRequestParser.cs": {
+          "min": 69,
+          "minMutants": 78
+        },
+        "Http/ODataRequestHandler.cs": {
+          "min": 62,
+          "minMutants": 76
+        },
+        "Query/ExpandTranslator.cs": {
+          "min": 76,
+          "minMutants": 63
+        }
+      }
+    },
+    "GraphQL": {
+      "project": "src/LittleMonkeyGene.GraphQL/LittleMonkeyGene.GraphQL.csproj",
+      "testProjects": [
+        "tests/LittleMonkeyGene.GraphQL.Tests/LittleMonkeyGene.GraphQL.Tests.csproj"
+      ],
+      "overall": 68,
+      "files": {
+        "Schema/GraphQLSchemaBuilder.Operations.cs": {
+          "min": 69,
+          "minMutants": 93
+        },
+        "Execution/WhereTranslator.cs": {
+          "min": 76,
+          "minMutants": 90
+        },
+        "Schema/GraphQLTypeFactory.cs": {
+          "min": 85,
+          "minMutants": 76
+        },
+        "Schema/GraphQLSchemaBuilder.cs": {
+          "min": 67,
+          "minMutants": 74
+        }
+      }
+    }
+  }
+}

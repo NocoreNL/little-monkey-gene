@@ -14,7 +14,8 @@ public sealed class RestierNameAnalyzer : DiagnosticAnalyzer
 {
     private static readonly Regex Convention = new(
         "^(OnFilter|CanInsert|CanUpdate|CanDelete|OnInserting|OnInserted|OnUpdating|OnUpdated|OnDeleting|OnDeleted)[A-Z]",
-        RegexOptions.CultureInvariant);
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1));
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =

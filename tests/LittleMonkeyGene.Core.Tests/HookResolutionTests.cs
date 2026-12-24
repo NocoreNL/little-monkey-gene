@@ -154,7 +154,7 @@ public sealed class HookResolutionTests : IDisposable
         await using var scope = provider.CreateAsyncScope();
         await using var context = _db.NewContext(retrying: retrying);
         var operation = new OperationScope(scope.ServiceProvider, context, new ClaimsPrincipal());
-        return await write(model.FindEntity(typeof(Product))!, operation);
+        return await write(model.FindEntity<Product>()!, operation);
     }
 
     private sealed class DirectRejectingBefore : IBeforeInsert<Product>

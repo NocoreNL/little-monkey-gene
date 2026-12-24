@@ -85,7 +85,7 @@ internal abstract class QuerySource<[DynamicallyAccessedMembers(Trimming.EntityM
         /// <inheritdoc/>
         internal override Problem? Analyse(ApiModel model, GuardSession session)
         {
-            if (model.FindEntity(typeof(T)) is not { } binding || (binding.NestedOnly && !nestedOnlyAllowed))
+            if (model.FindEntity<T>() is not { } binding || (binding.NestedOnly && !nestedOnlyAllowed))
             {
                 return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
             }
@@ -162,7 +162,7 @@ internal abstract class QuerySource<[DynamicallyAccessedMembers(Trimming.EntityM
         /// <inheritdoc/>
         internal override Problem? Analyse(ApiModel model, GuardSession session)
         {
-            if (model.FindEntity(typeof(T)) is null)
+            if (model.FindEntity<T>() is null)
             {
                 return new Problem(ProblemKind.NotFound, $"There is no entity set of {typeof(T).Name}.");
             }

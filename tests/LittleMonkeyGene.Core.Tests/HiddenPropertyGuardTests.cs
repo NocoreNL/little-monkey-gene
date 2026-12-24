@@ -322,9 +322,9 @@ public sealed class HiddenPropertyGuardTests : IDisposable
         _database.Dispose();
     }
 
-    private static LambdaExpression Member<TValue>(Expression<Func<Item, TValue>> member) => member;
+    private static Expression<Func<Item, TValue>> Member<TValue>(Expression<Func<Item, TValue>> member) => member;
 
-    private static LambdaExpression Member<TEntity, TValue>(Expression<Func<TEntity, TValue>> member) => member;
+    private static Expression<Func<TEntity, TValue>> Member<TEntity, TValue>(Expression<Func<TEntity, TValue>> member) => member;
 
     private static ApiModel Hidden(
         Func<ApiConfiguration<StoreContext>, ApiConfiguration<StoreContext>>? configure = null,

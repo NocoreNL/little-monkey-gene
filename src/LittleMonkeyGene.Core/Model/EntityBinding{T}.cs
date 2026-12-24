@@ -52,6 +52,17 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
     internal override IEnumerable<(Type HookType, Type FilteredType, ScopeDefinition Scope)> FilterScopes
         => Filters.Select(f => (f.HookType, f.FilteredType, f.Scope));
 
+    /// <summary>
+    /// Starts a query at the entity set without tracking: the context may already track entities this operation's
+    /// filters hide, and a tracking query would fix navigations up to them; nor should a read leave entities behind.
+    /// Nor does it load the navigations the model auto-includes, which would pass their targets' filters and read
+    /// authorization by.
+    /// </summary>
+    /// <param name="dbContext">The database context of the operation.</param>
+    /// <returns>The query.</returns>
+    internal static IQueryable<T> Query(DbContext dbContext)
+        => QueryOperators.AsNoTracking(QueryOperators.IgnoreAutoIncludes(dbContext.Set<T>()));
+
     internal override ValueTask<Problem?> AuthorizeAsync(
         Operation operation,
         OperationScope scope,
@@ -145,17 +156,6 @@ internal sealed class EntityBinding<[DynamicallyAccessedMembers(Trimming.EntityM
 
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
-
-    /// <summary>
-    /// Starts a query at the entity set without tracking: the context may already track entities this operation's
-    /// filters hide, and a tracking query would fix navigations up to them; nor should a read leave entities behind.
-    /// Nor does it load the navigations the model auto-includes, which would pass their targets' filters and read
-    /// authorization by.
-    /// </summary>
-    /// <param name="dbContext">The database context of the operation.</param>
-    /// <returns>The query.</returns>
-    internal IQueryable<T> Query(DbContext dbContext)
-        => QueryOperators.AsNoTracking(QueryOperators.IgnoreAutoIncludes(dbContext.Set<T>()));
 
     /// <summary>
     /// Registers the entity's query source.

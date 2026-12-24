@@ -238,7 +238,7 @@ public sealed class EntitySetFacadeTests : IDisposable
 
     private static EntityProperty Property(EntitySet set, string name) => set.Descriptor(name)!;
 
-    private static LambdaExpression M<T, TValue>(Expression<Func<T, TValue>> member) => member;
+    private static Expression<Func<T, TValue>> M<T, TValue>(Expression<Func<T, TValue>> member) => member;
 
     private static NewExpression Create<T>(Expression<Func<T>> create) => (NewExpression)create.Body;
 

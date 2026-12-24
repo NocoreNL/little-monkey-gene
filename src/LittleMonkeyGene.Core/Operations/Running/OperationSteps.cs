@@ -201,7 +201,7 @@ internal static class OperationSteps
             return ApiResult<OperationOutcome>.Failure(denied);
         }
 
-        IReadOnlyList<object?> items;
+        List<object?> items;
         if (operation.Shape == ResultShape.Entity || value is null)
         {
             items = value is null ? [] : [value];
@@ -303,7 +303,7 @@ internal static class OperationSteps
             {
                 if (call.Target is not ApiQuery<T> addressed)
                 {
-                    throw new ArgumentException(
+                    throw Refused(
                         $"The target of {kind} {name} must be an ApiQuery<{typeof(T).Name}>, not a {call.Target.GetType().Name}.",
                         nameof(call));
                 }
@@ -327,7 +327,7 @@ internal static class OperationSteps
             if (call.Operation.Binding == BindingKind.Entity)
             {
                 var key = call.Key
-                    ?? throw new ArgumentException($"The {kind} {name} is bound to one entity of '{binding.SetName}'; the call needs its key.", nameof(call));
+                    ?? throw Refused($"The {kind} {name} is bound to one entity of '{binding.SetName}'; the call needs its key.", nameof(call));
                 var (problem, target) = await TargetLocator<T>
                     .LocateAsync(binding, key, call.Expected, call.Path, place, scope, model, ct, tracked: mode.TracksTarget)
                     .ConfigureAwait(false);
@@ -346,11 +346,14 @@ internal static class OperationSteps
                     var built = await collection.On(api).AtPlace(place).BuildQueryAsync(ct).ConfigureAwait(false);
                     return built.IsSuccess ? (null, Track(built.Value)) : (built.Problem, null);
                 default:
-                    throw new ArgumentException(
+                    throw Refused(
                         $"The collection of {kind} {name} must be an ApiQuery<{typeof(T).Name}>, not a {call.Collection.GetType().Name}.",
                         nameof(call));
             }
         }
+
+        // The refused argument is the caller's call, which the visitor holds rather than takes as a parameter.
+        private static ArgumentException Refused(string message, string paramName) => new(message, paramName);
 
         // An action's collection is tracked, so that what its body changes on the rows is saved as direct changes at
         // the commit; a function's stays untracked.

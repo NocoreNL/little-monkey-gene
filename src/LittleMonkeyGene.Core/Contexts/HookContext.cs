@@ -10,6 +10,13 @@ namespace LittleMonkeyGene;
 public abstract class HookContext
 {
     /// <summary>
+    /// Initializes a new instance of the <see cref="HookContext"/> class. Only the library creates one.
+    /// </summary>
+    private protected HookContext()
+    {
+    }
+
+    /// <summary>
     /// Gets the caller on whose behalf the operation runs.
     /// </summary>
     public required ClaimsPrincipal User { get; init; }

@@ -1,9 +1,16 @@
+using System.ComponentModel;
+
 namespace LittleMonkeyGene;
 
 /// <summary>
 /// A navigation of an entity in the neutral descriptor table, seen without its child type.
 /// </summary>
 /// <typeparam name="T">The parent entity type.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class NavigationEntry<T>
 {
     /// <summary>

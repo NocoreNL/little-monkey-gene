@@ -12,6 +12,13 @@ public sealed class Changes<T>
     private readonly List<PropertyChange> _list = [];
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="Changes{T}"/> class. Only the library creates one.
+    /// </summary>
+    internal Changes()
+    {
+    }
+
+    /// <summary>
     /// Gets the changes, in the order they were set.
     /// </summary>
     internal IReadOnlyList<PropertyChange> List => _list;

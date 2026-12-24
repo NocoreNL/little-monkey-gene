@@ -438,7 +438,7 @@ public sealed class OperationSchemaTests
             operations: api.Operations,
             entries: entries);
 
-    private static OperationEntry Entry(string name, Type operationType, Type? boundType, IReadOnlyList<ParameterEntry> parameters, IReadOnlyList<RecordEntry>? records = null)
+    private static OperationEntry<NoArgs> Entry(string name, Type operationType, Type? boundType, IReadOnlyList<ParameterEntry> parameters, IReadOnlyList<RecordEntry>? records = null)
         => new OperationEntry<NoArgs>(name, operationType, boundType, parameters, records ?? [], false, _ => NoArgs.Value);
 
     private static Task<Dictionary<string, string>> FieldsAsync(GraphQLTestHost host, string type)

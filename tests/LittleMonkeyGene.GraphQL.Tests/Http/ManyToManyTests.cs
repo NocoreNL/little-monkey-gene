@@ -21,7 +21,7 @@ namespace LittleMonkeyGene.GraphQL.Tests.Http;
 /// The data: "Intro" has the topics "news" and the hidden "secret"; "Deep dive" has only "secret"; "Notes" has
 /// "news" and "howto"; the draft "Draft" (hidden by its filter) has "howto"; "Bare" has none.
 /// </remarks>
-public sealed class ManyToManyTests
+public sealed partial class ManyToManyTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -32,7 +32,7 @@ public sealed class ManyToManyTests
 
         var sdl = await host.Client.GetStringAsync(GraphQLClient.Path + "?sdl", Ct);
 
-        var flat = System.Text.RegularExpressions.Regex.Replace(sdl, @"\s+", " ");
+        var flat = Whitespace().Replace(sdl, " ");
         flat.Should().Contain("topics: [Topic!]!").And.Contain("articles: [Article!]!");
         host.Logs.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning, "the join entity has no CLR type of its own and is not reported");
     }
@@ -173,6 +173,9 @@ public sealed class ManyToManyTests
 
         return new BlogHost(app, db, logs);
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
+    private static partial System.Text.RegularExpressions.Regex Whitespace();
 
     /// <summary>
     /// Hides draft articles.

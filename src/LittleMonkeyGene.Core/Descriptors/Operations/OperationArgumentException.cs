@@ -8,6 +8,11 @@ namespace LittleMonkeyGene;
 /// initialized property throws an <see cref="ArgumentException"/>: the refusal a protocol adapter answers as a bad
 /// argument, with its message, unlike any other exception of the table's factories, which is a bug in the table.
 /// </summary>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class OperationArgumentException : ArgumentException
 {
     /// <summary>

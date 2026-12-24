@@ -200,6 +200,30 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         return ReadHandler.ReadAsync;
     }
 
+    /// <summary>
+    /// Writes the endpoint's OpenAPI document of the version the request asks for. A document that cannot be built is
+    /// answered with <c>500</c>; the cache logs the failure (event 106) once per failed build, and keeps a failed
+    /// conversion, so that only a failure of the host's hook is built, and logged, again on the next request.
+    /// </summary>
+    private static async Task WriteOpenApiAsync(HttpContext http, ODataSchema schema, OpenApiDocumentCache documents)
+    {
+        // Nothing of the request but the version: the server URL is relative to the document's own URL.
+        var document = documents.Get(schema, OpenApiVersion(http.Request));
+        if (document is null)
+        {
+            await WriteErrorAsync(
+                http,
+                StatusCodes.Status500InternalServerError,
+                "InternalServerError",
+                "The server could not process the request.").ConfigureAwait(false);
+            return;
+        }
+
+        http.Response.ContentType = "application/json";
+        http.Response.ContentLength = document.Length;
+        await http.Response.Body.WriteAsync(document, http.RequestAborted).ConfigureAwait(false);
+    }
+
     // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
     private void LogLimiting(ODataSchema schema)
     {
@@ -259,30 +283,6 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         await handle(request).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Writes the endpoint's OpenAPI document of the version the request asks for. A document that cannot be built is
-    /// answered with <c>500</c>; the cache logs the failure (event 106) once per failed build, and keeps a failed
-    /// conversion, so that only a failure of the host's hook is built, and logged, again on the next request.
-    /// </summary>
-    private async Task WriteOpenApiAsync(HttpContext http, ODataSchema schema, OpenApiDocumentCache documents)
-    {
-        // Nothing of the request but the version: the server URL is relative to the document's own URL.
-        var document = documents.Get(schema, OpenApiVersion(http.Request));
-        if (document is null)
-        {
-            await WriteErrorAsync(
-                http,
-                StatusCodes.Status500InternalServerError,
-                "InternalServerError",
-                "The server could not process the request.").ConfigureAwait(false);
-            return;
-        }
-
-        http.Response.ContentType = "application/json";
-        http.Response.ContentLength = document.Length;
-        await http.Response.Body.WriteAsync(document, http.RequestAborted).ConfigureAwait(false);
-    }
-
     private Uri ServiceRoot(HttpRequest request)
     {
         // Taken from the request path rather than the configured prefix, so that its casing matches the URL's.
@@ -291,7 +291,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         return new Uri(UriHelper.BuildAbsolute(request.Scheme, request.Host, request.PathBase, new PathString(root + "/")));
     }
 
-    private IOperationCaller Caller(HttpContext http)
+    private ApiCaller<TContext> Caller(HttpContext http)
     {
         // The user is taken before the host's callback runs, so the callback cannot change it through HttpContext.User.
         var user = http.User;

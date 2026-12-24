@@ -9,6 +9,10 @@ namespace LittleMonkeyGene;
 /// of two contexts do not collide.
 /// </summary>
 /// <typeparam name="TContext">The database context.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class OperationTable<TContext>
     where TContext : DbContext

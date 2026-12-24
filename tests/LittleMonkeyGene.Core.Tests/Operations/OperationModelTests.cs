@@ -18,8 +18,8 @@ public sealed class OperationModelTests
         discontinue.Should().NotBeNull();
         discontinue!.Kind.Should().Be(OperationKind.Action);
         discontinue.Binding.Should().Be(BindingKind.Entity);
-        discontinue.BoundType.Should().Be(typeof(Product));
-        discontinue.OperationType.Should().Be(typeof(Discontinue));
+        discontinue.BoundType.Should().Be<Product>();
+        discontinue.OperationType.Should().Be<Discontinue>();
         model.FindOperation("Discontinue", null).Should().BeNull();
         model.FindOperation("Cheap", null)!.Binding.Should().Be(BindingKind.Unbound);
         model.FindOperation("Count", typeof(Product))!.Binding.Should().Be(BindingKind.Collection);
@@ -41,7 +41,7 @@ public sealed class OperationModelTests
             .Build();
 
         Shape(model, "Query").Should().Be(ResultShape.Query);
-        model.FindOperation("Query", null)!.ResultEntityType.Should().Be(typeof(Product));
+        model.FindOperation("Query", null)!.ResultEntityType.Should().Be<Product>();
         Shape(model, "Entity").Should().Be(ResultShape.Entity);
         Shape(model, "List").Should().Be(ResultShape.EntityList);
         Shape(model, "Array").Should().Be(ResultShape.EntityList);
@@ -166,7 +166,7 @@ public sealed class OperationModelTests
             .Build();
 
         model.FindOperation("Cancel", typeof(Product)).Should().NotBeNull();
-        model.FindOperation("Cancel", typeof(Category))!.OperationType.Should().Be(typeof(CancelCategory));
+        model.FindOperation("Cancel", typeof(Category))!.OperationType.Should().Be<CancelCategory>();
     }
 
     [Fact]

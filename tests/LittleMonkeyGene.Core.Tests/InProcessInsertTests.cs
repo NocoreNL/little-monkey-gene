@@ -132,7 +132,7 @@ public sealed class InProcessInsertTests : IDisposable
         var operation = new OperationScope(scope.ServiceProvider, context, User);
         var item = new Customer { Name = "Dan", TenantId = 1, Contact = new ContactInfo { Phone = "555", Mailing = new Address { City = "Utrecht", TenantId = 1 } } };
 
-        var result = await TestWrites.InsertAsync(SalesModel.Build().FindEntity(typeof(Customer))!, item, operation, null, Ct);
+        var result = await TestWrites.InsertAsync(SalesModel.Build().FindEntity<Customer>()!, item, operation, null, Ct);
 
         result.Problem!.Kind.Should().Be(ProblemKind.Invalid);
         result.Problem.Message.Should().EndWith("(navigation 'Contact.Mailing').");

@@ -16,6 +16,7 @@ namespace LittleMonkeyGene;
 /// reference type annotated as nullable (<c>string?</c>). For a collection, <see cref="RecordMember.IsNullable"/> tells
 /// whether the collection itself may be missing, and <see cref="RecordMember.ClrType"/> is its element type. The
 /// nullability of a collection's elements is not described.
+/// <para>For code the source generator writes; not a supported API, and it can change in any release. The generator ships with the library, so the code it writes always matches this version.</para>
 /// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public record RecordMember(string Name, Type ClrType, bool IsNullable, bool IsCollection, Type? RecordType);

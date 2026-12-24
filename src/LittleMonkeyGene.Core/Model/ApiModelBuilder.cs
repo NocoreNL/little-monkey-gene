@@ -6,9 +6,13 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Builds an <see cref="ApiModel"/>. Generated code calls this with closed type arguments; tests and applications
-/// without the generator can call it by hand.
+/// Builds an <see cref="ApiModel"/>. Generated code calls this with closed type arguments.
 /// </summary>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class ApiModelBuilder
 {
     private readonly List<EntityBinding> _entities = [];

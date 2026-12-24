@@ -74,7 +74,7 @@ internal static class EntityReread<[DynamicallyAccessedMembers(Trimming.EntityMe
         var hidden = model.HiddenValues.MayHide(type) ? model.HiddenValues : null;
         var keys = items.Select(item => item is null ? null : KeyOf(item, key)).ToList();
 
-        var filtered = await binding.FilteredAsync(binding.Query(db), [], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
+        var filtered = await binding.FilteredAsync(EntityBinding<T>.Query(db), [], Operation.Read, scope, cancellationToken).ConfigureAwait(false);
         var projected = projection is var (selection, session, limit)
             ? ProjectionBuilder.Build<T>(selection, session, [], model, limit)
             : null;

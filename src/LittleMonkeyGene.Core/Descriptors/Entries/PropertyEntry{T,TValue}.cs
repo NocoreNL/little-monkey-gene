@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Linq.Expressions;
 
 namespace LittleMonkeyGene;
@@ -7,6 +8,11 @@ namespace LittleMonkeyGene;
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
 /// <typeparam name="TValue">The type of the property's value.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class PropertyEntry<T, TValue> : PropertyEntry<T>
 {
     /// <summary>

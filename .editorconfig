@@ -19,6 +19,19 @@ dotnet_diagnostic.SA1101.severity = none   # no "this." prefix
 dotnet_diagnostic.SA1633.severity = none   # no file headers
 dotnet_diagnostic.SA1309.severity = none   # private fields may start with an underscore
 
+# SonarCloud imports these suggestions as issues; as warnings, the build (warnings as errors) refuses them first.
+dotnet_diagnostic.CA1068.severity = warning
+dotnet_diagnostic.CA1806.severity = warning
+dotnet_diagnostic.CA1822.severity = warning
+dotnet_diagnostic.CA1826.severity = warning
+dotnet_diagnostic.CA1859.severity = warning
+dotnet_diagnostic.CA1861.severity = warning
+dotnet_diagnostic.CA2208.severity = warning
+dotnet_diagnostic.CA2263.severity = warning
+dotnet_diagnostic.SYSLIB1045.severity = warning
+dotnet_diagnostic.xUnit1044.severity = warning
+dotnet_diagnostic.xUnit1045.severity = warning
+
 [tests/**/*.cs]
 # Tests are not part of the documented API.
 dotnet_diagnostic.SA1600.severity = none
@@ -47,6 +60,16 @@ dotnet_analyzer_diagnostic.category-Trimming.severity = warning
 dotnet_analyzer_diagnostic.category-SingleFile.severity = warning
 dotnet_analyzer_diagnostic.category-AOT.severity = warning
 dotnet_diagnostic.IDE0161.severity = none
+# The rules raised to warning for our own code, above.
+dotnet_diagnostic.CA1068.severity = none
+dotnet_diagnostic.CA1806.severity = none
+dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA1826.severity = none
+dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA2208.severity = none
+dotnet_diagnostic.CA2263.severity = none
+dotnet_diagnostic.SYSLIB1045.severity = none
 # Upstream sets OpenApiSchema.Example, which Microsoft.OpenApi 3.x marks obsolete in favour of Examples.
 dotnet_diagnostic.CS0618.severity = none
 # Generated code is compiled without a nullable context, so upstream's nullable annotations would each give CS8669.

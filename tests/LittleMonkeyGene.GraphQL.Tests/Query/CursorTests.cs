@@ -56,7 +56,7 @@ public sealed class CursorTests
     private static EntityProperty<Product> Stock => ShopGraphQL.Products.FindProperty("Stock")!;
 
     [Theory]
-    [MemberData(nameof(Values))]
+    [MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
     public void Value_round_trips(Type type, object? value)
     {
         var cursor = CursorCodec.Encode(Signature, [value, 7]);

@@ -6,6 +6,13 @@ namespace LittleMonkeyGene;
 public sealed class ReadContext : HookContext
 {
     /// <summary>
+    /// Initializes a new instance of the <see cref="ReadContext"/> class. Only the library creates one.
+    /// </summary>
+    internal ReadContext()
+    {
+    }
+
+    /// <summary>
     /// Gets the navigations from the request root to this occurrence. Empty at the root.
     /// </summary>
     public IReadOnlyList<NavigationHop> Path { get; init; } = [];

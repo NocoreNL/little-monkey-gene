@@ -5,7 +5,7 @@ using static LittleMonkeyGene.Generators.Tests.GeneratorHarness;
 
 namespace LittleMonkeyGene.Generators.Tests;
 
-public sealed class OperationGeneratorTests
+public sealed partial class OperationGeneratorTests
 {
     private const string Context = "global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext>";
 
@@ -344,7 +344,7 @@ public sealed class OperationGeneratorTests
         text.Should().Contain("new global::LittleMonkeyGene.RecordEntry<global::Shop.Window>([");
         text.Should().Contain("global::LittleMonkeyGene.OperationArgumentException.Guard<global::Shop.Window>(static v => new global::Shop.Window(");
         text.Should().NotContain("Guard<global::LittleMonkeyGene.NoArgs>");
-        System.Text.RegularExpressions.Regex.Matches(text, "(?<!Guard<[^>]+>\\()static v => new ").Should().BeEmpty();
+        UnguardedRecordFactory().Matches(text).Should().BeEmpty();
     }
 
     [Fact]
@@ -670,4 +670,8 @@ public sealed class OperationGeneratorTests
 
         generated.Should().ContainSingle().Which.Should().Contain("builder.Action<global::Shop.Restock, global::Shop.CancelArgs, global::LittleMonkeyGene.NoResult>(\"Restock\"");
     }
+
+    // A record factory that no OperationArgumentException.Guard<T>( wraps.
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<!Guard<[^>]+>\()static v => new ")]
+    private static partial System.Text.RegularExpressions.Regex UnguardedRecordFactory();
 }

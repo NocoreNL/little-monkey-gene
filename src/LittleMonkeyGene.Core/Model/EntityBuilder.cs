@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -7,6 +8,11 @@ namespace LittleMonkeyGene;
 /// Registers the hooks of one entity type. Every hook class is resolved from the request's services as itself.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
+/// <remarks>
+/// For code the source generator writes; not a supported API, and it can change in any release. The generator
+/// ships with the library, so the code it writes always matches this version.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class EntityBuilder<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>
     where T : class
 {

@@ -11,23 +11,6 @@ namespace LittleMonkeyGene;
 internal sealed class GraphQLSetAccess<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T> : GraphQLSetAccess
     where T : class
 {
-    /// <inheritdoc/>
-    internal override LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLOptions options)
-        => WhereTranslator.Translate<T>(entity, where, options);
-
-    /// <inheritdoc/>
-    internal override Task<ApiResult<IReadOnlyList<object>>> ListAsync(
-        IApiCaller caller,
-        LambdaExpression? predicate,
-        IReadOnlyList<(EntityProperty Property, bool Descending)> columns,
-        int ordered,
-        IReadOnlyList<object?>? after,
-        EntitySelection selection,
-        int take,
-        int? collectionLimit,
-        CancellationToken cancellationToken)
-        => ListAsync(static c => c.Query<T>(), caller, predicate, columns, ordered, after, selection, take, collectionLimit, cancellationToken);
-
     /// <summary>
     /// Reads a page as <see cref="GraphQLSetAccess.ListAsync"/> does, from the query <paramref name="root"/> starts
     /// instead of the set: the query of a composable function.
@@ -44,7 +27,7 @@ internal sealed class GraphQLSetAccess<[DynamicallyAccessedMembers(Trimming.Enti
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The entities, or the problem that stopped the operation.</returns>
     /// <exception cref="GraphQLBadRequestException">A cursor value does not fit its column.</exception>
-    internal async Task<ApiResult<IReadOnlyList<object>>> ListAsync(
+    internal static async Task<ApiResult<IReadOnlyList<object>>> ListAsync(
         Func<IApiCaller, ApiQuery<T>> root,
         IApiCaller caller,
         LambdaExpression? predicate,
@@ -83,10 +66,6 @@ internal sealed class GraphQLSetAccess<[DynamicallyAccessedMembers(Trimming.Enti
             : ApiResult<IReadOnlyList<object>>.Failure(result.Problem!);
     }
 
-    /// <inheritdoc/>
-    internal override Task<ApiResult<int>> CountAsync(IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
-        => CountAsync(static c => c.Query<T>(), caller, predicate, cancellationToken);
-
     /// <summary>
     /// Counts as <see cref="GraphQLSetAccess.CountAsync"/> does, from the query <paramref name="root"/> starts instead
     /// of the set.
@@ -96,12 +75,33 @@ internal sealed class GraphQLSetAccess<[DynamicallyAccessedMembers(Trimming.Enti
     /// <param name="predicate">The predicate from <see cref="Where"/>, or <see langword="null"/> for every entity.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The number of entities, or the problem that stopped the operation.</returns>
-    internal Task<ApiResult<int>> CountAsync(Func<IApiCaller, ApiQuery<T>> root, IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
+    internal static Task<ApiResult<int>> CountAsync(Func<IApiCaller, ApiQuery<T>> root, IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(caller);
         return Filtered(root(caller), predicate).CountAsync(cancellationToken);
     }
+
+    /// <inheritdoc/>
+    internal override LambdaExpression Where(GraphQLSchemaModel.Entity entity, HotChocolate.Language.IValueNode where, GraphQLOptions options)
+        => WhereTranslator.Translate<T>(entity, where, options);
+
+    /// <inheritdoc/>
+    internal override Task<ApiResult<IReadOnlyList<object>>> ListAsync(
+        IApiCaller caller,
+        LambdaExpression? predicate,
+        IReadOnlyList<(EntityProperty Property, bool Descending)> columns,
+        int ordered,
+        IReadOnlyList<object?>? after,
+        EntitySelection selection,
+        int take,
+        int? collectionLimit,
+        CancellationToken cancellationToken)
+        => ListAsync(static c => c.Query<T>(), caller, predicate, columns, ordered, after, selection, take, collectionLimit, cancellationToken);
+
+    /// <inheritdoc/>
+    internal override Task<ApiResult<int>> CountAsync(IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
+        => CountAsync(static c => c.Query<T>(), caller, predicate, cancellationToken);
 
     private static ApiQuery<T> Filtered(ApiQuery<T> query, LambdaExpression? predicate)
         => predicate is null

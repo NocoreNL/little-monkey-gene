@@ -10,11 +10,9 @@ namespace LittleMonkeyGene;
 /// refused, as a bad argument, when the composed query orders its rows itself.
 /// </summary>
 /// <typeparam name="T">The entity type.</typeparam>
-/// <param name="access">The access to the entity set of the function's result type.</param>
 /// <param name="root">Starts the query on a caller, such as <c>caller =&gt; ((IOperationCaller)caller).Compose&lt;T&gt;(call)</c>.</param>
 /// <param name="fieldName">The name of the root field, for the refusal of a cursor.</param>
 internal sealed class GraphQLComposedSet<[DynamicallyAccessedMembers(Trimming.EntityMembers)] T>(
-    GraphQLSetAccess<T> access,
     Func<IApiCaller, ApiQuery<T>> root,
     string fieldName) : IGraphQLListSource
     where T : class
@@ -30,7 +28,7 @@ internal sealed class GraphQLComposedSet<[DynamicallyAccessedMembers(Trimming.En
         int take,
         int? collectionLimit,
         CancellationToken cancellationToken)
-        => access.ListAsync(
+        => GraphQLSetAccess<T>.ListAsync(
             after is not null && ordered == 0
                 ? c => root(c).RefuseOwnOrdering($"{fieldName} orders its results itself; give '{GraphQLArguments.Order}' to page it with '{GraphQLArguments.After}'.")
                 : root,
@@ -46,5 +44,5 @@ internal sealed class GraphQLComposedSet<[DynamicallyAccessedMembers(Trimming.En
 
     /// <inheritdoc/>
     public Task<ApiResult<int>> CountAsync(IApiCaller caller, LambdaExpression? predicate, CancellationToken cancellationToken)
-        => access.CountAsync(root, caller, predicate, cancellationToken);
+        => GraphQLSetAccess<T>.CountAsync(root, caller, predicate, cancellationToken);
 }
