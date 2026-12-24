@@ -174,6 +174,18 @@ The compile-time checks still cover listed hooks. A listed step, wrapper, valida
 
 When a listed type no longer resolves, or is no longer a hook or caller context class that the context's project can register, the context's project gets **LMG035** (warning). It names the type and the assembly, but has no source location, because the listing is in a compiled assembly. Rebuild the library.
 
+### Linked source files
+
+A hook library sometimes links a source file of the context's project, such as an operation, so that it can write `IAuthorize<Discontinue>`:
+
+```xml
+<Compile Include="..\Shop\Discontinue.cs" Link="Discontinue.cs" />
+```
+
+The library then has its own `Discontinue`, a different type with the same full name, and its authorizer is written for that copy. In the context's project, `Discontinue` names the project's own class, so a registration for the copy would not compile. The generator compares the types a listed class names with the types the context's project names by the same full name: its hook interfaces' type arguments and their base classes, the types it declares a scope for, and its caller context value types. It registers nothing the class declares for a type that differs, and the context's project gets **LMG039** (warning), naming the class, the type and both assemblies, with no source location. The class's other hooks, on types it shares with the context's project, are still registered.
+
+Declare such a type in one project that both reference instead, or write the hook in the context's project.
+
 ### Only a project without a context lists its hooks
 
 A project with a class marked `[ApiContext]` lists nothing. Its hooks reach only its own contexts, even when another context project references it. Put hooks that several context projects share in a project without a marked context, as the sample's tenancy project is.
@@ -186,4 +198,4 @@ A project with a class marked `[ApiContext]` lists nothing. Its hooks reach only
 
 - [Hooks](/guides/hooks): every hook kind, its order and its failures.
 - [Shaping the API](/guides/shaping-the-api): hide sets and navigations, which takes their hooks with them.
-- [Analyzer rules](/guides/analyzer-rules): LMG009, LMG018, LMG034, LMG035 and the others, with their fixes.
+- [Analyzer rules](/guides/analyzer-rules): LMG009, LMG018, LMG034, LMG035, LMG039 and the others, with their fixes.

@@ -47,7 +47,7 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
     {
         var found = SourceTypes.All(compilation).Where(IsRequired).ToList();
         found.AddRange(ReferencedClasses.For(compilation, cancellationToken).Merged
-            .Where(static listed => listed.IsRegistrable && IsRequired(listed.Type))
+            .Where(static listed => listed.IsRegistrable && IsRequired(listed.Type) && listed.ReadCallerContext() is not null)
             .Select(static listed => listed.Type));
 
         var seen = new HashSet<string>(StringComparer.Ordinal);

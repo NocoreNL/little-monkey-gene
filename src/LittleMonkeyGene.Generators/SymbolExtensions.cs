@@ -239,12 +239,36 @@ internal static class SymbolExtensions
     /// Lists the full names of the base classes of a type, nearest first, without <see cref="object"/>.
     /// </summary>
     internal static IEnumerable<string> BaseClassNames(this ITypeSymbol type)
+        => type.BaseClasses().Select(static b => b.FullName());
+
+    /// <summary>
+    /// Lists the base classes of a type, nearest first, without <see cref="object"/>.
+    /// </summary>
+    internal static IEnumerable<INamedTypeSymbol> BaseClasses(this ITypeSymbol type)
     {
         for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
-            yield return current.FullName();
+            yield return current;
         }
     }
+
+    /// <summary>
+    /// Tells whether the name generated code gives a type names that very type in a compilation, with its type
+    /// arguments. It does not when the compilation declares a type of the same full name itself, as through a source
+    /// file linked into two projects, which C# then names instead (CS0436), nor when two referenced assemblies declare
+    /// one (CS0433). A hook another assembly lists may name such a type of that assembly; generated code that names it
+    /// would name another type, and fail to compile.
+    /// </summary>
+    internal static bool IsNamedAsItselfIn(this ITypeSymbol type, Compilation compilation)
+        => type switch
+        {
+            IArrayTypeSymbol array => array.ElementType.IsNamedAsItselfIn(compilation),
+            INamedTypeSymbol named => SymbolEqualityComparer.Default.Equals(
+                    compilation.GetTypeByMetadataName(MetadataFullName(named.OriginalDefinition)),
+                    named.OriginalDefinition)
+                && named.TypeArguments.All(a => a.IsNamedAsItselfIn(compilation)),
+            _ => true,
+        };
 
     internal static bool DerivesFrom(this ITypeSymbol type, string metadataName)
     {
@@ -291,5 +315,17 @@ internal static class SymbolExtensions
         }
 
         return true;
+    }
+
+    // The name GetTypeByMetadataName looks a type up by: namespace, containing types after '+', and generic arity.
+    private static string MetadataFullName(INamedTypeSymbol type)
+    {
+        var name = type.MetadataName;
+        for (var containing = type.ContainingType; containing is not null; containing = containing.ContainingType)
+        {
+            name = containing.MetadataName + "+" + name;
+        }
+
+        return type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() + "." + name : name;
     }
 }

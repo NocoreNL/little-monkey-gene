@@ -20,6 +20,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         DiagnosticDescriptors.SyncAndAsyncFilter,
         DiagnosticDescriptors.HookTakesDbContext,
         DiagnosticDescriptors.HookOnDerivedType,
+        DiagnosticDescriptors.ListedHookNamesOtherType,
         DiagnosticDescriptors.HookNotAccessible,
         DiagnosticDescriptors.GenericContext,
         DiagnosticDescriptors.ContextNotAccessible,
@@ -294,8 +295,9 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Reports what is wrong with the classes referenced assemblies list, read as the generator wires them: a stale
-    /// listing (LMG035), a referenced hook on a type derived from an entity (LMG009), and more than one source for an
-    /// entity when at least one is referenced (LMG036). A listing is in a compiled assembly, so these have no location,
+    /// listing (LMG035), a listed class that names a type the project names as another type (LMG039), a referenced
+    /// hook on a type derived from an entity (LMG009), and more than one source for an entity when at least one is
+    /// referenced (LMG036). A listing is in a compiled assembly, so these have no location,
     /// and they name types with their namespaces and assemblies. A referenced source gets no LMG009 or LMG038: one
     /// whose type is not an exposed entity here may be meant for another context, where it is one, so it is not
     /// registered and the startup check logs it as unused, as it does any referenced hook that matches no entity.
@@ -310,16 +312,32 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ReferencedHookUnavailable, Location.None, stale.Name, stale.Assembly));
         }
 
+        // Every type a wired listing names that this project names as another type, as through a linked file: the
+        // generator registers nothing for it. A listed class the project declares itself is not wired, so it is skipped.
+        foreach (var listed in referenced.Merged.Where(l => l.IsRegistrable && l.Type.IsNamedAsItselfIn(context.Compilation)))
+        {
+            foreach (var foreign in listed.Foreign)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.ListedHookNamesOtherType,
+                    Location.None,
+                    listed.Type.ToDisplayString(),
+                    listed.Assembly,
+                    foreign.ToDisplayString(),
+                    foreign.ContainingAssembly?.Name ?? string.Empty));
+            }
+        }
+
         // The project's own hooks and the referenced ones that are not local, as the generator registers them.
         var localHooks = hooks
-            .Select(ModelReader.ReadHook)
+            .Select(static h => ModelReader.ReadHook(h))
             .OfType<HookModel>()
             .Distinct()
             .OrderBy(static h => h.Type, StringComparer.Ordinal)
             .ToList();
         var referencedHooks = referenced.NotDeclaredLocally(localHooks.Select(static h => h.Type))
             .Where(static l => l.IsRegistrable)
-            .Select(static l => (Hook: ModelReader.ReadHook(l.Type), l.Assembly))
+            .Select(static l => (Hook: l.ReadHook(), l.Assembly))
             .Where(static r => r.Hook is not null)
             .Select(static r => (Hook: r.Hook!, r.Assembly))
             .ToList();

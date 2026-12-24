@@ -91,15 +91,22 @@ internal static class ModelReader
     /// interfaces, its order and the entities it declares a scope for. The generator reads the project's own hooks and
     /// those referenced assemblies list with it, and <c>HookClassAnalyzer</c> reads both alike for LMG009 and LMG036.
     /// </summary>
-    internal static HookModel? ReadHook(INamedTypeSymbol type)
+    /// <param name="type">The class.</param>
+    /// <param name="keep">
+    /// Tells which of the types the class names are read: a listed class leaves out those that the context's project
+    /// names as another type (LMG039). <see langword="null"/> reads all.
+    /// </param>
+    internal static HookModel? ReadHook(INamedTypeSymbol type, Func<ITypeSymbol, bool>? keep = null)
     {
         if (!type.IsRegistrableHook())
         {
             return null;
         }
 
+        keep ??= static _ => true;
         var implementations = type.HookInterfaces()
-            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(h.Argument.BaseClassNames().ToImmutableArray())))
+            .Where(h => keep(h.Argument))
+            .Select(h => new HookImplementation(h.Kind, h.Argument.FullName(), new EquatableArray<string>(h.Argument.BaseClasses().Where(keep).Select(static b => b.FullName()).ToImmutableArray())))
             .Distinct()
             .OrderBy(h => h.Kind)
             .ThenBy(h => h.Argument, StringComparer.Ordinal)
@@ -120,28 +127,40 @@ internal static class ModelReader
             }
         }
 
-        var scopedFor = type.ScopedFor().Select(t => t.FullName()).OrderBy(n => n, StringComparer.Ordinal).ToImmutableArray();
+        var scopedFor = type.ScopedFor().Where(keep).Select(t => t.FullName()).OrderBy(n => n, StringComparer.Ordinal).ToImmutableArray();
         return new HookModel(type.FullName(), order, new EquatableArray<HookImplementation>(implementations), new EquatableArray<string>(scopedFor));
     }
 
     /// <summary>
     /// Reads a caller context class, or returns <see langword="null"/> if the type is not one the generator registers.
     /// </summary>
-    internal static CallerContextModel? ReadCallerContext(INamedTypeSymbol type)
+    /// <param name="type">The class.</param>
+    /// <param name="keep">
+    /// Tells which value types are read: a listed class leaves out those that the context's project names as another
+    /// type (LMG039). <see langword="null"/> reads all.
+    /// </param>
+    internal static CallerContextModel? ReadCallerContext(INamedTypeSymbol type, Func<ITypeSymbol, bool>? keep = null)
     {
         if (!type.IsRegistrableCallerContext())
         {
             return null;
         }
 
-        var found = type.CallerContextValues()
+        keep ??= static _ => true;
+        var kept = type.CallerContextValues().Where(keep).ToList();
+        if (kept.Count == 0)
+        {
+            return null;
+        }
+
+        var found = kept
             .Select(v => (Name: v.FullName(), IsPublic: v.IsPublicEverywhere()))
             .Distinct()
             .OrderBy(v => v.Name, StringComparer.Ordinal)
             .ToImmutableArray();
         var values = found.Select(v => v.Name).ToImmutableArray();
         var nonPublic = found.Where(v => !v.IsPublic).Select(v => v.Name).ToImmutableArray();
-        var principals = type.CallerContextValues()
+        var principals = kept
             .Where(static v => v.DerivesFrom(KnownNames.ClaimsPrincipal))
             .Select(static v => v.FullName())
             .Distinct()
