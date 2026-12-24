@@ -140,7 +140,7 @@ Both versions of the sample's document validate with Microsoft.OpenApi's reader 
 
 ## What it does not describe
 
-- **`$search`, `$apply`, `$compute` and `$levels`**, which the service does not serve. The converter offers `$search` even where the model says it is not supported, so the library removes it everywhere.
+- **`$search`, `$apply`, `$compute` and `$levels`**, which the service does not serve. The converter still offers `$search` on collections reached through a navigation and on bound functions that return a collection, where no set's capabilities apply, so the library removes it everywhere.
 - **`$ref` paths and `$batch`**, which the service does not serve.
 - **Deep insert and deep update**, which the service refuses. That is why navigation properties are `readOnly`.
 - **Top-level paths of a nested-only set.** No path starts at one, `$count` included; it appears only through its navigations, such as `/Products({Id})/StockLevels`. See [Shaping the API](/guides/shaping-the-api).

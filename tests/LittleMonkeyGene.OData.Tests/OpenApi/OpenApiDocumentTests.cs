@@ -63,6 +63,30 @@ public sealed class OpenApiDocumentTests
 
     [Theory]
     [MemberData(nameof(Versions))]
+    public void Converter_honours_searchable_false_on_sets(string version)
+    {
+        var schema = EdmModelFactory.Build(
+            ModelOf.Build<TestModels.ShopContext>(),
+            TestModels.ShopOData.Sets,
+            NullLogger.Instance,
+            "LittleMonkeyGene.OData.Tests.Models");
+
+        // Before post-processing: the converter reads SearchRestrictions/Searchable false on the set itself, not only on
+        // the target path, so it offers $search on neither the set nor its $count.
+        var raw = schema.Model.ConvertToOpenApi(new OpenApiConvertSettings { EnableUnqualifiedCall = true, OpenApiSpecVersion = Version(version) });
+
+        foreach (var path in new[] { "/Products", "/Products/$count", "/Categories", "/Categories/$count" })
+        {
+            raw.Paths[path].Operations![HttpMethod.Get].Parameters.Should().NotContain(p => p.Name == "$search", path);
+        }
+
+        // Through a navigation it reads the navigation property, which carries no annotation, so post-processing
+        // still removes $search there.
+        raw.Paths["/Categories({Id})/Products"].Operations![HttpMethod.Get].Parameters.Should().Contain(p => p.Name == "$search");
+    }
+
+    [Theory]
+    [MemberData(nameof(Versions))]
     public void Search_is_not_offered_on_bound_functions(string version)
     {
         var api = new ApiModelBuilder()

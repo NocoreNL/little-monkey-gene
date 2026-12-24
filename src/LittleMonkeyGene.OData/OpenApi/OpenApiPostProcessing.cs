@@ -161,9 +161,10 @@ internal static class OpenApiPostProcessing
         RemoveUnusedParameters(document);
     }
 
-    // The service supports $search nowhere, so it is removed from every operation, those that call an operation
-    // included, whose paths no set's capabilities describe: the converter offers it on every bound function that
-    // returns a collection.
+    // The service supports $search nowhere, so it is removed from every operation. The converter honours each set's
+    // SearchRestrictions on the set's own paths and its $count, but still offers $search where no set's capabilities
+    // are read: on a collection reached through a navigation, whose navigation property carries no annotation, and on
+    // every bound function that returns a collection.
     private static void RemoveSearch(IOpenApiPathItem item)
     {
         foreach (var parameters in (item.Operations ?? []).Values.Select(o => o.Parameters).Append(item.Parameters))
