@@ -42,3 +42,4 @@ LMG035 | LittleMonkeyGene | Warning | Listed hook or caller context class cannot
 LMG036 | LittleMonkeyGene | Error | More than one IQuerySource for an entity
 LMG037 | LittleMonkeyGene | Error | ConfigureApi implemented for another context
 LMG038 | LittleMonkeyGene | Error | Query source for a type that is not an exposed entity
+LMG039 | LittleMonkeyGene | Warning | Listed hook or caller context class names a type that is another type here

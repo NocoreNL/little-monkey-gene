@@ -280,6 +280,106 @@ public class ReferencedHooksTests
     }
 
     [Fact]
+    public async Task Authorizer_on_a_linked_copy_of_an_operation_is_not_registered_and_reports_LMG039()
+    {
+        // The hook library compiles the context project's operation through a linked file, so that it can write
+        // IAuthorize<Discontinue>: its Discontinue is another type than the context project's. Registering the
+        // authorizer on the operation would not compile (CS0311); its authorizer for the shared entity still counts.
+        var (references, sources) = Scenario("LMG039");
+
+        var run = RunWithReferences(references.Select(static r => r.Reference), sources);
+        var diagnostics = await Analyze(references, sources);
+
+        run.Problems.Should().NotBeEmpty().And.OnlyContain(p => p.Contains("CS0436", StringComparison.Ordinal));
+        Diagnostics(run).Should().BeEmpty();
+        run.Single.Should().Contain("TryAddScoped<global::Shop.Gate>(services);")
+            .And.Contain("builder.BoundAction<global::Shop.Discontinue, global::Shop.Product, global::LittleMonkeyGene.NoArgs, global::Shop.Product>(\"Discontinue\", static op => op.ResultCheckedAtCompileTime());");
+        EntityBlock(run.Single, "Products").Should().Contain(".Authorize<global::Shop.Gate>()");
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG039");
+        diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
+        diagnostic.Location.Should().Be(Location.None);
+        Message(diagnostic).Should().Be(
+            "'Shop.Gate' in assembly 'LinkedHooks' names 'Shop.Discontinue' of assembly 'LinkedHooks', but 'Shop.Discontinue' names another type in this project, as when a source file is linked into both projects; nothing 'Shop.Gate' declares for 'Shop.Discontinue' is registered; declare 'Shop.Discontinue' in one project and reference it from the other");
+    }
+
+    [Fact]
+    public async Task Hooks_on_a_linked_copy_of_an_entity_are_not_registered_and_report_LMG039()
+    {
+        // The entity is declared in the context's project and linked into the hook library: a hook that names only the
+        // library's copy is not registered at all, and a filter on a type derived from the copy is not wired through it.
+        const string Product = "namespace Shop { public class Product { public int Id { get; set; } public bool Discontinued { get; set; } } }";
+        var library = BuildLibrary(
+            "LinkedHooks",
+            generate: true,
+            [],
+            Product,
+            """
+            namespace Shop
+            {
+                public sealed class Gate : IAuthorize<Product>
+                {
+                    public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue;
+                }
+
+                public class Special : Product { }
+
+                public sealed class SpecialFilter : IFilter<Special>
+                {
+                    public Expression<Func<Special, bool>> Filter(ReadContext context) => s => s.Id > 0;
+                }
+            }
+
+            """);
+        const string Context = "namespace Shop { [ApiContext] public class ShopContext : DbContext { public ShopContext(DbContextOptions<ShopContext> options) : base(options) { } public DbSet<Product> Products => Set<Product>(); } }";
+
+        var run = RunWithReferences([library.Reference], Context, Product);
+        var diagnostics = await Analyze([library], Context, Product);
+
+        run.Problems.Should().NotBeEmpty().And.OnlyContain(p => p.Contains("CS0436", StringComparison.Ordinal));
+        Diagnostics(run).Should().BeEmpty();
+        run.Single.Should().NotContain("global::Shop.Gate").And.NotContain(".DerivedFilter<");
+        diagnostics.Should().OnlyContain(d => d.Id == "LMG039" && d.Severity == DiagnosticSeverity.Warning && d.Location == Location.None);
+        diagnostics.Select(Message).Should().Equal(
+            "'Shop.Gate' in assembly 'LinkedHooks' names 'Shop.Product' of assembly 'LinkedHooks', but 'Shop.Product' names another type in this project, as when a source file is linked into both projects; nothing 'Shop.Gate' declares for 'Shop.Product' is registered; declare 'Shop.Product' in one project and reference it from the other",
+            "'Shop.SpecialFilter' in assembly 'LinkedHooks' names 'Shop.Product' of assembly 'LinkedHooks', but 'Shop.Product' names another type in this project, as when a source file is linked into both projects; nothing 'Shop.SpecialFilter' declares for 'Shop.Product' is registered; declare 'Shop.Product' in one project and reference it from the other");
+    }
+
+    [Fact]
+    public async Task Caller_context_for_a_linked_copy_of_a_value_type_is_not_registered_and_reports_LMG039()
+    {
+        // The caller value type is declared in the context's project and linked into the library.
+        const string Tenant = "namespace Shop { public sealed record Tenant(int Id); }";
+        var library = BuildLibrary(
+            "LinkedHooks",
+            generate: true,
+            [],
+            Tenant,
+            """
+            namespace Shop
+            {
+                public sealed class LinkedTenantContext : ICallerContext<Tenant>
+                {
+                    public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default;
+                }
+            }
+
+            """);
+        const string Context = "namespace Shop { [ApiContext] public class ShopContext : DbContext { public ShopContext(DbContextOptions<ShopContext> options) : base(options) { } public DbSet<Category> Categories => Set<Category>(); } public class Category { public int Id { get; set; } } public sealed record Tenant(int Id); }";
+
+        var run = RunWithReferences([library.Reference], Context);
+        var diagnostics = await Analyze([library], Context);
+
+        run.Problems.Should().BeEmpty();
+        Diagnostics(run).Should().BeEmpty();
+        run.Single.Should().NotContain("LinkedTenantContext");
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG039");
+        Message(diagnostic).Should().Be(
+            "'Shop.LinkedTenantContext' in assembly 'LinkedHooks' names 'Shop.Tenant' of assembly 'LinkedHooks', but 'Shop.Tenant' names another type in this project, as when a source file is linked into both projects; nothing 'Shop.LinkedTenantContext' declares for 'Shop.Tenant' is registered; declare 'Shop.Tenant' in one project and reference it from the other");
+    }
+
+    [Fact]
     public async Task Stale_listing_reports_LMG035()
     {
         // A library built by an older generator: its attribute lists a type that is gone from the references of the
@@ -375,6 +475,7 @@ public class ReferencedHooksTests
     [InlineData("LMG035")]
     [InlineData("LMG009")]
     [InlineData("LMG036")]
+    [InlineData("LMG039")]
     public void The_generator_reports_no_referenced_hook_diagnostics(string rule)
     {
         // The analyzers report these; the generator only wires.
@@ -382,7 +483,8 @@ public class ReferencedHooksTests
 
         var run = RunWithReferences(references.Select(static r => r.Reference), sources);
 
-        run.Problems.Should().BeEmpty();
+        // A linked file is reported by the compiler (CS0436) wherever generated code names its type.
+        run.Problems.Should().OnlyContain(p => p.Contains("CS0436", StringComparison.Ordinal));
         Diagnostics(run).Should().BeEmpty();
     }
 
@@ -390,6 +492,7 @@ public class ReferencedHooksTests
     [InlineData("LMG035")]
     [InlineData("LMG009")]
     [InlineData("LMG036")]
+    [InlineData("LMG039")]
     public async Task Referenced_diagnostics_are_silent_when_the_only_context_is_generic(string rule)
     {
         // Generated code cannot name a generic context (LMG011), so nothing is wired and nothing referenced is read.
@@ -880,6 +983,37 @@ public class ReferencedHooksTests
                 var zoo = ZooLibrary("public sealed class MammalGate : IAuthorize<Mammal> { public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue; }");
                 var context = ZooContext("Animals", "Dogs");
                 return ([zoo], [genericContext ? Generic(context, "ZooContext") : context]);
+            case "LMG039":
+                // The context project's operation, linked into a hook library that authorizes it and the shared entity.
+                const string Operation = """
+                    namespace Shop
+                    {
+                        public sealed class Discontinue : IBoundAction<Product, NoArgs, Product>
+                        {
+                            public ValueTask<ApiResult<Product>> InvokeAsync(Product entity, NoArgs args, ActionContext context, System.Threading.CancellationToken cancellationToken) => new(entity);
+                        }
+                    }
+
+                    """;
+                var entities = BuildLibrary("Entities", generate: false, [], Entities);
+                var linked = BuildLibrary(
+                    "LinkedHooks",
+                    generate: true,
+                    [entities.Reference],
+                    Operation,
+                    """
+                    namespace Shop
+                    {
+                        public sealed class Gate : IAuthorize<Discontinue>, IAuthorize<Product>
+                        {
+                            public ValueTask<HookResult> Authorize(AuthorizeContext context) => HookResult.Continue;
+                        }
+                    }
+
+                    """);
+
+                // An operation in a project whose only context is generic is LMG030's, so that variant leaves it out.
+                return ([entities, linked], genericContext ? [Generic(Context, "ShopContext")] : [Context, Operation]);
             default:
                 var hooks = HooksLibrary();
                 return (
