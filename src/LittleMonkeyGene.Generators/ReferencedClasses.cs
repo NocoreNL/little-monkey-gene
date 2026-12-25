@@ -56,7 +56,7 @@ internal sealed class ReferencedClasses
         return new ReferencedClasses(
         [
             .. ReferencedListings.Read(compilation, cancellationToken)
-                .Select(static listed => new ListedClass(listed.Type, listed.Assembly.Identity.Name))
+                .Select(listed => new ListedClass(listed.Type, listed.Assembly.Identity.Name, compilation))
                 .Where(l => seen.Add((l.Name, l.Assembly)))
                 .OrderBy(static l => l.Name, StringComparer.Ordinal)
                 .ThenBy(static l => l.Assembly, StringComparer.Ordinal),

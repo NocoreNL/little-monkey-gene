@@ -142,7 +142,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
     private static EquatableArray<ReferencedClass> ReadReferenced(Compilation compilation, CancellationToken cancellationToken)
         => new(ReferencedClasses.For(compilation, cancellationToken).Merged
             .Where(static listed => listed.IsRegistrable)
-            .Select(static listed => new ReferencedClass(listed.Name, listed.Assembly, ModelReader.ReadHook(listed.Type), ModelReader.ReadCallerContext(listed.Type)))
+            .Select(static listed => new ReferencedClass(listed.Name, listed.Assembly, listed.ReadHook(), listed.ReadCallerContext()))
             .ToImmutableArray());
 
     /// <summary>

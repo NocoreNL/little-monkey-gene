@@ -86,7 +86,8 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     }
 
     /// <summary>
-    /// Authorizes a read of every touched entity type once, then collects the filters of every occurrence once.
+    /// Authorizes a read of every touched entity type, and of every registered entity type derived from one, once, then
+    /// collects the filters of every occurrence once.
     /// </summary>
     /// <param name="cancellationToken">Signals cancellation of the operation.</param>
     /// <returns>The problem of the first denial, which rejects the whole operation; otherwise <see langword="null"/>.</returns>
@@ -95,14 +96,10 @@ internal sealed class GuardSession(ApiModel model, OperationScope scope)
     {
         ThrowIfPrepared();
         _prepared = true;
-        foreach (var binding in _touched)
+        if (await ReadAuthorization.RunAsync(_touched, scope, cancellationToken).ConfigureAwait(false) is { } denied)
         {
-            var denied = await binding.AuthorizeAsync(Operation.Read, scope, cancellationToken).ConfigureAwait(false);
-            if (denied is not null)
-            {
-                _denied = true;
-                return denied;
-            }
+            _denied = true;
+            return denied;
         }
 
         foreach (var occurrence in _occurrences)

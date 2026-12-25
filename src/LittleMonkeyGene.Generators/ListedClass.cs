@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
 namespace LittleMonkeyGene.Generators;
@@ -14,12 +15,14 @@ internal sealed class ListedClass
     /// </summary>
     /// <param name="type">The listed type, as the context's project resolves it.</param>
     /// <param name="assembly">The name of the assembly that lists it.</param>
-    internal ListedClass(INamedTypeSymbol type, string assembly)
+    /// <param name="compilation">The compilation of the context's project.</param>
+    internal ListedClass(INamedTypeSymbol type, string assembly, Compilation compilation)
     {
         Type = type;
         Assembly = assembly;
         IsRegistrable = ReferencedListings.IsRegistrable(type);
         Name = IsRegistrable ? type.FullName() : type.ToDisplayString();
+        Foreign = IsRegistrable ? ForeignTypes(type, compilation) : [];
     }
 
     /// <summary>
@@ -43,4 +46,36 @@ internal sealed class ListedClass
     /// cannot, as LMG035 names it.
     /// </summary>
     internal string Name { get; }
+
+    /// <summary>
+    /// Gets the types the class's registrations name (its hook interfaces' type arguments and their base classes, the
+    /// types it declares a scope for, and its caller context value types) that the context's project names as another
+    /// type, as when the listing assembly compiles a linked copy of a source file of the context's project. Nothing is
+    /// registered for them (LMG039): generated code that named them would name the other type and fail to compile.
+    /// Ordered by name.
+    /// </summary>
+    internal ImmutableArray<ITypeSymbol> Foreign { get; }
+
+    /// <summary>
+    /// Reads the class as a hook, without what it declares for a <see cref="Foreign"/> type.
+    /// </summary>
+    internal HookModel? ReadHook() => ModelReader.ReadHook(Type, IsKept);
+
+    /// <summary>
+    /// Reads the class as a caller context class, without a <see cref="Foreign"/> value type.
+    /// </summary>
+    internal CallerContextModel? ReadCallerContext() => ModelReader.ReadCallerContext(Type, IsKept);
+
+    private static ImmutableArray<ITypeSymbol> ForeignTypes(INamedTypeSymbol type, Compilation compilation)
+        => [
+            .. type.HookInterfaces()
+                .SelectMany(static h => h.Argument.BaseClasses().Cast<ITypeSymbol>().Prepend(h.Argument))
+                .Concat(type.ScopedFor())
+                .Concat(type.CallerContextValues())
+                .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default)
+                .Where(t => !t.IsNamedAsItselfIn(compilation))
+                .OrderBy(static t => t.ToDisplayString(), StringComparer.Ordinal),
+        ];
+
+    private bool IsKept(ITypeSymbol type) => !Foreign.Contains(type, SymbolEqualityComparer.Default);
 }

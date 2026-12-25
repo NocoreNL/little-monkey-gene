@@ -17,6 +17,7 @@ public sealed class ApiModel
 {
     private readonly Dictionary<string, EntityBinding> _bySet;
     private readonly Dictionary<Type, EntityBinding> _byType;
+    private readonly Dictionary<EntityBinding, EntityBinding[]> _readAuthorized;
     private readonly Dictionary<(Type Parent, string Name), NavigationBinding> _navigations;
     private readonly Dictionary<Type, CallerContextRegistration[]> _callerContexts;
     private readonly Dictionary<(string Name, Type? BoundType), OperationBinding> _operations;
@@ -40,6 +41,12 @@ public sealed class ApiModel
         {
             entity.Model = this;
         }
+
+        // A read of a type returns the rows of its derived types too, so it is authorized for each of them that has a
+        // registration, and thus authorizers, of its own.
+        _readAuthorized = _bySet.Values.ToDictionary(
+            e => e,
+            e => (EntityBinding[])[e, .. _bySet.Values.Where(d => d.EntityType.IsSubclassOf(e.EntityType))]);
 
         _navigations = navigations.ToDictionary(n => (n.ParentType, n.Name));
         Operations = [.. operations ?? []];
@@ -93,6 +100,15 @@ public sealed class ApiModel
     internal EntityBinding? FindEntity(string setName) => _bySet.GetValueOrDefault(setName);
 
     internal EntityBinding? FindEntity(Type entityType) => _byType.GetValueOrDefault(entityType);
+
+    /// <summary>
+    /// Gets the entity types whose read authorizers a read of an entity type runs: the type itself first, then every
+    /// registered entity type derived from it, in registration order. A read through a base set, or through a
+    /// navigation typed as the base, returns the rows of the derived types, so it must pass their authorizers too.
+    /// </summary>
+    /// <param name="binding">The binding of the type that is read; it belongs to this model.</param>
+    /// <returns>The binding, then the bindings of its registered derived types.</returns>
+    internal IReadOnlyList<EntityBinding> ReadAuthorized(EntityBinding binding) => _readAuthorized[binding];
 
     /// <summary>
     /// Finds the binding of an entity type, typed.

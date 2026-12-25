@@ -107,6 +107,41 @@ public sealed class DerivedBindingTests
     /// <summary>
     /// Feeds an animal.
     /// </summary>
+    [Theory]
+    [InlineData("/odata/Dogs")]
+    [InlineData("/odata/Animals")]
+    [InlineData("/odata/Animals(1)")]
+    [InlineData("/odata/Animals/$count")]
+    [InlineData("/odata/Animals(1)/Describe()")]
+    [InlineData("/odata/Owners?$expand=Dogs")]
+    public async Task Read_that_can_return_dogs_runs_the_dog_read_authorizer(string path)
+    {
+        // A read through Animals returns the dogs too, so an authorizer that refuses reading dogs refuses it.
+        await using var host = await PetHost.StartAsync(refuseDogReads: true);
+
+        using var response = await host.Client.GetAsync(path, Ct);
+
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        body.Should().Contain("No dogs.").And.NotContain("Rex");
+    }
+
+    [Fact]
+    public async Task Read_that_cannot_return_dogs_is_not_affected_by_the_dog_read_authorizer()
+    {
+        await using var host = await PetHost.StartAsync(refuseDogReads: true);
+
+        using var response = await host.Client.GetAsync("/odata/Owners", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    public sealed class NoDogReads : IAuthorize<Dog>
+    {
+        public ValueTask<HookResult> Authorize(AuthorizeContext context)
+            => ValueTask.FromResult(context.Operation == Operation.Read ? HookResult.Reject(ProblemKind.Forbidden, "No dogs.") : HookResult.Continue);
+    }
+
     public sealed class Feed : IBoundAction<Animal, NoArgs, NoResult>
     {
         public ValueTask<ApiResult<NoResult>> InvokeAsync(Animal entity, NoArgs args, ActionContext context, CancellationToken cancellationToken)
@@ -233,7 +268,7 @@ public sealed class DerivedBindingTests
                 ]),
         ];
 
-        public static async Task<PetHost> StartAsync()
+        public static async Task<PetHost> StartAsync(bool refuseDogReads = false)
         {
             var db = await TestDatabase.CreateAsync();
             var builder = WebApplication.CreateSlimBuilder();
@@ -241,7 +276,7 @@ public sealed class DerivedBindingTests
             builder.Services.AddSingleton(new ApiModelBuilder()
                 .Entity<Owner>("Owners", _ => { })
                 .Entity<Animal>("Animals", _ => { })
-                .Entity<Dog>("Dogs", _ => { })
+                .Entity<Dog>("Dogs", d => _ = refuseDogReads ? d.Authorize<NoDogReads>() : d)
                 .Collection<Owner, Dog>("Dogs", o => o.Dogs)
                 .Reference<Dog, Owner>("Owner", d => d.Owner!)
                 .BoundAction<Feed, Animal, NoArgs, NoResult>("Feed")
@@ -249,7 +284,7 @@ public sealed class DerivedBindingTests
                 .CollectionAction<FeedAll, Animal, NoArgs, NoResult>("FeedAll")
                 .Build());
             builder.Services.AddDbContext<PetContext>(o => db.Use(o, sharedConnection: true));
-            builder.Services.AddScoped<Feed>().AddScoped<Describe>().AddScoped<FeedAll>();
+            builder.Services.AddScoped<Feed>().AddScoped<Describe>().AddScoped<FeedAll>().AddScoped<NoDogReads>();
             builder.Services.AddSingleton(new OperationTable<PetContext>(() =>
             [
                 new OperationEntry<NoArgs>("Feed", typeof(Feed), typeof(Animal), [], [], false, _ => NoArgs.Value),

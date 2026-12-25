@@ -187,7 +187,7 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build -c Release
 
-      # --minimum-expected-tests is checked against the total across all test modules, which is 3628 on every
+      # --minimum-expected-tests is checked against the total across all test modules, which is 3655 on every
       # provider: Microsoft.Testing.Platform counts skipped tests, and only the skip lists differ per provider.
       # The value is that total minus 10. Raise it when tests are added, so that a module that silently
       # discovers nothing still fails the job.
@@ -197,7 +197,7 @@ jobs:
           --max-parallel-test-modules 1
           --results-directory TestResults
           --report-trx
-          --minimum-expected-tests 3618
+          --minimum-expected-tests 3645
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -484,6 +484,41 @@ jobs:
           --fail-on-iac-scan
           --fail-on-secrets-scan
           --fail-on-license-scan
+
+  no-submodule:
+    # Proves that a clone without the OpenAPI converter's submodule fails with the one instruction to fetch it, from the
+    # check script and from the build of LittleMonkeyGene.OData, instead of with missing types. Not a required check.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: The check script refuses the checkout
+        run: |
+          if build/check-submodule.sh 2> check.log; then
+            echo "check-submodule.sh passed without the submodule" >&2
+            exit 1
+          fi
+          grep -Fx 'The OpenAPI converter is a git submodule; run: git submodule update --init' check.log
+
+      - name: The build stops with the instruction only
+        run: |
+          if dotnet build src/LittleMonkeyGene.OData/LittleMonkeyGene.OData.csproj -c Release > build.log 2>&1; then
+            echo "LittleMonkeyGene.OData built without the submodule" >&2
+            exit 1
+          fi
+          errors="$(grep -E ': error [A-Z]*[0-9]*:|: error :' build.log | sort -u)"
+          echo "$errors"
+          [[ "$(printf '%s\n' "$errors" | grep -c .)" == 1 ]]
+          grep -F 'The OpenAPI converter is a git submodule; run: git submodule update --init' <<< "$errors"
 
   aikido-cli:
     # Proves on every pull request that the locked Aikido CLI installs and starts, so a broken

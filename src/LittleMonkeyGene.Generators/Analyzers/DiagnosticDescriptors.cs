@@ -329,6 +329,17 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    // Reported by HookClassAnalyzer, once per listed class and foreign type, in a project with a context that gets
+    // generated code: only there are referenced listings wired.
+    internal static readonly DiagnosticDescriptor ListedHookNamesOtherType = new(
+        "LMG039",
+        "Listed hook or caller context class names a type that is another type here",
+        "'{0}' in assembly '{1}' names '{2}' of assembly '{3}', but '{2}' names another type in this project, as when a source file is linked into both projects; nothing '{0}' declares for '{2}' is registered; declare '{2}' in one project and reference it from the other",
+        Category,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
     private const string Category = "LittleMonkeyGene";
 
     private const string NavigationToTypeWithoutSetDescription =
