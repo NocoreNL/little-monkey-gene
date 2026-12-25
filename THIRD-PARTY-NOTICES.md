@@ -7,7 +7,7 @@ Every LittleMonkeyGene package carries this file. Each section names the third-p
 LittleMonkeyGene.OData compiles Microsoft's OData to OpenAPI converter (OpenAPI.NET.OData, https://github.com/microsoft/OpenAPI.NET.OData) into its assembly, from our fork:
 
 - Source: https://github.com/NocoreNL/OpenAPI.NET.OData, branch `little-monkey-gene`
-- Commit: `91eb6d6c6b89379dafcca9fd2d67e70661d7aaed`
+- Commit: `76c9ace67bd3762d31e7e8f44b67addc7c308893`
 
 ```text
 MIT License
