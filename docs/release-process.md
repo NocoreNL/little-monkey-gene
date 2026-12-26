@@ -133,7 +133,7 @@ The quality gate check (`SonarCloud Code Analysis`) is one of the `required_stat
 
 ## Cutting a release
 
-1. On a branch, move the entries of `src/LittleMonkeyGene.Generators/AnalyzerReleases.Unshipped.md` to `AnalyzerReleases.Shipped.md` under a `## Release X.Y.Z` heading (leave the Unshipped file with its headers only). In `CHANGELOG.md`, turn "Unreleased" into `## X.Y.Z` and add an empty "Unreleased" above it. For 0.1.0 both are done: everything up to the first tag goes in the `0.1.0` section, which has no "Unreleased" above it; add one after the tag.
+1. On a branch, move the entries of `src/LittleMonkeyGene.Generators/AnalyzerReleases.Unshipped.md` to `AnalyzerReleases.Shipped.md` under a `## Release X.Y.Z` heading (leave the Unshipped file with its headers only). In `CHANGELOG.md`, turn "Unreleased" into `## X.Y.Z` and add an empty "Unreleased" above it.
 2. On the same branch, date the version heading in `CHANGELOG.md` (`## X.Y.Z — YYYY-MM-DD`, the day of the tag) and, for 0.1.0, drop its "in preparation" sentence and the matching status lines in `README.md` and `docs/api/index.mdx`, so the commit that is tagged carries the date, and merge the branch to `main`.
 3. Tag the merge commit on `main` and push the tag:
    ```bash
@@ -190,4 +190,4 @@ As of 2026-12-23:
 1. ~~Connecting Mintlify~~ Done 2026-12-04: https://nocore.mintlify.site deploys the `docs-site` branch.
 2. ~~Rulesets for `main` and `v*` tags~~ Done 2026-12-10 (see step 5).
 3. **nuget.org trusted publishing** (step 4): before the first release. Check that nuget.org accepts the immutable-ID subject `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:nuget-org`.
-4. **First release** `v0.1.0`: the `0.1.0` heading is dated 2026-12-26 and the "in preparation" lines are gone; tag once step 4 is done. Afterwards add an empty "Unreleased" section above `0.1.0` in `CHANGELOG.md`.
+4. ~~**First release** `v0.1.0`~~ Done 2026-12-26: tagged, published to nuget.org and GitHub Packages, and the empty "Unreleased" section is above `0.1.0` in `CHANGELOG.md`.
