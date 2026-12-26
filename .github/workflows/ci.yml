@@ -593,9 +593,9 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
-      # The GraphQL package pulls in ChilliCream.Nitro.App, which is not MIT; its licence is decided before the first
-      # nuget.org release of LittleMonkeyGene.GraphQL. Until the repository variable GRAPHQL_NUGET_RELEASE is 'true',
-      # the GraphQL packages are left out of nuget.org (GitHub Packages still gets them, as do the previews from main).
+      # The GraphQL package pulls in ChilliCream.Nitro.App, which is not MIT. It goes to nuget.org only while the
+      # repository variable GRAPHQL_NUGET_RELEASE is 'true' (set 2026-12-26); otherwise it is left out of nuget.org
+      # (GitHub Packages still gets it, as do the previews from main).
       - name: Choose the packages for nuget.org
         env:
           GRAPHQL_NUGET_RELEASE: ${{ vars.GRAPHQL_NUGET_RELEASE }}
