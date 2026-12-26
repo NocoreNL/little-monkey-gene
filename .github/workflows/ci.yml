@@ -630,6 +630,25 @@ jobs:
           echo "Packages for nuget.org:"
           ls -1 nuget-org
 
+      # nuget.org accepts an author-signed package only from an owner who registered the signing certificate (the
+      # v0.1.0 push got 400 "The owner 'Nocore' must register the signing certificate"). Artifact Signing issues a new
+      # short-lived certificate every day, so none can stay registered. The nuget.org copies therefore lose the package
+      # signature (.signature.p7s) and keep everything else: the LittleMonkeyGene DLLs inside stay Authenticode-signed,
+      # and nuget.org adds its repository signature. GitHub Packages gets the author-signed packages.
+      - name: Remove the package signature from the nuget.org copies
+        run: |
+          shopt -s nullglob
+          for package in nuget-org/*.nupkg; do
+            if unzip -Z1 "$package" .signature.p7s > /dev/null 2>&1; then
+              zip -q -d "$package" .signature.p7s
+            fi
+            if unzip -Z1 "$package" .signature.p7s > /dev/null 2>&1; then
+              echo "::error::${package} still carries a package signature." >&2
+              exit 1
+            fi
+            echo "$(basename "$package"): package signature removed"
+          done
+
       - name: Push to nuget.org
         env:
           NUGET_ORG_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
