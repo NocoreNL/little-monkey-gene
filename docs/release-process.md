@@ -1,6 +1,6 @@
 # Release process
 
-> **Status on 2026-12-23.** SonarCloud, Aikido and Azure signing are in place since 2026-12-03 (the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages), and the API docs are live at https://nocore.mintlify.site since 2026-12-04. The repository is prepared for `v0.1.0`: the analyzer rules are shipped under `## Release 0.1.0`, `CHANGELOG.md` has a `0.1.0` section, and a local dry run (pack as 0.1.0, package layout check, consumer project) passed. The `main` and release-tag rulesets are active and the `NUGET_USER` variable is set since 2026-12-10 (steps 4 and 5). No `v*` tag exists yet. Open before the tag: nuget.org trusted publishing (step 4), and the decision on the GraphQL package (`GRAPHQL_NUGET_RELEASE` is unset, so it goes to GitHub Packages only).
+> **Status on 2026-12-23.** SonarCloud, Aikido and Azure signing are in place since 2026-12-03 (the first run on `main` signed `LittleMonkeyGene.Core 0.0.0-alpha.0.3` as *Nocore Services B.V.* and published it to GitHub Packages), and the API docs are live at https://nocore.mintlify.site since 2026-12-04. The repository is prepared for `v0.1.0`: the analyzer rules are shipped under `## Release 0.1.0`, `CHANGELOG.md` has a `0.1.0` section, and a local dry run (pack as 0.1.0, package layout check, consumer project) passed. The `main` and release-tag rulesets are active and the `NUGET_USER` variable is set since 2026-12-10 (steps 4 and 5). No `v*` tag exists yet. `GRAPHQL_NUGET_RELEASE` is `true` since 2026-12-26, so a release publishes the GraphQL package to nuget.org too. Open before the tag: nuget.org trusted publishing (step 4).
 
 How the pipeline builds, signs and publishes `LittleMonkeyGene.Core`, what has to be set up outside the repository, and how to cut a release. Design: `docs/superpowers/specs/2026-12-03-ci-cd-design.md`.
 
@@ -144,12 +144,12 @@ The quality gate check (`SonarCloud Code Analysis`) is one of the `required_stat
 
 ### The GraphQL package and nuget.org
 
-`LittleMonkeyGene.GraphQL` depends on Hot Chocolate's `ChilliCream.Nitro.App`, which is not MIT-licensed. The licence decision is revisited before the first nuget.org release of the GraphQL package (see the GraphQL adapter design and `docs/spike-2-findings.md`). Until then the release job leaves it out of nuget.org:
+`LittleMonkeyGene.GraphQL` depends on Hot Chocolate's `ChilliCream.Nitro.App`, which is not MIT-licensed. On 2026-12-26 the owner decided to release it to nuget.org from 0.1.0 on, with that dependency documented; `GRAPHQL_NUGET_RELEASE` is `true` since then. The switch stays, so the package can be held back again:
 
 - The step *Choose the packages for nuget.org* in `publish-release` copies the signed packages (and their symbol packages) to the folder the nuget.org push reads, **skipping `LittleMonkeyGene.GraphQL*.nupkg` and `.snupkg` unless the repository variable `GRAPHQL_NUGET_RELEASE` is `'true'`**. Each skipped package is logged as a notice (*GraphQL package not released to nuget.org*) in the run's summary, and the step lists what does go to nuget.org.
 - GitHub Packages is unaffected: the release job pushes every package there, and so do the previews from `main`.
 - To release the GraphQL package to nuget.org once the licence is settled: Settings → Secrets and variables → Actions → Variables → New repository variable `GRAPHQL_NUGET_RELEASE` = `true` (or `gh variable set GRAPHQL_NUGET_RELEASE --body true`).
-- When `GRAPHQL_NUGET_RELEASE` is set to `true`, update the "Install" section of `README.md` (it says the GraphQL package is on GitHub Packages only, as do `docs/api/index.mdx` and the 0.1.0 entry of `CHANGELOG.md`) and state there that it brings in `ChilliCream.Nitro.App` under the ChilliCream License 1.0.
+- If `GRAPHQL_NUGET_RELEASE` is unset again, say in the "Install" section of `README.md`, in `docs/api/index.mdx`, in the GraphQL and getting-started guides and in the CHANGELOG that the GraphQL package is on GitHub Packages only.
 
 A failed release can be re-run from the Actions tab; pushes skip versions that a feed already has. A version that reached nuget.org cannot be replaced; fix forward with a new patch version.
 
@@ -189,4 +189,4 @@ As of 2026-12-23:
 1. ~~Connecting Mintlify~~ Done 2026-12-04: https://nocore.mintlify.site deploys the `docs-site` branch.
 2. ~~Rulesets for `main` and `v*` tags~~ Done 2026-12-10 (see step 5).
 3. **nuget.org trusted publishing** (step 4): before the first release. Check that nuget.org accepts the immutable-ID subject `repo:NocoreNL@122021653/little-monkey-gene@1482104088:environment:nuget-org`.
-4. **First release** `v0.1.0`, not tagged yet: the analyzer release notes and `CHANGELOG.md` are prepared (2026-12-08); date the `0.1.0` heading in the tagged commit (see "Cutting a release").
+4. **First release** `v0.1.0`: the `0.1.0` heading is dated 2026-12-26 and the "in preparation" lines are gone; tag once step 4 is done. Afterwards add an empty "Unreleased" section above `0.1.0` in `CHANGELOG.md`.
