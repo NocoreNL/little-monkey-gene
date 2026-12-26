@@ -12,7 +12,7 @@ The OData package compiles Microsoft's OpenAPI converter from a git submodule (`
 |---|---|---|
 | Pull request to `main` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `aikido-cli`; `sonar-skipped` on Dependabot pull requests | Build (warnings as errors), tests with coverage, SonarCloud analysis, pack, package layout check, install in a consumer project; the whole suite on SQL Server and PostgreSQL; the trimmed and Native AOT publishes of the sample with their smoke lists; the locked Aikido CLI installs and starts |
 | Push to `main` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `sign`, `publish-preview` | The same build, test and publish jobs as a pull request, then a signed preview, for example `0.1.1-alpha.0.5`, on the NocoreNL GitHub Packages feed, once `test-provider` has passed. `sign` and `publish-preview` are skipped until `AZURE_CLIENT_ID` is set. When the commit already carries its `v*` tag, the version is a release and only the tag run publishes it |
-| Tag `v*` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `sign`, `aikido-release-gate`, `publish-release` | Signed release on nuget.org (the GraphQL package only when `GRAPHQL_NUGET_RELEASE` is `'true'`, see "The GraphQL package and nuget.org") and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
+| Tag `v*` | `build`, `test-provider`, `publish-trimmed`, `publish-aot`, `sign`, `aikido-release-gate` (only while `AIKIDO_RELEASE_GATE` is `'true'`), `publish-release` | Signed release on nuget.org (the GraphQL package only when `GRAPHQL_NUGET_RELEASE` is `'true'`, see "The GraphQL package and nuget.org") and GitHub Packages. Before signing, the tag must be `vMAJOR.MINOR.PATCH[-prerelease]`, match the package version and point at a commit on `main`; SonarCloud analysis and the Aikido scan are required |
 
 `mutation.yml` runs Stryker.NET mutation testing (`build/mutation/verify-mutation.py`, thresholds in `build/mutation/mutation-required.json`): on a pull request for each project whose source or tests it touches (all four when it touches a shared test path, a root build file or `build/mutation/`), one job per project, and for every project on Mondays and on a manual run. It publishes nothing; the HTML reports are uploaded per project. See "Mutation testing" in the README.
 
@@ -22,7 +22,7 @@ Aikido also checks every pull request through its GitHub app (dashboard PR gatin
 
 ## Setup outside the repository
 
-Until a step is done, the jobs that need it skip on pull requests and `main`, and fail on a version tag: a release never ships without signing, SonarCloud analysis or the Aikido scan.
+Until a step is done, the jobs that need it skip on pull requests and `main`, and fail on a version tag: a release never ships without signing or SonarCloud analysis. The Aikido scan is the exception while it is switched off (step 2).
 
 ### 1. SonarCloud
 
@@ -36,7 +36,8 @@ Pull requests from forks get no OIDC token from GitHub, so they are built and te
 ### 2. Aikido
 
 - [x] Connect the repository in Aikido and turn on PR gating in the dashboard.
-- [x] Create a CI token (Settings → Integrations → Continuous Integration) and store it as repository secret `AIKIDO_CLIENT_API_KEY`. Stored 2026-12-03; it is first used by a `v*` tag.
+- [x] Create a CI token (Settings → Integrations → Continuous Integration) and store it as repository secret `AIKIDO_CLIENT_API_KEY`. Stored 2026-12-03.
+- [ ] **The release gate is switched off.** Aikido's release gating needs a paid plan: the first `v0.1.0` run (2026-12-26) got `402 You need be on a paid plan to use this feature. (is_release_gating)`. The `aikido-release-gate` job runs only while the repository variable `AIKIDO_RELEASE_GATE` is `'true'`; until then `publish-release` accepts the skipped gate and notes in the run's summary that the release was not scanned. Once the plan is paid, run `gh variable set AIKIDO_RELEASE_GATE --body true`; from then on a release fails if the scan fails or cannot run.
 - The release gate runs the CLI pinned in `build/aikido/package-lock.json`; Dependabot keeps it current. To regenerate the lock by hand, run `npm install --package-lock-only --ignore-scripts` twice in `build/aikido`: the first pass still lists the extraneous development packages from the CLI's published shrinkwrap, the second drops them.
 
 ### 3. Azure Artifact Signing
@@ -140,7 +141,7 @@ The quality gate check (`SonarCloud Code Analysis`) is one of the `required_stat
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-4. `ci.yml` builds version `X.Y.Z` (MinVer reads the tag), signs it, runs the Aikido release scan, checks that the tag is on `main`, and publishes to nuget.org and GitHub Packages. If `nuget-org` requires a reviewer, approve the deployment in the run.
+4. `ci.yml` builds version `X.Y.Z` (MinVer reads the tag), signs it, runs the Aikido release scan (when `AIKIDO_RELEASE_GATE` is `'true'`), checks that the tag is on `main`, and publishes to nuget.org and GitHub Packages. If `nuget-org` requires a reviewer, approve the deployment in the run.
 
 ### The GraphQL package and nuget.org
 
