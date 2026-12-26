@@ -1,0 +1,51 @@
+---
+title: IAfterInsert
+description: "A step that runs after a new entity is saved, still inside the transaction. A rejection rolls the transaction back. It must be safe to run twice."
+icon: plug
+keywords: ['IAfterInsert', 'LittleMonkeyGene.IAfterInsert<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IAfterInsert<T>
+```
+
+## Summary
+
+A step that runs after a new entity is saved, still inside the transaction. A rejection rolls the transaction back. It must be safe to run twice.
+
+## Type Parameters
+
+- `T` - The entity type, or a base type or interface of the entities, the hook applies to.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterInsert <Badge color="orange">Abstract</Badge>
+
+Runs after the entity is saved and before the transaction commits.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult> AfterInsert(T item, LittleMonkeyGene.WriteContext<T> context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `item` | `T` | The entity being written. |
+| `context` | `LittleMonkeyGene.WriteContext<T>` | The context of the write. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<LittleMonkeyGene.HookResult>`
+[HookResult.Continue](/api-reference/LittleMonkeyGene/HookResult#continue) to commit, or a rejection to roll back.
+

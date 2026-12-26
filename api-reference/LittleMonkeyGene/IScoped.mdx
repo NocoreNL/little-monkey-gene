@@ -1,0 +1,45 @@
+---
+title: IScoped
+description: "Limits a filter on the same class to certain places in a request. A filter without this interface applies everywhere."
+icon: plug
+keywords: ['IScoped', 'LittleMonkeyGene.IScoped<T>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IScoped<T>
+```
+
+## Summary
+
+Limits a filter on the same class to certain places in a request. A filter without this interface applies everywhere.
+
+## Type Parameters
+
+- `T` - The entity type the filter on the same class applies to.
+
+## Methods
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Scope <Badge color="orange">Abstract</Badge>
+
+Declares where the filter applies, either by listing places or by listing exceptions.
+
+#### Syntax
+
+```csharp
+void Scope(LittleMonkeyGene.FilterScope<T> scope)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `scope` | `LittleMonkeyGene.FilterScope<T>` | The scope to configure. |
+

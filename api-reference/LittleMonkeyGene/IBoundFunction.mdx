@@ -1,0 +1,54 @@
+---
+title: IBoundFunction
+description: "A function bound to one entity, synchronous."
+icon: plug
+keywords: ['IBoundFunction', 'LittleMonkeyGene.IBoundFunction<TEntity, TArgs, TResult>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IBoundFunction<TEntity, TArgs, TResult>
+```
+
+## Summary
+
+A function bound to one entity, synchronous.
+
+## Type Parameters
+
+- `TEntity` - The bound entity type.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Invoke <Badge color="orange">Abstract</Badge>
+
+Runs the function.
+
+#### Syntax
+
+```csharp
+TResult Invoke(TEntity entity, TArgs args, LittleMonkeyGene.FunctionContext context)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `entity` | `TEntity` | The entity the function is bound to. |
+| `args` | `TArgs` | The arguments. |
+| `context` | `LittleMonkeyGene.FunctionContext` | The context of the invocation. |
+
+#### Returns
+
+Type: `TResult`
+The result.
+
