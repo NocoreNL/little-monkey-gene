@@ -2,6 +2,8 @@
 
 See `docs/release-process.md` for how a release is cut.
 
+## Unreleased
+
 ## 0.1.0 — 2026-12-26
 
 The first release. It publishes `LittleMonkeyGene.Core`, `LittleMonkeyGene.OData` and `LittleMonkeyGene.GraphQL` to nuget.org. `LittleMonkeyGene.GraphQL` brings in `ChilliCream.Nitro.App` under the ChilliCream License 1.0, which is not MIT (see "Known issues" in the README).
