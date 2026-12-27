@@ -3,7 +3,7 @@
   "private": true,
   "description": "Pins the Aikido CI client and its dependencies for the release gate in ci.yml.",
   "dependencies": {
-    "@aikidosec/ci-api-client": "1.0.27"
+    "@aikidosec/ci-api-client": "1.0.28"
   },
   "overrides": {
     "diff": "4.0.4"
