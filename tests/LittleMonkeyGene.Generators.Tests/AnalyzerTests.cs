@@ -151,15 +151,41 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG004:Scope"]);
     }
 
+    [Fact]
+    public async Task LMG005_hook_type_cannot_be_registered()
+    {
+        var diagnostics = await Analyze(Model, "namespace Shop { public struct Bad : IFilter<Product> { " + Filter + " } }");
+
+        diagnostics.Should().Equal(["LMG005:Bad"]);
+    }
+
     [Theory]
     [InlineData("public abstract class Bad : IFilter<Product> { " + Filter + " }")]
     [InlineData("public class Bad<T> : IFilter<Product> { " + Filter + " }")]
-    [InlineData("public struct Bad : IFilter<Product> { " + Filter + " }")]
-    public async Task LMG005_hook_type_cannot_be_registered(string declaration)
+    [InlineData("public abstract class Bad<T> : IFilter<Product> { " + Filter + " }")]
+    [InlineData("public class Outer<T> { public class Bad : IFilter<Product> { " + Filter + " } }")]
+    [InlineData("public abstract class Bad<T> : IBeforeInsert<T> where T : class { public ValueTask<HookResult> BeforeInsert(T item, WriteContext<T> context) => HookResult.Continue; }")]
+    public async Task LMG005_not_reported_for_an_abstract_or_generic_base(string declaration)
     {
+        // A base of hook classes, possibly of subclasses in another project: never registered itself, and not reported.
         var diagnostics = await Analyze(Model, "namespace Shop { " + declaration + " }");
 
-        diagnostics.Should().Equal(["LMG005:Bad"]);
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Hook_base_classes_leave_the_checks_to_their_concrete_subclasses()
+    {
+        var source = "namespace Shop { public class Other { } "
+            + "public abstract class StampBase<T> : IBeforeInsert<T> where T : class { public ValueTask<HookResult> BeforeInsert(T item, WriteContext<T> context) => HookResult.Continue; } "
+            + "public sealed class ProductStamp : StampBase<Product> { } "
+            + "public sealed class OtherStamp : StampBase<Other> { } "
+            + "public abstract class FilterBase : IFilter<Other> { public Expression<Func<Other, bool>> Filter(ReadContext context) => o => true; } "
+            + "public sealed class OtherFilter : FilterBase { } }";
+        var diagnostics = await Analyze(Model, source);
+
+        // Only the concrete classes, which the generator would register, are compared with the entities.
+        diagnostics.Should().Equal(["LMG001:OtherStamp", "LMG001:OtherFilter"]);
     }
 
     [Fact]
@@ -326,8 +352,8 @@ public class AnalyzerTests
             QuerySource("CategoryView", "Category"),
             "namespace Shop { public abstract class SourceBase : IQuerySource<Product> { public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); } public sealed class ProductView : SourceBase { } }");
 
-        // The abstract base gets LMG005, as any abstract hook does, but is not a second source.
-        diagnostics.Should().Equal(["LMG005:SourceBase"]);
+        // The abstract base is not reported and is not a second source.
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -356,12 +382,12 @@ public class AnalyzerTests
     [Theory]
     [InlineData("public abstract class Bad : IQuerySource<ITenantOwned> { public System.Linq.IQueryable<ITenantOwned> Source(ReadContext context) => null!; }")]
     [InlineData("public class Bad<T> : IQuerySource<T> where T : class { public System.Linq.IQueryable<T> Source(ReadContext context) => context.DbContext.Set<T>(); }")]
-    public async Task LMG038_not_reported_for_a_source_that_cannot_be_registered(string declaration)
+    public async Task LMG038_not_reported_for_a_base_class_of_sources(string declaration)
     {
-        // LMG005 already says that the class is never registered, whatever it is a source of.
+        // A base is never registered itself; its concrete subclasses are checked.
         var diagnostics = await Analyze(Model, "namespace Shop { " + declaration + " }");
 
-        diagnostics.Should().Equal(["LMG005:Bad"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -542,19 +568,21 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task LMG013_abstract_caller_context()
+    public async Task LMG013_not_reported_for_an_abstract_base()
     {
         var diagnostics = await Analyze(Model, Caller("public abstract class TenantContext : ICallerContext<Tenant>", "public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken);"));
 
-        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task LMG013_generic_caller_context()
+    public async Task LMG013_not_reported_for_a_generic_base()
     {
-        var diagnostics = await Analyze(Model, Caller("public class TenantContext<T> : ICallerContext<Tenant>"));
+        var source = "namespace Shop { " + TenantType + " public abstract class ValueContext<T> : ICallerContext<T> { public ValueTask Apply(T value, System.Threading.CancellationToken cancellationToken) => default; } "
+            + "public class TenantContext<T> : ICallerContext<Tenant> { " + Apply + " } public sealed class ConcreteTenantContext : ValueContext<Tenant> { } }";
+        var diagnostics = await Analyze(Model, source);
 
-        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -690,6 +718,29 @@ public class AnalyzerTests
         var diagnostics = await Analyze(Model, "namespace Shop { public sealed class ValueContext : ICallerContext<int?> { public ValueTask Apply(int? value, System.Threading.CancellationToken cancellationToken) => default; } }");
 
         diagnostics.Should().Equal(["LMG016:ValueContext"]);
+    }
+
+    [Fact]
+    public async Task LMG015_and_LMG016_reported_once_at_the_base_that_binds_the_value()
+    {
+        var source = "namespace Shop { public class Admin : System.Security.Claims.ClaimsPrincipal { } "
+            + "public abstract class IntBase : ICallerContext<int> { public ValueTask Apply(int value, System.Threading.CancellationToken cancellationToken) => default; } "
+            + "public sealed class IntContext : IntBase { } "
+            + "public class AdminBase : ICallerContext<Admin> { public ValueTask Apply(Admin value, System.Threading.CancellationToken cancellationToken) => default; } "
+            + "public sealed class AdminContext : AdminBase { } }";
+        var diagnostics = await Analyze(Model, source);
+
+        diagnostics.Should().Equal(["LMG015:AdminBase", "LMG016:IntBase"]);
+    }
+
+    [Fact]
+    public async Task LMG016_reported_at_the_subclass_that_closes_a_generic_base()
+    {
+        var source = "namespace Shop { public abstract class ValueContext<T> : ICallerContext<T> { public ValueTask Apply(T value, System.Threading.CancellationToken cancellationToken) => default; } "
+            + "public sealed class IntContext : ValueContext<int> { } }";
+        var diagnostics = await Analyze(Model, source);
+
+        diagnostics.Should().Equal(["LMG016:IntContext"]);
     }
 
     [Fact]
@@ -869,7 +920,18 @@ public class AnalyzerTests
     {
         var diagnostics = await Analyze(Model, Chain(Terminal, "public abstract class TenantContext : ICallerContext<Tenant> { public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken); }"));
 
-        diagnostics.Should().Equal(["LMG013:TenantContext"]);
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("api.For(user).For((x: 1, y: 2)).Query<Product>().ToListAsync()")]
+    [InlineData("api.For(user).With<(int, int)>((1, 2)).Query<Product>().ToListAsync()")]
+    public async Task LMG017_ignores_tuple_element_names(string expression)
+    {
+        // The run time looks the class up by the value's type, which has no element names.
+        var diagnostics = await Analyze(Model, Chain(expression, "public sealed class PairContext : ICallerContext<(int A, int B)> { public ValueTask Apply((int A, int B) value, System.Threading.CancellationToken cancellationToken) => default; }"));
+
+        diagnostics.Should().BeEmpty();
     }
 
     [Fact]
@@ -939,7 +1001,7 @@ public class AnalyzerTests
     [Fact]
     public async Task LMG018_not_reported_for_a_class_that_cannot_be_registered()
     {
-        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), Caller("public abstract class TenantContext : ICallerContext<Tenant>", "public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken);"));
+        var diagnostics = await Analyze(Model.Replace("[ApiContext]", string.Empty), Caller("public struct TenantContext : ICallerContext<Tenant>"));
 
         diagnostics.Should().Equal(["LMG013:TenantContext"]);
     }
@@ -1362,10 +1424,6 @@ public class AnalyzerTests
     /// </summary>
     [Theory]
     [InlineData("public struct Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is a struct; a hook must be a non-abstract, non-generic class")]
-    [InlineData("public abstract class Bad : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class")]
-    [InlineData("public class Bad<T> : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class")]
-    [InlineData("public class Outer<T> { public class Bad<U> : IFilter<Product> { " + Filter + " } }", "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class")]
-    [InlineData("public abstract class Bad<T> : IFilter<Product> { " + Filter + " }", "LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class")]
     [InlineData("public class Outer { private class Bad : IFilter<Product> { " + Filter + " } }", "LMG010: 'Bad' implements a hook interface but generated code cannot name it; make it and the types it is nested in internal or public, and not file-local")]
     public async Task Hook_class_that_cannot_be_wired_gets_its_reason(string declaration, string expected)
     {
@@ -1381,7 +1439,7 @@ public class AnalyzerTests
     /// </summary>
     [Theory]
     [InlineData("public static class Bad : IFilter<Product> { }", new string[0])]
-    [InlineData("public static class Bad<T> : IFilter<Product> { }", new[] { "LMG005: 'Bad' implements a hook interface but is generic; a hook must be a non-abstract, non-generic class" })]
+    [InlineData("public static class Bad<T> : IFilter<Product> { }", new string[0])]
     public async Task Static_hook_class_gets_the_first_reason_the_analyzer_has_words_for(string declaration, string[] expected)
     {
         var sources = new[] { Model, "namespace Shop { " + declaration + " }" };
@@ -1407,11 +1465,11 @@ public class AnalyzerTests
     public async Task Hook_in_a_generated_code_file_gets_its_reason()
     {
         // The generator wires a class in a generated-code file as any other, so the analyzers check it there too.
-        var diagnostics = await AnalyzeDiagnostics(("Model.cs", Model), ("Bad.g.cs", "namespace Shop { public abstract class Bad : IFilter<Product> { " + Filter + " } }"));
+        var diagnostics = await AnalyzeDiagnostics(("Model.cs", Model), ("Bad.g.cs", "namespace Shop { public struct Bad : IFilter<Product> { " + Filter + " } }"));
 
         var diagnostic = diagnostics.Should().ContainSingle().Subject;
         $"{diagnostic.Location.SourceTree!.FilePath} {diagnostic.Location.SourceTree.GetText(TestContext.Current.CancellationToken).ToString(diagnostic.Location.SourceSpan)}".Should().Be("Bad.g.cs Bad");
-        Message(diagnostic).Should().Be("LMG005: 'Bad' implements a hook interface but is abstract; a hook must be a non-abstract, non-generic class");
+        Message(diagnostic).Should().Be("LMG005: 'Bad' implements a hook interface but is a struct; a hook must be a non-abstract, non-generic class");
     }
 
     [Fact]
@@ -1441,13 +1499,13 @@ public class AnalyzerTests
     {
         var diagnostics = await AnalyzeDiagnostics(
             ("Model.cs", Model),
-            ("Caller.g.cs", Caller("public abstract class TenantContext : ICallerContext<Tenant>", "public abstract ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken);")));
+            ("Caller.g.cs", Caller("public struct TenantContext : ICallerContext<Tenant>")));
 
         diagnostics.Should().ContainSingle().Subject.Should().Match<Diagnostic>(
             static d => d.Id == "LMG013"
                 && d.Location.SourceTree!.FilePath == "Caller.g.cs"
                 && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
-                    == "'TenantContext' implements ICallerContext but is abstract, so it is not registered; a caller context must be a non-abstract, non-generic class that generated code can name");
+                    == "'TenantContext' implements ICallerContext but is a struct, so it is not registered; a caller context must be a non-abstract, non-generic class that generated code can name");
     }
 
     [Fact]
@@ -1541,8 +1599,6 @@ public class AnalyzerTests
     /// </summary>
     [Theory]
     [InlineData("public struct TenantContext : ICallerContext<Tenant> { " + Apply + " }", "a struct")]
-    [InlineData("public abstract class TenantContext : ICallerContext<Tenant> { " + Apply + " }", "abstract")]
-    [InlineData("public class TenantContext<T> : ICallerContext<Tenant> { " + Apply + " }", "generic")]
     [InlineData("public class Outer { private class TenantContext : ICallerContext<Tenant> { " + Apply + " } }", "not nameable by generated code (private, protected or file-local)")]
     [InlineData("public class Outer { private struct TenantContext : ICallerContext<Tenant> { " + Apply + " } }", "a struct")]
     public async Task Caller_context_that_cannot_be_wired_gets_its_first_reason(string declaration, string reason)

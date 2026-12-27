@@ -46,13 +46,18 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
         }
 
         var location = type.Locations[0];
-        var reason = Wiring.Faults(type).Select(static f => Reason(f)).FirstOrDefault(static r => r is not null);
+
+        // An abstract or generic class is a base of caller context classes, possibly in another project; its concrete
+        // subclasses are registered and checked.
+        var reason = type.IsOnlyABaseClass()
+            ? null
+            : Wiring.Faults(type).Select(static f => Reason(f)).FirstOrDefault(static r => r is not null);
         if (reason is not null)
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.CallerContextCannotBeRegistered, location, type.Name, reason));
         }
 
-        foreach (var value in values)
+        foreach (var value in values.Where(v => !BoundByBaseInSource(type, v)))
         {
             if (value.DerivesFrom(KnownNames.ClaimsPrincipal))
             {
@@ -72,14 +77,22 @@ public sealed class CallerContextAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
+    /// Tells whether a base class declared in this compilation already binds a value type, so that LMG015 and LMG016
+    /// are reported there, once, and not again at every subclass. A base class from a referenced assembly is not
+    /// analyzed here, so its subclass reports it. The base is read as declared, so that a generic base that a subclass
+    /// closes (<c>ValueContext&lt;T&gt;</c> for <c>int</c>) leaves the report to that subclass.
+    /// </summary>
+    private static bool BoundByBaseInSource(INamedTypeSymbol type, ITypeSymbol value)
+        => type.BaseClasses().Any(b => b.Locations.Any(static l => l.IsInSource)
+            && b.OriginalDefinition.CallerContextValues().Contains(value, SymbolEqualityComparer.Default));
+
+    /// <summary>
     /// Words a structural fault for LMG013, or returns <see langword="null"/> for one the rule does not name.
     /// </summary>
     private static string? Reason(WiringFault fault)
         => fault switch
         {
             WiringFault.Struct => "a struct",
-            WiringFault.Abstract => "abstract",
-            WiringFault.Generic => "generic",
             WiringFault.NotNameable => "not nameable by generated code (private, protected or file-local)",
             _ => null,
         };

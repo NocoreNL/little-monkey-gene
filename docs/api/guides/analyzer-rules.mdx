@@ -15,7 +15,7 @@ The table lists every rule of 0.1.0, with the id, severity and title the analyze
 | LMG002 | Error | Scope lambda is not a property access | Name the navigation property directly, such as `category => category.Products`. See [Scopes](/guides/hooks#scopes). |
 | LMG003 | Error | Scope without a filter or without places | Give the scope at least one place or exception, or remove `IScoped<T>` to apply the filter everywhere. A class that is scoped for `T` must also be a filter for `T`. |
 | LMG004 | Error | Scope mixes places and exceptions | List places (`AtRoot`, `Via`) or exceptions (`ExceptRoot`, `Except`), not both. |
-| LMG005 | Error | Hook type cannot be registered | Make the hook a non-abstract, non-generic class. |
+| LMG005 | Error | Hook type cannot be registered | Make the hook a class, not a struct. An abstract or generic class is a base and is not reported; its concrete subclasses are checked. |
 | LMG006 | Error | Synchronous and asynchronous filter for the same entity | Split the class in two: one with `IFilter<T>`, one with `IAsyncFilter<T>`. See [Asynchronous filters](/guides/hooks#asynchronous-filters). |
 | LMG007 | Warning | Hook takes a database context in its constructor | Remove the `DbContext` parameter. A hook uses the operation's context through its hook context; an operation uses `context.Query` or an action's `context.Db`. A caller context class should not take one at all. |
 | LMG008 | Info | RESTier-style convention method | A method named like `OnFilter…`, `CanInsert…` or `OnInserting…` on a marked context is never called. Move its logic into a class that implements the matching hook interface, such as `IFilter<T>`, `IAuthorize<T>` or `IBeforeInsert<T>`. See [Hooks](/guides/hooks#the-hook-kinds) and [Moving from RESTier](/guides/moving-from-restier#lmg008-points-out-convention-methods). |
@@ -23,7 +23,7 @@ The table lists every rule of 0.1.0, with the id, severity and title the analyze
 | LMG010 | Error | Hook class cannot be wired | Make the class, and every type it is nested in, `internal` or `public`, and not `file`-local. |
 | LMG011 | Error | Marked context must not be generic | Put `[ApiContext]` on a non-generic class; no wiring is generated for a generic one. |
 | LMG012 | Warning | Hook takes a service provider in its constructor | Take the services the class needs as constructor parameters instead of an `IServiceProvider`. |
-| LMG013 | Error | Caller context class cannot be registered | Make the caller context class non-abstract and non-generic, and visible to generated code. See [Caller contexts](/guides/hooks#caller-contexts). |
+| LMG013 | Error | Caller context class cannot be registered | Make the caller context class a class, not a struct, and visible to generated code. An abstract or generic class is a base and is not reported; its concrete subclasses are checked. See [Caller contexts](/guides/hooks#caller-contexts). |
 | LMG014 | Warning | Class takes IHttpContextAccessor in its constructor | Pass the value through `For` or a caller context instead of reading it from the ambient request. See [Passing the value](/guides/hooks#passing-the-value). |
 | LMG015 | Error | Caller context for a ClaimsPrincipal type | A value derived from `ClaimsPrincipal` is bound as the user, so the class never runs. Remove the class, and wrap any other value in a type of its own. |
 | LMG016 | Warning | Caller context for a primitive type | Wrap the value in a dedicated type, as the sample's `Tenant` wraps the tenant's number. |

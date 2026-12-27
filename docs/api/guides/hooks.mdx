@@ -29,7 +29,7 @@ One more kind, the query source (`IQuerySource<T>`), has a guide of its own: [Qu
 
 The generator registers each hook class as a scoped service, so its constructor can take your scoped services. A class may implement several hook interfaces; it is registered once. The analyzers check hook classes as you type:
 
-- A hook must be a non-abstract, non-generic class (LMG005) that generated code can name: public or internal, and not file-local (LMG010).
+- A hook must be a class, not a struct (LMG005), that generated code can name: public or internal, and not file-local (LMG010). An abstract or generic class is never registered itself, so it can serve as a base: its concrete subclasses inherit its hook interfaces, and they are registered and checked, in this project or in another.
 - A hook should not take a database context in its constructor (LMG007). Every hook context has a `DbContext` property: use that one, because it is the instance of the current operation.
 - A hook should not take an `IServiceProvider` (LMG012) or an `IHttpContextAccessor` (LMG014). Pass per-request values through a [caller context](#caller-contexts) instead.
 
@@ -459,7 +459,7 @@ An optional class is skipped when its value is missing. A value that no class ta
 
 `Apply` should throw when it cannot do its job, so that a required class is never satisfied by doing nothing.
 
-The analyzers check caller context classes too. A class that cannot be registered is LMG013. A class for a type derived from `ClaimsPrincipal` is LMG015, because that value is bound as the user and the class never runs. A class for a primitive type such as `int` gets LMG016: wrap the value in a type of its own, as `Tenant` wraps the tenant's number.
+The analyzers check caller context classes too. A class that cannot be registered is LMG013; an abstract or generic class is a base, which is not registered itself and not reported, and its concrete subclasses are. A class for a type derived from `ClaimsPrincipal` is LMG015, because that value is bound as the user and the class never runs. A class for a primitive type such as `int` gets LMG016: wrap the value in a type of its own, as `Tenant` wraps the tenant's number. Both are reported once, at the class that names the value type, not again at its subclasses. Tuple element names do not count: classes for `(int A, int B)` and `(int X, int Y)` both run for a pair of numbers, and share one `For` overload, `For((int, int) value)`.
 
 ## Generated wiring
 
