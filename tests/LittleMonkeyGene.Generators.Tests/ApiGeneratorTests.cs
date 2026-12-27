@@ -687,6 +687,33 @@ public partial class ApiGeneratorTests
     }
 
     [Fact]
+    public void Concrete_subclass_of_a_generic_hook_base_is_registered_and_the_base_is_not()
+    {
+        var source = "namespace Shop { public abstract class StampBase<T> : IBeforeInsert<T> where T : class { public ValueTask<HookResult> BeforeInsert(T item, WriteContext<T> context) => HookResult.Continue; } "
+            + "public sealed class ProductStamp : StampBase<Product> { } }";
+        var run = Run(Model, source);
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Products").Should().Contain(".BeforeInsert<global::Shop.ProductStamp>(");
+        run.Single.Should().NotContain("StampBase");
+    }
+
+    [Fact]
+    public void Tuple_value_types_that_differ_in_element_names_share_one_for_overload()
+    {
+        // The run time looks caller context classes up by the value's type, which has no element names; two overloads
+        // that differ only in them would not compile (CS0111).
+        var source = "namespace Shop { public sealed class AContext : ICallerContext<(int A, int B)> { public ValueTask Apply((int A, int B) value, System.Threading.CancellationToken cancellationToken) => default; } "
+            + "public sealed class XContext : ICallerContext<(int X, int Y)> { public ValueTask Apply((int X, int Y) value, System.Threading.CancellationToken cancellationToken) => default; } }";
+        var run = Run(Model, source);
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("CallerContext<(int, int), global::Shop.AContext>()");
+        run.Single.Should().Contain("CallerContext<(int, int), global::Shop.XContext>()");
+        var overload = "For(this global::LittleMonkeyGene.ApiCaller<global::Shop.ShopContext> caller, (int, int) value)";
+        run.Single.Should().Contain(overload);
+        run.Single.IndexOf(overload, StringComparison.Ordinal).Should().Be(run.Single.LastIndexOf(overload, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void No_for_overload_for_claims_principal()
     {
         var run = Run(Model, "namespace Shop { " + Caller("PrincipalContext", "System.Security.Claims.ClaimsPrincipal") + " }");

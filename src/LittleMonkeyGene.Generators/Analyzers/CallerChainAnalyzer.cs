@@ -123,11 +123,11 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
 
             if (method.Name == "For" && method.IsExtensionMethod && method.Parameters.Length == 2 && CoreTypes.IsCore(method.Parameters[0].Type, KnownNames.ApiCaller))
             {
-                passed.Add(method.Parameters.Last().Type);
+                passed.Add(method.Parameters.Last().Type.WithoutTupleNames());
             }
             else if (method.Name == "With" && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller) && method.TypeArguments.Length == 1)
             {
-                passed.Add(method.TypeArguments[0]);
+                passed.Add(method.TypeArguments[0].WithoutTupleNames());
             }
             else if (!(method.Name == "Query" && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller))
                 && !(QueryMembers.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiQuery))

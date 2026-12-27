@@ -143,6 +143,19 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        // An abstract or generic class is a base of hook classes, possibly in another project, and is never registered
+        // itself; its concrete subclasses inherit its hook interfaces and are checked here, at their own declaration.
+        // Only the checks of its own code (constructors) apply to it.
+        if (type.IsOnlyABaseClass())
+        {
+            if (!isOperation)
+            {
+                AnalyzeConstructors(context, type, location, ConstructorOwner.Hook);
+            }
+
+            return;
+        }
+
         // LMG005 words the structural faults; accessibility has its own rule, LMG010, so a struct that is also private
         // gets both.
         var reason = Wiring.Faults(type).Select(static f => Reason(f)).FirstOrDefault(static r => r is not null);
@@ -174,14 +187,13 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Words a structural fault for LMG005, or returns <see langword="null"/> for one the rule does not name.
-    /// Accessibility is not among them: LMG010 reports it.
+    /// Accessibility is not among them: LMG010 reports it. Abstract and generic classes are bases and are not reported
+    /// (<see cref="SymbolExtensions.IsOnlyABaseClass"/>).
     /// </summary>
     private static string? Reason(WiringFault fault)
         => fault switch
         {
             WiringFault.Struct => "a struct",
-            WiringFault.Abstract => "abstract",
-            WiringFault.Generic => "generic",
             _ => null,
         };
 
@@ -223,8 +235,8 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 // interface, a derived type or any other type is never applied, so LMG038 reports it in place of
                 // LMG009 or LMG001. Only the project's own sources are reported: a referenced one may be meant for
                 // another context, so this analyzer leaves it to the startup check's log of unused referenced hooks.
-                // A class that cannot be registered at all (abstract, generic, static) already has LMG005 and is
-                // neither reported again nor counted as a source.
+                // A class that cannot be registered at all (a struct, or an abstract or generic base, which never
+                // reaches this list) is neither reported nor counted as a source.
                 if (kind == HookKind.QuerySource)
                 {
                     if (!hook.IsRegistrableHook())

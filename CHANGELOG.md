@@ -4,6 +4,10 @@ See `docs/release-process.md` for how a release is cut.
 
 ## Unreleased
 
+- Generators: an abstract or generic class that implements a hook interface or `ICallerContext<T>` is a base class, not a mistake: it no longer gets LMG005 or LMG013, nor LMG001, LMG006, LMG010 or LMG038, which are reported at its concrete subclasses instead, where the generator registers the hooks. Such a base can now be shipped in a library for subclasses in other projects without an error. LMG005 and LMG013 still report a struct, and LMG013 a class generated code cannot name (#78).
+- Generators: LMG015 and LMG016 are reported once, at the class that names the value type, and not again at every subclass in the same project; a subclass that closes a generic base (`ValueContext<int>`) still gets them (#79).
+- Generators: caller context value types are read without tuple element names, as the run time looks them up. Classes for `(int A, int B)` and `(int X, int Y)` now share one `For` and one `CallerValues.Add` overload, `(int, int)`, where the generated code used to fail with CS0111, and LMG017 accepts a value whose element names differ from the class's. A caller context for a named tuple gets an overload without element names (#80).
+
 ## 0.1.0 — 2026-12-26
 
 The first release. It publishes `LittleMonkeyGene.Core`, `LittleMonkeyGene.OData` and `LittleMonkeyGene.GraphQL` to nuget.org. `LittleMonkeyGene.GraphQL` brings in `ChilliCream.Nitro.App` under the ChilliCream License 1.0, which is not MIT (see "Known issues" in the README).

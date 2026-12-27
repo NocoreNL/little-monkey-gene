@@ -58,16 +58,62 @@ internal static class SymbolExtensions
     /// <summary>
     /// Lists the value types a type implements <c>ICallerContext</c> for.
     /// </summary>
+    /// <remarks>
+    /// Tuple element names are left out (<see cref="WithoutTupleNames"/>): the run time looks caller context classes up
+    /// by the value's type, which has no element names, so <c>(int a, int b)</c> and <c>(int x, int y)</c> are one value
+    /// type, with one <c>For</c> overload.
+    /// </remarks>
     internal static IEnumerable<ITypeSymbol> CallerContextValues(this INamedTypeSymbol type)
     {
         foreach (var candidate in type.AllInterfaces)
         {
             if (candidate.IsCoreInterface() && candidate.Name == KnownNames.CallerContext)
             {
-                yield return candidate.TypeArguments[0];
+                yield return candidate.TypeArguments[0].WithoutTupleNames();
             }
         }
     }
+
+    /// <summary>
+    /// Returns a type with the element names of every tuple in it left out, also of tuples among its type arguments, at
+    /// any depth; a type without named tuples is returned as it is. Arrays and pointers keep the names of their element
+    /// types.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>The type without tuple element names.</returns>
+    internal static ITypeSymbol WithoutTupleNames(this ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named)
+        {
+            return type;
+        }
+
+        if (named.IsTupleType && named.TupleUnderlyingType is { } underlying && !SymbolEqualityComparer.Default.Equals(underlying, named))
+        {
+            named = underlying;
+        }
+
+        if (named.TypeArguments.Length == 0)
+        {
+            return named;
+        }
+
+        var arguments = named.TypeArguments.Select(static a => a.WithoutTupleNames()).ToArray();
+        return arguments.Zip(named.TypeArguments, static (a, b) => ReferenceEquals(a, b)).All(static same => same)
+            ? named
+            : named.ConstructedFrom.Construct(arguments);
+    }
+
+    /// <summary>
+    /// Tells whether a class can only serve as a base class of the classes the generator wires: it is abstract, or it or
+    /// a type it is nested in has type parameters. Such a class is never wired itself, but its concrete subclasses are,
+    /// in this project or in another, so the analyzers check the subclasses instead and report nothing about it being
+    /// unregistrable (LMG005, LMG013).
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>Whether the type is an abstract or generic class.</returns>
+    internal static bool IsOnlyABaseClass(this INamedTypeSymbol type)
+        => type.TypeKind == TypeKind.Class && !type.IsStatic && (type.IsAbstract || type.IsOpenGeneric());
 
     /// <summary>
     /// Tells whether the generator registers a type as a hook class: a concrete, non-generic class that generated code
