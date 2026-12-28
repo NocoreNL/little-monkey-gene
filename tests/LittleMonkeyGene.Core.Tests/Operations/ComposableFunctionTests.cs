@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -245,7 +246,7 @@ public sealed class ComposableFunctionTests : IDisposable
         Action<EntityBuilder<Category>>? category = null,
         ShopContext? shared = null)
     {
-        var builder = new ApiModelBuilder()
+        var builder = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", c => category?.Invoke(c))
             .Entity<Product>("Products", p =>
             {
@@ -289,7 +290,7 @@ public sealed class ComposableFunctionTests : IDisposable
         services.AddScoped<UnfilteredByName>();
         services.AddScoped<Tracked>();
         services.AddSingleton(_recorder);
-        services.AddSingleton(model);
+        services.AddTestModel<ShopContext>(model);
         services.AddInProcessApi<ShopContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

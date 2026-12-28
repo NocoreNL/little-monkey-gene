@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,11 +30,10 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
         shop.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<MutableTenant>());
         shop.AddScoped<TenantFilter>();
         shop.AddScoped<ShopTenantContext>();
-        shop.AddSingleton(new ApiModelBuilder()
+        shop.AddTestModel<ShopContext>(b => b
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", p => p.BaseFilter<ITenantOwned, TenantFilter>())
-            .CallerContext<ShopTenant, ShopTenantContext>()
-            .Build());
+            .CallerContext<ShopTenant, ShopTenantContext>());
         shop.AddInProcessApi<ShopContext>();
         _shopProvider = shop.BuildServiceProvider();
 
@@ -150,11 +150,10 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
         var services = new ServiceCollection();
         services.AddScoped(_ => _ledger.NewContext());
         services.AddScoped<RenewStamp>();
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<LedgerContext>(b => b
             .Entity<Account>("Accounts", _ => { })
             .Entity<Posting>("Postings", p => p.BeforeUpdate<RenewStamp>())
-            .Configure(static r => new ApiConfiguration<LedgerContext>(r).Hide<Posting>(p => p.Amount))
-            .Build());
+            .Configure(static r => new ApiConfiguration<LedgerContext>(r).Hide<Posting>(p => p.Amount)));
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
         var caller = provider.GetRequiredService<IApi<LedgerContext>>().For(User);
@@ -294,7 +293,7 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
             return _ledger.NewContext();
         });
         await using var provider = services.BuildServiceProvider();
-        var model = provider.GetRequiredService<ApiModel>();
+        var model = provider.GetRequiredService<ContextModel<LedgerContext>>().Model;
         await using var scope = provider.CreateAsyncScope();
 
         var ownedToken = provider.GetRequiredService<IApi<LedgerContext>>().For(User)
@@ -352,12 +351,11 @@ public sealed class InProcessUpdateDeleteTests : IDisposable
         var ledger = new ServiceCollection();
         ledger.AddScoped(_ => _ledger.NewContext());
         ledger.AddScoped<HideSecondAccount>();
-        ledger.AddSingleton(new ApiModelBuilder()
+        ledger.AddTestModel<LedgerContext>(b => b
             .Entity<Account>("Accounts", account)
             .Entity<SavingsAccount>("Savings", _ => { })
             .Entity<Posting>("Postings", _ => { })
-            .Collection<Account, Posting>("Postings", a => a.Postings)
-            .Build());
+            .Collection<Account, Posting>("Postings", a => a.Postings));
         ledger.AddInProcessApi<LedgerContext>();
         return ledger;
     }

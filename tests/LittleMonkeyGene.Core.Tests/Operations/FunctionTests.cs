@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -133,10 +134,9 @@ public sealed class FunctionTests : IDisposable
         var services = new ServiceCollection();
         services.AddScoped(_ => ledger.NewContext());
         services.AddScoped<FirstAccount>();
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<LedgerContext>(b => b
             .Entity<Account>("Accounts", _ => { })
-            .Function<FirstAccount, NoArgs, IReadOnlyList<Account>>("FirstAccount")
-            .Build());
+            .Function<FirstAccount, NoArgs, IReadOnlyList<Account>>("FirstAccount"));
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
         var api = (IOperationCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
@@ -279,10 +279,9 @@ public sealed class FunctionTests : IDisposable
         var services = new ServiceCollection();
         services.AddScoped(_ => ledger.NewContext());
         services.AddScoped<FirstAccount>();
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<LedgerContext>(b => b
             .Entity<Account>("Accounts", _ => { })
-            .Function<FirstAccount, NoArgs, IReadOnlyList<Account>>("FirstAccount")
-            .Build());
+            .Function<FirstAccount, NoArgs, IReadOnlyList<Account>>("FirstAccount"));
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
         var api = (IOperationCaller)provider.GetRequiredService<IApi<LedgerContext>>().For(User);
@@ -613,7 +612,7 @@ public sealed class FunctionTests : IDisposable
         Action<EntityBuilder<Category>>? category = null,
         ShopDb? shop = null)
     {
-        var builder = new ApiModelBuilder()
+        var builder = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", c => category?.Invoke(c))
             .Entity<Product>("Products", p =>
             {
@@ -669,7 +668,7 @@ public sealed class FunctionTests : IDisposable
         services.AddScoped<ToolsCategory>();
         services.AddScoped<DenyCategories>();
         services.AddSingleton(_recorder);
-        services.AddSingleton(model);
+        services.AddTestModel<ShopContext>(model);
         services.AddInProcessApi<ShopContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

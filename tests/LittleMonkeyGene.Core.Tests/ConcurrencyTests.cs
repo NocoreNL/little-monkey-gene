@@ -289,7 +289,7 @@ public sealed class ConcurrencyTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => _ledger.NewContext());
-        services.AddSingleton(new ApiModelBuilder().Entity<Vault>("Vaults", _ => { }).Build());
+        services.AddTestModel<LedgerContext>(b => b.Entity<Vault>("Vaults", _ => { }));
         services.AddInProcessApi<LedgerContext>();
         return services;
     }

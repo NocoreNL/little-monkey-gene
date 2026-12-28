@@ -13,7 +13,7 @@ public static class SalesModel
         Action<EntityBuilder<Order>>? order = null,
         Action<EntityBuilder<Address>>? address = null)
     {
-        var builder = new ApiModelBuilder()
+        var builder = ApiModelBuilder.For<SalesContext>()
             .Entity<Customer>("Customers", c =>
             {
                 c.BaseFilter<ITenantOwned, TenantFilter>();

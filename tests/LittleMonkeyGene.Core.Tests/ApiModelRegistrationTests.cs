@@ -110,7 +110,7 @@ public sealed class ApiModelRegistrationTests
         model.FindEntity<Category>().Should().BeNull();
     }
 
-    private static ApiModel Empty() => new ApiModelBuilder().Build();
+    private static ApiModel Empty() => ApiModelBuilder.For<ShopContext>().Build();
 
     private sealed class UpdateA : IBeforeUpdate<Product>, IAroundUpdate<Product>, IAfterUpdate<Product>, IAfterUpdateCommitted<Product>
     {

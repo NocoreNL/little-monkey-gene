@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -226,7 +227,7 @@ public sealed class InProcessHopTests : IDisposable
             services.AddScoped<RecordingCustomerFilter>();
             services.AddScoped<TenantContext>();
             services.AddSingleton(Recorder);
-            services.AddSingleton(SalesModel.Build(customer: customer, order: order, extra: b => b.CallerContext<Tenant, TenantContext>()));
+            services.AddTestModel<SalesContext>(SalesModel.Build(customer: customer, order: order, extra: b => b.CallerContext<Tenant, TenantContext>()));
             services.AddInProcessApi<SalesContext>();
             _provider = services.BuildServiceProvider();
         }

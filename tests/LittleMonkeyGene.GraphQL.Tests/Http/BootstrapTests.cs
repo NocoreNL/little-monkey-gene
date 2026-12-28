@@ -33,7 +33,7 @@ public sealed class BootstrapTests
     [Fact]
     public async Task Host_with_both_adapters_fails_with_the_validation_exception()
     {
-        var invalid = new ApiModelBuilder()
+        var invalid = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", _ => { })
             .Collection<Category, Product>("Wares", c => c.Products)
@@ -41,8 +41,8 @@ public sealed class BootstrapTests
 
         var start = () => ShopFactory.StartAsync(services: s =>
         {
-            s.RemoveAll<ApiModel>();
-            s.AddSingleton(invalid);
+            s.RemoveAll<ContextModel<ShopContext>>();
+            s.AddTestModel<ShopContext>(invalid);
         });
 
         (await start.Should().ThrowAsync<ApiModelValidationException>())

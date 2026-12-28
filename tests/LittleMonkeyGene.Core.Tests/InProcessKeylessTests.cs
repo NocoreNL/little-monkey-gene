@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -23,7 +24,7 @@ public sealed class InProcessKeylessTests : IDisposable
         services.AddDbContext<ReadingContext>(o => o.UseSqlite("DataSource=:memory:"));
         services.AddSingleton(_recorder);
         services.AddScoped<RecordingReadingAuthorizer>();
-        services.AddSingleton(new ApiModelBuilder().Entity<Reading>("Readings", r => r.Authorize<RecordingReadingAuthorizer>()).Build());
+        services.AddTestModel<ReadingContext>(b => b.Entity<Reading>("Readings", r => r.Authorize<RecordingReadingAuthorizer>()));
         services.AddInProcessApi<ReadingContext>();
         _provider = services.BuildServiceProvider();
     }

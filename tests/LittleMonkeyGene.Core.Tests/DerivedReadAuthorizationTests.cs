@@ -105,7 +105,7 @@ public sealed class DerivedReadAuthorizationTests : IDisposable
     }
 
     private static ApiModel Model(bool dogs, bool animals)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<ZooContext>()
             .Entity<Owner>("Owners", _ => { })
             .Entity<Animal>("Animals", a => _ = animals ? a.Authorize<RefuseAnimals>() : a.Authorize<AllowAnimals>())
             .Entity<Dog>("Dogs", d => _ = dogs ? d.Authorize<RefuseDogs>() : d.Authorize<AllowDogs>())
@@ -120,7 +120,7 @@ public sealed class DerivedReadAuthorizationTests : IDisposable
         services.AddSingleton(_log);
         services.AddScoped<RefuseAnimals>().AddScoped<AllowAnimals>().AddScoped<RefuseDogs>().AddScoped<AllowDogs>().AddScoped<AllowCats>();
         services.AddScoped(_ => NewContext());
-        services.AddSingleton(Model(dogs, animals));
+        services.AddTestModel<ZooContext>(Model(dogs, animals));
         services.AddInProcessApi<ZooContext>();
         await using var provider = services.BuildServiceProvider();
         var result = await read(provider.GetRequiredService<IApi<ZooContext>>().For(new ClaimsPrincipal()));

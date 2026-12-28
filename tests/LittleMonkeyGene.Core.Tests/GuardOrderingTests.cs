@@ -243,7 +243,7 @@ public class GuardOrderingTests
         using var ledger = LedgerDb.CreateSeeded();
         var services = new ServiceCollection();
         services.AddScoped(_ => ledger.NewContext());
-        services.AddSingleton(new ApiModelBuilder().Entity<Account>("Accounts", _ => { }).Build());
+        services.AddTestModel<LedgerContext>(b => b.Entity<Account>("Accounts", _ => { }));
         services.AddInProcessApi<LedgerContext>();
         await using var provider = services.BuildServiceProvider();
         var accounts = provider.GetRequiredService<IApi<LedgerContext>>().For(new ClaimsPrincipal()).Query<Account>();

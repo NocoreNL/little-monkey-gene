@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -132,7 +133,7 @@ public sealed class ActionRetryTests : IDisposable
 
     private ApiCaller<ShopContext> Caller(Action<EntityBuilder<Product>> product)
     {
-        var model = new ApiModelBuilder()
+        var model = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", product)
             .Action<Scripted, NoArgs, NoResult>("Scripted")
@@ -148,7 +149,7 @@ public sealed class ActionRetryTests : IDisposable
         services.AddScoped<BoundScripted>();
         services.AddSingleton(_recorder);
         services.AddSingleton(_script);
-        services.AddSingleton(model);
+        services.AddTestModel<ShopContext>(model);
         services.AddInProcessApi<ShopContext>();
         _provider = services.BuildServiceProvider();
         return _provider.GetRequiredService<IApi<ShopContext>>().For(User);

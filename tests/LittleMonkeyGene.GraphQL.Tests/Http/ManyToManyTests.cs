@@ -124,7 +124,7 @@ public sealed partial class ManyToManyTests
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         var logs = new LogCollector();
         builder.Logging.AddProvider(logs);
-        builder.Services.AddSingleton(new ApiModelBuilder()
+        builder.Services.AddTestModel<BlogContext>(b => b
             .Entity<Article>("Articles", e => e.Filter<DraftHidden>())
             .Entity<Topic>("Topics", e =>
             {
@@ -135,8 +135,7 @@ public sealed partial class ManyToManyTests
                 }
             })
             .Collection<Article, Topic>("Topics", parent => parent.Topics)
-            .Collection<Topic, Article>("Articles", parent => parent.Articles)
-            .Build());
+            .Collection<Topic, Article>("Articles", parent => parent.Articles));
         builder.Services.AddScoped<DraftHidden>().AddScoped<HiddenTopicHidden>().AddScoped<DenyTopics>();
         builder.Services.AddInProcessApi<BlogContext>();
         builder.Services.AddDbContext<BlogContext>(o => db.Use(o));

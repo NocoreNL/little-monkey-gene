@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,7 +22,7 @@ public sealed class GuardOwnedTests : IDisposable
         services.AddScoped<CurrentTenant>();
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();
-        services.AddSingleton(SalesModel.Build(extra: b => b.CallerContext<Tenant, TenantContext>()));
+        services.AddTestModel<SalesContext>(SalesModel.Build(extra: b => b.CallerContext<Tenant, TenantContext>()));
         services.AddInProcessApi<SalesContext>();
         _provider = services.BuildServiceProvider();
 

@@ -217,7 +217,7 @@ public sealed class ResolverOrderTests
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseTestServer();
             builder.Logging.SetMinimumLevel(LogLevel.Warning);
-            builder.Services.AddSingleton(new ApiModelBuilder().Entity<Sample>("Samples", _ => { }).Build());
+            builder.Services.AddTestModel<SampleContext>(b => b.Entity<Sample>("Samples", _ => { }));
             builder.Services.AddInProcessApi<SampleContext>();
             builder.Services.AddDbContext<SampleContext>(o => database.Use(o));
             builder.Services.AddGraphQLApi<SampleContext>(() => SampleGraphQL.Entries);

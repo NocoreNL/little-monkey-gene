@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -253,7 +254,7 @@ public sealed class ActionTests : IDisposable
         (await context.Products.SingleAsync(p => p.Id == Hammer, Ct)).Price = 11;
         var caller = RequestCallers.Create<ShopContext>(
             scope.ServiceProvider,
-            provider.GetRequiredService<ApiModel>(),
+            provider.GetRequiredService<ContextModel<ShopContext>>().Model,
             User,
             [(typeof(ShopTenant), new ShopTenant(1))],
             null);
@@ -708,13 +709,12 @@ public sealed class ActionTests : IDisposable
         services.AddScoped<Revise>();
         services.AddScoped<Rename>();
         services.AddScoped<DenyBranches>();
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<LedgerContext>(b => b
             .Entity<Account>("Accounts", _ => { })
             .Entity<Branch>("Branches", b => branch?.Invoke(b))
             .Reference<Account, Branch>("Branch", a => a.Branch)
             .BoundAction<Revise, Account, NoArgs, NoResult>("Revise")
-            .BoundAction<Rename, Account, NoArgs, Account>("Rename")
-            .Build());
+            .BoundAction<Rename, Account, NoArgs, Account>("Rename"));
         services.AddInProcessApi<LedgerContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
@@ -744,7 +744,7 @@ public sealed class ActionTests : IDisposable
         Action<EntityBuilder<Product>>? product = null,
         Action<EntityBuilder<Category>>? category = null)
     {
-        var builder = new ApiModelBuilder()
+        var builder = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", c => category?.Invoke(c))
             .Entity<Product>("Products", p =>
             {
@@ -782,7 +782,7 @@ public sealed class ActionTests : IDisposable
         services.AddScoped<DenyProducts>();
         services.AddSingleton(_recorder);
         services.AddSingleton(_script);
-        services.AddSingleton(builder.Build());
+        services.AddTestModel<ShopContext>(builder.Build());
         services.AddInProcessApi<ShopContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

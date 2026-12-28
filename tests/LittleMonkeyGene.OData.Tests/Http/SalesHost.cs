@@ -101,7 +101,7 @@ public sealed class SalesHost : IAsyncDisposable
         var logs = new LogCollector();
         builder.Logging.AddProvider(logs);
 
-        var apiModel = new ApiModelBuilder()
+        var apiModel = ApiModelBuilder.For<SalesContext>()
             .Entity<Customer>("Customers", _ => { })
             .Entity<Address>("Addresses", a => a.Filter<BerlinAddressFilter>())
             .Entity<Order>("Orders", o => orders?.Invoke(o))
@@ -135,7 +135,7 @@ public sealed class SalesHost : IAsyncDisposable
             .Collection<OrderLine, Allocation>("Allocations", l => l.Allocations)
             .Reference<Allocation, OrderLine>("Line", a => a.Line);
         model?.Invoke(apiModel);
-        builder.Services.AddSingleton(apiModel.Build());
+        builder.Services.AddTestModel<SalesContext>(apiModel.Build());
         builder.Services.AddDbContext<SalesContext>(o => db.Use(o, sharedConnection: true).AddInterceptors(capture));
         builder.Services.AddScoped<HiddenItemFilter>();
         builder.Services.AddScoped<BerlinAddressFilter>();

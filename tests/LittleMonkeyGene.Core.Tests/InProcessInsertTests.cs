@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -20,7 +21,7 @@ public sealed class InProcessInsertTests : IDisposable
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();
         services.AddScoped<PositiveQuantity>();
-        services.AddSingleton(SalesModel.Build(
+        services.AddTestModel<SalesContext>(SalesModel.Build(
             extra: b => b.CallerContext<Tenant, TenantContext>(),
             orderLine: l => l.Validate<PositiveQuantity>()));
         services.AddInProcessApi<SalesContext>();
@@ -204,7 +205,7 @@ public sealed class InProcessInsertTests : IDisposable
         services.AddScoped<TenantFilter>();
         services.AddScoped<TenantContext>();
         services.AddScoped<ThrowingAfterCommit>();
-        services.AddSingleton(SalesModel.Build(
+        services.AddTestModel<SalesContext>(SalesModel.Build(
             extra: b => b.CallerContext<Tenant, TenantContext>(),
             orderLine: l => l.AfterInsertCommitted<ThrowingAfterCommit>()));
         services.AddInProcessApi<SalesContext>();

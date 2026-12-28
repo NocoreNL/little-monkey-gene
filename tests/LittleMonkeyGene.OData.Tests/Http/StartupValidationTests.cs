@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Net;
+using LittleMonkeyGene.Testing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -110,12 +111,11 @@ public sealed class StartupValidationTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(new ApiModelBuilder()
+        builder.Services.AddTestModel<WaresContext>(b => b
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", _ => { })
             .Collection<Category, Product>("Products", c => c.Products)
-            .Reference<Product, Category>("Category", p => p.Category)
-            .Build());
+            .Reference<Product, Category>("Category", p => p.Category));
         builder.Services.AddSingleton(new EntityTable<WaresContext>(static () =>
         [
             new EntitySetEntry<Category>(
@@ -161,11 +161,11 @@ public sealed class StartupValidationTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
-        var model = new ApiModelBuilder()
+        var model = ApiModelBuilder.For<WaresContext>()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", _ => { });
         navigations(model);
-        builder.Services.AddSingleton(model.Build());
+        builder.Services.AddTestModel<WaresContext>(model.Build());
 
         // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));

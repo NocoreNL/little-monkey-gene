@@ -315,7 +315,7 @@ This task adds the new types and moves every test to the helper while the five r
   - QT `Http/BootstrapTests.cs:42-45`: `invalid` is built with `ApiModelBuilder.For<ShopContext>()`, `s.RemoveAll<ApiModel>()` becomes `s.RemoveAll<ContextModel<ShopContext>>()`, and `s.AddSingleton(invalid)` becomes `s.AddTestModel<ShopContext>(invalid)`. Its test asserts the same failure (`*Category.Wares is not a navigation in the model.*`). In this task the generated `AddShopContextApi()` still registers the unkeyed model with `TryAdd`, and the helper's transitional `AddSingleton(invalid)` comes after it, so `invalid` wins; in Task 6 the same holds for `ContextModel<ShopContext>`.
   - `TContext` is the context the host registers with `AddInProcessApi`, `AddOData`, `AddGraphQLApi` or `ContextBootstrap<T>.TryAdd`.
 
-- [ ] **Step 1: Failing tests** (CT `ContextModelTests`):
+- [x] **Step 1: Failing tests** (CT `ContextModelTests`):
   - `A_model_built_for_its_context_is_held`: `new ContextModel<ShopContext>(ApiModelBuilder.For<ShopContext>().Build()).Model` is that model.
   - `A_model_built_for_another_context_is_refused`: `ApiModelBuilder.For<SalesContext>()` → `"The API model was built for SalesContext; it cannot serve ShopContext."`.
   - `A_model_built_without_a_context_is_refused`: `new ApiModelBuilder().Build()` → `"The API model was built for no context; it cannot serve ShopContext."`.
@@ -323,10 +323,10 @@ This task adds the new types and moves every test to the helper while the five r
   - `The_test_helper_lets_the_last_registration_win`: `AddTestModel<ShopContext>(first)` then `AddTestModel<ShopContext>(second)`; `GetRequiredService<ContextModel<ShopContext>>().Model` is `second` (and, for this commit, `GetRequiredService<ApiModel>()` is `second` too; Task 6 drops that assertion with the transitional registration).
   - (`ShopContext` and `SalesContext` are CT's `LittleMonkeyGene.Core.Tests.Shop` and `.Sales` contexts, as `ApiModelRegistrationTests` uses them.)
   - Run: `dotnet test --project tests/LittleMonkeyGene.Core.Tests --filter-class "*ContextModelTests"`. Expect a build failure.
-- [ ] **Step 2: Implement** `For`, `ContextType`, `ContextModel<TContext>` and the helper (transitional).
-- [ ] **Step 3: Run** `ContextModelTests`. Expect PASS.
-- [ ] **Step 4: Migrate** the 48 files and `SalesModel` by the rule above. After each project: `dotnet test --project tests/LittleMonkeyGene.Core.Tests`, `… OData.Tests`, `… GraphQL.Tests`. Expect PASS and the same count per project as before the migration (note them before you start).
-- [ ] **Step 5: Commit** `test: hand-built models go through AddTestModel<TContext> (#83)`.
+- [x] **Step 2: Implement** `For`, `ContextType`, `ContextModel<TContext>` and the helper (transitional).
+- [x] **Step 3: Run** `ContextModelTests`. Expect PASS.
+- [x] **Step 4: Migrate** the 48 files and `SalesModel` by the rule above. After each project: `dotnet test --project tests/LittleMonkeyGene.Core.Tests`, `… OData.Tests`, `… GraphQL.Tests`. Expect PASS and the same count per project as before the migration (note them before you start).
+- [x] **Step 5: Commit** `test: hand-built models go through AddTestModel<TContext> (#83)`.
 
 ### Task 6: The five resolutions read `ContextModel<TContext>`; the refusal goes
 

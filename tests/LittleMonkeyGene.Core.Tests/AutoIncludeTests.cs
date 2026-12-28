@@ -125,7 +125,7 @@ public sealed class AutoIncludeTests : IDisposable
         services.AddScoped<TouchAll>();
         services.AddScoped<All>();
         services.AddSingleton(_seen);
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<AutoIncludeContext>(b => b
             .Entity<Category>("Categories", c => c.Filter<HideCategories>())
             .Entity<Product>("Products", _ => { })
             .Reference<Product, Category>("Category", p => p.Category)
@@ -133,8 +133,7 @@ public sealed class AutoIncludeTests : IDisposable
             .BoundFunction<Peek, Product, NoArgs, bool>("Peek")
             .BoundAction<Touch, Product, NoArgs, NoResult>("Touch")
             .CollectionAction<TouchAll, Product, NoArgs, NoResult>("TouchAll")
-            .Function<All, NoArgs, IQueryable<Product>>("All")
-            .Build());
+            .Function<All, NoArgs, IQueryable<Product>>("All"));
         services.AddInProcessApi<AutoIncludeContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

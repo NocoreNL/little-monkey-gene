@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Ledger;
+using LittleMonkeyGene.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.Core.Tests;
@@ -197,13 +198,12 @@ public sealed class TokenProjectionTests : IDisposable
         var services = new ServiceCollection();
         services.AddScoped(_ => _ledger.NewContext());
         services.AddScoped<HideSecondAccount>();
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<LedgerContext>(b => b
             .Entity<Account>("Accounts", account ?? (_ => { }))
             .Entity<Posting>("Postings", _ => { })
             .Entity<LineItem>("LineItems", _ => { })
             .Collection<Account, Posting>("Postings", a => a.Postings)
-            .Reference<Posting, Account>("Account", p => p.Account)
-            .Build());
+            .Reference<Posting, Account>("Account", p => p.Account));
         services.AddInProcessApi<LedgerContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

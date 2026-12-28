@@ -6,6 +6,7 @@ using HotChocolate.Resolvers;
 using HotChocolate.Types;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
+using LittleMonkeyGene.Testing;
 using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -81,7 +82,7 @@ public sealed class RegistrationTests
         var setsAsked = 0;
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(new ApiModelBuilder().Entity<Widget>("Widgets", _ => { }).Build());
+        builder.Services.AddTestModel<WidgetContext>(b => b.Entity<Widget>("Widgets", _ => { }));
 
         // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WidgetContext>(o => o.UseSqlite("Data Source=:memory:"));

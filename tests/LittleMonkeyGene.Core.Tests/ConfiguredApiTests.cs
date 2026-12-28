@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Exposure;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -724,7 +725,7 @@ public sealed class ConfiguredApiTests : IDisposable
         services.AddScoped<CountOrderLines>();
         services.AddScoped<LargeLines>();
         services.AddScoped<AllLines>();
-        services.AddSingleton(Configured());
+        services.AddTestModel<SalesContext>(Configured());
         services.AddInProcessApi<SalesContext>();
         return services.BuildServiceProvider();
     }

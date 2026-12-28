@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -224,7 +225,7 @@ public sealed class TransactionProtocolTests : IDisposable
         out ShopContext context,
         Func<ApiConfiguration<ShopContext>, ApiConfiguration<ShopContext>>? configure = null)
     {
-        var model = new ApiModelBuilder()
+        var model = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", product)
             .Action<Scripted, NoArgs, NoResult>(ActionName, o => o.Authorize<RecordingOperationAuthorizer>())
@@ -236,7 +237,7 @@ public sealed class TransactionProtocolTests : IDisposable
         services.AddScoped(_ => _shop.NewContext(retrying: true));
         services.AddScoped<Scripted>();
         services.AddSingleton(new ScriptHolder());
-        services.AddSingleton(model);
+        services.AddTestModel<ShopContext>(model);
         _provider = services.BuildServiceProvider();
         var scope = _provider.CreateScope();
         context = scope.ServiceProvider.GetRequiredService<ShopContext>();
