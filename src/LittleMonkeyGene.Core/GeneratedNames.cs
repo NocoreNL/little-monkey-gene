@@ -22,4 +22,17 @@ internal static class GeneratedNames
 
         return name;
     }
+
+    /// <summary>
+    /// Returns the name generated code gives a context (<see cref="Of"/>) with the context's namespace before it, joined
+    /// by a dot (<c>Shop.Data.ShopContext</c>), or the name alone for a context in the global namespace. It is unique per
+    /// context within an application, because two contexts with the same generated name in one namespace would already
+    /// clash in generated code.
+    /// </summary>
+    /// <param name="context">The database context type.</param>
+    internal static string Qualified(Type context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Namespace is { Length: > 0 } ns ? ns + "." + Of(context) : Of(context);
+    }
 }

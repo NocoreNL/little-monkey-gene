@@ -365,14 +365,14 @@ This task adds the new types and moves every test to the helper while the five r
 - `internal static string Qualified(Type context)` in `GeneratedNames`: `context.Namespace is { Length: > 0 } ns ? ns + "." + Of(context) : Of(context)`. Doc: the name generated code gives a context, with its namespace; unique per context within an application, because two contexts with the same base name in one namespace would already clash in generated code.
 - `GraphQLService<TContext>.SchemaName => GeneratedNames.Qualified(typeof(TContext))`; its doc says why (two same-named contexts in two namespaces, or nested `A.Db` and `B.Db`, would otherwise share one Hot Chocolate schema).
 
-- [ ] **Step 1: Probe the name.** Hot Chocolate keys named schemas by a string. Before writing the test, check that `services.AddGraphQLServer("A.B.Db")` followed by `MapGraphQL("/x", "A.B.Db")` starts and answers `{ __typename }` (a scratch test in QT, deleted after). If Hot Chocolate refuses a dotted schema name, use `Of(context)` prefixed by the namespace with `.` replaced by `__` (a double underscore, which no C# namespace segment produces from a dot) and record that in the report (plan's call, only if the probe fails).
-- [ ] **Step 2: Failing tests.**
+- [x] **Step 1: Probe the name.** Hot Chocolate keys named schemas by a string. Before writing the test, check that `services.AddGraphQLServer("A.B.Db")` followed by `MapGraphQL("/x", "A.B.Db")` starts and answers `{ __typename }` (a scratch test in QT, deleted after). If Hot Chocolate refuses a dotted schema name, use `Of(context)` prefixed by the namespace with `.` replaced by `__` (a double underscore, which no C# namespace segment produces from a dot) and record that in the report (plan's call, only if the probe fails).
+- [x] **Step 2: Failing tests.**
   - CT `GeneratedNamesTests`: `Qualified` of a top-level context, a nested context (`Outer_Db` with its namespace) and a context in the global namespace (`GlobalDb`, declared in the test file outside any namespace).
   - QT `Models/SameNamedContexts.cs`: `namespace LittleMonkeyGene.GraphQL.Tests.Models.First { public sealed class Db(DbContextOptions<Db> o) : DbContext(o) { public DbSet<Widget> Widgets => Set<Widget>(); } }` and the same in `.Second` with `DbSet<Gadget> Gadgets` (`Widget` from `LittleMonkeyGene.Testing.Models`; `Gadget` a new two-property entity in the same file).
   - QT `SchemaNameTests.Two_contexts_with_one_name_serve_their_own_schemas`: one `WebApplication` on `TestServer` with both contexts on SQLite, `AddTestModel<First.Db>(…)`, `AddTestModel<Second.Db>(…)`, the internal `AddGraphQLApi<First.Db>(() => entries)` and `AddGraphQLApi<Second.Db>(…)`, mapped at `/first` and `/second`. `__type(name: "Query") { fields { name } }` lists `widgets` and not `gadgets` at `/first`, and the reverse at `/second`. Today both paths answer the merged first schema, so the test fails.
   - Run: `dotnet test --project tests/LittleMonkeyGene.GraphQL.Tests --filter-class "*SchemaNameTests"`. Expect FAIL.
-- [ ] **Step 3: Implement**, run the two classes and the whole GraphQL project. Expect PASS.
-- [ ] **Step 4: Commit** `fix(graphql): the schema name includes the context's namespace, so same-named contexts get their own schema (#83)`.
+- [x] **Step 3: Implement**, run the two classes and the whole GraphQL project. Expect PASS.
+- [x] **Step 4: Commit** `fix(graphql): the schema name includes the context's namespace, so same-named contexts get their own schema (#83)`.
 
 ### Task 8: `ODataOptions.Namespace`
 
