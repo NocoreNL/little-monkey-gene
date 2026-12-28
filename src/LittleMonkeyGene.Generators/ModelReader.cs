@@ -11,6 +11,11 @@ namespace LittleMonkeyGene.Generators;
 internal static class ModelReader
 {
     /// <summary>
+    /// The prefix of a context a listed class names that is another type in the context's project (<see cref="Contexts"/>).
+    /// </summary>
+    internal const string OtherContextPrefix = "<other>";
+
+    /// <summary>
     /// Tells whether generated code can name a marked context, so that the generator emits code for it. Generated code
     /// cannot name an open generic context (LMG011), nor one that is private, protected or file-local, itself or a type
     /// it is nested in (LMG019); <c>HookClassAnalyzer</c> reports both. The generator asks this once per context, so
@@ -96,7 +101,11 @@ internal static class ModelReader
     /// Tells which of the types the class names are read: a listed class leaves out those that the context's project
     /// names as another type (LMG039). <see langword="null"/> reads all.
     /// </param>
-    internal static HookModel? ReadHook(INamedTypeSymbol type, Func<ITypeSymbol, bool>? keep = null)
+    /// <param name="isOwnContext">
+    /// Tells which of the contexts the class names are the context project's own types (<see cref="Contexts"/>).
+    /// <see langword="null"/> takes all as its own.
+    /// </param>
+    internal static HookModel? ReadHook(INamedTypeSymbol type, Func<ITypeSymbol, bool>? keep = null, Func<ITypeSymbol, bool>? isOwnContext = null)
     {
         if (!type.IsRegistrableHook())
         {
@@ -128,7 +137,7 @@ internal static class ModelReader
         }
 
         var scopedFor = type.ScopedFor().Where(keep).Select(t => t.FullName()).OrderBy(n => n, StringComparer.Ordinal).ToImmutableArray();
-        return new HookModel(type.FullName(), order, new EquatableArray<HookImplementation>(implementations), new EquatableArray<string>(scopedFor));
+        return new HookModel(type.FullName(), order, new EquatableArray<HookImplementation>(implementations), new EquatableArray<string>(scopedFor), Contexts(type, isOwnContext));
     }
 
     /// <summary>
@@ -139,7 +148,11 @@ internal static class ModelReader
     /// Tells which value types are read: a listed class leaves out those that the context's project names as another
     /// type (LMG039). <see langword="null"/> reads all.
     /// </param>
-    internal static CallerContextModel? ReadCallerContext(INamedTypeSymbol type, Func<ITypeSymbol, bool>? keep = null)
+    /// <param name="isOwnContext">
+    /// Tells which of the contexts the class names are the context project's own types (<see cref="Contexts"/>).
+    /// <see langword="null"/> takes all as its own.
+    /// </param>
+    internal static CallerContextModel? ReadCallerContext(INamedTypeSymbol type, Func<ITypeSymbol, bool>? keep = null, Func<ITypeSymbol, bool>? isOwnContext = null)
     {
         if (!type.IsRegistrableCallerContext())
         {
@@ -172,8 +185,31 @@ internal static class ModelReader
             new EquatableArray<string>(values),
             new EquatableArray<string>(nonPublic),
             new EquatableArray<string>(principals),
-            type.IsOptionalCallerContext());
+            type.IsOptionalCallerContext(),
+            Contexts(type, isOwnContext));
     }
+
+    /// <summary>
+    /// Reads the contexts a class is limited to with <c>IForContext&lt;TContext&gt;</c>: fully qualified, with
+    /// <c>global::</c>, as a context's <see cref="ContextModel.Type"/> is written, distinct and ordered by name; empty
+    /// when the class names none, which <see cref="ContextLimits.Applies"/> takes for every context.
+    /// </summary>
+    /// <param name="type">The class.</param>
+    /// <param name="isOwnContext">
+    /// Tells whether a named context is the context project's own type. A listed class may name a type of its own
+    /// assembly that the context's project names as another type of the same name (LMG039); such a context is written
+    /// with the prefix <see cref="OtherContextPrefix"/>, a name no context of the project has, so that the class applies
+    /// to none of them, rather than to the local type of that name or, with the argument dropped, to every context.
+    /// <see langword="null"/> takes all as the project's own.
+    /// </param>
+    /// <returns>The contexts the class is limited to.</returns>
+    internal static EquatableArray<string> Contexts(INamedTypeSymbol type, Func<ITypeSymbol, bool>? isOwnContext = null)
+        => new(
+            type.ForContexts()
+                .Select(c => isOwnContext is null || isOwnContext(c) ? c.FullName() : OtherContextPrefix + c.FullName())
+                .Distinct()
+                .OrderBy(static n => n, StringComparer.Ordinal)
+                .ToImmutableArray());
 
     /// <summary>
     /// Tells whether a caller value type gets a typed overload: every type but a <c>ClaimsPrincipal</c> or a type

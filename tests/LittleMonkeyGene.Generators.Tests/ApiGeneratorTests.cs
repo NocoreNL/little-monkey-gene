@@ -1497,6 +1497,106 @@ public partial class ApiGeneratorTests
         GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
     }
 
+    // Per-context caller contexts
+    [Fact]
+    public void A_caller_context_without_the_marker_goes_to_every_context()
+    {
+        var run = Run(Model, Zoo, TenantCaller("ICallerContext<Tenant>"));
+
+        run.Problems.Should().BeEmpty();
+        AssertHasTenant(ShopFile(run), "global::Shop.ShopContext");
+        AssertHasTenant(ZooFile(run), "global::Zoo.ZooContext");
+    }
+
+    [Fact]
+    public void A_caller_context_for_one_context_goes_to_that_context_only()
+    {
+        var run = Run(Model, Zoo, TenantCaller("ICallerContext<Tenant>, IForContext<Shop.ShopContext>"));
+
+        run.Problems.Should().BeEmpty();
+        AssertHasTenant(ShopFile(run), "global::Shop.ShopContext");
+        AssertHasNoTenant(ZooFile(run), "global::Zoo.ZooContext");
+    }
+
+    [Fact]
+    public void A_caller_context_for_two_contexts_goes_to_both()
+    {
+        var run = Run(Model, Zoo, TenantCaller("ICallerContext<Tenant>, IForContext<Shop.ShopContext>, IForContext<Zoo.ZooContext>"));
+
+        run.Problems.Should().BeEmpty();
+        AssertHasTenant(ShopFile(run), "global::Shop.ShopContext");
+        AssertHasTenant(ZooFile(run), "global::Zoo.ZooContext");
+    }
+
+    [Fact]
+    public void A_marker_on_an_abstract_base_limits_its_subclasses()
+    {
+        var run = Run(Model, Zoo, "public abstract class ShopOnly : IForContext<Shop.ShopContext> { }", TenantCaller("ShopOnly, ICallerContext<Tenant>"));
+
+        run.Problems.Should().BeEmpty();
+        AssertHasTenant(ShopFile(run), "global::Shop.ShopContext");
+        AssertHasNoTenant(ZooFile(run), "global::Zoo.ZooContext");
+    }
+
+    [Fact]
+    public void A_marker_on_an_interface_limits_its_implementers()
+    {
+        var run = Run(Model, Zoo, "public interface IShopCallerContext : IForContext<Shop.ShopContext> { }", TenantCaller("ICallerContext<Tenant>, IShopCallerContext"));
+
+        run.Problems.Should().BeEmpty();
+        AssertHasTenant(ShopFile(run), "global::Shop.ShopContext");
+        AssertHasNoTenant(ZooFile(run), "global::Zoo.ZooContext");
+    }
+
+    [Fact]
+    public void With_one_context_the_marker_changes_nothing()
+    {
+        var marked = Run(Model, TenantCaller("ICallerContext<Tenant>, IForContext<Shop.ShopContext>"));
+        var unmarked = Run(Model, TenantCaller("ICallerContext<Tenant>"));
+
+        marked.Problems.Should().BeEmpty();
+        marked.Single.Should().Be(unmarked.Single);
+    }
+
+    [Fact]
+    public void A_caller_context_for_a_context_declared_by_an_api_class()
+    {
+        var run = RunWithReferences([BuildData().Reference], InventoryApi, Zoo, TenantCaller("ICallerContext<Tenant>, IForContext<Contoso.Data.InventoryContext>"));
+
+        run.Problems.Should().BeEmpty();
+        AssertHasTenant(run.Generated.Single(g => g.Contains("class InventoryContextApi", StringComparison.Ordinal)), "global::Contoso.Data.InventoryContext");
+        AssertHasNoTenant(ZooFile(run), "global::Zoo.ZooContext");
+    }
+
+    [Fact]
+    public void A_listed_caller_context_for_another_context_is_not_registered()
+    {
+        var shop = BuildLibrary("ShopData", generate: false, [], ThingSource, "namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }");
+        var limited = BuildLibrary("Hooks", generate: true, [shop.Reference], TenantCaller("ICallerContext<Tenant>, IForContext<Shop.ShopContext>"));
+        var unlimited = BuildLibrary("Hooks", generate: true, [shop.Reference], TenantCaller("ICallerContext<Tenant>"));
+
+        var run = RunWithReferences([shop.Reference, limited.Reference], Zoo);
+        var control = RunWithReferences([shop.Reference, unlimited.Reference], Zoo);
+
+        run.Problems.Should().BeEmpty();
+        AssertHasNoTenant(run.Single, "global::Zoo.ZooContext");
+        AssertHasTenant(control.Single, "global::Zoo.ZooContext");
+    }
+
+    [Fact]
+    public void A_listed_caller_context_whose_context_is_another_type_here_is_not_registered()
+    {
+        // The library compiles a linked copy of the context's source; its marker names the library's ShopContext,
+        // which is not the referencing project's ShopContext of the same name.
+        const string ShopSource = "namespace Shop { public class Thing { public int Id { get; set; } } public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }";
+        var library = BuildLibrary("Hooks", generate: true, [], ShopSource, TenantCaller("ICallerContext<Tenant>, IForContext<Shop.ShopContext>"));
+
+        var run = RunWithReferences([library.Reference], ShopSource.Replace("public class ShopContext", "[ApiContext] public class ShopContext", StringComparison.Ordinal));
+
+        run.Problems.Should().OnlyContain(p => p.Contains("CS0436", StringComparison.Ordinal));
+        AssertHasNoTenant(run.Single, "global::Shop.ShopContext");
+    }
+
     /// <summary>
     /// Lists, in source order, the classes declaring the methods that the <c>Add</c> calls in the test's own source bind to.
     /// </summary>
@@ -1541,6 +1641,34 @@ public partial class ApiGeneratorTests
         => Model
             .Replace("public class ShopContext : DbContext", "public class ShopContext : DbContext, " + configureInterface, StringComparison.Ordinal)
             .Replace("public DbSet<Product> Products => Set<Product>();", "public DbSet<Product> Products => Set<Product>();\n        " + member, StringComparison.Ordinal);
+
+    private static string TenantCaller(string bases)
+        => "public sealed record Tenant(int Id); public sealed class TenantContext : " + bases + " { public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default; }";
+
+    private static string ShopFile(GeneratorRun run)
+        => run.Generated.Single(g => g.Contains("class ShopContextApi", StringComparison.Ordinal));
+
+    private static string ZooFile(GeneratorRun run)
+        => run.Generated.Single(g => g.Contains("class ZooContextApi", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Asserts that a context's generated file registers the caller context class of <see cref="TenantCaller"/> and
+    /// writes its typed overloads.
+    /// </summary>
+    private static void AssertHasTenant(string generated, string context)
+        => generated.Should().Contain("builder.CallerContext<global::Tenant, global::TenantContext>();")
+            .And.Contain("TryAddScoped<global::TenantContext>(services);")
+            .And.Contain("For(this global::LittleMonkeyGene.ApiCaller<" + context + "> caller, global::Tenant value)")
+            .And.Contain("Add(this global::LittleMonkeyGene.CallerValues<" + context + "> values, global::Tenant value)");
+
+    /// <summary>
+    /// Asserts that a context's generated file names neither the caller context class of <see cref="TenantCaller"/>
+    /// nor its value type.
+    /// </summary>
+    private static void AssertHasNoTenant(string generated, string context)
+        => generated.Should().NotContain("TenantContext")
+            .And.NotContain("global::Tenant")
+            .And.NotContain("Add(this global::LittleMonkeyGene.CallerValues<" + context + "> values, global::Tenant value)");
 
     private static string Caller(string name, string value, string access = "public", bool optional = false)
         => (optional ? "[OptionalCallerContext] " : string.Empty) + access + " sealed class " + name + " : ICallerContext<" + value + "> { public ValueTask Apply(" + value + " value, System.Threading.CancellationToken cancellationToken) => default; }";

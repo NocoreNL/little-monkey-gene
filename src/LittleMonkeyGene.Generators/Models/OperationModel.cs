@@ -25,6 +25,10 @@ namespace LittleMonkeyGene.Generators;
 /// Whether the argument and result types pass the compile-time check of LMG023 and LMG024, so that the core may skip
 /// its own scan of the result; a suppressed diagnostic leaves the scan on.
 /// </param>
+/// <param name="Contexts">
+/// The contexts the operation class is limited to with <c>IForContext&lt;TContext&gt;</c>, as
+/// <see cref="ModelReader.Contexts"/> writes them; empty when it names none.
+/// </param>
 internal sealed record OperationModel(
     string Type,
     string Name,
@@ -37,7 +41,8 @@ internal sealed record OperationModel(
     EquatableArray<ParameterModel> Parameters,
     EquatableArray<RecordModel> Records,
     bool IsPublic,
-    bool TypesChecked)
+    bool TypesChecked,
+    EquatableArray<string> Contexts)
 {
     /// <summary>
     /// Gets the simple name of the operation class.

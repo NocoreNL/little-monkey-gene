@@ -91,8 +91,8 @@ internal static class Emitter
     }
 
     /// <summary>
-    /// Writes the caller context registrations of <c>BuildModel</c>, and collects the value types that get a typed
-    /// overload, with whether the overload is public.
+    /// Writes the caller context registrations of <c>BuildModel</c> for the classes that apply to the context, and
+    /// collects the value types that get a typed overload, with whether the overload is public.
     /// </summary>
     private static void AppendCallerContexts(
         StringBuilder source,
@@ -101,7 +101,9 @@ internal static class Emitter
         SortedSet<string> registrations,
         SortedDictionary<string, bool> overloads)
     {
-        foreach (var caller in callerContexts)
+        // A class limited to other contexts with IForContext writes nothing here, so it is not registered by this
+        // context's Add method either.
+        foreach (var caller in callerContexts.Where(c => ContextLimits.Applies(c.Contexts, context.Type)))
         {
             registrations.Add(caller.Type);
             foreach (var value in caller.ValueTypes)

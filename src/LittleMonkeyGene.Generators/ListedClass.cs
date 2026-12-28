@@ -23,6 +23,7 @@ internal sealed class ListedClass
         IsRegistrable = ReferencedListings.IsRegistrable(type);
         Name = IsRegistrable ? type.FullName() : type.ToDisplayString();
         Foreign = IsRegistrable ? ForeignTypes(type, compilation) : [];
+        ForeignContexts = IsRegistrable ? [.. type.ForContexts().Where(t => !t.IsNamedAsItselfIn(compilation)).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default)] : [];
     }
 
     /// <summary>
@@ -57,14 +58,23 @@ internal sealed class ListedClass
     internal ImmutableArray<ITypeSymbol> Foreign { get; }
 
     /// <summary>
-    /// Reads the class as a hook, without what it declares for a <see cref="Foreign"/> type.
+    /// Gets the contexts the class names with <c>IForContext&lt;TContext&gt;</c> that the context's project names as
+    /// another type. The class is limited to them by identity, so it applies to no context of the project
+    /// (<see cref="ModelReader.Contexts"/>).
     /// </summary>
-    internal HookModel? ReadHook() => ModelReader.ReadHook(Type, IsKept);
+    internal ImmutableArray<ITypeSymbol> ForeignContexts { get; }
 
     /// <summary>
-    /// Reads the class as a caller context class, without a <see cref="Foreign"/> value type.
+    /// Reads the class as a hook, without what it declares for a <see cref="Foreign"/> type, and with a
+    /// <see cref="ForeignContexts"/> context as one the project does not have.
     /// </summary>
-    internal CallerContextModel? ReadCallerContext() => ModelReader.ReadCallerContext(Type, IsKept);
+    internal HookModel? ReadHook() => ModelReader.ReadHook(Type, IsKept, IsOwnContext);
+
+    /// <summary>
+    /// Reads the class as a caller context class, without a <see cref="Foreign"/> value type, and with a
+    /// <see cref="ForeignContexts"/> context as one the project does not have.
+    /// </summary>
+    internal CallerContextModel? ReadCallerContext() => ModelReader.ReadCallerContext(Type, IsKept, IsOwnContext);
 
     private static ImmutableArray<ITypeSymbol> ForeignTypes(INamedTypeSymbol type, Compilation compilation)
         => [
@@ -78,4 +88,6 @@ internal sealed class ListedClass
         ];
 
     private bool IsKept(ITypeSymbol type) => !Foreign.Contains(type, SymbolEqualityComparer.Default);
+
+    private bool IsOwnContext(ITypeSymbol context) => !ForeignContexts.Contains(context, SymbolEqualityComparer.Default);
 }

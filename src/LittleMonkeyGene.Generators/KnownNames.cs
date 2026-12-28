@@ -26,6 +26,12 @@ internal static class KnownNames
     internal const string Scoped = "IScoped";
     internal const string FilterScope = "FilterScope";
     internal const string ConfigureApi = "IConfigureApi";
+
+    /// <summary>
+    /// The simple name of <c>IForContext&lt;TContext&gt;</c>, which limits a class to the contexts it names.
+    /// </summary>
+    internal const string ForContext = "IForContext";
+
     internal const string ApiConfiguration = "ApiConfiguration";
     internal const string DbContext = "Microsoft.EntityFrameworkCore.DbContext";
     internal const string ServiceProvider = "System.IServiceProvider";
