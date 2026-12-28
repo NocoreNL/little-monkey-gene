@@ -136,6 +136,23 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG003_says_the_scoped_class_is_no_filter()
+    {
+        var diagnostics = await AnalyzeDiagnostics(Model, "namespace Shop { public class OnlyScope : IScoped<Product> { public static void Scope(FilterScope<Product> scope) => scope.AtRoot(); } }");
+
+        diagnostics.Select(Message).Should().Equal("LMG003: 'OnlyScope' declares a scope for 'Product' but is not a filter for it");
+    }
+
+    [Fact]
+    public async Task A_scoped_class_that_is_no_hook_gets_no_hook_constructor_checks()
+    {
+        // Only its scope is checked: the class is never registered as a hook, so its constructor does not matter.
+        var diagnostics = await Analyze(Model, "namespace Shop { public class OnlyScope : IScoped<Product> { public OnlyScope(ShopContext db) { } public static void Scope(FilterScope<Product> scope) => scope.AtRoot(); } }");
+
+        diagnostics.Should().Equal(["LMG003:OnlyScope"]);
+    }
+
+    [Fact]
     public async Task LMG003_empty_scope()
     {
         var diagnostics = await Analyze(Model, Scoped(string.Empty));
@@ -222,6 +239,15 @@ public class AnalyzerTests
     public async Task LMG007_hook_takes_a_database_context()
     {
         var diagnostics = await Analyze(Model, "namespace Shop { public class Db : IFilter<Product> { public Db(ShopContext db, ICurrentTenant tenant) { } " + Filter + " } }");
+
+        diagnostics.Should().Equal(["LMG007:ShopContext db"]);
+    }
+
+    [Fact]
+    public async Task LMG007_reported_at_an_abstract_base_hook()
+    {
+        // A base class is never registered itself, but its constructor is the one its subclasses call.
+        var diagnostics = await Analyze(Model, "namespace Shop { public abstract class FilterBase : IFilter<Product> { protected FilterBase(ShopContext db) { } " + Filter + " } }");
 
         diagnostics.Should().Equal(["LMG007:ShopContext db"]);
     }
