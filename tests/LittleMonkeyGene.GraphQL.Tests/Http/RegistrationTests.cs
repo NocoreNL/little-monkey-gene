@@ -6,6 +6,7 @@ using HotChocolate.Resolvers;
 using HotChocolate.Types;
 using LittleMonkeyGene.Samples.Shop;
 using LittleMonkeyGene.Samples.Tenancy;
+using LittleMonkeyGene.Testing;
 using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -81,7 +82,7 @@ public sealed class RegistrationTests
         var setsAsked = 0;
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(new ApiModelBuilder().Entity<Widget>("Widgets", _ => { }).Build());
+        builder.Services.AddTestModel<WidgetContext>(b => b.Entity<Widget>("Widgets", _ => { }));
 
         // Model only: no query reaches the database, so the provider does not matter.
         builder.Services.AddDbContext<WidgetContext>(o => o.UseSqlite("Data Source=:memory:"));
@@ -110,7 +111,7 @@ public sealed class RegistrationTests
         var hosted = services.Count(d => d.ServiceType == typeof(IHostedService));
         var second = services.AddGraphQLApi<ShopContext>(() => throw new InvalidOperationException("not asked"));
 
-        second.Name.Should().Be(first.Name).And.Be(nameof(ShopContext));
+        second.Name.Should().Be(first.Name).And.Be("LittleMonkeyGene__Samples__Shop__ShopContext");
         services.Where(d => d.ServiceType == typeof(GraphQLService<ShopContext>)).Should().HaveCount(1);
         services.Count(d => d.ServiceType == typeof(IHostedService)).Should().Be(hosted, "no second start-up build is added");
     }

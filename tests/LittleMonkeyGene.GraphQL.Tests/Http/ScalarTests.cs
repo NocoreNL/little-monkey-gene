@@ -366,7 +366,7 @@ public sealed class ScalarTests
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         var logs = new LogCollector();
         builder.Logging.AddProvider(logs);
-        builder.Services.AddSingleton(new ApiModelBuilder().Entity<Sample>("Samples", _ => { }).Build());
+        builder.Services.AddTestModel<SampleContext>(b => b.Entity<Sample>("Samples", _ => { }));
         builder.Services.AddInProcessApi<SampleContext>();
         builder.Services.AddDbContext<SampleContext>(o => db.Use(o));
         builder.Services.AddGraphQLApi<SampleContext>(() => SampleGraphQL.Entries).DisableIntrospection(false);

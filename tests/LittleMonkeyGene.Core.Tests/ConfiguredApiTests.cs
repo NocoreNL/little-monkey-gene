@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Exposure;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -322,6 +323,18 @@ public sealed class ConfiguredApiTests : IDisposable
 
         model.FindOperation("CountOrderLines", typeof(OrderLine)).Should().NotBeNull();
         model.FindOperation("ListLines", null)!.Shape.Should().Be(ResultShape.Query);
+    }
+
+    [Fact]
+    public void Run_with_an_api_class_calls_its_ConfigureApi()
+    {
+        var record = new ApiConfigurationRecord();
+
+        ApiConfiguration.Run<SalesContext, SalesApi>(record);
+
+        record.HiddenSets.Should().Equal(new ConfiguredSet("Addresses", typeof(Address)));
+        record.NestedOnlySets.Should().BeEmpty();
+        record.HiddenMembers.Should().BeEmpty();
     }
 
     [Fact]
@@ -712,7 +725,7 @@ public sealed class ConfiguredApiTests : IDisposable
         services.AddScoped<CountOrderLines>();
         services.AddScoped<LargeLines>();
         services.AddScoped<AllLines>();
-        services.AddSingleton(Configured());
+        services.AddTestModel<SalesContext>(Configured());
         services.AddInProcessApi<SalesContext>();
         return services.BuildServiceProvider();
     }
@@ -868,6 +881,11 @@ public sealed class ConfiguredApiTests : IDisposable
             .Hide(db => db.Addresses)
             .NestedOnly(db => db.OrderLines)
             .Hide<Order>(o => o.Customer);
+    }
+
+    private sealed class SalesApi : IConfigureApi<SalesContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<SalesContext> api) => api.Hide(db => db.Addresses);
     }
 
     private sealed class HideNoteContext(DbContextOptions<SalesContext> options)

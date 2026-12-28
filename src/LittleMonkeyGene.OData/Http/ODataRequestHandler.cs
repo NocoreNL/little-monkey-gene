@@ -37,6 +37,9 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
     private readonly Action<HttpContext, CallerValues<TContext>>? _values;
     private readonly ODataOptions _options;
 
+    // The EDM namespace of this endpoint's schema; null for the context's default.
+    private readonly string? _namespace;
+
     // This endpoint's OpenAPI documents, with its own hook; null when it serves none.
     private readonly OpenApiDocumentCache? _openApi;
     private int _limitingLogged;
@@ -58,6 +61,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         _prefix = prefix;
         _values = values;
         _options = options;
+        _namespace = options.Namespace;
         _openApi = options.OpenApiEnabled
             ? new OpenApiDocumentCache(options.ConfigureOpenApi, e => ODataLog.OpenApiFailed(_service.Logger, e, _prefix))
             : null;
@@ -243,7 +247,7 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
             throw ODataRequestException.BadRequest($"The URL is longer than {_options.MaxUrlLength} characters.");
         }
 
-        var schema = await _service.GetSchemaAsync().ConfigureAwait(false);
+        var schema = await _service.GetSchemaAsync(_namespace).ConfigureAwait(false);
         LogLimiting(schema);
         var serviceRoot = ServiceRoot(http.Request);
         var routePath = http.GetRouteValue(PathRouteValue) as string;

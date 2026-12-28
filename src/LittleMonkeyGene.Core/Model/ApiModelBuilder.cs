@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene;
@@ -22,9 +23,30 @@ public sealed class ApiModelBuilder
     private readonly List<UnusedHook> _unusedHooks = [];
 
     /// <summary>
+    /// Gets the database context the model is built for, as <see cref="For{TContext}"/> records it; <see langword="null"/>
+    /// for a builder made with the constructor, which only tests do.
+    /// </summary>
+    internal Type? ContextType { get; private init; }
+
+    /// <summary>
     /// Gets the API configuration recorded by <see cref="Configure"/>; empty when the context does not configure its API.
     /// </summary>
     internal ApiConfigurationRecord Configuration { get; } = new();
+
+    /// <summary>
+    /// Starts the model of <typeparamref name="TContext"/>. The generated <c>BuildModel</c> calls this, so that the model
+    /// records the context it was built for and <see cref="ContextModel{TContext}"/> can refuse it for another context.
+    /// </summary>
+    /// <typeparam name="TContext">The database context the model is built for.</typeparam>
+    /// <returns>A new builder that records <typeparamref name="TContext"/>.</returns>
+    /// <remarks>
+    /// For code the source generator writes; not a supported API, and it can change in any release. The generator
+    /// ships with the library, so the code it writes always matches this version.
+    /// </remarks>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static ApiModelBuilder For<TContext>()
+        where TContext : DbContext
+        => new() { ContextType = typeof(TContext) };
 
     /// <summary>
     /// Exposes an entity set and registers the hooks of its entity type.
@@ -447,7 +469,8 @@ public sealed class ApiModelBuilder
                 hiddenTypes,
                 droppedNavigations.Select(n => (n.ParentType, n.Name)).Concat(namedMembers),
                 Configuration.HiddenMembers.Distinct().Select(n => (n.ParentType, n.Name))),
-            _unusedHooks);
+            _unusedHooks,
+            ContextType);
     }
 
     private static string Describe(OperationBinding operation)

@@ -226,7 +226,7 @@ public class EmitterSnapshotTests
                     /// <returns>The hook table.</returns>
                     public static global::LittleMonkeyGene.ApiModel BuildModel()
                     {
-                        var builder = new global::LittleMonkeyGene.ApiModelBuilder();
+                        var builder = global::LittleMonkeyGene.ApiModelBuilder.For<global::Shop.ShopContext>();
                         builder.Sets(Sets());
                         builder.Entity<global::Shop.Category>(static entity => entity
                             .Authorize<global::Shop.CategoryAuthorizer>());

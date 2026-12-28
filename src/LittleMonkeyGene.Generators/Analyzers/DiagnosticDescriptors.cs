@@ -93,7 +93,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor GenericContext = new(
         "LMG011",
         "Marked context must not be generic",
-        "'{0}' is marked with [ApiContext] but is generic; no API wiring is generated for it",
+        "'{0}' is marked with {1} but is generic; no API wiring is generated for it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -149,7 +149,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor CallerContextValueNotVisibleToContext = new(
         "LMG018",
         "Caller context class for a type another project cannot name",
-        "'{0}' is in a project without a marked context but is a caller context for '{1}', which is not public; the context's project cannot register it",
+        "'{0}' is in a project that declares no context but is a caller context for '{1}', which is not public; the context's project cannot register it",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -158,7 +158,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor ContextNotAccessible = new(
         "LMG019",
         "Marked context cannot be named by generated code",
-        "'{0}' is marked with [ApiContext] but is private, protected or file-local, or nested in such a type; no API wiring is generated for it",
+        "'{0}' is marked with {1} but is private, protected or file-local, or nested in such a type; no API wiring is generated for it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -248,7 +248,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor OperationWithoutContext = new(
         "LMG030",
         "Operation class in a project without a marked context",
-        "'{0}' is not registered: this project has no context marked [ApiContext]; move it to the project with the marked context",
+        "'{0}' is not registered: this project declares no context, with [ApiContext] or [ApiContext<TContext>]; move it to the project that declares one",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -282,7 +282,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor HookNotVisibleToContext = new(
         "LMG034",
         "Hook or caller context class not visible to the context's project",
-        "'{0}' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
+        "'{0}' is in a project that declares no context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -313,7 +313,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor ConfigureApiForAnotherContext = new(
         "LMG037",
         "ConfigureApi implemented for another context",
-        "'{0}' is marked [ApiContext] but implements IConfigureApi<{1}>; implement IConfigureApi<{0}> so its ConfigureApi applies",
+        "{0}",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -340,6 +340,17 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    // Reported by ContextDeclarationAnalyzer at each declaration the drop rule refuses for a fault that no compiler
+    // error and no other rule reports; the message is worded by DeclarationFault, DeclaredTwice or GeneratedNameTaken.
+    internal static readonly DiagnosticDescriptor ContextDeclarationFault = new(
+        "LMG042",
+        "Context declared twice, or not public to an API class",
+        "{0}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
     private const string Category = "LittleMonkeyGene";
 
     private const string NavigationToTypeWithoutSetDescription =
@@ -354,7 +365,9 @@ internal static class DiagnosticDescriptors
     private const string ConfigureApiForAnotherContextDescription =
         "The generated model calls only the ConfigureApi of IConfigureApi<TContext> for the marked context itself. One "
         + "implemented for another type, such as a base class that implements it for itself, is never called, so what it "
-        + "hides or makes nested-only would be exposed. It is reported even when the context also implements its own.";
+        + "hides or makes nested-only would be exposed. It is reported even when the context also implements its own. In the "
+        + "API-class form, the API class must implement it for the context its attribute names, and the context must not "
+        + "implement it for itself: only the API class's is called.";
 
     /// <summary>
     /// Words the advice of LMG007 for a hook, a caller context class or an operation.
@@ -366,6 +379,70 @@ internal static class DiagnosticDescriptors
             ConstructorOwner.Operation => $"'{className}' takes a database context in its constructor; operations must use the database context of their unit through the operation context, such as 'context.Query' or an action's 'context.Db'; an injected '{parameterType}' may be a different instance, outside the operation's transaction",
             _ => $"Hooks must use the database context of the current operation through the hook context, for example 'context.Set<T>()'; an injected '{parameterType}' may be a different instance",
         };
+
+    /// <summary>
+    /// Words the message of LMG037: a declaration that implements <c>IConfigureApi</c> for another type than the context
+    /// it declares, or, when <paramref name="configured"/> is <see langword="null"/>, a context that implements it for
+    /// itself while an API class declares it.
+    /// </summary>
+    /// <param name="declaration">The name of the type that carries the attribute: the context, or the API class.</param>
+    /// <param name="context">The name of the declared context.</param>
+    /// <param name="configured">The name of the type the declaration's <c>IConfigureApi</c> names, or <see langword="null"/>.</param>
+    /// <returns>The message.</returns>
+    internal static string ConfigureApiFault(string declaration, string context, string? configured)
+        => configured is not null
+            ? $"'{declaration}' declares the API of '{context}' but implements IConfigureApi<{configured}>; implement IConfigureApi<{context}> so its ConfigureApi applies"
+            : $"'{context}' implements IConfigureApi<{context}>, but '{declaration}' declares its API, so that ConfigureApi is not called and what it hides would be exposed; implement IConfigureApi<{context}> on '{declaration}' and remove it from '{context}'";
+
+    /// <summary>
+    /// Words the message of LMG042 for a fault of a single declaration that no other diagnostic reports.
+    /// </summary>
+    /// <param name="fault">
+    /// The fault: <c>Record</c>, <c>IsDbContext</c>, <c>DeclaredInReference</c>, <c>ContextNotPublic</c> or
+    /// <c>EntityNotPublic</c>; or <c>Generic</c> or <c>NotNameable</c> of the context an API class declares, when the API
+    /// class itself is neither, so that LMG011 and LMG019 do not report it.
+    /// </param>
+    /// <param name="declaration">The type that carries the attribute.</param>
+    /// <param name="context">The context it declares.</param>
+    /// <param name="entity">The entity type that is not public, for <c>EntityNotPublic</c>; otherwise <see langword="null"/>.</param>
+    /// <returns>The message.</returns>
+    internal static string DeclarationFault(Generators.DeclarationFault fault, INamedTypeSymbol declaration, INamedTypeSymbol context, INamedTypeSymbol? entity = null)
+        => fault switch
+        {
+            Generators.DeclarationFault.Generic => $"'{declaration.Name}' declares '{context.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}', which is generic or nested in a generic type; no API wiring is generated for a generic context; declare a context without type parameters that derives from it",
+            Generators.DeclarationFault.NotNameable => $"'{declaration.Name}' declares '{context.Name}', which is private, protected or file-local, or nested in such a type; no API wiring is generated for it; make it and the types it is nested in internal or public, and not file-local",
+            Generators.DeclarationFault.Record => $"'{declaration.Name}' is a record; declare the context with [ApiContext<{context.Name}>] on a class",
+            Generators.DeclarationFault.IsDbContext => $"'{declaration.Name}' is a database context; put [ApiContext] on it, or [ApiContext<{context.Name}>] on a class that is not a context",
+            Generators.DeclarationFault.DeclaredInReference => $"'{context.Name}' is marked [ApiContext] in assembly '{context.ContainingAssembly.Name}', which declares it there; remove [ApiContext<{context.Name}>] from '{declaration.Name}', or [ApiContext] from the context",
+            Generators.DeclarationFault.ContextNotPublic => $"'{context.Name}' in assembly '{context.ContainingAssembly.Name}' is not public; a context declared by an API class in another assembly must be public, as must its entity types; make it public, or put [ApiContext] on the context in its own project",
+            Generators.DeclarationFault.EntityNotPublic => $"'{entity?.Name}' of '{context.Name}' is not public; a context declared by an API class in another assembly exposes public entity types only; make it public",
+            _ => throw new ArgumentOutOfRangeException(nameof(fault), fault, "Another diagnostic reports this fault, or it is none."),
+        };
+
+    /// <summary>
+    /// Words the message of LMG042 for a context with more than one declaration in the compilation, or a class that
+    /// carries both forms of the attribute.
+    /// </summary>
+    /// <param name="context">The name of the context.</param>
+    /// <param name="declarations">The names of the declaring classes, in full-name order.</param>
+    /// <returns>The message.</returns>
+    internal static string DeclaredTwice(string context, IEnumerable<string> declarations)
+        => $"'{context}' is declared more than once: by {string.Join(", ", declarations.Select(static d => $"'{d}'"))}; declare a context once, with [ApiContext] on the context or [ApiContext<{context}>] on one class";
+
+    /// <summary>
+    /// Words the message of LMG042 for a generated class whose name is already taken: by a type of the compilation, such
+    /// as the declaration itself or another declaration, or, when <paramref name="otherContext"/> is set, by a class
+    /// generated for another context.
+    /// </summary>
+    /// <param name="name">The simple name of the generated class.</param>
+    /// <param name="context">The name of the context the class is generated for.</param>
+    /// <param name="declaration">The name of the type that takes the name, used when <paramref name="otherContext"/> is <see langword="null"/>.</param>
+    /// <param name="otherContext">The name of the other context whose generated class takes the name, or <see langword="null"/>.</param>
+    /// <returns>The message.</returns>
+    internal static string GeneratedNameTaken(string name, string context, string declaration, string? otherContext)
+        => otherContext is null
+            ? $"The generated class '{name}' of '{context}' would have the name of '{declaration}'; rename '{declaration}' or move the declaration to another namespace"
+            : $"The generated class '{name}' of '{context}' would have the name of the class generated for '{otherContext}'; rename '{otherContext}' or move the declaration to another namespace";
 
     /// <summary>
     /// Words the advice of LMG012 for a hook, a caller context class or an operation.

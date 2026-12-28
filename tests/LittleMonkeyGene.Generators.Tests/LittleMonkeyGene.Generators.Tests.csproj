@@ -26,6 +26,7 @@
   <ItemGroup>
     <!-- The shipped analyzer release, which DiagnosticCatalogueTests holds the descriptors against. -->
     <EmbeddedResource Include="..\..\src\LittleMonkeyGene.Generators\AnalyzerReleases.Shipped.md" LogicalName="AnalyzerReleases.Shipped.md" Visible="false" />
+    <EmbeddedResource Include="..\..\src\LittleMonkeyGene.Generators\AnalyzerReleases.Unshipped.md" LogicalName="AnalyzerReleases.Unshipped.md" Visible="false" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="AwesomeAssertions" />

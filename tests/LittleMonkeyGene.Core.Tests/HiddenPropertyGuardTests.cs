@@ -329,7 +329,7 @@ public sealed class HiddenPropertyGuardTests : IDisposable
     private static ApiModel Hidden(
         Func<ApiConfiguration<StoreContext>, ApiConfiguration<StoreContext>>? configure = null,
         Action<EntityBuilder<Item>>? item = null)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<StoreContext>()
             .Entity<Supplier>("Suppliers", _ => { })
             .Entity<Item>("Items", i => item?.Invoke(i))
             .Reference<Item, Supplier>("Supplier", i => i.Supplier!)
@@ -346,7 +346,7 @@ public sealed class HiddenPropertyGuardTests : IDisposable
         services.AddDbContext<StoreContext>(o => _database.Use(o));
         services.AddScoped<CheapItems>();
         services.AddScoped<CheapItemsAsync>();
-        services.AddSingleton(model);
+        services.AddTestModel<StoreContext>(model);
         services.AddInProcessApi<StoreContext>();
         _provider = services.BuildServiceProvider();
         return _provider.GetRequiredService<IApi<StoreContext>>().For(User);

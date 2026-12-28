@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -132,7 +133,7 @@ public sealed class ActionApiWriteTests : IDisposable
         services.AddScoped<Scripted>();
         services.AddScoped<WritingFunction>();
         services.AddSingleton(_script);
-        services.AddSingleton(SalesModel.Build(extra: b => b
+        services.AddTestModel<SalesContext>(SalesModel.Build(extra: b => b
             .CallerContext<Tenant, TenantContext>()
             .Action<Scripted, NoArgs, NoResult>("Scripted")
             .AsyncFunction<WritingFunction, NoArgs, int>("WritingFunction")

@@ -67,12 +67,11 @@ internal sealed class FilterDatabase : IAsyncDisposable
                 [RelationalEventId.CommandExecuted]));
         services.AddScoped<HideCategory>();
         services.AddScoped<HideProduct>();
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<ShopContext>(b => b
             .Entity<Category>("Categories", c => c.Filter<HideCategory>())
             .Entity<Product>("Products", p => p.Filter<HideProduct>())
             .Collection<Category, Product>("Products", c => c.Products)
-            .Reference<Product, Category>("Category", p => p.Category)
-            .Build());
+            .Reference<Product, Category>("Category", p => p.Category));
         services.AddInProcessApi<ShopContext>();
         var provider = services.BuildServiceProvider();
 

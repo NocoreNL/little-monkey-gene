@@ -44,6 +44,10 @@
       "testProjects": [
         "tests/LittleMonkeyGene.Generators.Tests/LittleMonkeyGene.Generators.Tests.csproj"
       ],
+      "_excludeReason": "DiagnosticDescriptors.cs is only static readonly fields, which the release tracking analyzer (RS2000-RS2008) requires. A mutant in a static initializer takes effect only in a test host that has not run the class yet, and the MTP runner reuses hosts across mutants, so its mutants survive or, once one has run, break every later run in that host and kill unrelated mutants. DiagnosticCatalogueTests holds each descriptor against the release files instead. The same reason keeps static readonly state out of the analyzers.",
+      "exclude": [
+        "**/Analyzers/DiagnosticDescriptors.cs"
+      ],
       "overall": 85,
       "files": {
         "TableEmitter.cs": {

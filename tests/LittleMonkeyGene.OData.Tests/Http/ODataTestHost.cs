@@ -162,11 +162,11 @@ public sealed class ODataTestHost : IAsyncDisposable
         var logs = new LogCollector();
         builder.Logging.AddProvider(logs);
 
-        var apiModel = new ApiModelBuilder()
+        var apiModel = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", c => categories?.Invoke(c))
             .Entity<Product>("Products", p => products?.Invoke(p));
         model?.Invoke(apiModel);
-        builder.Services.AddSingleton(apiModel.Build());
+        builder.Services.AddTestModel<ShopContext>(apiModel.Build());
         builder.Services.AddDbContext<ShopContext>(o => db.Use(o, sharedConnection: true));
         builder.Services.AddScoped<CurrentTenant>();
         builder.Services.AddScoped<TenantContext>();

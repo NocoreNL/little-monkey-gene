@@ -271,11 +271,10 @@ public sealed class NestedOptionTests : IDisposable
         _ledger = LedgerDb.CreateSeeded();
         var services = new ServiceCollection();
         services.AddScoped(_ => _ledger.NewContext());
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<LedgerContext>(b => b
             .Entity<Account>("Accounts", _ => { })
             .Entity<Posting>("Postings", _ => { })
-            .Collection<Account, Posting>("Postings", a => a.Postings)
-            .Build());
+            .Collection<Account, Posting>("Postings", a => a.Postings));
         services.AddInProcessApi<LedgerContext>();
         _ledgerProvider = services.BuildServiceProvider();
         var postings = new EntitySelection(Create(() => new Posting()), [M((Posting p) => p.Id)], []);
@@ -380,7 +379,7 @@ public sealed class NestedOptionTests : IDisposable
         services.AddScoped<TenantFilter>();
         services.AddScoped<DenyCustomers>();
         services.AddScoped<TenantContext>();
-        services.AddSingleton(SalesModel.Build(customer: customer, extra: b => b.CallerContext<Tenant, TenantContext>()));
+        services.AddTestModel<SalesContext>(SalesModel.Build(customer: customer, extra: b => b.CallerContext<Tenant, TenantContext>()));
         services.AddInProcessApi<SalesContext>();
         _provider = services.BuildServiceProvider();
         return _provider.GetRequiredService<IApi<SalesContext>>().For(User).With(new Tenant(1));

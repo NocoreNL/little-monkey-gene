@@ -15,7 +15,9 @@ public static class GraphQLApiEndpointRouteBuilderExtensions
 {
     /// <summary>
     /// Serves the GraphQL schema of <typeparamref name="TContext"/> at <paramref name="path"/>, with Hot Chocolate's
-    /// Nitro tool off. Every HTTP request gets one caller, built when the request arrives from the request's user and
+    /// Nitro tool off. The schema is the Hot Chocolate schema
+    /// <see cref="GraphQLApiServiceCollectionExtensions.AddGraphQLApi{TContext}(IServiceCollection, Action{GraphQLOptions})"/> registers, named after the context's
+    /// namespace and generated name with double underscores for dots, such as <c>Shop__Data__ShopContext</c>. Every HTTP request gets one caller, built when the request arrives from the request's user and
     /// the values <paramref name="values"/> adds, and every operation of the request runs for it in the request's
     /// scope.
     /// </summary>

@@ -16,14 +16,19 @@ internal static class ContextReader
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
     /// <summary>
-    /// Reads a context.
+    /// Reads a context from one of its declarations. The entities come from the context; the namespace of the generated
+    /// code, its accessibility and the type whose <c>ConfigureApi</c> is called come from the declaration.
     /// </summary>
-    /// <param name="context">The context class marked with <c>[ApiContext]</c>.</param>
-    /// <param name="compilation">The compilation the context belongs to.</param>
-    /// <returns>The model, or <see langword="null"/> if generated code cannot name the context.</returns>
-    internal static ContextModel? Read(INamedTypeSymbol context, Compilation compilation)
+    /// <param name="context">The declared context.</param>
+    /// <param name="declaration">
+    /// The type that carries the attribute: the context itself for <c>[ApiContext]</c>, or the API class for
+    /// <c>[ApiContext&lt;TContext&gt;]</c>, which may be <see langword="static"/>.
+    /// </param>
+    /// <param name="compilation">The compilation the declaration belongs to.</param>
+    /// <returns>The model, or <see langword="null"/> if the drop rule refuses the declaration (<see cref="ContextDeclarations.Fault"/>).</returns>
+    internal static ContextModel? Read(INamedTypeSymbol context, INamedTypeSymbol declaration, Compilation compilation)
     {
-        if (!ModelReader.GetsGeneratedCode(context))
+        if (ContextDeclarations.Fault(declaration, compilation) != DeclarationFault.None)
         {
             return null;
         }
@@ -39,13 +44,16 @@ internal static class ContextReader
                 NotCreatableBecause(s.Entity, compilation),
                 new EquatableArray<PropertyModel>(Properties(s.Entity, entityTypes, compilation))))
             .ToImmutableArray();
+
+        // A context that still implements IConfigureApi for itself under an API class is not called (LMG037).
+        var configuredBy = declaration.ConfiguresApi(context, out _) ? declaration.FullName() : null;
         return new ContextModel(
-            context.ContainingNamespace.IsGlobalNamespace ? null : context.ContainingNamespace.ToDisplayString(),
+            declaration.ContainingNamespace.IsGlobalNamespace ? null : declaration.ContainingNamespace.ToDisplayString(),
             context.GeneratedBaseName(),
             context.FullName(),
-            context.IsPublicEverywhere(),
+            context.IsPublicEverywhere() && declaration.IsPublicEverywhere(),
             new EquatableArray<EntityModel>(entities),
-            context.ConfiguresApi(out _));
+            configuredBy);
     }
 
     /// <summary>

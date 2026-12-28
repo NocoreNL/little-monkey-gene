@@ -1282,6 +1282,221 @@ public partial class ApiGeneratorTests
         run.Single.Should().NotContain("builder.Configure(");
     }
 
+    // The API-class form
+    [Fact]
+    public void An_api_class_declares_a_context_of_another_assembly()
+    {
+        var run = RunWithReferences([BuildData().Reference], InventoryApi);
+
+        run.Problems.Should().BeEmpty();
+        run.Driver.GetRunResult().GeneratedTrees.Select(t => Path.GetFileName(t.FilePath)).Where(n => n.EndsWith("Api.g.cs", StringComparison.Ordinal))
+            .Should().Equal("Contoso.Api.InventoryContextApi.g.cs");
+        run.Single.Should().Contain("namespace Contoso.Api")
+            .And.Contain("public static partial class InventoryContextApi")
+            .And.Contain("AddInventoryContextApi(this")
+            .And.Contain("ValidateInventoryContextApi(this")
+            .And.Contain("builder.Sets(Sets());");
+        TableEntityBlock(run.Single, "Items").Should().NotBeEmpty();
+        TableEntityBlock(run.Single, "Warehouses").Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void A_non_public_DbSet_of_a_context_in_another_assembly_is_not_exposed()
+    {
+        // A compilation imports only the public and protected members of a referenced assembly, and its internal ones
+        // only when that assembly grants it InternalsVisibleTo; so the internal Secrets set is not seen.
+        var run = RunWithReferences([BuildData().Reference], InventoryApi);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().NotContain("\"Secrets\"");
+    }
+
+    [Fact]
+    public void An_internal_DbSet_is_exposed_when_the_data_assembly_grants_InternalsVisibleTo()
+    {
+        // The harness compiles the API project as the assembly Sample.
+        var data = BuildData("[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Sample\")]\n" + InventoryData);
+
+        var run = RunWithReferences([data.Reference], InventoryApi);
+
+        run.Problems.Should().BeEmpty();
+        TableEntityBlock(run.Single, "Secrets").Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void The_names_do_not_change_when_the_attribute_moves()
+    {
+        var publicData = InventoryData.Replace(InventorySecrets, string.Empty, StringComparison.Ordinal);
+        var onContext = Run(publicData.Replace("public class InventoryContext", "[ApiContext] public class InventoryContext", StringComparison.Ordinal));
+        var onApiClass = RunWithReferences([BuildData(publicData).Reference], InventoryApi);
+
+        onContext.Problems.Should().BeEmpty();
+        onApiClass.Problems.Should().BeEmpty();
+        onApiClass.Single.Replace("namespace Contoso.Api\n", string.Empty, StringComparison.Ordinal)
+            .Should().Be(onContext.Single.Replace("namespace Contoso.Data\n", string.Empty, StringComparison.Ordinal));
+        onApiClass.Single.Should().Contain("static partial class InventoryContextApi")
+            .And.Contain("AddInventoryContextApi(this")
+            .And.Contain("ValidateInventoryContextApi(this")
+            .And.Contain("BuildModel()");
+    }
+
+    [Fact]
+    public void An_api_class_that_configures_the_api_is_called()
+    {
+        const System.Reflection.BindingFlags Internal = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var data = BuildData();
+        var run = RunWithReferences(
+            [data.Reference],
+            "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed class InventoryApi : IConfigureApi<Contoso.Data.InventoryContext> { public static void ConfigureApi(ApiConfiguration<Contoso.Data.InventoryContext> api) => api.Hide(db => db.Warehouses); } }");
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("builder.Configure(static record => global::LittleMonkeyGene.ApiConfiguration.Run<global::Contoso.Data.InventoryContext, global::Contoso.Api.InventoryApi>(record));");
+        var model = (ApiModel)Load(run, data).GetType("Contoso.Api.InventoryContextApi", throwOnError: true)!.GetMethod("BuildModel")!.Invoke(null, null)!;
+        var findEntity = typeof(ApiModel).GetMethod("FindEntity", Internal, [typeof(string)])!;
+        findEntity.Invoke(model, ["Items"]).Should().NotBeNull();
+        findEntity.Invoke(model, ["Warehouses"]).Should().BeNull();
+    }
+
+    [Fact]
+    public void An_internal_api_class_makes_the_generated_classes_internal()
+    {
+        var run = RunWithReferences([BuildData().Reference], InventoryApi.Replace("public static class", "internal static class", StringComparison.Ordinal));
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("internal static partial class InventoryContextApi");
+    }
+
+    [Fact]
+    public void A_context_declared_in_source_by_an_api_class_works_too()
+    {
+        var run = Run(
+            "namespace Shop.Data { public class Thing { public int Id { get; set; } } public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }",
+            "namespace Shop.Api { [ApiContext<Shop.Data.ShopContext>] public static class ShopApi { } }");
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("namespace Shop.Api").And.Contain("public static partial class ShopContextApi");
+        run.Driver.GetRunResult().GeneratedTrees.Should().ContainSingle().Which.FilePath.Should().EndWith("Shop.Api.ShopContextApi.g.cs");
+    }
+
+    [Fact]
+    public void A_hook_in_the_api_project_is_wired_for_the_declared_context()
+    {
+        var run = RunWithReferences(
+            [BuildData().Reference],
+            InventoryApi,
+            "namespace Contoso.Api { internal sealed class ItemCheck : IValidate<Contoso.Data.Item> { public ValueTask<HookResult> Validate(Contoso.Data.Item item, WriteContext<Contoso.Data.Item> context) => HookResult.Continue; } }");
+
+        run.Problems.Should().BeEmpty();
+        EntityBlock(run.Single, "Items").Should().Contain(".Validate<global::Contoso.Api.ItemCheck>()");
+    }
+
+    [Theory]
+    [InlineData("namespace Shop { [ApiContext] public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopApi { } }")]
+    [InlineData("namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopApi { } [ApiContext<ShopContext>] public static class OtherShopApi { } }")]
+    public void A_context_declared_twice_gets_no_generated_code(string declarations)
+    {
+        var run = Run(ThingSource, declarations, ThirdContext);
+
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void A_context_with_ApiContext_in_its_own_assembly_gets_no_code_from_an_api_class()
+    {
+        var data = BuildLibrary("Data", generate: true, [], InventoryData.Replace("public class InventoryContext", "[ApiContext] public class InventoryContext", StringComparison.Ordinal));
+
+        var run = RunWithReferences([data.Reference], InventoryApi, ThirdContext);
+
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Theory]
+    [InlineData("namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopContextApi { } }")]
+    [InlineData("namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopContextOData { } }")]
+    [InlineData("namespace A { public class ShopContext : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } } namespace B { public class ShopContext : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } } namespace Api { [ApiContext<A.ShopContext>] public static class AApi { } [ApiContext<B.ShopContext>] public static class BApi { } }")]
+    public void A_name_clash_gets_no_generated_code(string declarations)
+    {
+        var run = Run(ThingSource, declarations, ThirdContext);
+
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void An_api_class_that_is_a_record_gets_no_generated_code()
+    {
+        var run = RunWithReferences([BuildData().Reference], "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed record InventoryApi; }", ThirdContext);
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void An_api_class_on_a_context_gets_no_generated_code()
+    {
+        var run = Run(ThingSource, "namespace Shop { [ApiContext<ShopContext>] public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }", ThirdContext);
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void A_generated_class_named_as_another_declaration_gets_no_generated_code()
+    {
+        // B's generated BApi would be the API class that declares B2, so only B2 gets code.
+        const string Declarations = "namespace Data { [ApiContext] public class B : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } "
+            + "public class B2 : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } [ApiContext<B2>] public static class BApi { } }";
+
+        var run = Run(ThingSource, Declarations, ThirdContext);
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().BeEquivalentTo("Data.B2Api.g.cs", "Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void A_generated_class_named_as_an_existing_class_gets_no_generated_code()
+    {
+        const string Declarations = "namespace Data { public class A : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } } "
+            + "namespace Api { public class AApi { } [ApiContext<Data.A>] public static class Declaration { } }";
+
+        var run = Run(ThingSource, Declarations, ThirdContext);
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void A_partial_class_that_extends_a_generated_class_leaves_it_generated()
+    {
+        var run = Run(Model, "namespace Shop { public static partial class ShopContextApi { public static int Extra => 1; } }");
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().Equal("Shop.ShopContextApi.g.cs");
+    }
+
+    [Fact]
+    public void Renaming_an_api_class_leaves_the_outputs_cached()
+    {
+        var first = Run(ThingSource, "namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopApi { } }");
+        first.Problems.Should().BeEmpty();
+
+        var (_, reasons) = Rerun(first, 1, text => text.Replace("class ShopApi", "class StoreApi", StringComparison.Ordinal));
+
+        reasons.Should().NotBeEmpty().And.OnlyContain(r => r == IncrementalStepRunReason.Cached || r == IncrementalStepRunReason.Unchanged);
+    }
+
+    [Theory]
+    [InlineData("string", "CS0311")]
+    [InlineData("Missing", "CS0246")]
+    public void An_api_class_naming_no_context_gets_no_generated_code(string argument, string error)
+    {
+        var run = Run("namespace Shop { [ApiContext<" + argument + ">] public static class ShopApi { } }", ThirdContext);
+
+        run.Output.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id)
+            .Should().Equal(error);
+        run.Driver.GetRunResult().Results.Should().ContainSingle().Which.Exception.Should().BeNull();
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
     /// <summary>
     /// Lists, in source order, the classes declaring the methods that the <c>Add</c> calls in the test's own source bind to.
     /// </summary>
@@ -1299,6 +1514,18 @@ public partial class ApiGeneratorTests
                     .Select(i => compilation.GetSemanticModel(t).GetSymbolInfo(i, TestContext.Current.CancellationToken).Symbol!.ContainingType.ToDisplayString())),
         ];
     }
+
+    /// <summary>
+    /// Builds the data model of the API-class tests as a library of its own, without generated code.
+    /// </summary>
+    private static Library BuildData(string source = InventoryData)
+        => BuildLibrary("Data", generate: false, [], source);
+
+    /// <summary>
+    /// Lists the file names of the generated API classes of a run.
+    /// </summary>
+    private static string[] GeneratedFiles(GeneratorRun run)
+        => [.. run.Driver.GetRunResult().GeneratedTrees.Select(t => Path.GetFileName(t.FilePath)).Where(n => n.EndsWith("Api.g.cs", StringComparison.Ordinal))];
 
     private static string NestedInInternalClass(string model)
     {
@@ -1334,7 +1561,8 @@ public partial class ApiGeneratorTests
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         assembly.GetType(contextName + "Api", throwOnError: true)!.GetMethod("Add" + context.Name + "Api")!.Invoke(null, [services]);
         using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
-        var model = (ApiModel)provider.GetService(typeof(ApiModel))!;
+        var contextModelType = typeof(ContextModel<>).MakeGenericType(context);
+        var model = (ApiModel)contextModelType.GetProperty("Model", Internal)!.GetValue(provider.GetService(contextModelType))!;
         var tableType = typeof(EntityTable<>).MakeGenericType(context);
         var table = provider.GetService(tableType)!;
         var sets = (IReadOnlyList<EntitySetEntry>)tableType.GetProperty("Sets", Internal)!.GetValue(table)!;

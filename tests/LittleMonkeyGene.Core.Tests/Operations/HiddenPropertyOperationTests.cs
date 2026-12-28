@@ -183,7 +183,7 @@ public sealed class HiddenPropertyOperationTests : IDisposable
     private static ApiModel Plain() => Operations(Builder(static api => api)).Build();
 
     private static ApiModelBuilder Builder(Func<ApiConfiguration<StoreContext>, ApiConfiguration<StoreContext>> configure)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<StoreContext>()
             .Entity<Item>("Items", _ => { })
             .Configure(r => configure(new ApiConfiguration<StoreContext>(r)));
 
@@ -209,7 +209,7 @@ public sealed class HiddenPropertyOperationTests : IDisposable
         services.AddScoped<ById>();
         services.AddScoped<Costly>();
         services.AddScoped<Peek>();
-        services.AddSingleton(model);
+        services.AddTestModel<StoreContext>(model);
         services.AddInProcessApi<StoreContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

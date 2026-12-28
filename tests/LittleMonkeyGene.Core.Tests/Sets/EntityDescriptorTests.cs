@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LittleMonkeyGene.Core.Tests.Sets;
@@ -224,10 +225,9 @@ public sealed class EntityDescriptorTests
         using var shop = ShopDb.CreateSeeded();
         var services = new ServiceCollection();
         services.AddScoped(_ => shop.NewContext());
-        services.AddSingleton(new ApiModelBuilder()
+        services.AddTestModel<ShopContext>(b => b
             .Entity<Category>("Categories", _ => { })
-            .Entity<Product>("Products", _ => { })
-            .Build());
+            .Entity<Product>("Products", _ => { }));
         services.AddInProcessApi<ShopContext>();
         await using var provider = services.BuildServiceProvider();
         var caller = provider.GetRequiredService<IApi<ShopContext>>().For(new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user")], "test")));

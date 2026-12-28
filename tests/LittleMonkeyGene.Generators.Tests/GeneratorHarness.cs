@@ -86,6 +86,47 @@ internal static class GeneratorHarness
         """;
 
     /// <summary>
+    /// The internal set of <see cref="InventoryData"/>, which another assembly sees only through <c>InternalsVisibleTo</c>.
+    /// </summary>
+    internal const string InventorySecrets = "internal DbSet<Secret> Secrets => Set<Secret>();";
+
+    /// <summary>
+    /// A data model that does not use LittleMonkeyGene, for the API-class form: built as a library of its own and
+    /// declared by <see cref="InventoryApi"/>.
+    /// </summary>
+    internal const string InventoryData = """
+        namespace Contoso.Data
+        {
+            public class Item { public int Id { get; set; } public string Name { get; set; } = ""; }
+            public class Warehouse { public int Id { get; set; } public List<Item> Items { get; set; } = new(); }
+            public class Secret { public int Id { get; set; } }
+
+            public class InventoryContext : DbContext
+            {
+                public DbSet<Item> Items => Set<Item>();
+                public DbSet<Warehouse> Warehouses => Set<Warehouse>();
+                internal DbSet<Secret> Secrets => Set<Secret>();
+            }
+        }
+
+        """;
+
+    /// <summary>
+    /// The API class that declares the context of <see cref="InventoryData"/>.
+    /// </summary>
+    internal const string InventoryApi = "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public static class InventoryApi { } }";
+
+    /// <summary>
+    /// An entity type for the declarations of the API-class tests.
+    /// </summary>
+    internal const string ThingSource = "namespace Shop { public class Thing { public int Id { get; set; } } }";
+
+    /// <summary>
+    /// A marked context that a fault of another declaration in the same compilation must leave alone.
+    /// </summary>
+    internal const string ThirdContext = "namespace Other.Data { public class Third { public int Id { get; set; } } [ApiContext] public class ThirdContext : DbContext { public DbSet<Third> Thirds => Set<Third>(); } }";
+
+    /// <summary>
     /// Two marked contexts of the same name, nested in different types of one namespace.
     /// </summary>
     internal const string TwoNestedContexts = """
@@ -212,6 +253,16 @@ internal static class GeneratorHarness
             Compile(sources).AddReferences(MetadataReference.CreateFromFile(ODataAssembly), MetadataReference.CreateFromFile(GraphQLAssembly)));
 
     /// <summary>
+    /// Runs the generator with both adapter packages referenced, and other assemblies, such as the libraries
+    /// <see cref="BuildLibrary"/> builds.
+    /// </summary>
+    internal static GeneratorRun RunWithBothAdaptersAndReferences(IEnumerable<MetadataReference> references, params string[] sources)
+        => Run(
+            [new ApiGenerator()],
+            null,
+            Compile(sources).AddReferences(MetadataReference.CreateFromFile(ODataAssembly), MetadataReference.CreateFromFile(GraphQLAssembly)).AddReferences(references));
+
+    /// <summary>
     /// Runs the generator with documentation comments of the generated files diagnosed, the way a consumer that
     /// generates documentation sees them.
     /// </summary>
@@ -238,6 +289,13 @@ internal static class GeneratorHarness
             .. (await AnalyzeDiagnostics(Compile(sources).AddReferences(references)))
                 .Select(d => $"{d.Id}:{d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)}"),
         ];
+
+    /// <summary>
+    /// Runs the analyzers over a compilation that references other assemblies and returns their diagnostics ordered by
+    /// ID and position, so that a test can read their messages.
+    /// </summary>
+    internal static Task<Diagnostic[]> AnalyzeDiagnosticsWithReferences(IEnumerable<MetadataReference> references, params string[] sources)
+        => AnalyzeDiagnostics(Compile(sources).AddReferences(references));
 
     /// <summary>
     /// Runs the analyzers over sources compiled under their file paths and returns their diagnostics as
@@ -486,7 +544,7 @@ internal static class GeneratorHarness
     }
 
     private static ImmutableArray<DiagnosticAnalyzer> AllAnalyzers()
-        => [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer()];
+        => [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer(), new Analyzers.ContextDeclarationAnalyzer()];
 
     private static GeneratorDriverRunResult RunEdited(GeneratorRun first, int tree, Func<string, string> edit)
     {

@@ -8,6 +8,8 @@
   <Folder Name="/samples/">
     <Project Path="samples/LittleMonkeyGene.Samples.Shop/LittleMonkeyGene.Samples.Shop.csproj" />
     <Project Path="samples/LittleMonkeyGene.Samples.Tenancy/LittleMonkeyGene.Samples.Tenancy.csproj" />
+    <Project Path="samples/LittleMonkeyGene.Samples.Tiered.Api/LittleMonkeyGene.Samples.Tiered.Api.csproj" />
+    <Project Path="samples/LittleMonkeyGene.Samples.Tiered.Data/LittleMonkeyGene.Samples.Tiered.Data.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LittleMonkeyGene.Testing/LittleMonkeyGene.Testing.csproj" />
@@ -18,5 +20,6 @@
     <Project Path="tests/LittleMonkeyGene.GraphQL.Tests/LittleMonkeyGene.GraphQL.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.Parity.Tests/LittleMonkeyGene.Parity.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.OData.Tests/LittleMonkeyGene.OData.Tests.csproj" />
+    <Project Path="tests/LittleMonkeyGene.Tiered.Tests/LittleMonkeyGene.Tiered.Tests.csproj" />
   </Folder>
 </Solution>

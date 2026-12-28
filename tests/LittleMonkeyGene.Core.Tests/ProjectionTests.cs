@@ -455,7 +455,7 @@ public sealed class ProjectionTests : IDisposable
         services.AddScoped<TenantFilter>();
         services.AddScoped<DenyCustomers>();
         services.AddScoped<TenantContext>();
-        services.AddSingleton(SalesModel.Build(customer: customer, extra: b => b.CallerContext<Tenant, TenantContext>()));
+        services.AddTestModel<SalesContext>(SalesModel.Build(customer: customer, extra: b => b.CallerContext<Tenant, TenantContext>()));
         services.AddInProcessApi<SalesContext>();
         _provider = services.BuildServiceProvider();
         return _provider.GetRequiredService<IApi<SalesContext>>().For(User).With(new Tenant(1));

@@ -1,4 +1,5 @@
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -12,7 +13,7 @@ public sealed class ContextBootstrapTests
 
     private const string Sqlite = "Microsoft.EntityFrameworkCore.Sqlite";
 
-    private static readonly ApiModel ValidModel = new ApiModelBuilder()
+    private static readonly ApiModel ValidModel = ApiModelBuilder.For<ShopContext>()
         .Entity<Category>("Categories", _ => { })
         .Entity<Product>("Products", _ => { })
         .Build();
@@ -123,7 +124,7 @@ public sealed class ContextBootstrapTests
     {
         var services = new ServiceCollection()
             .AddScoped(_ => NewContext())
-            .AddSingleton(ValidModel);
+            .AddTestModel<ShopContext>(ValidModel);
         ContextBootstrap<ShopContext>.TryAdd(services);
         ContextBootstrap<ShopContext>.TryAdd(services);
         using var provider = services.BuildServiceProvider();

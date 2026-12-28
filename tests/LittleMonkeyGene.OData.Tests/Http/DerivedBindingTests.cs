@@ -273,7 +273,7 @@ public sealed class DerivedBindingTests
             var db = await TestDatabase.CreateAsync();
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseTestServer();
-            builder.Services.AddSingleton(new ApiModelBuilder()
+            builder.Services.AddTestModel<PetContext>(b => b
                 .Entity<Owner>("Owners", _ => { })
                 .Entity<Animal>("Animals", _ => { })
                 .Entity<Dog>("Dogs", d => _ = refuseDogReads ? d.Authorize<NoDogReads>() : d)
@@ -281,8 +281,7 @@ public sealed class DerivedBindingTests
                 .Reference<Dog, Owner>("Owner", d => d.Owner!)
                 .BoundAction<Feed, Animal, NoArgs, NoResult>("Feed")
                 .BoundFunction<Describe, Animal, NoArgs, string>("Describe")
-                .CollectionAction<FeedAll, Animal, NoArgs, NoResult>("FeedAll")
-                .Build());
+                .CollectionAction<FeedAll, Animal, NoArgs, NoResult>("FeedAll"));
             builder.Services.AddDbContext<PetContext>(o => db.Use(o, sharedConnection: true));
             builder.Services.AddScoped<Feed>().AddScoped<Describe>().AddScoped<FeedAll>().AddScoped<NoDogReads>();
             builder.Services.AddSingleton(new OperationTable<PetContext>(() =>

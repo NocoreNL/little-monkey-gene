@@ -96,7 +96,7 @@ public sealed class ConfiguredHierarchyTests : IDisposable
     /// Registers the kennel as the generator does: every set, and <c>Owner</c> on each entity type that has it.
     /// </summary>
     private static ApiModelBuilder GeneratorShaped(Action<ApiConfigurationRecord> configure)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<KennelContext>()
             .Entity<Keeper>("Keepers", _ => { })
             .Entity<Pet>("Pets", _ => { })
             .Entity<Hound>("Hounds", _ => { })
@@ -109,7 +109,7 @@ public sealed class ConfiguredHierarchyTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => NewContext());
-        services.AddSingleton(GeneratorShaped(static r => ApiConfiguration.Run<KennelContext>(r)).Build());
+        services.AddTestModel<KennelContext>(GeneratorShaped(static r => ApiConfiguration.Run<KennelContext>(r)).Build());
         services.AddInProcessApi<KennelContext>();
         return services.BuildServiceProvider();
     }

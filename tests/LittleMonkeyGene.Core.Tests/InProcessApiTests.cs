@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -431,7 +432,7 @@ public sealed class InProcessApiTests : IDisposable
         services.AddScoped<TenantRecorderA>();
         services.AddScoped<TenantRecorderB>();
         services.AddSingleton(Recorder);
-        services.AddSingleton(SalesModel.Build(
+        services.AddTestModel<SalesContext>(SalesModel.Build(
             customer: customer,
             extra: callerContexts ?? (b => b.CallerContext<Tenant, TenantContext>())));
         services.AddInProcessApi<SalesContext>();

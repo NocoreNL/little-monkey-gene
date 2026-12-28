@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Ledger;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -72,19 +73,17 @@ public sealed class EntitySetFacadeTests : IDisposable
     {
         var shop = new ServiceCollection();
         shop.AddScoped(_ => _shop.NewContext());
-        shop.AddSingleton(new ApiModelBuilder()
+        shop.AddTestModel<ShopContext>(b => b
             .Entity<Category>("Categories", _ => { })
-            .Entity<Product>("Products", _ => { })
-            .Build());
+            .Entity<Product>("Products", _ => { }));
         shop.AddInProcessApi<ShopContext>();
         _shopProvider = shop.BuildServiceProvider();
 
         var ledger = new ServiceCollection();
         ledger.AddScoped(_ => _ledger.NewContext());
         ledger.AddScoped<RenewVersion>();
-        ledger.AddSingleton(new ApiModelBuilder()
-            .Entity<Account>("Accounts", a => a.BeforeUpdate<RenewVersion>())
-            .Build());
+        ledger.AddTestModel<LedgerContext>(b => b
+            .Entity<Account>("Accounts", a => a.BeforeUpdate<RenewVersion>()));
         ledger.AddInProcessApi<LedgerContext>();
         _ledgerProvider = ledger.BuildServiceProvider();
     }

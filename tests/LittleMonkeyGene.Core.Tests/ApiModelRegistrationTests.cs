@@ -7,50 +7,56 @@ namespace LittleMonkeyGene.Core.Tests;
 public sealed class ApiModelRegistrationTests
 {
     [Fact]
-    public void Second_context_is_refused_with_both_names()
+    public void Two_contexts_get_a_model_each()
     {
-        var services = new ServiceCollection().AddApiModel<ShopContext>(Empty);
+        var shop = ApiModelBuilder.For<ShopContext>().Build();
+        var sales = ApiModelBuilder.For<SalesContext>().Build();
+        using var provider = new ServiceCollection()
+            .AddApiModel<ShopContext>(() => shop)
+            .AddApiModel<SalesContext>(() => sales)
+            .BuildServiceProvider();
 
-        var add = () => services.AddApiModel<SalesContext>(Empty);
-
-        add.Should().Throw<InvalidOperationException>().WithMessage(
-            "The API model of ShopContext is already registered. One application serves one context marked [ApiContext]; SalesContext cannot be added as well.");
+        provider.GetRequiredService<ContextModel<ShopContext>>().Model.Should().BeSameAs(shop);
+        provider.GetRequiredService<ContextModel<SalesContext>>().Model.Should().BeSameAs(sales);
     }
 
     [Fact]
     public void Same_context_twice_keeps_the_first_model()
     {
-        var first = new ApiModelBuilder().Build();
+        var first = ApiModelBuilder.For<ShopContext>().Build();
         using var provider = new ServiceCollection()
             .AddApiModel<ShopContext>(() => first)
             .AddApiModel<ShopContext>(Empty)
             .BuildServiceProvider();
 
-        provider.GetRequiredService<ApiModel>().Should().BeSameAs(first);
+        provider.GetRequiredService<ContextModel<ShopContext>>().Model.Should().BeSameAs(first);
     }
 
     [Fact]
-    public void A_model_the_host_registered_itself_is_left_alone()
+    public void A_model_built_for_another_context_fails_when_resolved()
     {
-        var own = new ApiModelBuilder().Build();
         using var provider = new ServiceCollection()
-            .AddSingleton(own)
-            .AddApiModel<ShopContext>(Empty)
+            .AddApiModel<ShopContext>(() => ApiModelBuilder.For<SalesContext>().Build())
             .BuildServiceProvider();
 
-        provider.GetRequiredService<ApiModel>().Should().BeSameAs(own);
+        var resolve = () => provider.GetRequiredService<ContextModel<ShopContext>>();
+
+        resolve.Should().Throw<InvalidOperationException>()
+            .WithMessage("The API model was built for SalesContext; it cannot serve ShopContext.");
     }
 
     [Fact]
-    public void A_model_the_host_registers_afterwards_wins()
+    public void An_ApiModel_the_host_registers_itself_is_not_used()
     {
-        var own = new ApiModelBuilder().Build();
+        var own = ApiModelBuilder.For<ShopContext>().Build();
+        var generated = ApiModelBuilder.For<ShopContext>().Build();
         using var provider = new ServiceCollection()
-            .AddApiModel<ShopContext>(Empty)
+            .AddSingleton(own)
+            .AddApiModel<ShopContext>(() => generated)
             .AddSingleton(own)
             .BuildServiceProvider();
 
-        provider.GetRequiredService<ApiModel>().Should().BeSameAs(own);
+        provider.GetRequiredService<ContextModel<ShopContext>>().Model.Should().BeSameAs(generated);
     }
 
     [Fact]
@@ -110,7 +116,7 @@ public sealed class ApiModelRegistrationTests
         model.FindEntity<Category>().Should().BeNull();
     }
 
-    private static ApiModel Empty() => new ApiModelBuilder().Build();
+    private static ApiModel Empty() => ApiModelBuilder.For<ShopContext>().Build();
 
     private sealed class UpdateA : IBeforeUpdate<Product>, IAroundUpdate<Product>, IAfterUpdate<Product>, IAfterUpdateCommitted<Product>
     {

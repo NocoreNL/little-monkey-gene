@@ -59,9 +59,15 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
     }
 
     /// <summary>
-    /// Gets the name of the Hot Chocolate schema, the context's type name.
+    /// Gets the name of the Hot Chocolate schema: the context's generated name with its namespace
+    /// (<see cref="GeneratedNames.Qualified"/>), with every dot replaced by a double underscore, because Hot Chocolate
+    /// allows only letters, digits, underscores and hyphens in a schema name.
     /// </summary>
-    internal static string SchemaName => typeof(TContext).Name;
+    /// <remarks>
+    /// The namespace is part of the name so that two contexts of one name in two namespaces, or nested contexts such as
+    /// <c>A.Db</c> and <c>B.Db</c>, get a schema each rather than sharing one.
+    /// </remarks>
+    internal static string SchemaName => GeneratedNames.Qualified(typeof(TContext)).Replace(".", "__", StringComparison.Ordinal);
 
     /// <summary>
     /// Gets the hook table.

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -124,7 +125,7 @@ public class ReadFilterTests
     public async Task Reference_navigation_never_yields_null()
     {
         // Order 4 has no customer; without filters nothing else would drop the missing reference.
-        var model = new ApiModelBuilder()
+        var model = ApiModelBuilder.For<Sales.SalesContext>()
             .Entity<Sales.Order>("Orders", _ => { })
             .Entity<Sales.Customer>("Customers", _ => { })
             .Reference<Sales.Order, Sales.Customer>("Customer", o => o.Customer!)
@@ -132,7 +133,7 @@ public class ReadFilterTests
         using var db = Sales.SalesDb.CreateSeeded();
         var services = new ServiceCollection();
         services.AddDbContext<Sales.SalesContext>(o => db.Database.Use(o));
-        services.AddSingleton(model);
+        services.AddTestModel<Sales.SalesContext>(model);
         services.AddInProcessApi<Sales.SalesContext>();
         await using var provider = services.BuildServiceProvider();
 
@@ -177,7 +178,7 @@ public class ReadFilterTests
         => Shop(p => p.BaseFilter<ITenantOwned, TenantFilter>().ScopedFilter<ActiveOnlyFilter>());
 
     private static ApiModel Shop(Action<EntityBuilder<Product>>? product = null)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", product ?? (_ => { }))
             .Collection<Category, Product>("Products", c => c.Products)
@@ -219,7 +220,7 @@ public class ReadFilterTests
             services.AddScoped<TenantAtRootAsyncFilter>();
         }
 
-        services.AddSingleton(model);
+        services.AddTestModel<ShopContext>(model);
         services.AddInProcessApi<ShopContext>();
         await using var provider = services.BuildServiceProvider();
         return await query(provider.GetRequiredService<IApi<ShopContext>>().For(new ClaimsPrincipal())).ToListAsync(Ct);

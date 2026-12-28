@@ -216,7 +216,7 @@ internal static class Emitter
                     /// <returns>The hook table.</returns>
                     public static {{SourceText.Core}}.ApiModel BuildModel()
                     {
-                        var builder = new {{SourceText.Core}}.ApiModelBuilder();
+                        var builder = {{SourceText.Core}}.ApiModelBuilder.For<{{context.Type}}>();
 
             """.Replace("\r\n", "\n"));
     }
@@ -227,11 +227,18 @@ internal static class Emitter
     /// </summary>
     private static void AppendTail(StringBuilder source, ContextModel context, EquatableArray<OperationModel> operations, SortedDictionary<string, bool> overloads)
     {
-        if (context.ConfiguresApi)
+        if (context.ConfiguredBy is { } configuredBy)
         {
-            // Through the constraint of a generic method, so that an explicit implementation is called too.
+            // Through the constraint of a generic method, so that an explicit implementation is called too. The API
+            // class's ConfigureApi goes through Run<TContext, TApi>.
             source.Append("            builder.Configure(static record => ").Append(SourceText.Core).Append(".ApiConfiguration.Run<")
-                .Append(context.Type).Append(">(record));\n");
+                .Append(context.Type);
+            if (configuredBy != context.Type)
+            {
+                source.Append(", ").Append(configuredBy);
+            }
+
+            source.Append(">(record));\n");
         }
 
         source.Append("            return builder.Build();\n        }\n");

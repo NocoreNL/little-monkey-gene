@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The API of the tiered sample's data model: InventoryApi declares InventoryContext, from a project that does not
+    reference LittleMonkeyGene, with [ApiContext<InventoryContext>]. The generator writes InventoryContextApi,
+    InventoryContextOData and InventoryContextGraphQL in this project's namespace, and registers its hooks.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene.Samples.Tiered.Api</RootNamespace>
+    <!-- CI packs every packable project of the solution and publishes what it packs. -->
+    <IsPackable>false</IsPackable>
+    <!-- Turns on the trim and AOT analyzers for the generated code, as the Tenancy sample does. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LittleMonkeyGene.Samples.Tiered.Data\LittleMonkeyGene.Samples.Tiered.Data.csproj" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Core\LittleMonkeyGene.Core.csproj" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.OData\LittleMonkeyGene.OData.csproj" />
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.GraphQL\LittleMonkeyGene.GraphQL.csproj" />
+    <!--
+      The generator the Core package ships as an analyzer: it writes AddInventoryContextApi, and
+      AddInventoryContextOData and AddInventoryContextGraphQL because the adapters are referenced.
+    -->
+    <ProjectReference Include="..\..\src\LittleMonkeyGene.Generators\LittleMonkeyGene.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

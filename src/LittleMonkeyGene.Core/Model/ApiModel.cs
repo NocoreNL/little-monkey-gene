@@ -24,14 +24,26 @@ public sealed class ApiModel
     private int _startupLogged;
     private HiddenMemberCheck? _hiddenMemberCheck;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ApiModel"/> class. <see cref="ApiModelBuilder.Build"/> calls this.
+    /// </summary>
+    /// <param name="entities">The exposed entities with their hooks.</param>
+    /// <param name="navigations">The navigations between the exposed entities.</param>
+    /// <param name="callerContexts">The caller context classes, per value type.</param>
+    /// <param name="operations">The operations; none when <see langword="null"/>.</param>
+    /// <param name="configuredOmissions">What the API configuration left out; nothing when <see langword="null"/>.</param>
+    /// <param name="unusedHooks">The listed hook classes that match no entity of the context; none when <see langword="null"/>.</param>
+    /// <param name="contextType">The database context the model was built for; <see langword="null"/> for none.</param>
     internal ApiModel(
         IEnumerable<EntityBinding> entities,
         IEnumerable<NavigationBinding> navigations,
         IEnumerable<CallerContextRegistration> callerContexts,
         IEnumerable<OperationBinding>? operations = null,
         ConfiguredOmissions? configuredOmissions = null,
-        IEnumerable<UnusedHook>? unusedHooks = null)
+        IEnumerable<UnusedHook>? unusedHooks = null,
+        Type? contextType = null)
     {
+        ContextType = contextType;
         ConfiguredOmissions = configuredOmissions ?? ConfiguredOmissions.None;
         HiddenValues = new HiddenValues(ConfiguredOmissions);
         UnusedHooks = [.. unusedHooks ?? []];
@@ -58,6 +70,12 @@ public sealed class ApiModel
             g => g.Key,
             g => g.OrderBy(c => c.ClassType.FullName ?? c.ClassType.Name, StringComparer.Ordinal).ToArray());
     }
+
+    /// <summary>
+    /// Gets the database context the model was built for, as the generated <c>BuildModel</c> records it; <see langword="null"/>
+    /// for a model built without one, which only tests do.
+    /// </summary>
+    internal Type? ContextType { get; }
 
     internal IReadOnlyCollection<EntityBinding> Entities => _bySet.Values;
 

@@ -231,7 +231,7 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     {
         var provider = Provider(Hidden());
         await using var scope = provider.CreateAsyncScope();
-        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ApiModel>(), User, [], null);
+        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ContextModel<StoreContext>>().Model, User, [], null);
         var db = scope.ServiceProvider.GetRequiredService<StoreContext>();
 
         var inserted = await caller.InsertAsync(new Item { Name = "stepped" }, Ct);
@@ -324,7 +324,7 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     {
         // The action's declared result is the derived type, which has an entity set of its own.
         static ApiModel WithSpecials(Func<ApiConfiguration<StoreContext>, ApiConfiguration<StoreContext>> configure)
-            => new ApiModelBuilder()
+            => ApiModelBuilder.For<StoreContext>()
                 .Entity<Item>("Items", _ => { })
                 .Entity<SpecialItem>("SpecialItems", _ => { })
                 .Action<Special, IdArgs, SpecialItem>("Special")
@@ -348,7 +348,7 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     {
         var provider = Provider(Hidden());
         await using var scope = provider.CreateAsyncScope();
-        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ApiModel>(), User, [], null);
+        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ContextModel<StoreContext>>().Model, User, [], null);
         var db = scope.ServiceProvider.GetRequiredService<StoreContext>();
 
         var bound = await caller.InvokeOperationAsync<Item>("Rename", typeof(Item), 2, null, NoArgs.Value, Ct);
@@ -379,7 +379,7 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     {
         var provider = Provider(Hidden());
         await using var scope = provider.CreateAsyncScope();
-        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ApiModel>(), User, [], null);
+        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ContextModel<StoreContext>>().Model, User, [], null);
         var db = scope.ServiceProvider.GetRequiredService<StoreContext>();
         var shelf = await db.Shelves.Include(s => s.Items.OrderBy(i => i.Id)).SingleAsync(Ct);
         var hammer = shelf.Items[0];
@@ -406,7 +406,7 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     {
         var provider = Provider(Hidden());
         await using var scope = provider.CreateAsyncScope();
-        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ApiModel>(), User, [], null);
+        var caller = RequestCallers.Create<StoreContext>(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ContextModel<StoreContext>>().Model, User, [], null);
         var db = scope.ServiceProvider.GetRequiredService<StoreContext>();
         var item = new Item { Name = "stepped", CostPrice = CallerCost };
         db.Add(item);
@@ -471,7 +471,7 @@ public sealed class HiddenPropertyWriteTests : IDisposable
     private static ApiModel Plain() => Build(static api => api);
 
     private static ApiModel Build(Func<ApiConfiguration<StoreContext>, ApiConfiguration<StoreContext>> configure)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<StoreContext>()
             .Entity<Item>("Items", e => e
                 .BeforeInsert<CostStep>()
                 .Validate<RejectNamed>()
@@ -510,7 +510,7 @@ public sealed class HiddenPropertyWriteTests : IDisposable
         services.AddScoped<Rework>();
         services.AddScoped<Special>();
         services.AddScoped<Rename>();
-        services.AddSingleton(model);
+        services.AddTestModel<StoreContext>(model);
         services.AddInProcessApi<StoreContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

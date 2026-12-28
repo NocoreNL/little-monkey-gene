@@ -81,7 +81,7 @@ public sealed class LedgerHost : IAsyncDisposable
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
 
-        var apiModel = new ApiModelBuilder()
+        var apiModel = ApiModelBuilder.For<LedgerContext>()
             .Entity<Account>("Accounts", a =>
             {
                 a.BeforeUpdate<AccountVersionStamp>().Filter<HiddenAccountFilter>();
@@ -100,7 +100,7 @@ public sealed class LedgerHost : IAsyncDisposable
             .Collection<Branch, Account>("Accounts", b => b.Accounts)
             .Reference<Posting, Account>("Account", p => p.Account);
         model?.Invoke(apiModel);
-        builder.Services.AddSingleton(apiModel.Build());
+        builder.Services.AddTestModel<LedgerContext>(apiModel.Build());
         if (operations is not null)
         {
             builder.Services.AddSingleton(new OperationTable<LedgerContext>(() => operations));

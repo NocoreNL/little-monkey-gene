@@ -9,6 +9,13 @@ internal static class KnownNames
     internal const string Namespace = "LittleMonkeyGene";
     internal const string CoreAssembly = "LittleMonkeyGene.Core";
     internal const string ApiContextAttribute = "LittleMonkeyGene.ApiContextAttribute";
+
+    /// <summary>
+    /// The metadata name of <c>ApiContextAttribute&lt;TContext&gt;</c>, which <c>ForAttributeWithMetadataName</c> needs apart from
+    /// <see cref="ApiContextAttribute"/>: neither name matches the other form.
+    /// </summary>
+    internal const string ApiContextAttributeOfT = "LittleMonkeyGene.ApiContextAttribute`1";
+
     internal const string HookOrderAttribute = "HookOrderAttribute";
     internal const string HooksAttribute = "LittleMonkeyGeneHooksAttribute";
     internal const string OptionalCallerContextAttribute = "OptionalCallerContextAttribute";

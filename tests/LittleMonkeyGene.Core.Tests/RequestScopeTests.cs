@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Sales;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -56,7 +57,7 @@ public sealed class RequestScopeTests : IDisposable
         using var scope = provider.CreateScope();
         var caller = RequestCallers.Create<SalesContext>(
             scope.ServiceProvider,
-            scope.ServiceProvider.GetRequiredService<ApiModel>(),
+            scope.ServiceProvider.GetRequiredService<ContextModel<SalesContext>>().Model,
             User,
             [],
             null);
@@ -223,7 +224,7 @@ public sealed class RequestScopeTests : IDisposable
     private static ApiCaller<SalesContext> Caller(IServiceScope scope, Tenant tenant)
         => RequestCallers.Create<SalesContext>(
             scope.ServiceProvider,
-            scope.ServiceProvider.GetRequiredService<ApiModel>(),
+            scope.ServiceProvider.GetRequiredService<ContextModel<SalesContext>>().Model,
             User,
             [(typeof(Tenant), tenant)],
             null);
@@ -253,7 +254,7 @@ public sealed class RequestScopeTests : IDisposable
         services.AddScoped<PositiveQuantity>();
         services.AddScoped<RenameAnnThenReject>();
         services.AddSingleton(Recorder);
-        services.AddSingleton(SalesModel.Build(
+        services.AddTestModel<SalesContext>(SalesModel.Build(
             customer: c => c.Filter<TrackerFilter>(),
             extra: b => b.CallerContext<Tenant, TenantContext>(),
             orderLine: l => l.Validate<PositiveQuantity>().AfterInsert<RenameAnnThenReject>()));

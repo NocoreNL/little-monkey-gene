@@ -42,7 +42,7 @@ public sealed class DerivedFilterTests : IDisposable
 
     private async Task<string[]> Names(Func<ApiCaller<ZooContext>, ApiQuery<Animal>> query, bool async = false)
     {
-        var model = new ApiModelBuilder()
+        var model = ApiModelBuilder.For<ZooContext>()
             .Entity<Owner>("Owners", _ => { })
             .Entity<Animal>("Animals", a => _ = async ? a.DerivedAsyncFilter<Dog, SafeDogsAsync>() : a.DerivedFilter<Dog, SafeDogs>())
             .Collection<Owner, Animal>("Pets", o => o.Pets)
@@ -51,7 +51,7 @@ public sealed class DerivedFilterTests : IDisposable
         services.AddScoped<SafeDogs>();
         services.AddScoped<SafeDogsAsync>();
         services.AddScoped(_ => NewContext());
-        services.AddSingleton(model);
+        services.AddTestModel<ZooContext>(model);
         services.AddInProcessApi<ZooContext>();
         await using var provider = services.BuildServiceProvider();
         var result = await query(provider.GetRequiredService<IApi<ZooContext>>().For(new ClaimsPrincipal()))

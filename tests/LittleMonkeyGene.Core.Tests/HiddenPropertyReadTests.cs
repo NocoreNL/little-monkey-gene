@@ -207,7 +207,7 @@ public sealed class HiddenPropertyReadTests : IDisposable
     private static ApiModel Build(
         Action<EntityBuilder<Item>>? item,
         Func<ApiConfiguration<StoreContext>, ApiConfiguration<StoreContext>> configure)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<StoreContext>()
             .Entity<Supplier>("Suppliers", _ => { })
             .Entity<Item>("Items", i => item?.Invoke(i))
             .Entity<Note>("Notes", _ => { })
@@ -223,7 +223,7 @@ public sealed class HiddenPropertyReadTests : IDisposable
         var services = new ServiceCollection();
         services.AddDbContext<StoreContext>(o => _database.Use(o));
         services.AddScoped<CostlySource>();
-        services.AddSingleton(model);
+        services.AddTestModel<StoreContext>(model);
         services.AddInProcessApi<StoreContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

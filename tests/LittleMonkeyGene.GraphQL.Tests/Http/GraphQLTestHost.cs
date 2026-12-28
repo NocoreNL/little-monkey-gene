@@ -115,7 +115,7 @@ public sealed class GraphQLTestHost : IAsyncDisposable
         // hidden audit trail is kept: stock levels stay a top-level set with their way back to the product, so that
         // the tests reach the adapter's composite-key lookups and stock-level writes, which the sample's
         // configuration takes away.
-        builder.Services.AddSingleton(new ApiModelBuilder()
+        builder.Services.AddTestModel<ShopContext>(ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", entity =>
             {
                 entity.Filter<ArchivedCategoryFilter>();

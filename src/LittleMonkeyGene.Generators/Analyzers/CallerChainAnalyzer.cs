@@ -11,18 +11,6 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
 {
-    private static readonly ImmutableHashSet<string> QueryMembers = ImmutableHashSet.Create(
-        "Where", "Select", "SelectMany", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Skip", "Take", "WithConcurrencyTokens");
-
-    private static readonly ImmutableHashSet<string> QueryTerminals = ImmutableHashSet.Create(
-        "ToListAsync", "FirstOrDefaultAsync", "CountAsync", "AnyAsync");
-
-    private static readonly ImmutableHashSet<string> VersionedQueryTerminals = ImmutableHashSet.Create(
-        "ToListAsync", "FirstOrDefaultAsync");
-
-    private static readonly ImmutableHashSet<string> CallerTerminals = ImmutableHashSet.Create(
-        "InsertAsync", "UpdateAsync", "ReplaceAsync", "DeleteAsync");
-
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [DiagnosticDescriptors.ChainWithoutRequiredValue];
 
@@ -63,10 +51,24 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
     private static INamedTypeSymbol? FindApi(INamedTypeSymbol type)
         => CoreTypes.IsCore(type, KnownNames.ApiInterface) ? type : type.AllInterfaces.FirstOrDefault(static i => CoreTypes.IsCore(i, KnownNames.ApiInterface));
 
+    // The method names below are matched in code rather than held in static sets, so that mutation testing, which
+    // reuses a test host across mutants, sees a changed name.
+    private static bool IsQueryMember(string name)
+        => name is "Where" or "Select" or "SelectMany" or "OrderBy" or "OrderByDescending" or "ThenBy" or "ThenByDescending" or "Skip" or "Take" or "WithConcurrencyTokens";
+
+    private static bool IsQueryTerminal(string name)
+        => name is "ToListAsync" or "FirstOrDefaultAsync" or "CountAsync" or "AnyAsync";
+
+    private static bool IsVersionedQueryTerminal(string name)
+        => name is "ToListAsync" or "FirstOrDefaultAsync";
+
+    private static bool IsCallerTerminal(string name)
+        => name is "InsertAsync" or "UpdateAsync" or "ReplaceAsync" or "DeleteAsync";
+
     private static bool IsTerminal(IMethodSymbol method)
-        => (QueryTerminals.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiQuery))
-            || (VersionedQueryTerminals.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.VersionedQuery))
-            || (CallerTerminals.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller))
+        => (IsQueryTerminal(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiQuery))
+            || (IsVersionedQueryTerminal(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.VersionedQuery))
+            || (IsCallerTerminal(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller))
             || (IsGeneratedOperation(method)
                 && method.ReturnType is INamedTypeSymbol { Name: "Task", TypeArguments.Length: 1 } task
                 && task.ContainingNamespace.ToDisplayString() == KnownNames.TasksNamespace
@@ -111,13 +113,13 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
                 && method.Parameters.Last().Type.ToDisplayString() == KnownNames.ClaimsPrincipal
                 && FindApi(method.ContainingType) is { } api)
             {
-                // Only a marked context of this compilation has its caller context classes known here.
+                // Only a context this compilation generates code for has its caller context classes known here; it
+                // may live in another assembly when an API class declares it.
                 // A conditional access (api?.For(user)...) may skip the whole operation; stay silent.
                 reachedApi = OperationChain.Receiver(link) is { } source
                     && OperationChain.Strip(source, throughAwait: false) is not IConditionalAccessInstanceOperation
                     && api.TypeArguments[0] is INamedTypeSymbol marked
-                    && SymbolEqualityComparer.Default.Equals(marked.ContainingAssembly, context.Compilation.Assembly)
-                    && CoreTypes.IsApiContext(marked);
+                    && ContextDeclarations.Generated(context.Compilation).Any(d => SymbolEqualityComparer.Default.Equals(d.Context, marked));
                 break;
             }
 
@@ -130,7 +132,7 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
                 passed.Add(method.TypeArguments[0].WithoutTupleNames());
             }
             else if (!(method.Name == "Query" && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiCaller))
-                && !(QueryMembers.Contains(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiQuery))
+                && !(IsQueryMember(method.Name) && CoreTypes.IsCore(method.ContainingType, KnownNames.ApiQuery))
                 && !(IsGeneratedOperation(method) && CoreTypes.IsCore(method.ReturnType, KnownNames.ApiQuery)))
             {
                 return;

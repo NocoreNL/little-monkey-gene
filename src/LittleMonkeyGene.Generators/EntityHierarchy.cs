@@ -4,8 +4,8 @@ using Microsoft.CodeAnalysis;
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// The entity types of one compilation and their base types, read only from the marked contexts that get generated code,
-/// so that the analyzers see the same entities the generator wires. Built once per compilation.
+/// The entity types of one compilation and their base types, read only from the contexts that get generated code, in
+/// either form, so that the analyzers see the same entities the generator wires. Built once per compilation.
 /// </summary>
 internal sealed class EntityHierarchy
 {
@@ -95,22 +95,22 @@ internal sealed class EntityHierarchy
         var contexts = new List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)>();
         var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         var bases = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        foreach (var type in SourceTypes.All(compilation))
-        {
-            if (CoreTypes.IsApiContext(type) && ModelReader.GetsGeneratedCode(type))
-            {
-                var sets = type.EntitySets().ToList();
-                contexts.Add((
-                    new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
-                    sets.Select(static s => s.SetName).ToList(),
-                    ModelReader.ExposedEntities(type, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal)));
-                foreach (var (_, entity) in sets)
-                {
-                    entities.Add(entity);
 
-                    // Object is left out: every type is an object, so IsEntityLike would match everything.
-                    bases.UnionWith(BaseTypesIncludingObject(entity).Where(static t => t.SpecialType != SpecialType.System_Object));
-                }
+        // The contexts that get generated code, in either form: a context declared by an API class may live in another
+        // assembly, and a declaration the drop rule refuses counts for nothing, as the generator writes nothing for it.
+        foreach (var (_, context) in ContextDeclarations.Generated(compilation))
+        {
+            var sets = context.EntitySets().ToList();
+            contexts.Add((
+                new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
+                sets.Select(static s => s.SetName).ToList(),
+                ModelReader.ExposedEntities(context, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal)));
+            foreach (var (_, entity) in sets)
+            {
+                entities.Add(entity);
+
+                // Object is left out: every type is an object, so IsEntityLike would match everything.
+                bases.UnionWith(BaseTypesIncludingObject(entity).Where(static t => t.SpecialType != SpecialType.System_Object));
             }
         }
 

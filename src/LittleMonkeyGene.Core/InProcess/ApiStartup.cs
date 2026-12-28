@@ -34,7 +34,7 @@ public static class ApiStartup
         var bootstrap = services.GetService<ContextBootstrap<TContext>>()
             ?? new ContextBootstrap<TContext>(
                 services.GetRequiredService<IServiceScopeFactory>(),
-                services.GetRequiredService<ApiModel>(),
+                services.GetRequiredService<ContextModel<TContext>>().Model,
                 services.GetService<ILoggerFactory>());
         _ = bootstrap.ValidatedModel;
     }

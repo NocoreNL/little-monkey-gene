@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
 using LittleMonkeyGene.Core.Tests.Shop;
+using LittleMonkeyGene.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -288,7 +289,7 @@ public sealed class QuerySourceTests : IDisposable
         ShopContext? shared = null,
         Action<EntityBuilder<Category>>? category = null)
     {
-        var builder = new ApiModelBuilder()
+        var builder = ApiModelBuilder.For<ShopContext>()
             .Entity<Category>("Categories", c => category?.Invoke(c))
             .Entity<Product>("Products", p =>
             {
@@ -339,7 +340,7 @@ public sealed class QuerySourceTests : IDisposable
             return context;
         }));
         services.AddSingleton(_recorder);
-        services.AddSingleton(model);
+        services.AddTestModel<ShopContext>(model);
         services.AddInProcessApi<ShopContext>();
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);

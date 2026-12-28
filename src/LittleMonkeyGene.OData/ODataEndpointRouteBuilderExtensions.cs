@@ -60,6 +60,7 @@ public static class ODataEndpointRouteBuilderExtensions
         var options = new ODataOptions();
         configure?.Invoke(options);
         options.Validate();
+        service.Announce(options.Namespace);
 
         var handler = new ODataRequestHandler<TContext>(service, trimmed, values, options);
         var group = endpoints.MapGroup(trimmed);

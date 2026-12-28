@@ -22,6 +22,14 @@ public sealed class StartupValidationTests
         validate.Should().NotThrow();
     }
 
+    [Fact]
+    public void The_generated_model_records_its_context()
+    {
+        var hold = () => new ContextModel<ShopContext>(ShopContextApi.BuildModel());
+
+        hold.Should().NotThrow();
+    }
+
     // Model only: no query reaches the database, so the provider does not matter.
     private sealed class ModelOnlyFactory : IDbContextFactory<ShopContext>
     {

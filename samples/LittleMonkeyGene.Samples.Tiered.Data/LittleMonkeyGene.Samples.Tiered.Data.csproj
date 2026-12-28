@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The data model of a tiered design: a context and its entities, with no reference to LittleMonkeyGene. The data
+    model of a tiered design does not depend on the API library; LittleMonkeyGene.Samples.Tiered.Api declares the API
+    of InventoryContext with [ApiContext<InventoryContext>] on an API class of its own.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LittleMonkeyGene.Samples.Tiered.Data</RootNamespace>
+    <!-- CI packs every packable project of the solution and publishes what it packs. -->
+    <IsPackable>false</IsPackable>
+    <!--
+      Not IsAotCompatible: the context's constructor calls DbContext(DbContextOptions), which EF Core marks
+      RequiresUnreferencedCode and RequiresDynamicCode (IL2026, IL3050). The API project turns the analyzers on for the
+      generated code.
+    -->
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+</Project>
