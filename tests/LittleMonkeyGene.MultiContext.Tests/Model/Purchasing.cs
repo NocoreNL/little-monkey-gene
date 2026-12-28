@@ -27,3 +27,18 @@ public class PurchasingContext(DbContextOptions<PurchasingContext> options) : Db
 
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
 }
+
+/// <summary>
+/// Records each update of a supplier through purchasing as <c>purchasing:{id}</c>. Limited to purchasing: the store's
+/// updates of the same <see cref="Supplier"/> type do not run it.
+/// </summary>
+/// <param name="trail">The host's audit trail.</param>
+public sealed class PurchasingSupplierAudit(AuditTrail trail) : IAfterUpdate<Supplier>, IForContext<PurchasingContext>
+{
+    public ValueTask<HookResult> AfterUpdate(Supplier item, WriteContext<Supplier> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        trail.Entries.Enqueue($"purchasing:{item.Id}");
+        return ValueTask.FromResult(HookResult.Continue);
+    }
+}

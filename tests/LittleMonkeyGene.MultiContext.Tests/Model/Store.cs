@@ -30,3 +30,15 @@ public class StoreContext(DbContextOptions<StoreContext> options) : DbContext(op
 
     public DbSet<Supplier> Suppliers => Set<Supplier>();
 }
+
+/// <summary>
+/// Counts the products. Limited to the store, and it names no entity type: purchasing does not serve it.
+/// </summary>
+public sealed class StoreTotal : IFunction<NoArgs, int>, IForContext<StoreContext>
+{
+    public int Invoke(NoArgs args, FunctionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Query.Set<Product>().Count();
+    }
+}

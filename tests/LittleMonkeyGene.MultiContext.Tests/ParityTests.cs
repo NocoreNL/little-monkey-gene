@@ -90,7 +90,7 @@ public sealed class ParityTests
         orders.Problem.Message.Should().Be("There is no entity set of PurchaseOrder.");
 
         var products = await scope.ServiceProvider.GetRequiredService<IApi<PurchasingContext>>()
-            .For(TwoContextHost.Alice).For(new Tenant(1)).Query<Product>().ToListAsync(Ct);
+            .For(TwoContextHost.Alice).For(new Tenant(1)).For(new Buyer(TwoContextHost.DefaultBuyer)).Query<Product>().ToListAsync(Ct);
         products.IsSuccess.Should().BeFalse();
         products.Problem!.Kind.Should().Be(ProblemKind.NotFound);
         products.Problem.Message.Should().Be("There is no entity set of Product.");
@@ -139,7 +139,8 @@ public sealed class ParityTests
         (await client.GetAsync("/store/odata/Products", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetAsync("/purchasing/odata/PurchaseOrders", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        host.Logs.Entries.Where(e => e.EventId.Id == 3).Select(e => e.Message).Should().BeEquivalentTo(
+        host.Logs.Entries.Where(e => e.EventId.Id == 3 && e.Message.StartsWith("Operation SupplierCount ", StringComparison.Ordinal))
+            .Select(e => e.Message).Should().BeEquivalentTo(
             "Operation SupplierCount of StoreContext has no IAuthorize<SupplierCount>; it is allowed to every caller the bound type allows.",
             "Operation SupplierCount of PurchasingContext has no IAuthorize<SupplierCount>; it is allowed to every caller the bound type allows.");
         var limiting = host.Logs.Entries.Where(e => e.EventId.Id == 105).Select(e => e.Message).ToList();
@@ -169,7 +170,7 @@ public sealed class ParityTests
         (await GraphQLIdsAsync(host, "/purchasing/graphql", "purchaseOrders(order: { quantity: ASC })", "purchaseOrders")).Should().Equal(expected);
         await using var scope = host.Services.CreateAsyncScope();
         var result = await scope.ServiceProvider.GetRequiredService<IApi<PurchasingContext>>()
-            .For(TwoContextHost.Alice).For(new Tenant(1)).Query<PurchaseOrder>().OrderBy(o => o.Quantity).ToListAsync(Ct);
+            .For(TwoContextHost.Alice).For(new Tenant(1)).For(new Buyer(TwoContextHost.DefaultBuyer)).Query<PurchaseOrder>().OrderBy(o => o.Quantity).ToListAsync(Ct);
         result.IsSuccess.Should().BeTrue();
         result.Value.Select(o => o.Id).Should().Equal(expected);
     }
@@ -186,7 +187,7 @@ public sealed class ParityTests
             ? await scope.ServiceProvider.GetRequiredService<IApi<StoreContext>>()
                 .For(TwoContextHost.Alice).For(new Tenant(1)).Query<Supplier>().OrderBy(s => s.Id).ToListAsync(Ct)
             : await scope.ServiceProvider.GetRequiredService<IApi<PurchasingContext>>()
-                .For(TwoContextHost.Alice).For(new Tenant(1)).Query<Supplier>().OrderBy(s => s.Id).ToListAsync(Ct);
+                .For(TwoContextHost.Alice).For(new Tenant(1)).For(new Buyer(TwoContextHost.DefaultBuyer)).Query<Supplier>().OrderBy(s => s.Id).ToListAsync(Ct);
         inProcess.IsSuccess.Should().BeTrue();
 
         graphQL.Should().Equal(odata);
@@ -243,7 +244,7 @@ public sealed class ParityTests
         /// <returns>The number of orders.</returns>
         public async Task<int> PurchaseOrderCount([Service] IApi<PurchasingContext> api, CancellationToken cancellationToken)
         {
-            var orders = await api.For(TwoContextHost.Alice).For(new Tenant(1)).Query<PurchaseOrder>().ToListAsync(cancellationToken);
+            var orders = await api.For(TwoContextHost.Alice).For(new Tenant(1)).For(new Buyer(TwoContextHost.DefaultBuyer)).Query<PurchaseOrder>().ToListAsync(cancellationToken);
             return orders.IsSuccess ? orders.Value.Count : throw new InvalidOperationException(orders.Problem!.Message);
         }
     }

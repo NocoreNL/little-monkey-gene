@@ -21,7 +21,7 @@ namespace LittleMonkeyGene.MultiContext.Tests;
 /// <see cref="PurchasingContext"/>, each on a database of its own of the provider the test run selects: OData at
 /// <c>/store/odata</c> and <c>/purchasing/odata</c> (EDM namespace <c>Contoso.Purchasing</c>), GraphQL at
 /// <c>/store/graphql</c> and <c>/purchasing/graphql</c>, and <see cref="IApi{TContext}"/> of each. The user comes from
-/// <c>X-User</c> and the tenant from <c>X-Tenant</c>.
+/// <c>X-User</c>, the tenant from <c>X-Tenant</c> and, for purchasing only, the buyer from <c>X-Buyer</c>.
 /// </summary>
 /// <remarks>
 /// Both databases hold the same suppliers: <see cref="AcmeId"/> and <see cref="BoltId"/> in tenant 1, <see cref="CogsId"/>
@@ -35,6 +35,12 @@ internal sealed class TwoContextHost : IAsyncDisposable
 
     /// <summary>The header that names the tenant.</summary>
     public const string TenantHeader = "X-Tenant";
+
+    /// <summary>The header that names the buyer; only the purchasing endpoints read it.</summary>
+    public const string BuyerHeader = "X-Buyer";
+
+    /// <summary>The buyer the clients send by default.</summary>
+    public const string DefaultBuyer = "b";
 
     /// <summary>The supplier ACME, tenant 1.</summary>
     public const int AcmeId = 1;
@@ -90,7 +96,8 @@ internal sealed class TwoContextHost : IAsyncDisposable
     /// The caller values of the store's endpoints, or <see langword="null"/> for the tenant from <c>X-Tenant</c>.
     /// </param>
     /// <param name="purchasingValues">
-    /// The caller values of the purchasing endpoints, or <see langword="null"/> for the tenant from <c>X-Tenant</c>.
+    /// The caller values of the purchasing endpoints, or <see langword="null"/> for the tenant from <c>X-Tenant</c> and
+    /// the buyer from <c>X-Buyer</c>, when present.
     /// </param>
     /// <param name="minimumLevel">
     /// The lowest level the host logs, and so the lowest <see cref="Logs"/> collects; <see cref="LogLevel.Information"/>
@@ -125,6 +132,8 @@ internal sealed class TwoContextHost : IAsyncDisposable
             builder.Services.AddDbContext<StoreContext>(o => storeDb.Use(o));
             builder.Services.AddDbContext<PurchasingContext>(o => purchasingDb.Use(o));
             builder.Services.AddScoped<CurrentTenant>();
+            builder.Services.AddScoped<CurrentBuyer>();
+            builder.Services.AddSingleton<AuditTrail>();
             builder.Services.AddStoreContextOData();
             builder.Services.AddStoreContextGraphQL().DisableIntrospection(false);
             builder.Services.AddPurchasingContextOData();
@@ -145,9 +154,9 @@ internal sealed class TwoContextHost : IAsyncDisposable
             });
 
             app.MapOData<StoreContext>("store/odata", storeValues ?? AddTenant);
-            app.MapOData<PurchasingContext>("purchasing/odata", purchasingValues ?? AddTenant, static o => o.Namespace = "Contoso.Purchasing");
+            app.MapOData<PurchasingContext>("purchasing/odata", purchasingValues ?? AddTenantAndBuyer, static o => o.Namespace = "Contoso.Purchasing");
             app.MapGraphQLApi<StoreContext>("store/graphql", storeValues ?? AddTenant);
-            app.MapGraphQLApi<PurchasingContext>("purchasing/graphql", purchasingValues ?? AddTenant);
+            app.MapGraphQLApi<PurchasingContext>("purchasing/graphql", purchasingValues ?? AddTenantAndBuyer);
 
             await SeedAsync(app.Services, storeDb, purchasingDb);
             await app.StartAsync();
@@ -171,15 +180,21 @@ internal sealed class TwoContextHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// Creates a client of the host that sends <c>X-User: alice</c> and the tenant.
+    /// Creates a client of the host that sends <c>X-User: alice</c>, the tenant and the buyer.
     /// </summary>
     /// <param name="tenant">The <c>X-Tenant</c> header's value.</param>
+    /// <param name="buyer">The <c>X-Buyer</c> header's value, or <see langword="null"/> to send none.</param>
     /// <returns>The client.</returns>
-    public HttpClient Client(string tenant = "1")
+    public HttpClient Client(string tenant = "1", string? buyer = DefaultBuyer)
     {
         var client = _app.GetTestClient();
         client.DefaultRequestHeaders.Add(UserHeader, "alice");
         client.DefaultRequestHeaders.Add(TenantHeader, tenant);
+        if (buyer is not null)
+        {
+            client.DefaultRequestHeaders.Add(BuyerHeader, buyer);
+        }
+
         return client;
     }
 
@@ -188,8 +203,9 @@ internal sealed class TwoContextHost : IAsyncDisposable
     /// </summary>
     /// <param name="path">The endpoint's path, <c>/store/graphql</c> or <c>/purchasing/graphql</c>.</param>
     /// <param name="tenant">The <c>X-Tenant</c> header's value.</param>
+    /// <param name="buyer">The <c>X-Buyer</c> header's value, or <see langword="null"/> to send none.</param>
     /// <returns>The endpoint's client.</returns>
-    public GraphQLEndpoint GraphQL(string path, string tenant = "1") => new(Client(tenant), path);
+    public GraphQLEndpoint GraphQL(string path, string tenant = "1", string? buyer = DefaultBuyer) => new(Client(tenant, buyer), path);
 
     public async ValueTask DisposeAsync()
     {
@@ -198,7 +214,8 @@ internal sealed class TwoContextHost : IAsyncDisposable
         await _storeDb.DisposeAsync();
     }
 
-    // The default caller values: the tenant X-Tenant names, through the Add(Tenant) generated for each context.
+    // The default caller values: the tenant X-Tenant names, through the Add(Tenant) generated for each context, and for
+    // purchasing the buyer X-Buyer names, through the Add(Buyer) generated for purchasing only.
     private static void AddTenant(HttpContext http, CallerValues<StoreContext> values)
     {
         if (TenantOf(http) is { } tenant)
@@ -212,6 +229,15 @@ internal sealed class TwoContextHost : IAsyncDisposable
         if (TenantOf(http) is { } tenant)
         {
             values.Add(tenant);
+        }
+    }
+
+    private static void AddTenantAndBuyer(HttpContext http, CallerValues<PurchasingContext> values)
+    {
+        AddTenant(http, values);
+        if (http.Request.Headers.TryGetValue(BuyerHeader, out var buyer) && !string.IsNullOrEmpty(buyer))
+        {
+            values.Add(new Buyer(buyer.ToString()));
         }
     }
 

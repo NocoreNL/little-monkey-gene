@@ -327,7 +327,7 @@ Facts the plan relies on, checked at 95299eb:
 - `public sealed class SupplierCodeCheck : IValidate<Supplier>` (no marker) that refuses a blank `Code` with `"A supplier needs a code."`.
 - `public sealed class StoreTotal : IFunction<NoArgs, int>, IForContext<StoreContext>` (new), and `public sealed class SupplierAverage : IFunction<NoArgs, int>` (unmarked, so in both contexts) with `public sealed class SupplierAverageAuthorizer : IAuthorize<SupplierAverage>, IForContext<StoreContext>` that allows every caller. `SupplierCount` of Task 2 stays unmarked and without an authorizer, so Task 2's test keeps its two lines.
 
-- [ ] **Step 1: Failing tests** (MT `IsolationTests`):
+- [x] **Step 1: Failing tests** (MT `IsolationTests`):
   - `A_required_caller_context_for_purchasing_does_not_block_the_store`: `GET /store/odata/Suppliers` without `X-Buyer` answers `200`; `{ suppliers { nodes { id } } }` at `/store/graphql` answers without errors; `IApi<StoreContext>.For(user).For(new Tenant(1)).Query<Supplier>()` succeeds.
   - `Purchasing_still_requires_its_buyer`: without a buyer, `GET /purchasing/odata/Suppliers` answers `500` and the GraphQL query `INTERNAL`, as the existing required-caller tests pin the adapters' answers; in process, `IApi<PurchasingContext>.For(user).For(new Tenant(1)).Query<Supplier>().ToListAsync()` throws `InvalidOperationException` with exactly `"Required caller context classes were not applied: LittleMonkeyGene.MultiContext.Tests.Shared.BuyerContext (pass Buyer)."` (`OperationRunner.cs:224-234`). With `X-Buyer` and `.For(new Buyer("b"))` all three succeed.
   - `A_value_for_a_class_limited_to_the_other_context_is_refused`: `IApi<StoreContext>.For(user).For(new Tenant(1)).With(new Buyer("b")).Query<Supplier>().ToListAsync()` throws `InvalidOperationException` with exactly `"No caller context class is registered for LittleMonkeyGene.MultiContext.Tests.Shared.Buyer, so the value passed with With would be ignored."` (`OperationRunner.cs:214-218`). A host started with a store values callback that also adds the buyer (`storeValues: (http, v) => { v.Add(new Tenant(1)); v.With(new Buyer("b")); }`, the shape a callback shared by both contexts takes) answers `GET /store/odata/Suppliers` with `500` and logs the same exception; the default host (each callback adds only its own context's values) answers `200`. `PurchasingContextApi` has an `Add(this CallerValues<PurchasingContext>, Buyer)` overload and `StoreContextApi` none (by reflection).
@@ -336,8 +336,8 @@ Facts the plan relies on, checked at 95299eb:
   - `An_operation_limited_to_the_store_is_not_served_by_purchasing`: `GET /store/odata/StoreTotal()` answers; `GET /purchasing/odata/StoreTotal()` answers `404`; the GraphQL root field exists on the store schema only; `ApiCaller<StoreContext>` has the typed method and `ApiCaller<PurchasingContext>` does not (by reflection on `PurchasingContextApi`).
   - `An_operation_authorizer_limited_to_the_store_leaves_purchasing_unauthorized`: on startup, event 3 is logged for `SupplierAverage` of `PurchasingContext` only (`"Operation SupplierAverage of PurchasingContext has no IAuthorize<SupplierAverage>; it is allowed to every caller the bound type allows."`), and no event 3 names `SupplierAverage` of `StoreContext`. Task 2's `SupplierCount` lines are unaffected.
   - Run: `dotnet test --project tests/LittleMonkeyGene.MultiContext.Tests --filter-class "*IsolationTests"`. Expect FAIL before the model additions compile in; PASS after.
-- [ ] **Step 2: Run** MT whole, both containers. Expect PASS.
-- [ ] **Step 3: Commit** `test: caller contexts, hooks and operations limited to one of two contexts (#83)`.
+- [x] **Step 2: Run** MT whole, both containers. Expect PASS.
+- [x] **Step 3: Commit** `test: caller contexts, hooks and operations limited to one of two contexts (#83)`.
 
 ### Task 9: Two contexts on two databases
 
