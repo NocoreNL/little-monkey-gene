@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LittleMonkeyGene.Generators.Analyzers;
 
 /// <summary>
-/// Reports the hook and caller context classes of a project without a marked context that the context's project cannot
+/// Reports the hook and caller context classes of a project that declares no context that the context's project cannot
 /// register: the generator lists the others in the project's <c>LittleMonkeyGeneHooks</c> attribute.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -35,10 +35,10 @@ public sealed class ProjectWithoutContextAnalyzer : DiagnosticAnalyzer
                 {
                     var type = (INamedTypeSymbol)symbol.Symbol;
 
-                    // Class declarations only, as the generator's pipelines read marked contexts.
-                    if (type is { TypeKind: TypeKind.Class, IsRecord: false }
-                        && !type.IsOpenGeneric()
-                        && CoreTypes.IsApiContext(type))
+                    // Any declaration, broken or not, as the generator's hooks listing counts them. A record API class
+                    // counts too: it is a declaration LMG042 refuses, and a second warning on every internal hook would
+                    // only add noise.
+                    if (ContextDeclarations.IsDeclaration(type))
                     {
                         Volatile.Write(ref hasMarkedContext, true);
                     }

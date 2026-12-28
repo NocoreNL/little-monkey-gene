@@ -1525,7 +1525,7 @@ public class AnalyzerTests
             static d => d.Id == "LMG037"
                 && d.Location.SourceTree!.FilePath == "ShopContext.g.cs"
                 && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
-                    == "'ShopContext' is marked [ApiContext] but implements IConfigureApi<OtherDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
+                    == "'ShopContext' declares the API of 'ShopContext' but implements IConfigureApi<OtherDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
     }
 
     [Fact]
@@ -1959,7 +1959,7 @@ public class AnalyzerTests
         var diagnostics = await AnalyzeDiagnostics(model, ConfiguredFor("AppDb"));
 
         diagnostics.Where(static d => d.Id == "LMG037").Select(static d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
-            "'ShopContext' is marked [ApiContext] but implements IConfigureApi<AppDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
+            "'ShopContext' declares the API of 'ShopContext' but implements IConfigureApi<AppDb>; implement IConfigureApi<ShopContext> so its ConfigureApi applies");
         (await Analyze(model, ConfiguredFor("AppDb"))).Should().Contain("LMG037:ShopContext");
     }
 
@@ -2004,6 +2004,175 @@ public class AnalyzerTests
         throughBase.Should().BeEmpty();
         unmarked.Should().NotContain(static d => d.StartsWith("LMG037", StringComparison.Ordinal));
     }
+
+    // The API-class form
+    [Fact]
+    public async Task An_internal_hook_in_a_project_with_an_api_class_gets_no_LMG034()
+    {
+        var diagnostics = await AnalyzeWithReferences([InventoryLibrary()], InventoryApi, ItemCheck("internal"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_internal_hook_in_a_project_with_a_record_api_class_gets_LMG042_only()
+    {
+        // The record is a declaration, so the project is a context project; the record gets its own error, LMG042.
+        var diagnostics = await AnalyzeWithReferences(
+            [InventoryLibrary()],
+            "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed record InventoryApi; }",
+            ItemCheck("internal"));
+
+        diagnostics.Where(static d => !d.StartsWith("LMG042:", StringComparison.Ordinal)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_hook_on_an_entity_of_a_context_declared_by_an_api_class_gets_no_LMG001()
+    {
+        var diagnostics = await AnalyzeWithReferences([InventoryLibrary()], InventoryApi, ItemCheck("public"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_hook_on_a_type_that_is_no_entity_of_it_still_gets_LMG001()
+    {
+        const string Check = "namespace Contoso.Api { public sealed class TextCheck : IValidate<string> { "
+            + "public ValueTask<HookResult> Validate(string item, WriteContext<string> context) => HookResult.Continue; } }";
+
+        var diagnostics = await AnalyzeDiagnosticsWithReferences([InventoryLibrary()], InventoryApi, Check);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG001: 'TextCheck' is a hook for 'String', which is not an entity set of a marked context in this project, nor a base type or interface of one");
+    }
+
+    [Fact]
+    public async Task A_hook_for_a_context_declared_twice_is_not_compared_with_it()
+    {
+        // Neither declaration gets generated code, so the hierarchy has no context to compare the hook with.
+        var diagnostics = await AnalyzeWithReferences(
+            [InventoryLibrary()],
+            InventoryApi,
+            "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public static class SecondApi { } }",
+            ItemCheck("public"));
+
+        diagnostics.Where(static d => !d.StartsWith("LMG042:", StringComparison.Ordinal)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_api_class_configuring_another_context_gets_LMG037()
+    {
+        const string Api = "namespace Contoso.Api { public class OtherContext : DbContext { } "
+            + "[ApiContext<Contoso.Data.InventoryContext>] public sealed class InventoryApi : IConfigureApi<OtherContext> { public static void ConfigureApi(ApiConfiguration<OtherContext> api) { } } }";
+
+        var diagnostics = await AnalyzeDiagnosticsWithReferences([InventoryLibrary()], Api);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG037: 'InventoryApi' declares the API of 'InventoryContext' but implements IConfigureApi<OtherContext>; implement IConfigureApi<InventoryContext> so its ConfigureApi applies");
+        (await AnalyzeWithReferences([InventoryLibrary()], Api)).Should().Equal("LMG037:InventoryApi");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_context_still_configuring_itself_under_an_api_class_gets_LMG037(bool inReference, bool apiAlsoConfigures)
+    {
+        var data = InventoryData.Replace(
+            "public class InventoryContext : DbContext\n    {",
+            "public class InventoryContext : DbContext, IConfigureApi<InventoryContext>\n    {\n        public static void ConfigureApi(ApiConfiguration<InventoryContext> api) { }",
+            StringComparison.Ordinal);
+        data.Should().Contain("IConfigureApi<InventoryContext>");
+        var api = apiAlsoConfigures
+            ? "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed class InventoryApi : IConfigureApi<Contoso.Data.InventoryContext> { "
+                + "public static void ConfigureApi(ApiConfiguration<Contoso.Data.InventoryContext> api) { } } }"
+            : InventoryApi;
+        MetadataReference[] references = inReference ? [BuildLibrary("Data", generate: false, [], data).Reference] : [];
+        string[] sources = inReference ? [api] : [data, api];
+
+        var diagnostics = await AnalyzeDiagnosticsWithReferences(references, sources);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG037: 'InventoryContext' implements IConfigureApi<InventoryContext>, but 'InventoryApi' declares its API, so that ConfigureApi is not called and what it hides would be exposed; implement IConfigureApi<InventoryContext> on 'InventoryApi' and remove it from 'InventoryContext'");
+        (await AnalyzeWithReferences(references, sources)).Should().Equal("LMG037:InventoryApi");
+    }
+
+    [Fact]
+    public async Task LMG033_reads_ConfigureApi_of_the_api_class()
+    {
+        var data = InventoryData.Replace(
+            "public class Secret { public int Id { get; set; } }",
+            "public class Secret { public int Id { get; set; } public Supplier Maker { get; set; } = null!; } public class Supplier { public int Id { get; set; } }",
+            StringComparison.Ordinal);
+        data = data.Replace("internal DbSet<Secret> Secrets", "public DbSet<Secret> Secrets", StringComparison.Ordinal);
+        data.Should().Contain("Maker").And.Contain("public DbSet<Secret>");
+        var library = BuildLibrary("Data", generate: false, [], data).Reference;
+        static string Api(string body)
+            => "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed class InventoryApi : IConfigureApi<Contoso.Data.InventoryContext> { "
+                + "public static void ConfigureApi(ApiConfiguration<Contoso.Data.InventoryContext> api) { " + body + " } } }";
+
+        var hidden = await AnalyzeWithReferences([library], Api("api.Hide<Contoso.Data.Secret>(s => s.Maker);"));
+        var shown = await AnalyzeDiagnosticsWithReferences([library], Api(string.Empty));
+
+        hidden.Should().BeEmpty();
+        shown.Select(Message).Should().Equal(
+            "LMG033: Navigation 'Secret.Maker' leads to 'Supplier', which has no DbSet; add the DbSet or hide the navigation in ConfigureApi");
+        (await AnalyzeWithReferences([library], Api(string.Empty))).Should().Equal("LMG033:InventoryApi");
+    }
+
+    [Fact]
+    public async Task A_generic_api_class_gets_LMG011()
+    {
+        var diagnostics = await AnalyzeDiagnosticsWithReferences(
+            [InventoryLibrary()],
+            "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public static class InventoryApi<T> { } }");
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG011: 'InventoryApi' is marked with [ApiContext<InventoryContext>] but is generic; no API wiring is generated for it");
+    }
+
+    [Fact]
+    public async Task A_private_nested_api_class_gets_LMG019()
+    {
+        var diagnostics = await AnalyzeDiagnosticsWithReferences(
+            [InventoryLibrary()],
+            "namespace Contoso.Api { public class Outer { [ApiContext<Contoso.Data.InventoryContext>] private static class InventoryApi { } } }");
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG019: 'InventoryApi' is marked with [ApiContext<InventoryContext>] but is private, protected or file-local, or nested in such a type; no API wiring is generated for it");
+    }
+
+    [Fact]
+    public async Task A_convention_method_on_an_api_class_gets_LMG008()
+    {
+        var diagnostics = await AnalyzeWithReferences(
+            [InventoryLibrary()],
+            "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public static class InventoryApi { public static void OnFilterItems() { } } }");
+
+        diagnostics.Should().Equal("LMG008:OnFilterItems");
+    }
+
+    [Fact]
+    public async Task A_caller_chain_against_a_context_declared_by_an_api_class_gets_LMG017()
+    {
+        const string Expression = "api.For(user).Query<Contoso.Data.Item>().ToListAsync()";
+        var source = "namespace Contoso.Api { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant> { " + Apply + " } "
+            + "public class Use { public async Task M(IApi<Contoso.Data.InventoryContext> api, System.Security.Claims.ClaimsPrincipal user) { await " + Expression + "; } } }";
+
+        var diagnostics = await AnalyzeWithReferences([InventoryLibrary()], InventoryApi, source);
+
+        diagnostics.Should().Equal($"LMG017:{Expression}");
+    }
+
+    // The data library of the API-class tests: a context of another assembly that does not reference the generator.
+    private static MetadataReference InventoryLibrary()
+        => BuildLibrary("Data", generate: false, [], InventoryData).Reference;
+
+    // A validator of the data library's Item, in the API project, with the given accessibility.
+    private static string ItemCheck(string accessibility)
+        => "namespace Contoso.Api { " + accessibility + " sealed class ItemCheck : IValidate<Contoso.Data.Item> { "
+            + "public ValueTask<HookResult> Validate(Contoso.Data.Item item, WriteContext<Contoso.Data.Item> context) => HookResult.Continue; } }";
 
     // A query source class for an entity type, in the given namespace.
     private static string QuerySource(string name, string entity, string ns = "Shop")

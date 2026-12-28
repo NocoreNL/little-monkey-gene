@@ -60,9 +60,9 @@ public class HooksAttributeTests
         diagnostics.Select(d => d.Id).Should().Equal("LMG034", "LMG034", "LMG034");
         diagnostics.Should().OnlyContain(d => d.Severity == DiagnosticSeverity.Warning);
         diagnostics.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)).Should().Equal(
-            "'Hidden' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
-            "'Nested' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
-            "'HiddenContext' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it");
+            "'Hidden' is in a project that declares no context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
+            "'Nested' is in a project that declares no context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
+            "'HiddenContext' is in a project that declares no context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it");
     }
 
     [Theory]
@@ -146,7 +146,7 @@ public class HooksAttributeTests
         diagnostic.Id.Should().Be("LMG018");
         diagnostic.Severity.Should().Be(DiagnosticSeverity.Warning);
         diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Should().Be(
-            "'TenantContext' is in a project without a marked context but is a caller context for 'Tenant', which is not public; the context's project cannot register it");
+            "'TenantContext' is in a project that declares no context but is a caller context for 'Tenant', which is not public; the context's project cannot register it");
     }
 
     [Fact]

@@ -10,9 +10,10 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 
 /// <summary>
 /// Checks the API configuration of a context: the lambdas passed to <c>ApiConfiguration</c>, which the core reads once
-/// when the model is built (LMG032); a marked context that implements <c>IConfigureApi</c> for another type, whose
-/// <c>ConfigureApi</c> is never called (LMG037); and, once the compilation is complete, the navigations of the
-/// context's entity types to types without a set that the configuration does not hide (LMG033).
+/// when the model is built (LMG032); a declaration that implements <c>IConfigureApi</c> for another type than its context,
+/// or a context that implements it for itself while an API class declares it, whose <c>ConfigureApi</c> is never called
+/// (LMG037); and, once the compilation is complete, the navigations of the context's entity types to types without a
+/// set that the configuration does not hide (LMG033). Only the declarations that get generated code are checked.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
@@ -30,12 +31,12 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
     {
         context.EnableConcurrentExecution();
 
-        // A marked context in a generated-code file is checked as any other, as HookClassAnalyzer explains.
+        // A declaration in a generated-code file is checked as any other, as HookClassAnalyzer explains.
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
         context.RegisterOperationAction(AnalyzeLambda, OperationKind.Invocation);
         context.RegisterCompilationStartAction(static start =>
         {
-            var contexts = new ConcurrentBag<INamedTypeSymbol>();
+            var contexts = new ConcurrentBag<(INamedTypeSymbol Declaration, INamedTypeSymbol Context)>();
             var hides = new ConcurrentBag<HideCall>();
             start.RegisterSymbolAction(symbol => CollectContext(symbol, contexts), SymbolKind.NamedType);
             start.RegisterOperationAction(operation => CollectHide(operation, hides), OperationKind.Invocation);
@@ -61,31 +62,52 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
         context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ConfigureApiLambdaNotProperty, lambda.GetLocation(), lambda.ToString()));
     }
 
-    private static void CollectContext(SymbolAnalysisContext context, ConcurrentBag<INamedTypeSymbol> contexts)
+    /// <summary>
+    /// Collects a declaration that gets generated code with its context, and reports LMG037 at it. A declaration the drop
+    /// rule refuses gets its own error and no generated code, so its configuration is never read.
+    /// </summary>
+    private static void CollectContext(SymbolAnalysisContext context, ConcurrentBag<(INamedTypeSymbol Declaration, INamedTypeSymbol Context)> contexts)
     {
-        // Without a marked context there is nothing to compare with, as for LMG001.
         var type = (INamedTypeSymbol)context.Symbol;
-        if (CoreTypes.IsApiContext(type) && ModelReader.GetsGeneratedCode(type))
+        foreach (var (declaration, declared) in ContextDeclarations.Generated(context.Compilation))
         {
-            contexts.Add(type);
-
-            // Only IConfigureApi<TContext> for the context itself is called; any other, its own or a base class's,
-            // would be ignored, and everything it hides exposed.
-            foreach (var candidate in type.AllInterfaces)
+            if (!SymbolEqualityComparer.Default.Equals(declaration, type))
             {
-                if (candidate.IsCoreInterface()
-                    && candidate.Name == KnownNames.ConfigureApi
-                    && !SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], type))
+                continue;
+            }
+
+            contexts.Add((declaration, declared));
+
+            // Only IConfigureApi<TContext> of the declaration for the context it declares is called; any other, its own
+            // or a base class's, would be ignored, and everything it hides exposed.
+            foreach (var candidate in ConfigureApiInterfaces(declaration))
+            {
+                if (!SymbolEqualityComparer.Default.Equals(candidate.TypeArguments[0], declared))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.ConfigureApiForAnotherContext,
-                        type.Locations[0],
-                        type.Name,
-                        candidate.TypeArguments[0].Name));
+                        declaration.Locations[0],
+                        DiagnosticDescriptors.ConfigureApiFault(declaration.Name, declared.Name, candidate.TypeArguments[0].Name)));
                 }
+            }
+
+            // In the API-class form the context's own ConfigureApi, from source or metadata, is not called either.
+            if (!SymbolEqualityComparer.Default.Equals(declaration, declared)
+                && ConfigureApiInterfaces(declared).Any(c => SymbolEqualityComparer.Default.Equals(c.TypeArguments[0], declared)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.ConfigureApiForAnotherContext,
+                    declaration.Locations[0],
+                    DiagnosticDescriptors.ConfigureApiFault(declaration.Name, declared.Name, configured: null)));
             }
         }
     }
+
+    /// <summary>
+    /// Lists the core's <c>IConfigureApi&lt;T&gt;</c> interfaces a type implements, directly or through a base class.
+    /// </summary>
+    private static IEnumerable<INamedTypeSymbol> ConfigureApiInterfaces(INamedTypeSymbol type)
+        => type.AllInterfaces.Where(static i => i.IsCoreInterface() && i.Name == KnownNames.ConfigureApi);
 
     /// <summary>
     /// Collects a readable <c>Hide</c> call with the method it is written in: the method around the local functions and
@@ -122,12 +144,16 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
         hides.Add(new HideCall(writtenIn.OriginalDefinition, method.TypeArguments[0], isNavigation ? property : null));
     }
 
-    private static void ReportNavigations(CompilationAnalysisContext context, ConcurrentBag<INamedTypeSymbol> contexts, ConcurrentBag<HideCall> hides)
+    private static void ReportNavigations(
+        CompilationAnalysisContext context,
+        ConcurrentBag<(INamedTypeSymbol Declaration, INamedTypeSymbol Context)> contexts,
+        ConcurrentBag<HideCall> hides)
     {
-        foreach (var type in contexts.Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default))
+        foreach (var (declaration, type) in contexts.Distinct())
         {
-            // Only the calls in ConfigureApi run when the model is built, wherever it is declared.
-            type.ConfiguresApi(out var implementation);
+            // Only the calls in the ConfigureApi the model calls run when it is built, wherever that is declared: the
+            // declaration's for its context, which in the first form is the context's own.
+            declaration.ConfiguresApi(type, out var implementation);
             var configure = implementation?.OriginalDefinition;
             var configured = configure is null
                 ? []
@@ -149,11 +175,11 @@ public sealed class ConfigureApiAnalyzer : DiagnosticAnalyzer
                         continue;
                     }
 
-                    // On the context, which the message does not name, so that the place does not depend on the
-                    // document that declares the entity.
+                    // On the declaration, which the message does not name, so that the place does not depend on the
+                    // document that declares the entity, and is in this compilation when the context is not.
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.NavigationToTypeWithoutSet,
-                        type.Locations[0],
+                        declaration.Locations[0],
                         entity.Name,
                         property.Name,
                         target.Name));

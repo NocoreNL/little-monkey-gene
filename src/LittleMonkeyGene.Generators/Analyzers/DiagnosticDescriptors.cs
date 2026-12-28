@@ -93,7 +93,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor GenericContext = new(
         "LMG011",
         "Marked context must not be generic",
-        "'{0}' is marked with [ApiContext] but is generic; no API wiring is generated for it",
+        "'{0}' is marked with {1} but is generic; no API wiring is generated for it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -149,7 +149,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor CallerContextValueNotVisibleToContext = new(
         "LMG018",
         "Caller context class for a type another project cannot name",
-        "'{0}' is in a project without a marked context but is a caller context for '{1}', which is not public; the context's project cannot register it",
+        "'{0}' is in a project that declares no context but is a caller context for '{1}', which is not public; the context's project cannot register it",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -158,7 +158,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor ContextNotAccessible = new(
         "LMG019",
         "Marked context cannot be named by generated code",
-        "'{0}' is marked with [ApiContext] but is private, protected or file-local, or nested in such a type; no API wiring is generated for it",
+        "'{0}' is marked with {1} but is private, protected or file-local, or nested in such a type; no API wiring is generated for it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -248,7 +248,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor OperationWithoutContext = new(
         "LMG030",
         "Operation class in a project without a marked context",
-        "'{0}' is not registered: this project has no context marked [ApiContext]; move it to the project with the marked context",
+        "'{0}' is not registered: this project declares no context, with [ApiContext] or [ApiContext<TContext>]; move it to the project that declares one",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -282,7 +282,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor HookNotVisibleToContext = new(
         "LMG034",
         "Hook or caller context class not visible to the context's project",
-        "'{0}' is in a project without a marked context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
+        "'{0}' is in a project that declares no context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -313,7 +313,7 @@ internal static class DiagnosticDescriptors
     internal static readonly DiagnosticDescriptor ConfigureApiForAnotherContext = new(
         "LMG037",
         "ConfigureApi implemented for another context",
-        "'{0}' is marked [ApiContext] but implements IConfigureApi<{1}>; implement IConfigureApi<{0}> so its ConfigureApi applies",
+        "{0}",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -354,7 +354,9 @@ internal static class DiagnosticDescriptors
     private const string ConfigureApiForAnotherContextDescription =
         "The generated model calls only the ConfigureApi of IConfigureApi<TContext> for the marked context itself. One "
         + "implemented for another type, such as a base class that implements it for itself, is never called, so what it "
-        + "hides or makes nested-only would be exposed. It is reported even when the context also implements its own.";
+        + "hides or makes nested-only would be exposed. It is reported even when the context also implements its own. In the "
+        + "API-class form, the API class must implement it for the context its attribute names, and the context must not "
+        + "implement it for itself: only the API class's is called.";
 
     /// <summary>
     /// Words the advice of LMG007 for a hook, a caller context class or an operation.
@@ -366,6 +368,20 @@ internal static class DiagnosticDescriptors
             ConstructorOwner.Operation => $"'{className}' takes a database context in its constructor; operations must use the database context of their unit through the operation context, such as 'context.Query' or an action's 'context.Db'; an injected '{parameterType}' may be a different instance, outside the operation's transaction",
             _ => $"Hooks must use the database context of the current operation through the hook context, for example 'context.Set<T>()'; an injected '{parameterType}' may be a different instance",
         };
+
+    /// <summary>
+    /// Words the message of LMG037: a declaration that implements <c>IConfigureApi</c> for another type than the context
+    /// it declares, or, when <paramref name="configured"/> is <see langword="null"/>, a context that implements it for
+    /// itself while an API class declares it.
+    /// </summary>
+    /// <param name="declaration">The name of the type that carries the attribute: the context, or the API class.</param>
+    /// <param name="context">The name of the declared context.</param>
+    /// <param name="configured">The name of the type the declaration's <c>IConfigureApi</c> names, or <see langword="null"/>.</param>
+    /// <returns>The message.</returns>
+    internal static string ConfigureApiFault(string declaration, string context, string? configured)
+        => configured is not null
+            ? $"'{declaration}' declares the API of '{context}' but implements IConfigureApi<{configured}>; implement IConfigureApi<{context}> so its ConfigureApi applies"
+            : $"'{context}' implements IConfigureApi<{context}>, but '{declaration}' declares its API, so that ConfigureApi is not called and what it hides would be exposed; implement IConfigureApi<{context}> on '{declaration}' and remove it from '{context}'";
 
     /// <summary>
     /// Words the advice of LMG012 for a hook, a caller context class or an operation.

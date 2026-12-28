@@ -111,13 +111,13 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
                 && method.Parameters.Last().Type.ToDisplayString() == KnownNames.ClaimsPrincipal
                 && FindApi(method.ContainingType) is { } api)
             {
-                // Only a marked context of this compilation has its caller context classes known here.
+                // Only a context this compilation generates code for has its caller context classes known here; it
+                // may live in another assembly when an API class declares it.
                 // A conditional access (api?.For(user)...) may skip the whole operation; stay silent.
                 reachedApi = OperationChain.Receiver(link) is { } source
                     && OperationChain.Strip(source, throughAwait: false) is not IConditionalAccessInstanceOperation
                     && api.TypeArguments[0] is INamedTypeSymbol marked
-                    && SymbolEqualityComparer.Default.Equals(marked.ContainingAssembly, context.Compilation.Assembly)
-                    && CoreTypes.IsApiContext(marked);
+                    && ContextDeclarations.Generated(context.Compilation).Any(d => SymbolEqualityComparer.Default.Equals(d.Context, marked));
                 break;
             }
 

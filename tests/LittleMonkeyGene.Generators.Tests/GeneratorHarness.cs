@@ -291,6 +291,13 @@ internal static class GeneratorHarness
         ];
 
     /// <summary>
+    /// Runs the analyzers over a compilation that references other assemblies and returns their diagnostics ordered by
+    /// ID and position, so that a test can read their messages.
+    /// </summary>
+    internal static Task<Diagnostic[]> AnalyzeDiagnosticsWithReferences(IEnumerable<MetadataReference> references, params string[] sources)
+        => AnalyzeDiagnostics(Compile(sources).AddReferences(references));
+
+    /// <summary>
     /// Runs the analyzers over sources compiled under their file paths and returns their diagnostics as
     /// "ID:reported text".
     /// </summary>

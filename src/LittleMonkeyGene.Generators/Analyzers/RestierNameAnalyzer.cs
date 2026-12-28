@@ -6,8 +6,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LittleMonkeyGene.Generators.Analyzers;
 
 /// <summary>
-/// Points out methods that follow RESTier's naming conventions. RESTier found such methods by reflection; here
-/// they are never called, so the developer is pointed to the hook interfaces.
+/// Points out methods of a marked context or an API class that follow RESTier's naming conventions. RESTier found such
+/// methods by reflection; here they are never called, so the developer is pointed to the hook interfaces.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RestierNameAnalyzer : DiagnosticAnalyzer
@@ -34,7 +34,7 @@ public sealed class RestierNameAnalyzer : DiagnosticAnalyzer
         var method = (IMethodSymbol)context.Symbol;
         if (method.MethodKind == MethodKind.Ordinary
             && Convention.IsMatch(method.Name)
-            && CoreTypes.IsApiContext(method.ContainingType))
+            && (CoreTypes.IsApiContext(method.ContainingType) || ContextDeclarations.IsDeclaration(method.ContainingType)))
         {
             context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.RestierStyleName, method.Locations[0], method.Name));
         }

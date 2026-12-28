@@ -211,7 +211,7 @@ Facts the plan relies on, checked at 95299eb:
   - LMG034: `"'{0}' is in a project that declares no context but is not public, has no public constructor, or names a type that is not public; the context's project cannot register it"`.
   - LMG001 and LMG025 keep "marked context" in their texts (plan's call: plan 3's analyzer guide says that a marked context means a context declared in either form; rewording them would churn many pinned tests for no gain in meaning).
 
-- [ ] **Step 1: Failing analyzer tests** (GT `AnalyzerTests`, with `AnalyzeWithReferences([library.Reference], …)` and the Task 2 data library):
+- [x] **Step 1: Failing analyzer tests** (GT `AnalyzerTests`, with `AnalyzeWithReferences([library.Reference], …)` and the Task 2 data library):
   - `An_internal_hook_in_a_project_with_an_api_class_gets_no_LMG034` (with `internal sealed class ItemCheck : IValidate<Contoso.Data.Item>`): no LMG034.
   - `An_internal_hook_in_a_project_with_a_record_api_class_gets_LMG042_only`: the record declaration of Task 2 plus the internal hook: LMG042, and no LMG034, LMG001 or LMG030.
   - `A_hook_on_an_entity_of_a_context_declared_by_an_api_class_gets_no_LMG001`.
@@ -225,9 +225,9 @@ Facts the plan relies on, checked at 95299eb:
   - `A_caller_chain_against_a_context_declared_by_an_api_class_gets_LMG017`: a required caller context class in the API project and `api.For(user).Query<Item>().ToListAsync()` without the value gives LMG017.
   - Update the existing LMG037, LMG018, LMG030 and LMG034 rows to the new messages (find them with `grep -n "ConfigureApiForAnotherContext\|LMG037\|LMG018\|LMG030\|LMG034\|without a marked context\|is marked \[ApiContext\] but" tests/LittleMonkeyGene.Generators.Tests/*.cs`). The LMG011 and LMG019 rows keep their text.
   - Run: `dotnet test --project tests/LittleMonkeyGene.Generators.Tests --filter-class "*AnalyzerTests"`. Expect FAIL.
-- [ ] **Step 2: Implement** the changes listed under Files. In `EntityHierarchy`, keep the cache and the tuple shape of `Contexts` (plan 2 replaces it).
-- [ ] **Step 3: Run** `AnalyzerTests`, `ReferencedHooksTests`, `EntityHierarchyTests`, then the whole project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): the analyzers read a context declared by an API class; LMG037 covers the API class (#83)`.
+- [x] **Step 2: Implement** the changes listed under Files. In `EntityHierarchy`, keep the cache and the tuple shape of `Contexts` (plan 2 replaces it).
+- [x] **Step 3: Run** `AnalyzerTests`, `ReferencedHooksTests`, `EntityHierarchyTests`, then the whole project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): the analyzers read a context declared by an API class; LMG037 covers the API class (#83)`.
 
 ### Task 4: LMG042, and the catalogue reads the unshipped release
 

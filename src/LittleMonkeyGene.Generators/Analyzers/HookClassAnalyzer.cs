@@ -89,18 +89,37 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    /// <summary>
+    /// Returns the attribute a declaration carries, as LMG011 and LMG019 name it, when the declaration is refused
+    /// because generated code cannot name it: <c>[ApiContext]</c>, or <c>[ApiContext&lt;TContext&gt;]</c> with the
+    /// context's simple name. A declaration refused for an earlier fault, such as a record, is left to that fault's rule.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="compilation">The compilation the type belongs to.</param>
+    /// <returns>The attribute, or <see langword="null"/> when the type is no such declaration.</returns>
+    private static string? DeclarationAttribute(INamedTypeSymbol type, Compilation compilation)
+    {
+        if (ContextDeclarations.DeclaredContext(type) is not { } declared
+            || ContextDeclarations.Fault(type, compilation) is not (DeclarationFault.Generic or DeclarationFault.NotNameable))
+        {
+            return null;
+        }
+
+        return SymbolEqualityComparer.Default.Equals(declared, type) ? "[ApiContext]" : $"[ApiContext<{declared.Name}>]";
+    }
+
     private static void AnalyzeType(SymbolAnalysisContext context, ConcurrentBag<INamedTypeSymbol> hooks)
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        if (CoreTypes.IsApiContext(type))
+        if (DeclarationAttribute(type, context.Compilation) is { } attribute)
         {
             if (type.IsOpenGeneric())
             {
-                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.GenericContext, type.Locations[0], type.Name));
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.GenericContext, type.Locations[0], type.Name, attribute));
             }
             else if (!type.IsAccessibleFromAssembly())
             {
-                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ContextNotAccessible, type.Locations[0], type.Name));
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ContextNotAccessible, type.Locations[0], type.Name, attribute));
             }
         }
 
