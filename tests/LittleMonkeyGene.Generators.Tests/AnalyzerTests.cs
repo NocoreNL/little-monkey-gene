@@ -2023,7 +2023,7 @@ public class AnalyzerTests
             "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed record InventoryApi; }",
             ItemCheck("internal"));
 
-        diagnostics.Where(static d => !d.StartsWith("LMG042:", StringComparison.Ordinal)).Should().BeEmpty();
+        diagnostics.Should().Equal("LMG042:InventoryApi");
     }
 
     [Fact]
@@ -2056,7 +2056,7 @@ public class AnalyzerTests
             "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public static class SecondApi { } }",
             ItemCheck("public"));
 
-        diagnostics.Where(static d => !d.StartsWith("LMG042:", StringComparison.Ordinal)).Should().BeEmpty();
+        diagnostics.Should().Equal("LMG042:InventoryApi", "LMG042:SecondApi");
     }
 
     [Fact]
@@ -2165,9 +2165,147 @@ public class AnalyzerTests
         diagnostics.Should().Equal($"LMG017:{Expression}");
     }
 
+    // LMG042
+    [Theory]
+    [InlineData(
+        "namespace Shop { [ApiContext] public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopApi { } }",
+        "'ShopApi', 'ShopContext'",
+        new[] { "ShopContext", "ShopApi" })]
+    [InlineData(
+        "namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopApi { } [ApiContext<ShopContext>] public static class OtherShopApi { } }",
+        "'OtherShopApi', 'ShopApi'",
+        new[] { "ShopApi", "OtherShopApi" })]
+    [InlineData(
+        "namespace Shop { [ApiContext, ApiContext<ShopContext>] public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }",
+        "'ShopContext'",
+        new[] { "ShopContext" })]
+    public async Task LMG042_a_context_declared_twice(string declarations, string declaredBy, string[] locations)
+    {
+        var diagnostics = await AnalyzeDiagnostics(ThingSource, declarations, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(locations.Select(_ =>
+            $"LMG042: 'ShopContext' is declared more than once: by {declaredBy}; declare a context once, with [ApiContext] on the context or [ApiContext<ShopContext>] on one class"));
+        (await Analyze(ThingSource, declarations, ThirdContext)).Should().Equal(locations.Select(static l => "LMG042:" + l));
+    }
+
+    [Fact]
+    public async Task LMG042_an_api_class_for_a_context_marked_in_its_own_assembly()
+    {
+        var data = BuildLibrary("Data", generate: true, [], InventoryData.Replace("public class InventoryContext", "[ApiContext] public class InventoryContext", StringComparison.Ordinal)).Reference;
+
+        var diagnostics = await AnalyzeDiagnosticsWithReferences([data], InventoryApi, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: 'InventoryContext' is marked [ApiContext] in assembly 'Data', which declares it there; remove [ApiContext<InventoryContext>] from 'InventoryApi', or [ApiContext] from the context");
+        (await AnalyzeWithReferences([data], InventoryApi, ThirdContext)).Should().Equal("LMG042:InventoryApi");
+    }
+
+    [Fact]
+    public async Task LMG042_a_record_api_class()
+    {
+        const string Api = "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed record InventoryApi; }";
+
+        var diagnostics = await AnalyzeDiagnosticsWithReferences([InventoryLibrary()], Api);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: 'InventoryApi' is a record; declare the context with [ApiContext<InventoryContext>] on a class");
+        (await AnalyzeWithReferences([InventoryLibrary()], Api)).Should().Equal("LMG042:InventoryApi");
+    }
+
+    [Fact]
+    public async Task LMG042_an_api_class_that_is_a_context()
+    {
+        const string Context = "namespace Shop { [ApiContext<ShopContext>] public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }";
+
+        var diagnostics = await AnalyzeDiagnostics(ThingSource, Context);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: 'ShopContext' is a database context; put [ApiContext] on it, or [ApiContext<ShopContext>] on a class that is not a context");
+        (await Analyze(ThingSource, Context)).Should().Equal("LMG042:ShopContext");
+    }
+
+    [Fact]
+    public async Task LMG042_a_context_of_another_assembly_that_is_not_public()
+    {
+        var data = InternalsVisibleData(InventoryData.Replace("public class InventoryContext", "internal class InventoryContext", StringComparison.Ordinal));
+
+        var diagnostics = await AnalyzeDiagnosticsWithReferences([data], InventoryApi);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: 'InventoryContext' in assembly 'Data' is not public; a context declared by an API class in another assembly must be public, as must its entity types; make it public, or put [ApiContext] on the context in its own project");
+        (await AnalyzeWithReferences([data], InventoryApi)).Should().Equal("LMG042:InventoryApi");
+    }
+
+    [Fact]
+    public async Task LMG042_an_entity_type_of_another_assembly_that_is_not_public()
+    {
+        var data = InternalsVisibleData(InventoryData.Replace("public class Secret", "internal class Secret", StringComparison.Ordinal));
+
+        var diagnostics = await AnalyzeDiagnosticsWithReferences([data], InventoryApi);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: 'Secret' of 'InventoryContext' is not public; a context declared by an API class in another assembly exposes public entity types only; make it public");
+        (await AnalyzeWithReferences([data], InventoryApi)).Should().Equal("LMG042:InventoryApi");
+    }
+
+    [Theory]
+    [InlineData("ShopContextApi")]
+    [InlineData("ShopContextGraphQL")]
+    public async Task LMG042_a_generated_class_named_as_the_api_class(string name)
+    {
+        var declarations = "namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class " + name + " { } }";
+
+        var diagnostics = await AnalyzeDiagnostics(ThingSource, declarations, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(
+            $"LMG042: The generated class '{name}' of 'ShopContext' would have the name of '{name}'; rename '{name}' or move the declaration to another namespace");
+        (await Analyze(ThingSource, declarations, ThirdContext)).Should().Equal("LMG042:" + name);
+    }
+
+    [Fact]
+    public async Task LMG042_two_contexts_whose_generated_classes_take_one_name()
+    {
+        const string Declarations = "namespace A { public class ShopContext : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } } "
+            + "namespace B { public class ShopContext : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } } "
+            + "namespace Api { [ApiContext<A.ShopContext>] public static class AApi { } [ApiContext<B.ShopContext>] public static class BApi { } }";
+
+        var diagnostics = await AnalyzeDiagnostics(ThingSource, Declarations, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: The generated class 'ShopContextApi' of 'A.ShopContext' would have the name of the class generated for 'B.ShopContext'; rename 'B.ShopContext' or move the declaration to another namespace",
+            "LMG042: The generated class 'ShopContextApi' of 'B.ShopContext' would have the name of the class generated for 'A.ShopContext'; rename 'A.ShopContext' or move the declaration to another namespace");
+        (await Analyze(ThingSource, Declarations, ThirdContext)).Should().Equal("LMG042:AApi", "LMG042:BApi");
+    }
+
+    [Theory]
+    [InlineData("string", "CS0311")]
+    [InlineData("Missing", "CS0246")]
+    [InlineData(null, "CS0122")]
+    public async Task Compiler_errors_are_not_repeated_as_LMG042(string? argument, string error)
+    {
+        // The compiler reports these, so the generator only drops the declaration: one error per fault.
+        MetadataReference[] references = argument is null
+            ? [BuildLibrary("Data", generate: false, [], InventoryData.Replace("public class InventoryContext", "internal class InventoryContext", StringComparison.Ordinal)).Reference]
+            : [];
+        var declaration = "namespace Shop { [ApiContext<" + argument + ">] public static class ShopApi { } internal sealed class ThingCheck : IValidate<Thing> { "
+            + "public ValueTask<HookResult> Validate(Thing item, WriteContext<Thing> context) => HookResult.Continue; } }";
+        string[] sources = argument is null ? [InventoryApi, ItemCheck("internal")] : [ThingSource, declaration];
+
+        var compilerErrors = Compile(sources).AddReferences(references).GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(static d => d.Severity == DiagnosticSeverity.Error).Select(static d => d.Id);
+        var diagnostics = await AnalyzeWithGeneratorDiagnostics(references, sources);
+
+        compilerErrors.Should().Contain(error);
+        diagnostics.Select(static d => d.Id).Should().NotContain(["LMG042", "LMG001", "LMG034"]);
+    }
+
     // The data library of the API-class tests: a context of another assembly that does not reference the generator.
     private static MetadataReference InventoryLibrary()
         => BuildLibrary("Data", generate: false, [], InventoryData).Reference;
+
+    // A data library that grants the API project, which the harness compiles as the assembly Sample, InternalsVisibleTo.
+    private static MetadataReference InternalsVisibleData(string source)
+        => BuildLibrary("Data", generate: false, [], "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Sample\")]\n" + source).Reference;
 
     // A validator of the data library's Item, in the API project, with the given accessibility.
     private static string ItemCheck(string accessibility)

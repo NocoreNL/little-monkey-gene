@@ -544,7 +544,7 @@ internal static class GeneratorHarness
     }
 
     private static ImmutableArray<DiagnosticAnalyzer> AllAnalyzers()
-        => [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer()];
+        => [new Analyzers.HookClassAnalyzer(), new Analyzers.CallerContextAnalyzer(), new Analyzers.CallerChainAnalyzer(), new Analyzers.ScopeAnalyzer(), new Analyzers.RestierNameAnalyzer(), new Analyzers.OperationAnalyzer(), new Analyzers.ConfigureApiAnalyzer(), new Analyzers.ProjectWithoutContextAnalyzer(), new Analyzers.ContextDeclarationAnalyzer()];
 
     private static GeneratorDriverRunResult RunEdited(GeneratorRun first, int tree, Func<string, string> edit)
     {

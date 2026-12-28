@@ -340,6 +340,17 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    // Reported by ContextDeclarationAnalyzer at each declaration the drop rule refuses for a fault that no compiler
+    // error and no other rule reports; the message is worded by DeclarationFault, DeclaredTwice or GeneratedNameTaken.
+    internal static readonly DiagnosticDescriptor ContextDeclarationFault = new(
+        "LMG042",
+        "Context declared twice, or not public to an API class",
+        "{0}",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
     private const string Category = "LittleMonkeyGene";
 
     private const string NavigationToTypeWithoutSetDescription =
@@ -382,6 +393,52 @@ internal static class DiagnosticDescriptors
         => configured is not null
             ? $"'{declaration}' declares the API of '{context}' but implements IConfigureApi<{configured}>; implement IConfigureApi<{context}> so its ConfigureApi applies"
             : $"'{context}' implements IConfigureApi<{context}>, but '{declaration}' declares its API, so that ConfigureApi is not called and what it hides would be exposed; implement IConfigureApi<{context}> on '{declaration}' and remove it from '{context}'";
+
+    /// <summary>
+    /// Words the message of LMG042 for a fault of a single declaration that no other diagnostic reports.
+    /// </summary>
+    /// <param name="fault">
+    /// The fault: <c>Record</c>, <c>IsDbContext</c>, <c>DeclaredInReference</c>, <c>ContextNotPublic</c> or
+    /// <c>EntityNotPublic</c>.
+    /// </param>
+    /// <param name="declaration">The type that carries the attribute.</param>
+    /// <param name="context">The context it declares.</param>
+    /// <param name="entity">The entity type that is not public, for <c>EntityNotPublic</c>; otherwise <see langword="null"/>.</param>
+    /// <returns>The message.</returns>
+    internal static string DeclarationFault(Generators.DeclarationFault fault, INamedTypeSymbol declaration, INamedTypeSymbol context, INamedTypeSymbol? entity = null)
+        => fault switch
+        {
+            Generators.DeclarationFault.Record => $"'{declaration.Name}' is a record; declare the context with [ApiContext<{context.Name}>] on a class",
+            Generators.DeclarationFault.IsDbContext => $"'{declaration.Name}' is a database context; put [ApiContext] on it, or [ApiContext<{context.Name}>] on a class that is not a context",
+            Generators.DeclarationFault.DeclaredInReference => $"'{context.Name}' is marked [ApiContext] in assembly '{context.ContainingAssembly.Name}', which declares it there; remove [ApiContext<{context.Name}>] from '{declaration.Name}', or [ApiContext] from the context",
+            Generators.DeclarationFault.ContextNotPublic => $"'{context.Name}' in assembly '{context.ContainingAssembly.Name}' is not public; a context declared by an API class in another assembly must be public, as must its entity types; make it public, or put [ApiContext] on the context in its own project",
+            Generators.DeclarationFault.EntityNotPublic => $"'{entity?.Name}' of '{context.Name}' is not public; a context declared by an API class in another assembly exposes public entity types only; make it public",
+            _ => throw new ArgumentOutOfRangeException(nameof(fault), fault, "Another diagnostic reports this fault, or it is none."),
+        };
+
+    /// <summary>
+    /// Words the message of LMG042 for a context with more than one declaration in the compilation, or a class that
+    /// carries both forms of the attribute.
+    /// </summary>
+    /// <param name="context">The name of the context.</param>
+    /// <param name="declarations">The names of the declaring classes, in full-name order.</param>
+    /// <returns>The message.</returns>
+    internal static string DeclaredTwice(string context, IEnumerable<string> declarations)
+        => $"'{context}' is declared more than once: by {string.Join(", ", declarations.Select(static d => $"'{d}'"))}; declare a context once, with [ApiContext] on the context or [ApiContext<{context}>] on one class";
+
+    /// <summary>
+    /// Words the message of LMG042 for a generated class whose name is already taken: by the declaration itself, or, when
+    /// <paramref name="otherContext"/> is set, by a class generated for another context.
+    /// </summary>
+    /// <param name="name">The simple name of the generated class.</param>
+    /// <param name="context">The name of the context the class is generated for.</param>
+    /// <param name="declaration">The name of the declaration, used when the declaration itself takes the name.</param>
+    /// <param name="otherContext">The name of the other context whose generated class takes the name, or <see langword="null"/>.</param>
+    /// <returns>The message.</returns>
+    internal static string GeneratedNameTaken(string name, string context, string declaration, string? otherContext)
+        => otherContext is null
+            ? $"The generated class '{name}' of '{context}' would have the name of '{declaration}'; rename '{declaration}' or move the declaration to another namespace"
+            : $"The generated class '{name}' of '{context}' would have the name of the class generated for '{otherContext}'; rename '{otherContext}' or move the declaration to another namespace";
 
     /// <summary>
     /// Words the advice of LMG012 for a hook, a caller context class or an operation.

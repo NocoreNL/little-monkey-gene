@@ -250,14 +250,14 @@ Facts the plan relies on, checked at 95299eb:
 - `AnalyzerReleases.Unshipped.md`: the row `LMG042 | LittleMonkeyGene | Error | Context declared twice, or not public to an API class`.
 - `DiagnosticCatalogueTests`: reads `AnalyzerReleases.Shipped.md` and `AnalyzerReleases.Unshipped.md` (embedded as `AnalyzerReleases.Unshipped.md`), refuses an id that is in both, and checks every descriptor against the union. The test names become `Every_released_rule_has_exactly_one_descriptor_and_every_descriptor_is_released` and `Descriptor_matches_the_release_files`, and the class doc names both files.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - GT `AnalyzerTests`, group LMG042, one test per message above, each asserting the exact text and the location (the declaring class's identifier). Include: `[ApiContext]` on `ShopContext` plus `[ApiContext<ShopContext>] class ShopApi`; two API classes; one class with both attributes; a context marked `[ApiContext]` in a referenced library (built with `generate: true`) and an API class naming it; a record API class; `[ApiContext<ShopContext>]` on `ShopContext`; an `internal` context in a referenced library that grants `InternalsVisibleTo("Sample")`; an `internal` entity type exposed through an `internal DbSet` property of a public context in such a library; `[ApiContext<ShopContext>] public static class ShopContextApi` in the context's namespace and `… class ShopContextGraphQL` (the generated name clash); two contexts named `ShopContext` in `A` and `B` declared by API classes in one namespace `Api`.
   - `Compiler_errors_are_not_repeated_as_LMG042` (theory): `[ApiContext<string>]` (CS0311), `[ApiContext<Missing>]` (CS0246), and an `internal` context in a referenced library without `InternalsVisibleTo` (CS0122): the compilation reports the compiler error, and the analyzers report no LMG042, LMG001 or LMG034.
   - GT `DiagnosticCatalogueTests`: no new test; it fails until Step 2 because LMG042 is not in the shipped file.
   - Run the two classes. Expect FAIL.
-- [ ] **Step 2: Implement** the descriptor, the analyzer, the release row, the csproj embed and the catalogue change.
-- [ ] **Step 3: Run** the two classes, `ApiGeneratorTests`, then the whole Generators project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): LMG042 refuses a context declared twice or not public to its API class (#83)`.
+- [x] **Step 2: Implement** the descriptor, the analyzer, the release row, the csproj embed and the catalogue change.
+- [x] **Step 3: Run** the two classes, `ApiGeneratorTests`, then the whole Generators project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): LMG042 refuses a context declared twice or not public to its API class (#83)`.
 
 ### Task 5: `ContextModel<TContext>`, `ApiModelBuilder.For<TContext>()` and the test helper; tests move to it
 

@@ -5,9 +5,9 @@ using Microsoft.CodeAnalysis;
 namespace LittleMonkeyGene.Generators.Tests;
 
 /// <summary>
-/// Every diagnostic descriptor against the shipped analyzer release (AnalyzerReleases.Shipped.md, embedded from the
-/// generator project): its id, title, category and severity are what the release promises, it is on by default and it
-/// has a message. The behaviour tests compare reported ids with the descriptors themselves, so without this a changed
+/// Every diagnostic descriptor against the analyzer release files (AnalyzerReleases.Shipped.md and
+/// AnalyzerReleases.Unshipped.md, embedded from the generator project): its id, title, category and severity are what
+/// the releases promise, it is on by default and it has a message. A rule is in exactly one of the two files. The behaviour tests compare reported ids with the descriptors themselves, so without this a changed
 /// id, title or severity would go unnoticed.
 /// </summary>
 public class DiagnosticCatalogueTests
@@ -21,19 +21,23 @@ public class DiagnosticCatalogueTests
     public static TheoryData<string> Ids => [.. Descriptors.Select(static d => d.Id)];
 
     [Fact]
-    public void Every_shipped_rule_has_exactly_one_descriptor_and_every_descriptor_is_shipped()
+    public void Every_released_rule_has_exactly_one_descriptor_and_every_descriptor_is_released()
     {
+        var shipped = Rules("AnalyzerReleases.Shipped.md");
+        var unshipped = Rules("AnalyzerReleases.Unshipped.md");
+
         Descriptors.Should().NotBeEmpty();
         Descriptors.Select(static d => d.Id).Should().OnlyHaveUniqueItems();
-        Descriptors.Select(static d => d.Id).Should().BeEquivalentTo(ShippedRules().Keys);
+        shipped.Keys.Intersect(unshipped.Keys, StringComparer.Ordinal).Should().BeEmpty();
+        Descriptors.Select(static d => d.Id).Should().BeEquivalentTo(shipped.Keys.Concat(unshipped.Keys));
     }
 
     [Theory]
     [MemberData(nameof(Ids))]
-    public void Descriptor_matches_the_shipped_release(string id)
+    public void Descriptor_matches_the_release_files(string id)
     {
         var descriptor = Descriptors.Single(d => d.Id == id);
-        var shipped = ShippedRules()[id];
+        var shipped = ReleasedRules()[id];
 
         descriptor.Id.Should().MatchRegex("^LMG[0-9]{3}$");
         descriptor.Category.Should().Be(shipped.Category);
@@ -43,10 +47,22 @@ public class DiagnosticCatalogueTests
         descriptor.MessageFormat.ToString().Should().NotBeNullOrWhiteSpace();
     }
 
-    private static Dictionary<string, (string Category, DiagnosticSeverity Severity, string Title)> ShippedRules()
+    // The rules of both release files; an id in both is refused by the test above, and here the unshipped row wins.
+    private static Dictionary<string, (string Category, DiagnosticSeverity Severity, string Title)> ReleasedRules()
     {
-        using var stream = typeof(DiagnosticCatalogueTests).Assembly.GetManifestResourceStream("AnalyzerReleases.Shipped.md")
-            ?? throw new InvalidOperationException("AnalyzerReleases.Shipped.md is not embedded in the test assembly.");
+        var rules = Rules("AnalyzerReleases.Shipped.md");
+        foreach (var (id, rule) in Rules("AnalyzerReleases.Unshipped.md"))
+        {
+            rules[id] = rule;
+        }
+
+        return rules;
+    }
+
+    private static Dictionary<string, (string Category, DiagnosticSeverity Severity, string Title)> Rules(string file)
+    {
+        using var stream = typeof(DiagnosticCatalogueTests).Assembly.GetManifestResourceStream(file)
+            ?? throw new InvalidOperationException($"{file} is not embedded in the test assembly.");
         using var reader = new StreamReader(stream);
         var rules = new Dictionary<string, (string, DiagnosticSeverity, string)>(StringComparer.Ordinal);
         while (reader.ReadLine() is { } line)
