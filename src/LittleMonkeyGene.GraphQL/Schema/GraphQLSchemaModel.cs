@@ -113,6 +113,10 @@ internal sealed class GraphQLSchemaModel
     /// nested-only set keeps its object type, for the navigations that lead to it, but gets no root fields and no
     /// mutations. <see langword="null"/> applies no configuration.
     /// </param>
+    /// <param name="context">
+    /// The simple name of the database context, which every message logged names, so that the messages of two contexts
+    /// can be told apart; <see langword="null"/> names it "the context".
+    /// </param>
     /// <returns>The schema model.</returns>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="ArgumentException">An entry of <see cref="GraphQLOptions.LateralJoinProviders"/> is <see langword="null"/> or blank.</exception>
@@ -132,7 +136,8 @@ internal sealed class GraphQLSchemaModel
         Func<Type, string, Type, bool, bool>? canNavigate = null,
         IReadOnlyList<OperationBinding>? operations = null,
         IReadOnlyList<OperationEntry>? entries = null,
-        ApiModel? configured = null)
+        ApiModel? configured = null,
+        string? context = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
@@ -144,13 +149,14 @@ internal sealed class GraphQLSchemaModel
         var entities = builder.Build(operations ?? [], entries);
         var limit = NestedCollectionPolicy.LimitsInDatabase(options.LimitNestedCollectionsInDatabase, options.LateralJoinProviders, providerName);
         var schema = new GraphQLSchemaModel(options, entities, builder.Enums, builder.Warnings, limit, builder.Operations);
+        context ??= "the context";
         foreach (var warning in schema.Warnings)
         {
-            GraphQLLog.SchemaWarning(logger, warning);
+            GraphQLLog.SchemaWarning(logger, context, warning);
         }
 
         var (provider, listed, option) = NestedCollectionPolicy.Describe(options.LimitNestedCollectionsInDatabase, options.LateralJoinProviders, providerName);
-        GraphQLLog.NestedListLimit(logger, limit, provider, listed, option);
+        GraphQLLog.NestedListLimit(logger, context, limit, provider, listed, option);
 
         return schema;
     }

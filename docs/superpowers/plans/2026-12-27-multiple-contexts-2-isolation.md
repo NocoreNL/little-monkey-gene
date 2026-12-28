@@ -126,14 +126,14 @@ Facts the plan relies on, checked at 95299eb:
 - Event 200: `"GraphQL schema of {Context}: {Warning}"`. Event 205: `"GraphQL schema of {Context}: nested lists limited in the database: {Limited} (provider {Provider} {Listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {Option})"`.
 - `{Context}` is the context's simple name. In Core it is `model.ContextType?.Name ?? "the context"` (plan's call: a hand-built test model without a context still logs); in the adapters it is `typeof(TContext).Name`, passed down by the generic services. Event ids, levels and categories do not change.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - The pinned tests listed under Files get the new texts, with the context's name (`ShopContext`, `SalesContext`, `LedgerContext`, … as each host's context is; their models are built with `ApiModelBuilder.For<T>()` since plan 1). A `StartsWith("OData model:")` becomes `StartsWith("OData model of ")`, a `StartsWith("OData: expanded collections")` becomes `StartsWith("OData of ")` plus a `Contains(": expanded collections limited in the database")`.
   - MT `ParityTests.A_GraphQL_request_to_one_context_may_call_the_other_in_process`: the host registers a host field on the store schema (`services` callback, through the `IRequestExecutorBuilder` that `AddStoreContextGraphQL()` returns, with `AddTypeExtension` of a `[ExtendObjectType("Query")]` class, as QT `Http/RegistrationTests.cs:196` does) that injects `IApi<PurchasingContext>` and returns the count of purchase orders for tenant 1. `{ products { nodes { id } } purchaseOrderCount }` at `/store/graphql` answers both with no error. This pins the design's "keep both as they are" for `RequestCallers.Owners` and the GraphQL request state.
   - MT `ParityTests.Startup_warnings_of_two_contexts_name_their_context`: Task 1's model gains `public sealed class SupplierCount : IFunction<NoArgs, int>` in `Model/Shared.cs`, which names no entity type and has no marker, now or later, so it goes to both contexts and has no authorizer. Event 3 is logged twice, exactly `"Operation SupplierCount of StoreContext has no IAuthorize<SupplierCount>; it is allowed to every caller the bound type allows."` and the same with `PurchasingContext`. Event 105 is logged once per endpoint, one naming each context, after a request to each `$expand`-free set (`host.Logs`, `LogCollector` from `tests/LittleMonkeyGene.Testing/LogCollector.cs`).
   - Run the changed classes. Expect FAIL on the texts.
-- [ ] **Step 2: Implement** the six messages and pass the context's name.
-- [ ] **Step 3: Run** CT, OT, QT and MT. Expect PASS.
-- [ ] **Step 4: Commit** `feat(core,odata,graphql): startup warnings name their context (#83)`.
+- [x] **Step 2: Implement** the six messages and pass the context's name.
+- [x] **Step 3: Run** CT, OT, QT and MT. Expect PASS.
+- [x] **Step 4: Commit** `feat(core,odata,graphql): startup warnings name their context (#83)`.
 
 ### Task 3: `IForContext<TContext>`, and caller context classes per context
 

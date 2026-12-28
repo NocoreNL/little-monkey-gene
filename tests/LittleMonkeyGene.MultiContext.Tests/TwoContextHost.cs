@@ -92,12 +92,17 @@ internal sealed class TwoContextHost : IAsyncDisposable
     /// <param name="purchasingValues">
     /// The caller values of the purchasing endpoints, or <see langword="null"/> for the tenant from <c>X-Tenant</c>.
     /// </param>
+    /// <param name="minimumLevel">
+    /// The lowest level the host logs, and so the lowest <see cref="Logs"/> collects; <see cref="LogLevel.Information"/>
+    /// takes in the adapters' information messages, such as how each endpoint limits nested collections.
+    /// </param>
     /// <returns>The started host.</returns>
     public static async Task<TwoContextHost> StartAsync(
         TestContainer container = TestContainer.Microsoft,
         Action<IServiceCollection>? services = null,
         Action<HttpContext, CallerValues<StoreContext>>? storeValues = null,
-        Action<HttpContext, CallerValues<PurchasingContext>>? purchasingValues = null)
+        Action<HttpContext, CallerValues<PurchasingContext>>? purchasingValues = null,
+        LogLevel minimumLevel = LogLevel.Warning)
     {
         var storeDb = await TestDatabase.CreateAsync();
         TestDatabase? purchasingDb = null;
@@ -113,7 +118,7 @@ internal sealed class TwoContextHost : IAsyncDisposable
                 builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
             }
 
-            builder.Logging.SetMinimumLevel(LogLevel.Warning);
+            builder.Logging.SetMinimumLevel(minimumLevel);
             var logs = new LogCollector();
             builder.Logging.AddProvider(logs);
 

@@ -228,14 +228,15 @@ internal sealed class ODataRequestHandler<[DynamicallyAccessedMembers(Trimming.C
         await http.Response.Body.WriteAsync(document, http.RequestAborted).ConfigureAwait(false);
     }
 
-    // Logged once, when the schema is first used, so that an operator sees which path expanded collections take.
+    // Logged once, when the schema is first used, so that an operator sees which path expanded collections take; the
+    // message names the context, since the adapter's logger category is the same for every context.
     private void LogLimiting(ODataSchema schema)
     {
         if (Interlocked.Exchange(ref _limitingLogged, 1) == 0)
         {
             var limited = NestedCollectionPolicy.LimitsInDatabase(_options.LimitNestedCollectionsInDatabase, _options.LateralJoinProviders, schema.ProviderName);
             var (provider, listed, option) = NestedCollectionPolicy.Describe(_options.LimitNestedCollectionsInDatabase, _options.LateralJoinProviders, schema.ProviderName);
-            ODataLog.NestedCollectionsLimited(_service.Logger, limited, provider, listed, option);
+            ODataLog.NestedCollectionsLimited(_service.Logger, typeof(TContext).Name, limited, provider, listed, option);
         }
     }
 

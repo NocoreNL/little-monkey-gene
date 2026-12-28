@@ -231,7 +231,7 @@ public sealed class OperationMetadataTests
         var metadata = await host.Client.GetStringAsync("/odata/$metadata", Ct);
 
         metadata.Should().NotContain("Total");
-        host.Logs.Entries.Should().Contain(e => e.Message == "OData model: Operation Total has no entry in the operation table; it is left out.");
+        host.Logs.Entries.Should().Contain(e => e.Message == "OData model of ShopContext: Operation Total has no entry in the operation table; it is left out.");
     }
 
     [Fact]

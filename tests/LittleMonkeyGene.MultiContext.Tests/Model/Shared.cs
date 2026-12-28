@@ -63,3 +63,12 @@ public sealed class TenantFilter(CurrentTenant tenant) : IFilter<ITenantOwned>
 {
     public Expression<Func<ITenantOwned, bool>> Filter(ReadContext context) => e => e.TenantId == tenant.Id;
 }
+
+/// <summary>
+/// Counts the suppliers. It names no entity type and has no marker, so both contexts serve it, and it has no authorizer,
+/// so each context logs that at startup.
+/// </summary>
+public sealed class SupplierCount : IFunction<NoArgs, int>
+{
+    public int Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Supplier>().Count();
+}

@@ -64,6 +64,10 @@ internal sealed class EdmModelFactory
     /// nested-only set stays, for the navigations that lead to it, but out of the service document.
     /// <see langword="null"/> applies no configuration.
     /// </param>
+    /// <param name="context">
+    /// The simple name of the database context, which every warning logged names, so that the warnings of two contexts
+    /// can be told apart; <see langword="null"/> names it "the context".
+    /// </param>
     /// <returns>The model and the sets and operations it exposes.</returns>
     /// <exception cref="InvalidOperationException">
     /// A descriptor does not match the EF model, a key property has no descriptor or no EDM type, or a name is taken
@@ -77,7 +81,8 @@ internal sealed class EdmModelFactory
         Func<Type, string, Type, bool, bool>? canNavigate = null,
         IReadOnlyList<OperationBinding>? operations = null,
         IReadOnlyList<OperationEntry>? entries = null,
-        ApiModel? configured = null)
+        ApiModel? configured = null,
+        string? context = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sets);
@@ -87,7 +92,7 @@ internal sealed class EdmModelFactory
         var schema = factory.Build(model, sets, operations ?? [], entries ?? []);
         foreach (var warning in schema.Warnings)
         {
-            ODataLog.ModelWarning(logger, warning);
+            ODataLog.ModelWarning(logger, context ?? "the context", warning);
         }
 
         return schema;

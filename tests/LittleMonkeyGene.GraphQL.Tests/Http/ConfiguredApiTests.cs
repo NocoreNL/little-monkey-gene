@@ -155,9 +155,9 @@ public sealed class ConfiguredApiTests
         mutation.Should().Contain("discontinueProduct").And.NotContain(["recountStockLevel", "recount"]);
         (await TypeAsync(host, "RecountStockLevelInput")).ValueKind.Should().Be(JsonValueKind.Null);
         var warnings = Warnings(host);
-        warnings.Should().Contain("GraphQL schema: Operation Recount is bound to StockLevel, which is reachable only through navigations; it is left out.");
-        warnings.Should().Contain("GraphQL schema: Operation StockNote is bound to StockLevel, which is reachable only through navigations; it is left out.");
-        warnings.Should().Contain("GraphQL schema: Operation StockTotal is bound to StockLevel, which is reachable only through navigations; it is left out.");
+        warnings.Should().Contain("GraphQL schema of ShopContext: Operation Recount is bound to StockLevel, which is reachable only through navigations; it is left out.");
+        warnings.Should().Contain("GraphQL schema of ShopContext: Operation StockNote is bound to StockLevel, which is reachable only through navigations; it is left out.");
+        warnings.Should().Contain("GraphQL schema of ShopContext: Operation StockTotal is bound to StockLevel, which is reachable only through navigations; it is left out.");
     }
 
     [Fact]
@@ -255,7 +255,7 @@ public sealed class ConfiguredApiTests
 
     private static List<string> Warnings(GraphQLTestHost host)
         => host.Logs.Entries
-            .Where(e => e.Level == LogLevel.Warning && e.Message.StartsWith("GraphQL schema:", StringComparison.Ordinal))
+            .Where(e => e.Level == LogLevel.Warning && e.Message.StartsWith("GraphQL schema of ShopContext:", StringComparison.Ordinal))
             .Select(e => e.Message)
             .ToList();
 

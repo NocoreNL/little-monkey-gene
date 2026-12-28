@@ -202,9 +202,9 @@ public sealed class SampleOperationTests : IDisposable
         var warnings = _logs.Entries.Where(e => e.EventId.Id == OperationWithoutAuthorizerEventId).ToList();
         warnings.Should().OnlyContain(e => e.Level == LogLevel.Warning);
         warnings.Should().ContainSingle(e => e.Message
-            == "Operation CheapProducts has no IAuthorize<CheapProducts>; it is allowed to every caller the bound type allows.");
+            == "Operation CheapProducts of ShopContext has no IAuthorize<CheapProducts>; it is allowed to every caller the bound type allows.");
         warnings.Should().ContainSingle(e => e.Message
-            == "Operation CategorySummary bound to Categories has no IAuthorize<CategorySummary>; it is allowed to every caller the bound type allows.");
+            == "Operation CategorySummary bound to Categories of ShopContext has no IAuthorize<CategorySummary>; it is allowed to every caller the bound type allows.");
         warnings.Should().NotContain(e => e.Message.StartsWith("Operation Discontinue ", StringComparison.Ordinal));
         warnings.Select(e => e.Message.Split(' ')[1])
             .Should().Equal("CategorySummary", "CheapProducts", "PriceCount", "RestockAll");

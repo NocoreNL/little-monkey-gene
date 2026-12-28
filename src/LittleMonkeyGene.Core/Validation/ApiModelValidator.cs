@@ -162,7 +162,8 @@ public static class ApiModelValidator
 
     /// <summary>
     /// Logs every operation that has no authorizer of its own, once each, in name order; a bound operation is named
-    /// with the set it is bound to, so that operations of the same name can be told apart.
+    /// with the set it is bound to, so that operations of the same name can be told apart, and every message names the
+    /// context (<see cref="ContextName"/>), so that the warnings of two contexts can be told apart too.
     /// </summary>
     private static void LogOperationsWithoutAuthorizer(ApiModel model, ILogger logger)
     {
@@ -173,9 +174,15 @@ public static class ApiModelValidator
             .ThenBy(o => o.Binding, StringComparer.Ordinal);
         foreach (var (name, binding) in unauthorized)
         {
-            Log.OperationWithoutAuthorizer(logger, name, binding);
+            Log.OperationWithoutAuthorizer(logger, name, binding, ContextName(model));
         }
     }
+
+    /// <summary>
+    /// Gets the name a startup log gives the model's context: its simple name, or "the context" for a model built
+    /// without one.
+    /// </summary>
+    private static string ContextName(ApiModel model) => model.ContextType?.Name ?? "the context";
 
     /// <summary>
     /// Checks every member the configuration hides by name, in configuration order.
@@ -259,6 +266,7 @@ public static class ApiModelValidator
     /// Logs every hidden property that an insert through the API cannot fill, once per entity that inherits it, in
     /// set name order: it is required, the database neither has a default for it nor generates it on insert (a value
     /// generated only on update does not count), and the entity has no insert step that could set it. An abstract entity type is never inserted, so it is passed over.
+    /// Every message names the context (<see cref="ContextName"/>).
     /// </summary>
     private static void LogHiddenPropertiesWithoutInsertStep(ApiModel model, Dictionary<Type, IEntityType> entityTypes, ILogger logger)
     {
@@ -277,7 +285,7 @@ public static class ApiModelValidator
                     && property.FindAnnotation(DefaultValueAnnotation) is null
                     && property.FindAnnotation(DefaultValueSqlAnnotation) is null)
                 {
-                    Log.HiddenPropertyWithoutInsertStep(logger, entity.EntityType.Name, property.Name);
+                    Log.HiddenPropertyWithoutInsertStep(logger, entity.EntityType.Name, property.Name, ContextName(model));
                 }
             }
         }

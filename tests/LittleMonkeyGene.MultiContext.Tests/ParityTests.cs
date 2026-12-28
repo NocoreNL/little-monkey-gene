@@ -1,12 +1,15 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using HotChocolate;
+using HotChocolate.Types;
 using LittleMonkeyGene.MultiContext.Tests.Purchasing;
 using LittleMonkeyGene.MultiContext.Tests.Shared;
 using LittleMonkeyGene.MultiContext.Tests.Store;
 using LittleMonkeyGene.Testing.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.MultiContext.Tests;
 
@@ -111,6 +114,40 @@ public sealed class ParityTests
         await AssertOrdersByQuantityAsync(host);
     }
 
+    // Per-request state, and the startup messages of two contexts
+    [Fact]
+    public async Task A_GraphQL_request_to_one_context_may_call_the_other_in_process()
+    {
+        await using var host = await TwoContextHost.StartAsync(
+            services: static s => s.AddStoreContextGraphQL().AddTypeExtension<PurchasingFields>());
+        using var endpoint = host.GraphQL("/store/graphql");
+
+        var response = await endpoint.QueryAsync("{ products { nodes { id } } purchaseOrderCount }");
+
+        response.ErrorList.Should().BeEmpty();
+        response.Data.GetProperty("products").GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("id").GetInt32())
+            .Should().BeEquivalentTo([TwoContextHost.SawId, TwoContextHost.HammerId]);
+        response.Data.GetProperty("purchaseOrderCount").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Startup_warnings_of_two_contexts_name_their_context()
+    {
+        await using var host = await TwoContextHost.StartAsync(minimumLevel: LogLevel.Information);
+        using var client = host.Client();
+
+        (await client.GetAsync("/store/odata/Products", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/purchasing/odata/PurchaseOrders", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        host.Logs.Entries.Where(e => e.EventId.Id == 3).Select(e => e.Message).Should().BeEquivalentTo(
+            "Operation SupplierCount of StoreContext has no IAuthorize<SupplierCount>; it is allowed to every caller the bound type allows.",
+            "Operation SupplierCount of PurchasingContext has no IAuthorize<SupplierCount>; it is allowed to every caller the bound type allows.");
+        var limiting = host.Logs.Entries.Where(e => e.EventId.Id == 105).Select(e => e.Message).ToList();
+        limiting.Should().HaveCount(2);
+        limiting.Should().ContainSingle(m => m.StartsWith("OData of StoreContext: expanded collections limited in the database: ", StringComparison.Ordinal));
+        limiting.Should().ContainSingle(m => m.StartsWith("OData of PurchasingContext: expanded collections limited in the database: ", StringComparison.Ordinal));
+    }
+
     private static async Task AssertProductsByNameAsync(TwoContextHost host)
     {
         int[] expected = [TwoContextHost.HammerId, TwoContextHost.SawId];
@@ -189,5 +226,25 @@ public sealed class ParityTests
         var response = await endpoint.QueryAsync("""{ __type(name: "Query") { fields { name } } }""");
         response.ErrorList.Should().BeEmpty();
         return [.. response.Data.GetProperty("__type").GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("name").GetString())];
+    }
+
+    /// <summary>
+    /// A host field of the store's schema that asks the purchasing context, in process, from within a store request.
+    /// </summary>
+    [ExtendObjectType("Query")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Hot Chocolate makes fields of instance methods only.")]
+    public sealed class PurchasingFields
+    {
+        /// <summary>
+        /// Counts tenant 1's purchase orders through <see cref="IApi{TContext}"/> of <see cref="PurchasingContext"/>.
+        /// </summary>
+        /// <param name="api">The purchasing API, from the request's scope.</param>
+        /// <param name="cancellationToken">Cancels the read.</param>
+        /// <returns>The number of orders.</returns>
+        public async Task<int> PurchaseOrderCount([Service] IApi<PurchasingContext> api, CancellationToken cancellationToken)
+        {
+            var orders = await api.For(TwoContextHost.Alice).For(new Tenant(1)).Query<PurchaseOrder>().ToListAsync(cancellationToken);
+            return orders.IsSuccess ? orders.Value.Count : throw new InvalidOperationException(orders.Problem!.Message);
+        }
     }
 }

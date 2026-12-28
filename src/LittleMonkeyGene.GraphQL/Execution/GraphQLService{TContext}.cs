@@ -131,7 +131,8 @@ internal sealed class GraphQLService<[DynamicallyAccessedMembers(Trimming.Contex
             Model.CanNavigate,
             Model.Operations,
             _operations?.Entries,
-            Model);
+            Model,
+            typeof(TContext).Name);
 
         // GraphQL requires a Query type with at least one field; without one the schema could not be served at all.
         if (!schema.HasQueryFields)
