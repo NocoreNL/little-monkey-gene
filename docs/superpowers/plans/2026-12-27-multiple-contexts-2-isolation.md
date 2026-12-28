@@ -303,7 +303,7 @@ Facts the plan relies on, checked at 95299eb:
 - **LMG021:** an unbound operation's name is compared with the set names of the contexts that get the operation only. Unchanged message.
 - **LMG036:** sources are grouped by (context, entity type) for every context that exposes the entity type and that the source applies to; a pair reported for two contexts is reported once per source, naming the sources once. Unchanged message.
 
-- [ ] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
+- [x] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
   - LMG017: a required `TenantContext` with `IForContext<ShopContext>`; `zooApi.For(user).Query<Animal>().ToListAsync()` gets no LMG017, `shopApi.For(user).Query<Product>().ToListAsync()` gets it. Without the marker both get it (unchanged).
   - LMG020: `Total` (unbound, no entity types) with `IForContext<ShopContext>` and another `Total` with `IForContext<ZooContext>`: none. Without markers: LMG020 (both go to both contexts).
   - LMG021: an unbound operation `Animals` limited to Shop, where only Zoo has a set `Animals`: none. Without the marker: LMG021.
@@ -311,9 +311,9 @@ Facts the plan relies on, checked at 95299eb:
   - GT `ReferencedHooksTests`: a listed source limited to Zoo and a local one without the marker in a project that declares Shop and Zoo: one LMG036 without location (they meet in Zoo), as the referenced case reports today.
   - Every existing single-context analyzer test passes unchanged.
   - Run both classes. Expect FAIL.
-- [ ] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
-- [ ] **Step 3: Run** both classes and the whole Generators project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): LMG017, LMG020, LMG021 and LMG036 per context (#83)`.
+- [x] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
+- [x] **Step 3: Run** both classes and the whole Generators project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): LMG017, LMG020, LMG021 and LMG036 per context (#83)`.
 
 ### Task 8: Isolation in the two-context host
 

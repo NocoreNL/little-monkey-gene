@@ -1662,6 +1662,86 @@ public class AnalyzerTests
         diagnostics.Should().Equal("LMG041:AnimalCheck");
     }
 
+    // LMG017, LMG020, LMG021 and LMG036 per context
+    [Fact]
+    public async Task LMG017_asks_only_a_chain_of_a_context_the_required_class_is_limited_to()
+    {
+        var diagnostics = await Analyze(SharedSupplier, TwoChains(", IForContext<ShopContext>"));
+
+        diagnostics.Should().Equal("LMG017:shopApi.For(user).Query<Product>().ToListAsync()");
+    }
+
+    [Fact]
+    public async Task LMG017_asks_a_chain_of_every_context_without_the_marker()
+    {
+        var diagnostics = await Analyze(SharedSupplier, TwoChains(string.Empty));
+
+        diagnostics.Should().Equal("LMG017:zooApi.For(user).Query<Animal>().ToListAsync()", "LMG017:shopApi.For(user).Query<Product>().ToListAsync()");
+    }
+
+    [Fact]
+    public async Task No_LMG020_for_two_operations_of_one_name_limited_to_different_contexts()
+    {
+        var diagnostics = await Analyze(SharedSupplier, Totals(", IForContext<ShopContext>", ", IForContext<ZooContext>"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG020_for_two_operations_of_one_name_without_the_marker()
+    {
+        var diagnostics = await Analyze(SharedSupplier, Totals(string.Empty, string.Empty));
+
+        diagnostics.Should().Equal("LMG020:Total", "LMG020:ZooTotal");
+    }
+
+    [Fact]
+    public async Task LMG020_for_two_operations_of_one_name_that_meet_in_a_context()
+    {
+        var diagnostics = await Analyze(SharedSupplier, Totals(string.Empty, ", IForContext<ZooContext>"));
+
+        diagnostics.Should().Equal("LMG020:Total", "LMG020:ZooTotal");
+    }
+
+    [Fact]
+    public async Task No_LMG021_for_an_operation_named_like_a_set_of_a_context_it_is_not_limited_to()
+    {
+        var diagnostics = await Analyze(SharedSupplier, AnimalsOperation(", IForContext<ShopContext>"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG021_for_an_operation_named_like_a_set_without_the_marker()
+    {
+        var messages = await Messages(SharedSupplier, AnimalsOperation(string.Empty));
+
+        messages.Should().Equal("LMG021: The operation name 'Animals' of 'Op' collides with the entity set 'Animals'; rename it with [OperationName]");
+    }
+
+    [Fact]
+    public async Task No_LMG036_for_one_source_per_context()
+    {
+        var diagnostics = await Analyze(SharedSupplier, SupplierSource("ShopSuppliers", ", IForContext<ShopContext>"), SupplierSource("ZooSuppliers", ", IForContext<ZooContext>"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(", IForContext<ShopContext>", ", IForContext<ShopContext>")]
+    [InlineData("", ", IForContext<ZooContext>")]
+    [InlineData("", "")]
+    public async Task LMG036_once_at_each_of_two_sources_that_meet_in_a_context(string first, string second)
+    {
+        var diagnostics = await AnalyzeDiagnostics(SharedSupplier, SupplierSource("ShopSuppliers", first), SupplierSource("ZooSuppliers", second));
+
+        // Two sources without the marker meet in both contexts and are still reported once each.
+        diagnostics.Select(static d => d.Id + ":" + d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)).Should().BeEquivalentTo(
+            "LMG036:ShopSuppliers", "LMG036:ZooSuppliers");
+        diagnostics.Select(Message).Distinct().Should().Equal(
+            "LMG036: 'Supplier' has more than one IQuerySource: 'ShopSuppliers', 'ZooSuppliers'; an entity has at most one source");
+    }
+
     [Fact]
     public async Task LMG025_with_one_context_keeps_its_reason()
     {
@@ -2709,6 +2789,26 @@ public class AnalyzerTests
     // An operation over SharedSupplier bound to Shop's Product that returns Zoo's Animal.
     private static string ProductAnimals(string marker)
         => "public sealed class ProductAnimals : IBoundFunction<Product, NoArgs, Animal?>" + marker + " { public Animal? Invoke(Product entity, NoArgs args, FunctionContext context) => null; }";
+
+    // A required caller context class over SharedSupplier, limited by the marker given, and a chain in each context.
+    private static string TwoChains(string marker)
+        => "namespace Shop { " + TenantType + " public sealed class TenantContext : ICallerContext<Tenant>" + marker + " { " + Apply + " } "
+            + "public class Use { public async Task M(IApi<ShopContext> shopApi, IApi<ZooContext> zooApi, System.Security.Claims.ClaimsPrincipal user) { "
+            + "await zooApi.For(user).Query<Animal>().ToListAsync(); await shopApi.For(user).Query<Product>().ToListAsync(); } } }";
+
+    // Two unbound operations named Total over SharedSupplier, limited by the markers given.
+    private static string Totals(string first, string second)
+        => Operations(
+            "public sealed class Total : IFunction<NoArgs, int>" + first + " { public int Invoke(NoArgs args, FunctionContext context) => 0; }",
+            "[OperationName(\"Total\")] public sealed class ZooTotal : IFunction<NoArgs, int>" + second + " { public int Invoke(NoArgs args, FunctionContext context) => 0; }");
+
+    // An unbound operation named like Zoo's set Animals over SharedSupplier, limited by the marker given.
+    private static string AnimalsOperation(string marker)
+        => Operations("[OperationName(\"Animals\")] public sealed class Op : IFunction<NoArgs, int>" + marker + " { public int Invoke(NoArgs args, FunctionContext context) => 0; }");
+
+    // A query source for SharedSupplier's Supplier, limited by the marker given.
+    private static string SupplierSource(string name, string marker)
+        => "public sealed class " + name + " : IQuerySource<Supplier>" + marker + " { public System.Linq.IQueryable<Supplier> Source(ReadContext context) => context.DbContext.Set<Supplier>(); }";
 
     // A validator over SharedSupplier of the given type, limited by the markers given.
     private static string AnimalCheck(string type, string markers)

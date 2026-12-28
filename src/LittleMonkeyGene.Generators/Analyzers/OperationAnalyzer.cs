@@ -120,11 +120,14 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
 
         AnalyzeBinding(context, type, location, model, bound, known);
         AnalyzeName(context, type, location, model, bound, known);
+
+        // Two operations collide only in a context that gets both; with IForContext they may each go to another.
         foreach (var (other, otherModel) in known.Operations)
         {
             if (!SymbolEqualityComparer.Default.Equals(other, type)
                 && otherModel.Name == model.Name
-                && otherModel.BoundType == model.BoundType)
+                && otherModel.BoundType == model.BoundType
+                && known.ShareAContext(type, other))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     DiagnosticDescriptors.DuplicateOperation,
@@ -285,7 +288,8 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Reports an operation name that a URL or a root field could read as something else: a reserved segment, a set
     /// name for an unbound operation, a property of the bound type for a bound one. Names are compared ignoring case,
-    /// because the GraphQL field names are camel-cased.
+    /// because the GraphQL field names are camel-cased. An unbound operation is compared with the sets of the contexts
+    /// that get it only (<see cref="OperationIndex.ContextsOf"/>).
     /// </summary>
     private static void AnalyzeName(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, OperationModel model, ITypeSymbol? bound, OperationIndex known)
     {
@@ -294,7 +298,7 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
         {
             collision = "a reserved OData segment";
         }
-        else if (bound is null && known.Entities.Contexts.SelectMany(static c => c.SetNames).FirstOrDefault(s => string.Equals(s, model.Name, StringComparison.OrdinalIgnoreCase)) is { } set)
+        else if (bound is null && known.ContextsOf(type).SelectMany(static c => c.SetNames).FirstOrDefault(s => string.Equals(s, model.Name, StringComparison.OrdinalIgnoreCase)) is { } set)
         {
             collision = $"the entity set '{set}'";
         }

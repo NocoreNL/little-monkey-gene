@@ -104,6 +104,10 @@ public class ReferencedHooksTests
     // The only context of a project that references LimitedData and LimitedHooks.
     private const string LimitedZoo = "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Supplier> Suppliers => Set<Supplier>(); }";
 
+    // ShopContext, declared here, and SharedData's ZooContext, declared by an API class; both expose SharedData's Supplier.
+    private const string SharedContexts = "[ApiContext] public class ShopContext : DbContext { public ShopContext(DbContextOptions<ShopContext> options) : base(options) { } public DbSet<Supplier> Suppliers => Set<Supplier>(); } "
+        + "[ApiContext<ZooContext>] public static class ZooApi { }";
+
     private const string LocalFilter = """
         namespace Shop
         {
@@ -969,6 +973,30 @@ public class ReferencedHooksTests
         run.Single.Should().NotContain("TryAddScoped<global::Hooks.TenantContext>");
     }
 
+    [Fact]
+    public async Task A_listed_source_limited_to_a_context_and_a_local_one_that_meet_there_report_LMG036_once()
+    {
+        var data = SharedData();
+
+        var diagnostics = await Analyze([data, LimitedSource(data)], SharedContexts, LocalSupplierSource(string.Empty));
+
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Id.Should().Be("LMG036");
+        diagnostic.Location.Should().Be(Location.None);
+        Message(diagnostic).Should().Be(
+            "'Supplier' has more than one IQuerySource: 'LocalSuppliers' in assembly 'Sample', 'Hooks.ZooSuppliers' in assembly 'Hooks'; an entity has at most one source");
+    }
+
+    [Fact]
+    public async Task No_LMG036_for_a_listed_and_a_local_source_limited_to_different_contexts()
+    {
+        var data = SharedData();
+
+        var diagnostics = await Analyze([data, LimitedSource(data)], SharedContexts, LocalSupplierSource(", IForContext<ShopContext>"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
     // A query source for Product, compiled into the context's project.
     private static string QuerySource(string name)
         => $"namespace Shop {{ public sealed class {name} : IQuerySource<Product> {{ public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); }} }}";
@@ -982,6 +1010,22 @@ public class ReferencedHooksTests
     // Supplier and an unmarked ShopContext in a library of their own, for the hooks that name ShopContext with IForContext.
     private static Library LimitedData()
         => BuildLibrary("Data", generate: false, [], "public class Supplier { public int Id { get; set; } } public class ShopContext : DbContext { public DbSet<Supplier> Suppliers => Set<Supplier>(); }");
+
+    // Supplier and an unmarked ZooContext that exposes it, in a library of their own.
+    private static Library SharedData()
+        => BuildLibrary("Data", generate: false, [], "public class Supplier { public int Id { get; set; } } public class ZooContext : DbContext { public DbSet<Supplier> Suppliers => Set<Supplier>(); }");
+
+    // A hook library whose only class is a query source for Supplier limited to ZooContext.
+    private static Library LimitedSource(Library data)
+        => BuildLibrary(
+            "Hooks",
+            generate: true,
+            [data.Reference],
+            "namespace Hooks { public sealed class ZooSuppliers : IQuerySource<Supplier>, IForContext<ZooContext> { public System.Linq.IQueryable<Supplier> Source(ReadContext context) => context.DbContext.Set<Supplier>(); } }");
+
+    // A query source for Supplier compiled into the context's project, limited by the marker given.
+    private static string LocalSupplierSource(string marker)
+        => "public sealed class LocalSuppliers : IQuerySource<Supplier>" + marker + " { public System.Linq.IQueryable<Supplier> Source(ReadContext context) => context.DbContext.Set<Supplier>(); }";
 
     // A hook library with one class in namespace Hooks, declared with the given name and bases, which may implement
     // IAfterUpdate<Supplier> and ICallerContext<Tenant>.
