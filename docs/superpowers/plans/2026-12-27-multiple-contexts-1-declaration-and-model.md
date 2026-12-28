@@ -447,9 +447,9 @@ This task adds the new types and moves every test to the helper while the five r
 **Files:**
 - Modify: `.github/workflows/ci.yml:136-143` (the package check), `:190-200` (the floor).
 
-- [ ] **Step 1: Full run.** `dotnet build -c Release` (0 warnings), then `dotnet test -c Release --no-build --results-directory TestResults`. Note the total across modules. Every test passes.
-- [ ] **Step 2: CI total.** Set the comment's total to the new total and `--minimum-expected-tests` to total − 10.
-- [ ] **Step 3: Only the libraries are packed.** Locally: `rm -rf /tmp/lmg-pack && dotnet pack -c Release --no-build -o /tmp/lmg-pack && ls /tmp/lmg-pack/*.nupkg`. Expect exactly `LittleMonkeyGene.Core.*.nupkg`, `LittleMonkeyGene.GraphQL.*.nupkg` and `LittleMonkeyGene.OData.*.nupkg`. Then add to the "Check package layout" step of `.github/workflows/ci.yml` (`:136-143`), after the three `check-package.sh` lines:
+- [x] **Step 1: Full run.** `dotnet build -c Release` (0 warnings), then `dotnet test -c Release --no-build --results-directory TestResults`. Note the total across modules. Every test passes.
+- [x] **Step 2: CI total.** Set the comment's total to the new total and `--minimum-expected-tests` to total − 10.
+- [x] **Step 3: Only the libraries are packed.** Locally: `rm -rf /tmp/lmg-pack && dotnet pack -c Release --no-build -o /tmp/lmg-pack && ls /tmp/lmg-pack/*.nupkg`. Expect exactly `LittleMonkeyGene.Core.*.nupkg`, `LittleMonkeyGene.GraphQL.*.nupkg` and `LittleMonkeyGene.OData.*.nupkg`. Then add to the "Check package layout" step of `.github/workflows/ci.yml` (`:136-143`), after the three `check-package.sh` lines:
   ```bash
   # Only the three libraries are packed: a sample or test project that is packable would be signed and published.
   expected="LittleMonkeyGene.Core.${VERSION}.nupkg LittleMonkeyGene.GraphQL.${VERSION}.nupkg LittleMonkeyGene.OData.${VERSION}.nupkg"
@@ -457,13 +457,13 @@ This task adds the new types and moves every test to the helper while the five r
   if [ "$actual" != "$expected" ]; then echo "Unexpected packages in artifacts/unsigned: $actual"; exit 1; fi
   ```
   (`*.nupkg` does not match the `*.snupkg` symbol packages.) Check it locally by running the same lines against `/tmp/lmg-pack` with `VERSION` set to the packed version.
-- [ ] **Step 4: The API reference.** `dotnet build src/LittleMonkeyGene.Core -c Release && dotnet build src/LittleMonkeyGene.OData -c Release && dotnet build src/LittleMonkeyGene.GraphQL -c Release && dotnet build docs/api/LittleMonkeyGene.Docs.docsproj -c Release` (as `.github/workflows/docs.yml:50-57` does), then:
+- [x] **Step 4: The API reference.** `dotnet build src/LittleMonkeyGene.Core -c Release && dotnet build src/LittleMonkeyGene.OData -c Release && dotnet build src/LittleMonkeyGene.GraphQL -c Release && dotnet build docs/api/LittleMonkeyGene.Docs.docsproj -c Release` (as `.github/workflows/docs.yml:50-57` does), then:
   - `test -f docs/api/api-reference/LittleMonkeyGene/ApiContextAttribute.mdx` (the page `docs.yml:62` requires) and read its "Syntax" block: note which of the two attributes it shows. Its summary and remarks must describe both forms (Task 1's "Both pages stand alone"); if they do not, fix the XML docs.
   - Check that `ContextModel.mdx` exists and that `ODataOptions.mdx` lists `Namespace`.
   - Look for a DotNetDocs setting that keeps the arity in file names (the SDK's `Sdk/Sdk.props` and readme of the version in `docs/api/LittleMonkeyGene.Docs.docsproj`). If one exists, set it in the docsproj, check that `docs.yml:62` and the guides' `/api-reference/` links still resolve (`build/check-guides.sh`), and record it in the report. If none exists (as at 95299eb), leave the reference as it is: the self-contained docs are the mitigation. Record it in the pull request as a known limitation and hand it to plan 3, and name in the report that raising it with DotNetDocs upstream is the owner's call.
   - Do not commit anything under `docs/api/api-reference/` or `docs/api/docs.json` (both ignored, `.gitignore:9-11`).
-- [ ] **Step 5: Generated output of the samples.** Build the Shop sample with `-p:EmitCompilerGeneratedFiles=true` and diff `ShopContextApi.g.cs` against main's: the only difference is `ApiModelBuilder.For<global::LittleMonkeyGene.Samples.Shop.ShopContext>()`. Put the diff in the pull request description.
-- [ ] **Step 6: Commit** `ci: raise the test floor and check the packed packages, multiple contexts part 1 (#83)`.
+- [x] **Step 5: Generated output of the samples.** Build the Shop sample with `-p:EmitCompilerGeneratedFiles=true` and diff `ShopContextApi.g.cs` against main's: the only difference is `ApiModelBuilder.For<global::LittleMonkeyGene.Samples.Shop.ShopContext>()`. Put the diff in the pull request description.
+- [x] **Step 6: Commit** `ci: raise the test floor and check the packed packages, multiple contexts part 1 (#83)`.
 - [ ] **Step 7: Pull request** from `feature/multiple-contexts-1-declaration-and-model` to `main`, titled `Multiple contexts 1: declaration on an API class, one model per context (#83)`. The body lists the tasks, the four conflicts above, the calls below and the API reference limitation of Step 4, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ---

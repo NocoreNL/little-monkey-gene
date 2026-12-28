@@ -141,6 +141,10 @@ jobs:
           build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.Core.${VERSION}.nupkg" core
           build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.OData.${VERSION}.nupkg" odata
           build/check-package.sh "artifacts/unsigned/LittleMonkeyGene.GraphQL.${VERSION}.nupkg" graphql
+          # Only the three libraries are packed: a sample or test project that is packable would be signed and published.
+          expected="LittleMonkeyGene.Core.${VERSION}.nupkg LittleMonkeyGene.GraphQL.${VERSION}.nupkg LittleMonkeyGene.OData.${VERSION}.nupkg"
+          actual="$(cd artifacts/unsigned && ls -1 -- *.nupkg | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+          if [ "$actual" != "$expected" ]; then echo "Unexpected packages in artifacts/unsigned: $actual"; exit 1; fi
 
       - name: Install the package in a consumer project
         env:
@@ -187,7 +191,7 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build -c Release
 
-      # --minimum-expected-tests is checked against the total across all test modules, which is 3655 on every
+      # --minimum-expected-tests is checked against the total across all test modules, which is 3766 on every
       # provider: Microsoft.Testing.Platform counts skipped tests, and only the skip lists differ per provider.
       # The value is that total minus 10. Raise it when tests are added, so that a module that silently
       # discovers nothing still fails the job.
@@ -197,7 +201,7 @@ jobs:
           --max-parallel-test-modules 1
           --results-directory TestResults
           --report-trx
-          --minimum-expected-tests 3645
+          --minimum-expected-tests 3756
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
