@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace LittleMonkeyGene.OData.Tests.Http;
@@ -67,6 +68,46 @@ public sealed class StartupValidationTests
         using var client = app.GetTestClient();
         var response = await client.GetAsync("/odata", Ct);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Only_the_namespaces_of_the_endpoints_are_built_at_start()
+    {
+        await using var app = Build(MatchingNavigations, "Contoso.Wares");
+
+        await app.StartAsync(Ct);
+
+        app.Services.GetRequiredService<ODataService<WaresContext>>().BuiltNamespaces.Should().Equal("Contoso.Wares");
+    }
+
+    [Fact]
+    public async Task A_Startup_style_host_builds_the_namespace_of_an_endpoint_mapped_at_start()
+    {
+        using var host = BuildStartupStyle(MatchingNavigations, "Contoso.Wares");
+
+        await host.StartAsync(Ct);
+
+        try
+        {
+            host.Services.GetRequiredService<ODataService<WaresContext>>().BuiltNamespaces.Should().Equal("Contoso.Wares");
+            var metadata = await host.GetTestClient().GetStringAsync("/odata/$metadata", Ct);
+            metadata.Should().Contain("<Schema Namespace=\"Contoso.Wares\"");
+        }
+        finally
+        {
+            await host.StopAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task A_Startup_style_host_does_not_start_when_the_model_registers_a_navigation_the_ef_model_lacks()
+    {
+        using var host = BuildStartupStyle(model => model.Collection<Category, Product>("Wares", c => c.Wares), "Contoso.Wares");
+
+        var start = () => host.StartAsync(Ct);
+
+        (await start.Should().ThrowAsync<ApiModelValidationException>())
+            .WithMessage("*Category.Wares is not a navigation in the model.*");
     }
 
     [Fact]
@@ -156,24 +197,51 @@ public sealed class StartupValidationTests
         metadata.Should().Contain("Name=\"Categories\"").And.Contain("NavigationProperty Name=\"Category\"");
     }
 
-    private static WebApplication Build(Action<ApiModelBuilder> navigations)
+    private static WebApplication Build(Action<ApiModelBuilder> navigations, string? edmNamespace = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
+        AddWares(builder.Services, navigations);
+        var app = builder.Build();
+        app.MapOData<WaresContext>("odata", configure: o => o.Namespace = edmNamespace);
+        return app;
+    }
+
+    // A host as a Startup class builds it: MapOData runs in Configure, which the web host runs when it starts, after
+    // the hosted services registered before it, the schema startup among them.
+    private static IHost BuildStartupStyle(Action<ApiModelBuilder> navigations, string edmNamespace)
+        => new HostBuilder()
+            .ConfigureLogging(l => l.ClearProviders())
+            .ConfigureWebHost(web => web
+                .UseTestServer()
+                .ConfigureServices(services =>
+                {
+                    services.AddRouting();
+                    AddWares(services, navigations);
+                })
+                .Configure(app => app
+                    .UseRouting()
+                    .UseEndpoints(endpoints => endpoints.MapOData<WaresContext>("odata", configure: o => o.Namespace = edmNamespace))))
+            .Build();
+
+    private static void AddWares(IServiceCollection services, Action<ApiModelBuilder> navigations)
+    {
         var model = ApiModelBuilder.For<WaresContext>()
             .Entity<Category>("Categories", _ => { })
             .Entity<Product>("Products", _ => { });
         navigations(model);
-        builder.Services.AddTestModel<WaresContext>(model.Build());
+        services.AddTestModel<WaresContext>(model.Build());
 
         // Model only: no query reaches the database, so the provider does not matter.
-        builder.Services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
-        builder.Services.AddOData<WaresContext>(() => Entries);
-        var app = builder.Build();
-        app.MapOData<WaresContext>("odata");
-        return app;
+        services.AddDbContext<WaresContext>(o => o.UseSqlite("Data Source=:memory:"));
+        services.AddOData<WaresContext>(() => Entries);
     }
+
+    private static void MatchingNavigations(ApiModelBuilder model)
+        => model
+            .Collection<Category, Product>("Products", c => c.Products)
+            .Reference<Product, Category>("Category", p => p.Category);
 
     public class Category
     {

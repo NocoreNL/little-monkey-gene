@@ -9,8 +9,8 @@ namespace LittleMonkeyGene;
 /// <summary>
 /// What every OData request of one context shares: the hook table, the logger and the schemas, one per EDM namespace
 /// its endpoints publish (<see cref="ODataOptions.Namespace"/>), each built once, when the host starts
-/// (<see cref="ODataSchemaStartup{TContext}"/>), from the model the context's <see cref="ContextBootstrap{TContext}"/>
-/// read and checked once for all of them.
+/// (<see cref="ODataSchemaStartup{TContext}"/>) or, for an endpoint mapped after that, when it is mapped, from the
+/// model the context's <see cref="ContextBootstrap{TContext}"/> read and checked once for all of them.
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextMembers)] TContext>
@@ -31,6 +31,9 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
 
     // Set by the first build, which alone logs the model's warnings: they depend on the model, not the namespace.
     private int _warningsLogged;
+
+    // Set when the host's start builds the announced schemas; a namespace announced later is built when announced.
+    private bool _started;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ODataService{TContext}"/> class.
@@ -72,26 +75,43 @@ internal sealed class ODataService<[DynamicallyAccessedMembers(Trimming.ContextM
     internal ILogger PipelineLogger { get; }
 
     /// <summary>
-    /// Makes the schema of an EDM namespace known, so that the host's start builds it; nothing is built yet.
+    /// Gets the namespaces whose schema has been built, or whose build has started, in no particular order.
     /// </summary>
-    /// <param name="edmNamespace">The endpoint's <see cref="ODataOptions.Namespace"/>; <see langword="null"/> for the default.</param>
-    internal void Announce(string? edmNamespace) => Entry(edmNamespace);
+    internal IEnumerable<string> BuiltNamespaces => [.. _schemas.Where(static p => p.Value.IsValueCreated).Select(static p => p.Key)];
 
     /// <summary>
-    /// Gives the schema of an EDM namespace, building it on the first call, which is the host's start for every
-    /// namespace announced before it; requests get the built schema.
+    /// Makes the schema of an EDM namespace known, so that the host's start builds it. Before the start nothing is
+    /// built yet; once the start has built the schemas, as when a <c>Startup</c> class maps the endpoint in
+    /// <c>Configure</c>, which the web host runs after the other hosted services have started, the schema is built
+    /// now, so that a failure still stops the host's start, from the call that maps the endpoint.
+    /// </summary>
+    /// <param name="edmNamespace">The endpoint's <see cref="ODataOptions.Namespace"/>; <see langword="null"/> for the default.</param>
+    internal void Announce(string? edmNamespace)
+    {
+        var entry = Entry(edmNamespace);
+        if (Volatile.Read(ref _started))
+        {
+            // The build runs synchronously, so the task is complete; this rethrows its failure as it was thrown.
+            entry.Value.GetAwaiter().GetResult();
+        }
+    }
+
+    /// <summary>
+    /// Gives the schema of an EDM namespace, building it on the first call, which is the host's start, or the endpoint's
+    /// mapping after it, for every announced namespace; requests get the built schema.
     /// </summary>
     /// <param name="edmNamespace">The endpoint's <see cref="ODataOptions.Namespace"/>; <see langword="null"/> for the default.</param>
     /// <returns>The schema.</returns>
     internal Task<ODataSchema> GetSchemaAsync(string? edmNamespace = null) => Entry(edmNamespace).Value;
 
     /// <summary>
-    /// Builds the schema of the default namespace and of every namespace announced so far.
+    /// Builds the schema of every namespace announced so far, and makes every later <see cref="Announce"/> build its
+    /// own. The default namespace is built only when an endpoint publishes it.
     /// </summary>
     /// <returns>A task that completes when every schema is built, or fails with the reason one cannot be.</returns>
     internal async Task BuildAnnouncedAsync()
     {
-        Announce(null);
+        Volatile.Write(ref _started, true);
         foreach (var schema in _schemas.Values.ToList())
         {
             await schema.Value.ConfigureAwait(false);

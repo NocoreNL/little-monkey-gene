@@ -5,8 +5,10 @@ using Microsoft.Extensions.Hosting;
 namespace LittleMonkeyGene;
 
 /// <summary>
-/// Builds the schemas of one context when the host starts, one per EDM namespace its endpoints announced, so that a descriptor table that does not match the EF Core
-/// model stops the host instead of failing the first request.
+/// Builds the schemas of one context when the host starts, one per EDM namespace its endpoints announced, so that a
+/// descriptor table that does not match the EF Core model stops the host instead of failing the first request. An
+/// endpoint mapped after this has run, as a <c>Startup</c> class maps it in <c>Configure</c> while the web host starts,
+/// builds its schema when it is mapped (<see cref="ODataService{TContext}.Announce"/>).
 /// </summary>
 /// <typeparam name="TContext">The database context whose entities the API exposes.</typeparam>
 /// <param name="service">The service whose schemas are built.</param>

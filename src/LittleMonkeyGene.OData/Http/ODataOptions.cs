@@ -190,7 +190,10 @@ public sealed partial class ODataOptions
     /// <para>
     /// Set it when two contexts share a CLR namespace, or to keep an internal namespace out of the public contract.
     /// Two endpoints of one context may publish different namespaces; each gets a schema of its own, built from the
-    /// one model, which is checked, and whose warnings are logged, once.
+    /// one model, which is checked, and whose warnings are logged, once. Only the namespaces the endpoints publish are
+    /// built, the default included, and each is built when the host starts, so that a model that cannot be served stops
+    /// it; an endpoint mapped while the host starts, as in a <c>Startup</c> class's <c>Configure</c>, builds its schema
+    /// when it is mapped.
     /// </para>
     /// <para>
     /// <see cref="ODataEndpointRouteBuilderExtensions.MapOData{TContext}"/> refuses, with an
