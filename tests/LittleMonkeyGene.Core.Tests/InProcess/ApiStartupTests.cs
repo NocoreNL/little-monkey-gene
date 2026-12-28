@@ -40,6 +40,22 @@ public sealed class ApiStartupTests
         provider.GetService<ContextBootstrap<ShopContext>>().Should().BeNull();
     }
 
+    [Fact]
+    public void Validate_without_a_bootstrap_reads_the_context_model()
+    {
+        var model = ApiModelBuilder.For<ShopContext>()
+            .Entity<Category>("Categories", _ => { })
+            .Entity<Product>("Products", _ => { })
+            .Build();
+        using var provider = Provider(model);
+
+        var validate = () => ApiStartup.Validate<ShopContext>(provider);
+
+        validate.Should().NotThrow();
+        provider.GetService<ApiModel>().Should().BeNull();
+        provider.GetRequiredService<ContextModel<ShopContext>>().Model.Should().BeSameAs(model);
+    }
+
     // Model only: no query reaches the database, so the provider does not matter.
     private static ServiceProvider Provider(ApiModel model)
         => new ServiceCollection()

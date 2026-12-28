@@ -37,10 +37,6 @@ public static class TestModelServiceCollectionExtensions
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddSingleton(new ContextModel<TContext>(model));
-
-        // TRANSITIONAL: removed in the next commit, when the resolutions read ContextModel<TContext>.
-        services.AddSingleton(model);
-        return services;
+        return services.AddSingleton(new ContextModel<TContext>(model));
     }
 }

@@ -343,7 +343,7 @@ This task adds the new types and moves every test to the helper while the five r
 **Interfaces:**
 - `AddApiModel<TContext>(this IServiceCollection services, Func<ApiModel> build)`: null checks, then `services.TryAddSingleton(_ => new ContextModel<TContext>(build()))`, return. A second call for the same context changes nothing; a call for another context adds that context's model. Its doc says both, and that the model must have been built for `TContext`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - CT `ApiModelRegistrationTests`, replacing `Second_context_is_refused_with_both_names`, `A_model_the_host_registered_itself_is_left_alone` and `A_model_the_host_registers_afterwards_wins`. `Same_context_twice_keeps_the_first_model` (`:21-30`) stays, with `first` built by `ApiModelBuilder.For<ShopContext>()` (its `new ApiModelBuilder().Build()` would now throw "built for no context" when resolved) and the assertion reading `GetRequiredService<ContextModel<ShopContext>>().Model`; `Empty` already builds for `ShopContext` since Task 5. The class's later hook-order tests hand their models straight to services and do not change. The new tests:
     - `Two_contexts_get_a_model_each`: `AddApiModel<ShopContext>(() => shop)` and `AddApiModel<SalesContext>(() => sales)`; the provider gives `shop` for `ContextModel<ShopContext>` and `sales` for `ContextModel<SalesContext>`.
     - `A_model_built_for_another_context_fails_when_resolved`: `AddApiModel<ShopContext>(() => ApiModelBuilder.For<SalesContext>().Build())`; `GetRequiredService<ContextModel<ShopContext>>()` throws `InvalidOperationException` with `"The API model was built for SalesContext; it cannot serve ShopContext."`.
@@ -351,9 +351,9 @@ This task adds the new types and moves every test to the helper while the five r
   - CT `InProcess/ApiStartupTests`: `Validate_without_a_bootstrap_reads_the_context_model`: a provider with `AddTestModel<ShopContext>(…)` and no `AddInProcessApi` validates through the fallback at C `ApiStartup.cs:35-37`.
   - EndToEnd `StartupValidationTests`: `The_generated_model_records_its_context`: `new ContextModel<ShopContext>(ShopContextApi.BuildModel())` does not throw. (EndToEnd has no access to Core's internals, so it cannot read `ContextType`; the constructor's check stands in for it.)
   - Run the three classes. Expect FAIL (the resolutions still read the unkeyed model; the generated builder has no context).
-- [ ] **Step 2: Implement** the registration, the five resolutions, the emitter line and its snapshot, the helper, and delete `ApiModelOwner`.
-- [ ] **Step 3: Run** the three classes, then the full suite: `dotnet test -c Release`. Expect PASS. A failure "No service for type 'LittleMonkeyGene.ContextModel`1[…]'" is a host the searches missed: migrate it by Task 5's rule, and list it in the report.
-- [ ] **Step 4: Commit** `feat(core): one model per context through ContextModel<TContext>; a second context is no longer refused (#83)`.
+- [x] **Step 2: Implement** the registration, the five resolutions, the emitter line and its snapshot, the helper, and delete `ApiModelOwner`.
+- [x] **Step 3: Run** the three classes, then the full suite: `dotnet test -c Release`. Expect PASS. A failure "No service for type 'LittleMonkeyGene.ContextModel`1[…]'" is a host the searches missed: migrate it by Task 5's rule, and list it in the report.
+- [x] **Step 4: Commit** `feat(core): one model per context through ContextModel<TContext>; a second context is no longer refused (#83)`.
 
 ### Task 7: The GraphQL schema name names the context with its namespace
 

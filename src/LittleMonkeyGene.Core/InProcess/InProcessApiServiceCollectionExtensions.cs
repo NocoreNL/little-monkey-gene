@@ -18,8 +18,9 @@ namespace LittleMonkeyGene;
 public static class InProcessApiServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers <see cref="IApi{TContext}"/> as a singleton. The <see cref="ApiModel"/>, the database context (or a
-    /// factory for it), the hooks and the caller context classes are registered by the application. When an
+    /// Registers <see cref="IApi{TContext}"/> as a singleton. The model, as a <see cref="ContextModel{TContext}"/>, the
+    /// database context (or a factory for it), the hooks and the caller context classes are registered by the
+    /// application. When an
     /// <see cref="ILoggerFactory"/> is registered, failures that must not change a result, such as a failing
     /// after-commit hook, are logged in the <c>LittleMonkeyGene</c> category.
     /// </summary>
@@ -33,7 +34,7 @@ public static class InProcessApiServiceCollectionExtensions
         ContextBootstrap<TContext>.TryAdd(services);
         services.TryAddSingleton<IApi<TContext>>(sp => new Api<TContext>(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            sp.GetRequiredService<ApiModel>(),
+            sp.GetRequiredService<ContextModel<TContext>>().Model,
             sp.GetService<ILoggerFactory>()));
         return services;
     }

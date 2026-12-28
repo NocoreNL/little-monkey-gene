@@ -216,7 +216,7 @@ internal static class Emitter
                     /// <returns>The hook table.</returns>
                     public static {{SourceText.Core}}.ApiModel BuildModel()
                     {
-                        var builder = new {{SourceText.Core}}.ApiModelBuilder();
+                        var builder = {{SourceText.Core}}.ApiModelBuilder.For<{{context.Type}}>();
 
             """.Replace("\r\n", "\n"));
     }

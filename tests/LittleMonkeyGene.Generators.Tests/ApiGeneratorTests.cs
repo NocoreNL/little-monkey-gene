@@ -1516,7 +1516,8 @@ public partial class ApiGeneratorTests
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         assembly.GetType(contextName + "Api", throwOnError: true)!.GetMethod("Add" + context.Name + "Api")!.Invoke(null, [services]);
         using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
-        var model = (ApiModel)provider.GetService(typeof(ApiModel))!;
+        var contextModelType = typeof(ContextModel<>).MakeGenericType(context);
+        var model = (ApiModel)contextModelType.GetProperty("Model", Internal)!.GetValue(provider.GetService(contextModelType))!;
         var tableType = typeof(EntityTable<>).MakeGenericType(context);
         var table = provider.GetService(tableType)!;
         var sets = (IReadOnlyList<EntitySetEntry>)tableType.GetProperty("Sets", Internal)!.GetValue(table)!;

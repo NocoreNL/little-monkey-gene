@@ -71,7 +71,7 @@ internal sealed class ContextBootstrap<[DynamicallyAccessedMembers(Trimming.Cont
     internal static void TryAdd(IServiceCollection services)
         => services.TryAddSingleton(sp => new ContextBootstrap<TContext>(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            sp.GetRequiredService<ApiModel>(),
+            sp.GetRequiredService<ContextModel<TContext>>().Model,
             sp.GetService<ILoggerFactory>()));
 
     // Synchronous, so that a property can start it; the scope and a factory's context are still disposed

@@ -62,7 +62,6 @@ public sealed class ContextModelTests
             .BuildServiceProvider();
 
         provider.GetRequiredService<ContextModel<ShopContext>>().Model.Should().BeSameAs(second);
-        provider.GetRequiredService<ApiModel>().Should().BeSameAs(second);
     }
 
     [Fact]

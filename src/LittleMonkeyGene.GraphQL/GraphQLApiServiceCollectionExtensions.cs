@@ -33,8 +33,8 @@ public static class GraphQLApiServiceCollectionExtensions
     /// host starts, the API model is also checked against the EF Core model, once for the context type, and an
     /// <see cref="ApiModelValidationException"/> listing every fault stops the host; so does a schema without a
     /// <c>Query</c> field, when every entity set is hidden or nested-only and there are no functions. The
-    /// <see cref="ApiModel"/>, the database context and the hooks are registered by the application. A second call for
-    /// the same context changes nothing and returns the builder of the same schema.
+    /// model, as a <see cref="ContextModel{TContext}"/>, the database context and the hooks are registered by the
+    /// application. A second call for the same context changes nothing and returns the builder of the same schema.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -156,7 +156,7 @@ public static class GraphQLApiServiceCollectionExtensions
             var built = sets(sp);
             return new GraphQLService<TContext>(
                 sp.GetRequiredService<ContextBootstrap<TContext>>(),
-                sp.GetRequiredService<ApiModel>(),
+                sp.GetRequiredService<ContextModel<TContext>>().Model,
                 sp.GetRequiredService<ILoggerFactory>(),
                 options,
                 built,
