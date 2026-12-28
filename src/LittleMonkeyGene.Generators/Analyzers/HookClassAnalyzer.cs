@@ -425,11 +425,25 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
         foreach (var (hook, assembly) in referencedHooks)
         {
+            // A hook limited by IForContext is held against the entities of the contexts it names, as a local one is;
+            // one that names none of this project's contexts is not wired here and is logged as unused.
+            var names = entityNames;
+            if (hook.Contexts.Count > 0)
+            {
+                var applied = hierarchy.Contexts.Where(c => ContextLimits.Applies(hook.Contexts, c.Context)).ToList();
+                if (applied.Count == 0)
+                {
+                    continue;
+                }
+
+                names = EntitiesOf(applied).Names;
+            }
+
             foreach (var implementation in hook.Implementations)
             {
                 if (implementation.Kind != HookKind.QuerySource
                     && !DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
-                    && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entityNames))
+                    && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, names))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookOnDerivedType,

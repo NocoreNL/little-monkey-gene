@@ -997,6 +997,27 @@ public class ReferencedHooksTests
         diagnostics.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("ZooContext", true)]
+    [InlineData("BarnContext", false)]
+    public async Task A_listed_hook_limited_to_a_context_gets_LMG009_only_for_that_contexts_entities(string limitedTo, bool reported)
+    {
+        // Lion derives from Zoo's Animal; Barn has no Animal. Limited to Barn, the validator is no hook on a derived
+        // type of Barn's entities, so LMG009 does not apply there, as it does not for a local hook.
+        const string Model = "public class Supplier { public int Id { get; set; } } public class Animal { public int Id { get; set; } } public class Lion : Animal { } "
+            + "public class ZooContext : DbContext { public DbSet<Animal> Animals => Set<Animal>(); } public class BarnContext : DbContext { public DbSet<Supplier> Suppliers => Set<Supplier>(); }";
+        var data = BuildLibrary("Data", generate: false, [], Model);
+        var hooks = BuildLibrary(
+            "Hooks",
+            generate: true,
+            [data.Reference],
+            $"namespace Hooks {{ public sealed class LionCheck : IValidate<Lion>, IForContext<{limitedTo}> {{ public ValueTask<HookResult> Validate(Lion item, WriteContext<Lion> context) => HookResult.Continue; }} }}");
+
+        var diagnostics = await Analyze([data, hooks], "[ApiContext<ZooContext>] public static class ZooApi { } [ApiContext<BarnContext>] public static class BarnApi { }");
+
+        diagnostics.Select(static d => d.Id).Should().Equal(reported ? ["LMG009"] : []);
+    }
+
     // A query source for Product, compiled into the context's project.
     private static string QuerySource(string name)
         => $"namespace Shop {{ public sealed class {name} : IQuerySource<Product> {{ public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); }} }}";
