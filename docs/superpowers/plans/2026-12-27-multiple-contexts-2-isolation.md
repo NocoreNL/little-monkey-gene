@@ -358,10 +358,10 @@ Facts the plan relies on, checked at 95299eb:
 **Files:**
 - Modify: `.github/workflows/ci.yml:190-200` (as plan 1 left it).
 
-- [ ] **Step 1: Full run.** `dotnet build -c Release` (0 warnings), `dotnet test -c Release --no-build --results-directory TestResults`. Note the total. Every test passes. The new MT module needs no workflow change: `dotnet test` from the root runs every module of the solution in both jobs. Plan 1's package check still passes (MT sets `IsPackable false`).
-- [ ] **Step 2: CI total.** Set the comment's total and `--minimum-expected-tests` (total − 10).
-- [ ] **Step 3: Commit** `ci: raise the test floor for multiple contexts, part 2 (#83)`.
-- [ ] **Step 4: Pull request** from `feature/multiple-contexts-2-isolation` to `main`, titled `Multiple contexts 2: isolation between contexts, IForContext and LMG041 (#83)`. The body lists the tasks, the conflicts, the calls and the hand-over to plan 3, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- [x] **Step 1: Full run.** `dotnet build -c Release` (0 warnings), `dotnet test -c Release --no-build --results-directory TestResults`. Note the total. Every test passes. The new MT module needs no workflow change: `dotnet test` from the root runs every module of the solution in both jobs. Plan 1's package check still passes (MT sets `IsPackable false`).
+- [x] **Step 2: CI total.** Set the comment's total and `--minimum-expected-tests` (total − 10).
+- [x] **Step 3: Commit** `ci: raise the test floor for multiple contexts, part 2 (#83)`.
+- [x] **Step 4: Pull request** from `feature/multiple-contexts-2-isolation` to `main`, titled `Multiple contexts 2: isolation between contexts, IForContext and LMG041 (#83)`. The body lists the tasks, the conflicts, the calls and the hand-over to plan 3, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ---
 
