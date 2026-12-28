@@ -1,0 +1,193 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using LittleMonkeyGene.MultiContext.Tests.Purchasing;
+using LittleMonkeyGene.MultiContext.Tests.Shared;
+using LittleMonkeyGene.MultiContext.Tests.Store;
+using LittleMonkeyGene.Testing.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LittleMonkeyGene.MultiContext.Tests;
+
+/// <summary>
+/// One question asked of the two-context host through OData, GraphQL and the in-process API: all three answer the same
+/// ids in the same order, and each context answers from its own model and its own database. Nothing here uses
+/// <c>IForContext</c>: the per-context models and endpoints alone keep the two apart.
+/// </summary>
+public sealed class ParityTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Store_products_ordered_by_name()
+    {
+        await using var host = await TwoContextHost.StartAsync();
+
+        await AssertProductsByNameAsync(host);
+    }
+
+    [Fact]
+    public async Task Purchase_orders_by_quantity()
+    {
+        await using var host = await TwoContextHost.StartAsync();
+
+        await AssertOrdersByQuantityAsync(host);
+    }
+
+    [Fact]
+    public async Task Suppliers_of_tenant_1_through_either_context()
+    {
+        await using var host = await TwoContextHost.StartAsync();
+        int[] both = [TwoContextHost.AcmeId, TwoContextHost.BoltId];
+
+        (await SupplierIdsAsync(host, "store")).Should().Equal(both);
+        (await SupplierIdsAsync(host, "purchasing")).Should().Equal(both);
+
+        using var client = host.Client();
+        using var body = new StringContent("""{ "Code": "DRILL", "Name": "Drill Ltd", "TenantId": 1 }""", Encoding.UTF8, "application/json");
+        var insert = await client.PostAsync("/store/odata/Suppliers", body, Ct);
+        insert.StatusCode.Should().Be(HttpStatusCode.Created, await insert.Content.ReadAsStringAsync(Ct));
+        using var created = JsonDocument.Parse(await insert.Content.ReadAsStringAsync(Ct));
+        var drill = created.RootElement.GetProperty("Id").GetInt32();
+
+        (await SupplierIdsAsync(host, "store")).Should().Equal([.. both, drill], "the store's database has the new supplier");
+        (await SupplierIdsAsync(host, "purchasing")).Should().Equal(both, "purchasing has a database of its own");
+    }
+
+    [Fact]
+    public async Task Each_endpoint_serves_its_own_sets()
+    {
+        await using var host = await TwoContextHost.StartAsync();
+        using var client = host.Client();
+
+        var store = await MetadataAsync(client, "/store/odata/$metadata");
+        store.Should().Contain("<Schema Namespace=\"LittleMonkeyGene.MultiContext.Tests.Store\"")
+            .And.Contain("<EntitySet Name=\"Products\"")
+            .And.NotContain("PurchaseOrders");
+        var purchasing = await MetadataAsync(client, "/purchasing/odata/$metadata");
+        purchasing.Should().Contain("<Schema Namespace=\"Contoso.Purchasing\"")
+            .And.Contain("<EntitySet Name=\"PurchaseOrders\"")
+            .And.NotContain("Products");
+
+        (await QueryFieldsAsync(host, "/store/graphql")).Should().Contain("products").And.NotContain("purchaseOrders");
+        (await QueryFieldsAsync(host, "/purchasing/graphql")).Should().Contain("purchaseOrders").And.NotContain("products");
+    }
+
+    [Fact]
+    public async Task Each_IApi_has_its_own_model()
+    {
+        await using var host = await TwoContextHost.StartAsync();
+        await using var scope = host.Services.CreateAsyncScope();
+
+        var orders = await scope.ServiceProvider.GetRequiredService<IApi<StoreContext>>()
+            .For(TwoContextHost.Alice).For(new Tenant(1)).Query<PurchaseOrder>().ToListAsync(Ct);
+        orders.IsSuccess.Should().BeFalse();
+        orders.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        orders.Problem.Message.Should().Be("There is no entity set of PurchaseOrder.");
+
+        var products = await scope.ServiceProvider.GetRequiredService<IApi<PurchasingContext>>()
+            .For(TwoContextHost.Alice).For(new Tenant(1)).Query<Product>().ToListAsync(Ct);
+        products.IsSuccess.Should().BeFalse();
+        products.Problem!.Kind.Should().Be(ProblemKind.NotFound);
+        products.Problem.Message.Should().Be("There is no entity set of Product.");
+    }
+
+    [Fact]
+    public async Task Both_contexts_start_and_validate()
+    {
+        await using var host = await TwoContextHost.StartAsync();
+
+        host.Services.Invoking(s => s.ValidateStoreContextApi()).Should().NotThrow();
+        host.Services.Invoking(s => s.ValidatePurchasingContextApi()).Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task Both_contexts_run_on_Autofac()
+    {
+        await using var host = await TwoContextHost.StartAsync(TestContainer.Autofac);
+
+        await AssertProductsByNameAsync(host);
+        await AssertOrdersByQuantityAsync(host);
+    }
+
+    private static async Task AssertProductsByNameAsync(TwoContextHost host)
+    {
+        int[] expected = [TwoContextHost.HammerId, TwoContextHost.SawId];
+
+        (await ODataIdsAsync(host, "/store/odata/Products?$orderby=Name")).Should().Equal(expected);
+        (await GraphQLIdsAsync(host, "/store/graphql", "products(order: { name: ASC })", "products")).Should().Equal(expected);
+        await using var scope = host.Services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<IApi<StoreContext>>()
+            .For(TwoContextHost.Alice).For(new Tenant(1)).Query<Product>().OrderBy(p => p.Name).ToListAsync(Ct);
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Select(p => p.Id).Should().Equal(expected);
+    }
+
+    private static async Task AssertOrdersByQuantityAsync(TwoContextHost host)
+    {
+        int[] expected = [TwoContextHost.SmallOrderId, TwoContextHost.LargeOrderId];
+
+        (await ODataIdsAsync(host, "/purchasing/odata/PurchaseOrders?$orderby=Quantity")).Should().Equal(expected);
+        (await GraphQLIdsAsync(host, "/purchasing/graphql", "purchaseOrders(order: { quantity: ASC })", "purchaseOrders")).Should().Equal(expected);
+        await using var scope = host.Services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<IApi<PurchasingContext>>()
+            .For(TwoContextHost.Alice).For(new Tenant(1)).Query<PurchaseOrder>().OrderBy(o => o.Quantity).ToListAsync(Ct);
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Select(o => o.Id).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// Asks one context for tenant 1's suppliers by id, through all three: they must agree, and the answer is returned.
+    /// </summary>
+    private static async Task<IReadOnlyList<int>> SupplierIdsAsync(TwoContextHost host, string prefix)
+    {
+        var odata = await ODataIdsAsync(host, $"/{prefix}/odata/Suppliers?$orderby=Id");
+        var graphQL = await GraphQLIdsAsync(host, $"/{prefix}/graphql", "suppliers(order: { id: ASC })", "suppliers");
+        await using var scope = host.Services.CreateAsyncScope();
+        var inProcess = prefix == "store"
+            ? await scope.ServiceProvider.GetRequiredService<IApi<StoreContext>>()
+                .For(TwoContextHost.Alice).For(new Tenant(1)).Query<Supplier>().OrderBy(s => s.Id).ToListAsync(Ct)
+            : await scope.ServiceProvider.GetRequiredService<IApi<PurchasingContext>>()
+                .For(TwoContextHost.Alice).For(new Tenant(1)).Query<Supplier>().OrderBy(s => s.Id).ToListAsync(Ct);
+        inProcess.IsSuccess.Should().BeTrue();
+
+        graphQL.Should().Equal(odata);
+        inProcess.Value.Select(s => s.Id).Should().Equal(odata);
+        return odata;
+    }
+
+    private static async Task<IReadOnlyList<int>> ODataIdsAsync(TwoContextHost host, string url)
+    {
+        using var client = host.Client();
+        var response = await client.GetAsync(url, Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var json = JsonDocument.Parse(body);
+        return [.. json.RootElement.GetProperty("value").EnumerateArray().Select(e => e.GetProperty("Id").GetInt32())];
+    }
+
+    private static async Task<IReadOnlyList<int>> GraphQLIdsAsync(TwoContextHost host, string path, string field, string name)
+    {
+        using var endpoint = host.GraphQL(path);
+        var response = await endpoint.QueryAsync($"{{ {field} {{ nodes {{ id }} }} }}");
+        response.ErrorList.Should().BeEmpty();
+        return [.. response.Data.GetProperty(name).GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("id").GetInt32())];
+    }
+
+    private static async Task<string> MetadataAsync(HttpClient client, string url)
+    {
+        var response = await client.GetAsync(url, Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return body;
+    }
+
+    private static async Task<IReadOnlyList<string?>> QueryFieldsAsync(TwoContextHost host, string path)
+    {
+        using var endpoint = host.GraphQL(path);
+        var response = await endpoint.QueryAsync("""{ __type(name: "Query") { fields { name } } }""");
+        response.ErrorList.Should().BeEmpty();
+        return [.. response.Data.GetProperty("__type").GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("name").GetString())];
+    }
+}

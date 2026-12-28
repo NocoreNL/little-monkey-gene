@@ -26,7 +26,7 @@ public sealed record GraphQLResponse(HttpStatusCode Status, JsonElement Data, Js
 }
 
 /// <summary>
-/// Posts GraphQL requests to the sample's endpoint.
+/// Posts GraphQL requests to the sample's endpoint, or to an endpoint at another path.
 /// </summary>
 public static class GraphQLClient
 {
@@ -43,13 +43,30 @@ public static class GraphQLClient
     /// <param name="variables">The variables, or <see langword="null"/> for none.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The status, <c>data</c> and <c>errors</c>.</returns>
-    public static async Task<GraphQLResponse> QueryAsync(
+    public static Task<GraphQLResponse> QueryAsync(
         this HttpClient client,
         string query,
         object? variables = null,
         CancellationToken cancellationToken = default)
+        => client.QueryAtAsync(Path, query, variables, cancellationToken);
+
+    /// <summary>
+    /// Posts a query to the GraphQL endpoint at a path of the client's host and reads the answer.
+    /// </summary>
+    /// <param name="client">The client.</param>
+    /// <param name="path">The endpoint's path, for example <c>/store/graphql</c>.</param>
+    /// <param name="query">The GraphQL document.</param>
+    /// <param name="variables">The variables, or <see langword="null"/> for none.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The status, <c>data</c> and <c>errors</c>.</returns>
+    public static async Task<GraphQLResponse> QueryAtAsync(
+        this HttpClient client,
+        string path,
+        string query,
+        object? variables = null,
+        CancellationToken cancellationToken = default)
     {
-        using var response = await client.PostAsJsonAsync(Path, new { query, variables }, cancellationToken);
+        using var response = await client.PostAsJsonAsync(path, new { query, variables }, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         using var json = JsonDocument.Parse(body);
         var root = json.RootElement;

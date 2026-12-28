@@ -1,0 +1,267 @@
+using System.Globalization;
+using System.Security.Claims;
+using Autofac.Extensions.DependencyInjection;
+using LittleMonkeyGene.MultiContext.Tests.Purchasing;
+using LittleMonkeyGene.MultiContext.Tests.Shared;
+using LittleMonkeyGene.MultiContext.Tests.Store;
+using LittleMonkeyGene.Testing;
+using LittleMonkeyGene.Testing.Hosting;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace LittleMonkeyGene.MultiContext.Tests;
+
+/// <summary>
+/// One web application on <see cref="TestServer"/> that serves two contexts, <see cref="StoreContext"/> and
+/// <see cref="PurchasingContext"/>, each on a database of its own of the provider the test run selects: OData at
+/// <c>/store/odata</c> and <c>/purchasing/odata</c> (EDM namespace <c>Contoso.Purchasing</c>), GraphQL at
+/// <c>/store/graphql</c> and <c>/purchasing/graphql</c>, and <see cref="IApi{TContext}"/> of each. The user comes from
+/// <c>X-User</c> and the tenant from <c>X-Tenant</c>.
+/// </summary>
+/// <remarks>
+/// Both databases hold the same suppliers: <see cref="AcmeId"/> and <see cref="BoltId"/> in tenant 1, <see cref="CogsId"/>
+/// in tenant 2. The store has a saw and a hammer in tenant 1 and an anvil in tenant 2; purchasing has two orders in
+/// tenant 1, the larger one first by id.
+/// </remarks>
+internal sealed class TwoContextHost : IAsyncDisposable
+{
+    /// <summary>The header that names the user.</summary>
+    public const string UserHeader = "X-User";
+
+    /// <summary>The header that names the tenant.</summary>
+    public const string TenantHeader = "X-Tenant";
+
+    /// <summary>The supplier ACME, tenant 1.</summary>
+    public const int AcmeId = 1;
+
+    /// <summary>The supplier Bolt and Co, tenant 1.</summary>
+    public const int BoltId = 2;
+
+    /// <summary>The supplier Cogs, tenant 2.</summary>
+    public const int CogsId = 3;
+
+    /// <summary>The saw, tenant 1, from ACME.</summary>
+    public const int SawId = 1;
+
+    /// <summary>The hammer, tenant 1, from Bolt and Co.</summary>
+    public const int HammerId = 2;
+
+    /// <summary>The anvil, tenant 2, from Cogs.</summary>
+    public const int AnvilId = 3;
+
+    /// <summary>The order of 30 from ACME, tenant 1.</summary>
+    public const int LargeOrderId = 1;
+
+    /// <summary>The order of 10 from Bolt and Co, tenant 1.</summary>
+    public const int SmallOrderId = 2;
+
+    private readonly WebApplication _app;
+    private readonly TestDatabase _storeDb;
+    private readonly TestDatabase _purchasingDb;
+
+    private TwoContextHost(WebApplication app, TestDatabase storeDb, TestDatabase purchasingDb, LogCollector logs)
+    {
+        _app = app;
+        _storeDb = storeDb;
+        _purchasingDb = purchasingDb;
+        Logs = logs;
+    }
+
+    /// <summary>Gets the user of in-process calls; HTTP clients send the same name.</summary>
+    public static ClaimsPrincipal Alice { get; } = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "alice")], "test"));
+
+    /// <summary>Gets the application's root service provider.</summary>
+    public IServiceProvider Services => _app.Services;
+
+    /// <summary>Gets what the application logged.</summary>
+    public LogCollector Logs { get; }
+
+    /// <summary>
+    /// Starts the host on two new seeded databases.
+    /// </summary>
+    /// <param name="container">The container to build the host on.</param>
+    /// <param name="services">Changes the services after the host's own registrations.</param>
+    /// <param name="storeValues">
+    /// The caller values of the store's endpoints, or <see langword="null"/> for the tenant from <c>X-Tenant</c>.
+    /// </param>
+    /// <param name="purchasingValues">
+    /// The caller values of the purchasing endpoints, or <see langword="null"/> for the tenant from <c>X-Tenant</c>.
+    /// </param>
+    /// <returns>The started host.</returns>
+    public static async Task<TwoContextHost> StartAsync(
+        TestContainer container = TestContainer.Microsoft,
+        Action<IServiceCollection>? services = null,
+        Action<HttpContext, CallerValues<StoreContext>>? storeValues = null,
+        Action<HttpContext, CallerValues<PurchasingContext>>? purchasingValues = null)
+    {
+        var storeDb = await TestDatabase.CreateAsync();
+        TestDatabase? purchasingDb = null;
+        WebApplication? app = null;
+        try
+        {
+            purchasingDb = await TestDatabase.CreateAsync();
+
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.WebHost.UseTestServer();
+            if (container == TestContainer.Autofac)
+            {
+                builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
+            }
+
+            builder.Logging.SetMinimumLevel(LogLevel.Warning);
+            var logs = new LogCollector();
+            builder.Logging.AddProvider(logs);
+
+            builder.Services.AddDbContext<StoreContext>(o => storeDb.Use(o));
+            builder.Services.AddDbContext<PurchasingContext>(o => purchasingDb.Use(o));
+            builder.Services.AddScoped<CurrentTenant>();
+            builder.Services.AddStoreContextOData();
+            builder.Services.AddStoreContextGraphQL().DisableIntrospection(false);
+            builder.Services.AddPurchasingContextOData();
+            builder.Services.AddPurchasingContextGraphQL().DisableIntrospection(false);
+            services?.Invoke(builder.Services);
+
+            app = builder.Build();
+
+            // Stands in for authentication, as the Shop sample's header scheme does: the user is whoever X-User names.
+            app.Use((http, next) =>
+            {
+                if (http.Request.Headers.TryGetValue(UserHeader, out var user) && !string.IsNullOrEmpty(user))
+                {
+                    http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, user.ToString())], "test"));
+                }
+
+                return next(http);
+            });
+
+            app.MapOData<StoreContext>("store/odata", storeValues ?? AddTenant);
+            app.MapOData<PurchasingContext>("purchasing/odata", purchasingValues ?? AddTenant, static o => o.Namespace = "Contoso.Purchasing");
+            app.MapGraphQLApi<StoreContext>("store/graphql", storeValues ?? AddTenant);
+            app.MapGraphQLApi<PurchasingContext>("purchasing/graphql", purchasingValues ?? AddTenant);
+
+            await SeedAsync(app.Services, storeDb, purchasingDb);
+            await app.StartAsync();
+            return new TwoContextHost(app, storeDb, purchasingDb, logs);
+        }
+        catch
+        {
+            if (app is not null)
+            {
+                await app.DisposeAsync();
+            }
+
+            if (purchasingDb is not null)
+            {
+                await purchasingDb.DisposeAsync();
+            }
+
+            await storeDb.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Creates a client of the host that sends <c>X-User: alice</c> and the tenant.
+    /// </summary>
+    /// <param name="tenant">The <c>X-Tenant</c> header's value.</param>
+    /// <returns>The client.</returns>
+    public HttpClient Client(string tenant = "1")
+    {
+        var client = _app.GetTestClient();
+        client.DefaultRequestHeaders.Add(UserHeader, "alice");
+        client.DefaultRequestHeaders.Add(TenantHeader, tenant);
+        return client;
+    }
+
+    /// <summary>
+    /// Creates a client of one of the host's GraphQL endpoints.
+    /// </summary>
+    /// <param name="path">The endpoint's path, <c>/store/graphql</c> or <c>/purchasing/graphql</c>.</param>
+    /// <param name="tenant">The <c>X-Tenant</c> header's value.</param>
+    /// <returns>The endpoint's client.</returns>
+    public GraphQLEndpoint GraphQL(string path, string tenant = "1") => new(Client(tenant), path);
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.DisposeAsync();
+        await _purchasingDb.DisposeAsync();
+        await _storeDb.DisposeAsync();
+    }
+
+    // The default caller values: the tenant X-Tenant names, through the Add(Tenant) generated for each context.
+    private static void AddTenant(HttpContext http, CallerValues<StoreContext> values)
+    {
+        if (TenantOf(http) is { } tenant)
+        {
+            values.Add(tenant);
+        }
+    }
+
+    private static void AddTenant(HttpContext http, CallerValues<PurchasingContext> values)
+    {
+        if (TenantOf(http) is { } tenant)
+        {
+            values.Add(tenant);
+        }
+    }
+
+    private static Tenant? TenantOf(HttpContext http)
+        => http.Request.Headers.TryGetValue(TenantHeader, out var tenant)
+            ? new Tenant(int.Parse(tenant.ToString(), NumberStyles.None, CultureInfo.InvariantCulture))
+            : null;
+
+    private static async Task SeedAsync(IServiceProvider services, TestDatabase storeDb, TestDatabase purchasingDb)
+    {
+        await using var scope = services.CreateAsyncScope();
+
+        var store = scope.ServiceProvider.GetRequiredService<StoreContext>();
+        await store.Database.EnsureCreatedAsync();
+        store.Suppliers.AddRange(Suppliers());
+        store.Products.AddRange(
+            new Product { Id = SawId, Name = "Saw", Price = 20m, SupplierId = AcmeId, TenantId = 1 },
+            new Product { Id = HammerId, Name = "Hammer", Price = 15m, SupplierId = BoltId, TenantId = 1 },
+            new Product { Id = AnvilId, Name = "Anvil", Price = 50m, SupplierId = CogsId, TenantId = 2 });
+        await store.SaveChangesAsync();
+        await storeDb.ResetKeySequencesAsync(store);
+
+        var purchasing = scope.ServiceProvider.GetRequiredService<PurchasingContext>();
+        await purchasing.Database.EnsureCreatedAsync();
+        purchasing.Suppliers.AddRange(Suppliers());
+        purchasing.PurchaseOrders.AddRange(
+            new PurchaseOrder { Id = LargeOrderId, SupplierId = AcmeId, Quantity = 30, TenantId = 1 },
+            new PurchaseOrder { Id = SmallOrderId, SupplierId = BoltId, Quantity = 10, TenantId = 1 });
+        await purchasing.SaveChangesAsync();
+        await purchasingDb.ResetKeySequencesAsync(purchasing);
+    }
+
+    private static Supplier[] Suppliers() =>
+    [
+        new() { Id = AcmeId, Code = "ACME", Name = "ACME", TenantId = 1 },
+        new() { Id = BoltId, Code = "BOLT", Name = "Bolt and Co", TenantId = 1 },
+        new() { Id = CogsId, Code = "COGS", Name = "Cogs", TenantId = 2 },
+    ];
+}
+
+/// <summary>
+/// A client of one GraphQL endpoint of <see cref="TwoContextHost"/>.
+/// </summary>
+/// <param name="client">The HTTP client, with the user and tenant headers set.</param>
+/// <param name="path">The endpoint's path.</param>
+internal sealed class GraphQLEndpoint(HttpClient client, string path) : IDisposable
+{
+    /// <summary>
+    /// Posts a query to the endpoint and reads the answer.
+    /// </summary>
+    /// <param name="query">The GraphQL document.</param>
+    /// <param name="variables">The variables, or <see langword="null"/> for none.</param>
+    /// <returns>The status, <c>data</c> and <c>errors</c>.</returns>
+    public Task<GraphQLResponse> QueryAsync(string query, object? variables = null)
+        => client.QueryAtAsync(path, query, variables, TestContext.Current.CancellationToken);
+
+    public void Dispose() => client.Dispose();
+}

@@ -21,5 +21,6 @@
     <Project Path="tests/LittleMonkeyGene.Parity.Tests/LittleMonkeyGene.Parity.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.OData.Tests/LittleMonkeyGene.OData.Tests.csproj" />
     <Project Path="tests/LittleMonkeyGene.Tiered.Tests/LittleMonkeyGene.Tiered.Tests.csproj" />
+    <Project Path="tests/LittleMonkeyGene.MultiContext.Tests/LittleMonkeyGene.MultiContext.Tests.csproj" />
   </Folder>
 </Solution>

@@ -97,8 +97,8 @@ Facts the plan relies on, checked at 95299eb:
   - MT `ParityTests.cs`, `IsolationTests.cs` (Task 8 fills it), `RealDatabaseTests.cs` (Task 9).
 - Modify: `LittleMonkeyGene.slnx` (MT under `/tests/`).
 
-- [ ] **Step 1: Create and build.** Create the project and the model with both `[ApiContext]` contexts, add it to the solution, and build: `dotnet build -c Release`. Expect success with two generated files, `StoreContextApi.g.cs` and `PurchasingContextApi.g.cs`. Both `BuildModel`s register `TenantContext` and `TenantFilter` (for `Supplier` and for the context's own entity): that is today's behaviour, and right here, since both contexts are tenanted.
-- [ ] **Step 2: Parity tests** (MT `ParityTests`), each asking OData, GraphQL and `IApi<T>.For(user).For(new Tenant(1))` the same question and asserting the same ids in the same order, as `tests/LittleMonkeyGene.Parity.Tests/ParityTests.cs:28-38` does:
+- [x] **Step 1: Create and build.** Create the project and the model with both `[ApiContext]` contexts, add it to the solution, and build: `dotnet build -c Release`. Expect success with two generated files, `StoreContextApi.g.cs` and `PurchasingContextApi.g.cs`. Both `BuildModel`s register `TenantContext` and `TenantFilter` (for `Supplier` and for the context's own entity): that is today's behaviour, and right here, since both contexts are tenanted.
+- [x] **Step 2: Parity tests** (MT `ParityTests`), each asking OData, GraphQL and `IApi<T>.For(user).For(new Tenant(1))` the same question and asserting the same ids in the same order, as `tests/LittleMonkeyGene.Parity.Tests/ParityTests.cs:28-38` does:
   - `Store_products_ordered_by_name` (store endpoints and `IApi<StoreContext>`).
   - `Purchase_orders_by_quantity` (purchasing endpoints and `IApi<PurchasingContext>`).
   - `Suppliers_of_tenant_1_through_either_context`: both contexts answer tenant 1's two suppliers from their own database. Insert a third supplier through `POST /store/odata/Suppliers`: the store answers three, purchasing still two. This pins one model and one database per context.
@@ -107,7 +107,7 @@ Facts the plan relies on, checked at 95299eb:
   - `Both_contexts_start_and_validate`: `ValidateStoreContextApi()` and `ValidatePurchasingContextApi()` on the host's provider do not throw.
   - `Both_contexts_run_on_Autofac`: the parity of `Store_products_ordered_by_name` and `Purchase_orders_by_quantity` with `TestContainer.Autofac`.
   - Run: `dotnet test --project tests/LittleMonkeyGene.MultiContext.Tests --filter-class "*ParityTests"`. Expect PASS on plan 1's code. A failure is a gap in plan 1: fix it in src with a focused test in the matching project, and name it in the report.
-- [ ] **Step 3: Commit** `test: a two-context host with parity across OData, GraphQL and the in-process API (#83)`.
+- [x] **Step 3: Commit** `test: a two-context host with parity across OData, GraphQL and the in-process API (#83)`.
 
 ### Task 2: Per-request state across contexts, and startup warnings that name the context
 
