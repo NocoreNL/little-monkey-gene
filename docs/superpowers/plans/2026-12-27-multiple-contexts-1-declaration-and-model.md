@@ -112,16 +112,16 @@ Facts the plan relies on, checked at 95299eb:
 - XML doc of `IConfigureApi<TContext>`: the summary gains "Implement it on the context marked `[ApiContext]`, or on the API class that declares the context with `ApiContextAttribute{TContext}`; only that one is called." The type parameter becomes "The database context whose API surface this shapes."
 - `public static void Run<TContext, TApi>(ApiConfigurationRecord record) where TContext : DbContext where TApi : IConfigureApi<TContext> => TApi.ConfigureApi(new ApiConfiguration<TContext>(record));`, `[EditorBrowsable(Never)]`, documented as the counterpart of `Run<TContext>` for an API class.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - CT `ApiContextAttributeTests`:
     - `The_generic_form_takes_one_class_and_is_not_inherited`: `typeof(ApiContextAttribute<>).GetCustomAttribute<AttributeUsageAttribute>()` has `ValidOn == AttributeTargets.Class`, `Inherited == false`, `AllowMultiple == false`.
     - `The_generic_form_takes_a_DbContext_only`: `typeof(ApiContextAttribute<>).GetGenericArguments()[0].GetGenericParameterConstraints()` equals `[typeof(DbContext)]`.
     - `The_attribute_on_the_context_is_not_obsolete`: neither `typeof(ApiContextAttribute)` nor `typeof(ApiContextAttribute<>)` carries `ObsoleteAttribute`. This pins the owner's decision to keep both forms.
   - CT `ConfiguredApiTests`: `Run_with_an_api_class_calls_its_ConfigureApi`. A private nested `sealed class SalesApi : IConfigureApi<SalesContext>` hides one set, using the same `Hide` call as the test's existing configured context. `ApiConfiguration.Run<SalesContext, SalesApi>(record)` fills the record with that set, exactly as `Run<TContext>` does for the context.
   - Run: `dotnet test --project tests/LittleMonkeyGene.Core.Tests --filter-class "*ApiContextAttributeTests"`, then `--filter-class "*ConfiguredApiTests"`. Expect a build failure (the types do not exist).
-- [ ] **Step 2: Implement** both members and the three doc changes as specified. Build: `dotnet build -c Release`. Expect 0 warnings.
-- [ ] **Step 3: Run** both classes. Expect PASS.
-- [ ] **Step 4: Commit** `feat(core): ApiContextAttribute<TContext> for an API class, and ApiConfiguration.Run for it (#83)`.
+- [x] **Step 2: Implement** both members and the three doc changes as specified. Build: `dotnet build -c Release`. Expect 0 warnings.
+- [x] **Step 3: Run** both classes. Expect PASS.
+- [x] **Step 4: Commit** `feat(core): ApiContextAttribute<TContext> for an API class, and ApiConfiguration.Run for it (#83)`.
 
 ### Task 2: The generator finds and wires the API-class form
 

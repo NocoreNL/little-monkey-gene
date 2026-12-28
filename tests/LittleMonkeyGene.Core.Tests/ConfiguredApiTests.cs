@@ -325,6 +325,18 @@ public sealed class ConfiguredApiTests : IDisposable
     }
 
     [Fact]
+    public void Run_with_an_api_class_calls_its_ConfigureApi()
+    {
+        var record = new ApiConfigurationRecord();
+
+        ApiConfiguration.Run<SalesContext, SalesApi>(record);
+
+        record.HiddenSets.Should().Equal(new ConfiguredSet("Addresses", typeof(Address)));
+        record.NestedOnlySets.Should().BeEmpty();
+        record.HiddenMembers.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Hiding_a_navigation_that_is_not_registered_builds_and_validates()
     {
         // Customer.Note leads to CustomerNote, which has no set, so the API model does not register it.
@@ -868,6 +880,11 @@ public sealed class ConfiguredApiTests : IDisposable
             .Hide(db => db.Addresses)
             .NestedOnly(db => db.OrderLines)
             .Hide<Order>(o => o.Customer);
+    }
+
+    private sealed class SalesApi : IConfigureApi<SalesContext>
+    {
+        public static void ConfigureApi(ApiConfiguration<SalesContext> api) => api.Hide(db => db.Addresses);
     }
 
     private sealed class HideNoteContext(DbContextOptions<SalesContext> options)
