@@ -86,6 +86,47 @@ internal static class GeneratorHarness
         """;
 
     /// <summary>
+    /// The internal set of <see cref="InventoryData"/>, which another assembly sees only through <c>InternalsVisibleTo</c>.
+    /// </summary>
+    internal const string InventorySecrets = "internal DbSet<Secret> Secrets => Set<Secret>();";
+
+    /// <summary>
+    /// A data model that does not use LittleMonkeyGene, for the API-class form: built as a library of its own and
+    /// declared by <see cref="InventoryApi"/>.
+    /// </summary>
+    internal const string InventoryData = """
+        namespace Contoso.Data
+        {
+            public class Item { public int Id { get; set; } public string Name { get; set; } = ""; }
+            public class Warehouse { public int Id { get; set; } public List<Item> Items { get; set; } = new(); }
+            public class Secret { public int Id { get; set; } }
+
+            public class InventoryContext : DbContext
+            {
+                public DbSet<Item> Items => Set<Item>();
+                public DbSet<Warehouse> Warehouses => Set<Warehouse>();
+                internal DbSet<Secret> Secrets => Set<Secret>();
+            }
+        }
+
+        """;
+
+    /// <summary>
+    /// The API class that declares the context of <see cref="InventoryData"/>.
+    /// </summary>
+    internal const string InventoryApi = "namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public static class InventoryApi { } }";
+
+    /// <summary>
+    /// An entity type for the declarations of the API-class tests.
+    /// </summary>
+    internal const string ThingSource = "namespace Shop { public class Thing { public int Id { get; set; } } }";
+
+    /// <summary>
+    /// A marked context that a fault of another declaration in the same compilation must leave alone.
+    /// </summary>
+    internal const string ThirdContext = "namespace Other.Data { public class Third { public int Id { get; set; } } [ApiContext] public class ThirdContext : DbContext { public DbSet<Third> Thirds => Set<Third>(); } }";
+
+    /// <summary>
     /// Two marked contexts of the same name, nested in different types of one namespace.
     /// </summary>
     internal const string TwoNestedContexts = """
@@ -210,6 +251,16 @@ internal static class GeneratorHarness
             [new ApiGenerator()],
             null,
             Compile(sources).AddReferences(MetadataReference.CreateFromFile(ODataAssembly), MetadataReference.CreateFromFile(GraphQLAssembly)));
+
+    /// <summary>
+    /// Runs the generator with both adapter packages referenced, and other assemblies, such as the libraries
+    /// <see cref="BuildLibrary"/> builds.
+    /// </summary>
+    internal static GeneratorRun RunWithBothAdaptersAndReferences(IEnumerable<MetadataReference> references, params string[] sources)
+        => Run(
+            [new ApiGenerator()],
+            null,
+            Compile(sources).AddReferences(MetadataReference.CreateFromFile(ODataAssembly), MetadataReference.CreateFromFile(GraphQLAssembly)).AddReferences(references));
 
     /// <summary>
     /// Runs the generator with documentation comments of the generated files diagnosed, the way a consumer that

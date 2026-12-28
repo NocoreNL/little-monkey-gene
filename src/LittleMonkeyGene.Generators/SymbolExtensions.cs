@@ -182,9 +182,24 @@ internal static class SymbolExtensions
     /// </param>
     /// <returns>Whether the context implements <c>IConfigureApi</c> for itself.</returns>
     internal static bool ConfiguresApi(this INamedTypeSymbol context, out IMethodSymbol? implementation)
+        => context.ConfiguresApi(context, out implementation);
+
+    /// <summary>
+    /// Tells whether a type, the context itself or the API class that declares it, implements <c>IConfigureApi</c> for
+    /// the context, directly or through a base class. A base class that implements it for another type, such as
+    /// itself, does not count.
+    /// </summary>
+    /// <param name="type">The type that may implement the interface.</param>
+    /// <param name="context">The context the interface must name.</param>
+    /// <param name="implementation">
+    /// The method that implements <c>ConfigureApi</c> for the context, or <see langword="null"/> when there is none, as
+    /// in code that does not compile; the type still counts as configuring the API then.
+    /// </param>
+    /// <returns>Whether the type implements <c>IConfigureApi</c> for the context.</returns>
+    internal static bool ConfiguresApi(this INamedTypeSymbol type, INamedTypeSymbol context, out IMethodSymbol? implementation)
     {
         var configures = false;
-        foreach (var candidate in context.AllInterfaces)
+        foreach (var candidate in type.AllInterfaces)
         {
             if (candidate.IsCoreInterface()
                 && candidate.Name == KnownNames.ConfigureApi
@@ -193,7 +208,7 @@ internal static class SymbolExtensions
                 configures = true;
                 foreach (var member in candidate.GetMembers("ConfigureApi"))
                 {
-                    if (context.FindImplementationForInterfaceMember(member) is IMethodSymbol method)
+                    if (type.FindImplementationForInterfaceMember(member) is IMethodSymbol method)
                     {
                         implementation = method;
                         return true;

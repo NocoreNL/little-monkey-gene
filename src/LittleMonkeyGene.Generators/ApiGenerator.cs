@@ -5,7 +5,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LittleMonkeyGene.Generators;
 
 /// <summary>
-/// Emits, for every database context marked with <c>[ApiContext]</c>, the code that registers the project's hook
+/// Emits, for every database context declared with <c>[ApiContext]</c> on the context or <c>[ApiContext&lt;TContext&gt;]</c>
+/// on an API class, the code that registers the project's hook
 /// classes and those its referenced assemblies list in their <c>LittleMonkeyGeneHooks</c> attribute, fills the hook
 /// table and registers the neutral entity table the adapters build their descriptors from; and, for each adapter the
 /// compilation references, the adapter's registration method. In a project without a marked context it emits the
@@ -24,12 +25,31 @@ public sealed class ApiGenerator : IIncrementalGenerator
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var contexts = context.SyntaxProvider.ForAttributeWithMetadataName(
+        // A context is declared by [ApiContext] on itself or by [ApiContext<TContext>] on an API class; the two forms
+        // need two providers, as neither metadata name matches the other. Records are read in the API-class form so
+        // that they reach the drop rule; they never yield a model. An argument that does not resolve declares nothing.
+        var onContext = context.SyntaxProvider.ForAttributeWithMetadataName(
             KnownNames.ApiContextAttribute,
             static (node, _) => node is ClassDeclarationSyntax,
-            static (attributed, _) => ContextReader.Read((INamedTypeSymbol)attributed.TargetSymbol, attributed.SemanticModel.Compilation))
-            .Where(static marked => marked is not null)
-            .Select(static (marked, _) => marked!);
+            static (attributed, _) => Declare((INamedTypeSymbol)attributed.TargetSymbol, (INamedTypeSymbol)attributed.TargetSymbol, attributed.SemanticModel.Compilation));
+        var onApiClass = context.SyntaxProvider.ForAttributeWithMetadataName(
+            KnownNames.ApiContextAttributeOfT,
+            static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+            static (attributed, _) => attributed.Attributes[0].AttributeClass?.TypeArguments[0] is INamedTypeSymbol { TypeKind: not TypeKind.Error } declared
+                ? Declare(declared, (INamedTypeSymbol)attributed.TargetSymbol, attributed.SemanticModel.Compilation)
+                : null);
+
+        // The drop rule across declarations: a context declared twice, or a declaration whose generated names another
+        // takes, gets no code. ContextDeclarations.Generated applies the same rule for the analyzers.
+        var contexts = onContext.Collect().Combine(onApiClass.Collect()).SelectMany(static (all, _) =>
+            ContextDeclarations.Kept(
+                [.. all.Left, .. all.Right.OfType<Declared>()],
+                static d => d.ContextKey,
+                static d => d.GeneratedNames,
+                static d => d.DeclarationName,
+                static d => d.Model is not null)
+            .Select(static d => d.Model!)
+            .ToImmutableArray());
 
         // Hooks, caller context classes and operations are found by the interfaces they implement, so every class or
         // record with a base list is inspected once, for all three.
@@ -89,17 +109,23 @@ public sealed class ApiGenerator : IIncrementalGenerator
                     Emitter.Emit(marked, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes), referencedHookModels));
             });
 
-        // A project without a marked context lists its hook and caller context classes in an assembly attribute, which
+        // A project that declares no context lists its hook and caller context classes in an assembly attribute, which
         // the generator of the context's project reads. Only the listed names feed the output, so that an edit to a hook
-        // body leaves it cached. A marked context counts even when it gets no wiring; like the contexts above, and like
-        // ProjectWithoutContextAnalyzer, only a class declaration counts, not a record.
-        var hasMarkedContext = context.SyntaxProvider.ForAttributeWithMetadataName(
+        // body leaves it cached. A declaration counts even when it gets no wiring, as ContextDeclarations.IsDeclaration
+        // says: [ApiContext] on a class, not a record, and [ApiContext<TContext>] on a class or a record.
+        var markedContexts = context.SyntaxProvider.ForAttributeWithMetadataName(
             KnownNames.ApiContextAttribute,
             static (node, _) => node is ClassDeclarationSyntax,
             static (attributed, _) => !((INamedTypeSymbol)attributed.TargetSymbol).IsOpenGeneric())
             .Where(static marked => marked)
-            .Collect()
-            .Select(static (all, _) => !all.IsEmpty);
+            .Collect();
+        var apiClasses = context.SyntaxProvider.ForAttributeWithMetadataName(
+            KnownNames.ApiContextAttributeOfT,
+            static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+            static (attributed, _) => !((INamedTypeSymbol)attributed.TargetSymbol).IsOpenGeneric())
+            .Where(static marked => marked)
+            .Collect();
+        var hasMarkedContext = markedContexts.Combine(apiClasses).Select(static (all, _) => !all.Left.IsEmpty || !all.Right.IsEmpty);
         var listed = classes.Select(static (all, _) => new EquatableArray<string>(
             all.Select(static m => m.Listed).OfType<string>().Distinct().OrderBy(static t => t, StringComparer.Ordinal).ToImmutableArray()));
         context.RegisterSourceOutput(
@@ -155,6 +181,17 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var localTypes = new HashSet<string>(localModels.Select(type), StringComparer.Ordinal);
         return [.. localModels.Concat(referenced.Where(m => !localTypes.Contains(type(m))))];
     }
+
+    /// <summary>
+    /// Reduces one declaration to what the merge compares, with the model of the context when the declaration has no
+    /// fault.
+    /// </summary>
+    private static Declared Declare(INamedTypeSymbol declared, INamedTypeSymbol declaration, Compilation compilation)
+        => new(
+            ContextDeclarations.ContextKey(declared),
+            new EquatableArray<string>(ContextDeclarations.GeneratedNames(declaration, declared)),
+            declaration.FullName(),
+            ContextReader.Read(declared, declaration, compilation));
 
     private static ClassModels ReadClass(INamedTypeSymbol type, Compilation compilation)
         => new(

@@ -151,6 +151,20 @@ public class ODataGeneratorTests
         => ODataTrees(RunOData(withPackage: true, "namespace Shop { public class Thing { public int Id { get; set; } } public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } } }"))
             .Should().BeEmpty();
 
+    [Fact]
+    public void The_adapter_registrations_of_an_api_class_are_in_its_namespace()
+    {
+        var data = BuildLibrary("Data", generate: false, [], InventoryData);
+
+        var run = RunWithBothAdaptersAndReferences([data.Reference], InventoryApi);
+
+        run.Problems.Should().BeEmpty();
+        const string Call = "global::Contoso.Api.InventoryContextApi.AddInventoryContextApi(services);";
+        var trees = run.Driver.GetRunResult().GeneratedTrees.ToDictionary(t => Path.GetFileName(t.FilePath), t => t.GetText(TestContext.Current.CancellationToken).ToString());
+        trees.Should().ContainKey("Contoso.Api.InventoryContextOData.g.cs").WhoseValue.Should().Contain("namespace Contoso.Api").And.Contain(Call);
+        trees.Should().ContainKey("Contoso.Api.InventoryContextGraphQL.g.cs").WhoseValue.Should().Contain("namespace Contoso.Api").And.Contain(Call);
+    }
+
     /// <summary>
     /// Returns the generated trees that hold an OData registration; the generator writes the API's own file too.
     /// </summary>

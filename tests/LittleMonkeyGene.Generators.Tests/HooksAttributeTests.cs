@@ -106,6 +106,24 @@ public class HooksAttributeTests
         run.Single.Should().NotContain("LittleMonkeyGeneHooks");
     }
 
+    // An API project declares a context of another assembly, so it registers its hooks itself and lists nothing; a
+    // broken declaration, such as one on a record, still makes the project a context project.
+    [Theory]
+    [InlineData(InventoryApi)]
+    [InlineData("namespace Contoso.Api { [ApiContext<Contoso.Data.InventoryContext>] public sealed record InventoryApi; }")]
+    public void A_project_with_an_api_class_lists_nothing(string api)
+    {
+        var data = BuildLibrary("Data", generate: false, [], InventoryData);
+
+        var run = RunWithReferences(
+            [data.Reference],
+            api,
+            "namespace Contoso.Api { public sealed class ItemFilter : IFilter<Contoso.Data.Item> { public Expression<Func<Contoso.Data.Item, bool>> Filter(ReadContext context) => i => true; } }");
+
+        run.Problems.Should().BeEmpty();
+        run.Driver.GetRunResult().GeneratedTrees.Select(t => Path.GetFileName(t.FilePath)).Should().NotContain(HooksAttributeEmitter.HintName);
+    }
+
     [Fact]
     public void Project_without_hooks_emits_nothing()
         => Run(Unmarked.Replace("public sealed class TenantFilter : IFilter<ITenantOwned>", "public sealed class TenantFilter", StringComparison.Ordinal)
