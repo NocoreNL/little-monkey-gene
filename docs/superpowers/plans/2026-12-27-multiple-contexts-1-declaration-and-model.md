@@ -437,10 +437,10 @@ This task adds the new types and moves every test to the helper while the five r
     - `The_hook_of_the_api_project_runs`: an OData `POST /odata/Items` with `Quantity: -1` answers `400` with the exact message; the in-process insert answers the same problem.
     - `The_EDM_namespace_is_the_data_model_namespace_unless_set`: `$metadata` names `LittleMonkeyGene.Samples.Tiered.Data`, the context's namespace and not the API class's.
 
-- [ ] **Step 1: Create** the three projects and add them to `LittleMonkeyGene.slnx`. Each csproj sets `<IsPackable>false</IsPackable>` explicitly, with the comment "CI packs every packable project of the solution and publishes what it packs." Build: `dotnet build -c Release`. Expect 0 warnings and a generated `InventoryContextApi` (with `EmitCompilerGeneratedFiles` set temporarily, or by the test in Step 2).
-- [ ] **Step 2: Write** `TieredTests` and run: `dotnet test --project tests/LittleMonkeyGene.Tiered.Tests`. Expect PASS. A failure here is a gap in Tasks 2–8: fix it there, with a generator or adapter test that pins it, and name it in the report.
-- [ ] **Step 3: Provider matrix.** Run the class with `LMG_TEST_PROVIDER=postgres` and `LMG_TEST_PROVIDER=sqlserver` locally if Podman or Docker is available (the README's "Running the tests against SQL Server and PostgreSQL"); CI runs it in `test-provider` either way, since `dotnet test` from the root runs every module of the solution.
-- [ ] **Step 4: Commit** `test: a tiered data model served through [ApiContext<TContext>] on an API class (#83)`.
+- [x] **Step 1: Create** the three projects and add them to `LittleMonkeyGene.slnx`. Each csproj sets `<IsPackable>false</IsPackable>` explicitly, with the comment "CI packs every packable project of the solution and publishes what it packs." Build: `dotnet build -c Release`. Expect 0 warnings and a generated `InventoryContextApi` (with `EmitCompilerGeneratedFiles` set temporarily, or by the test in Step 2).
+- [x] **Step 2: Write** `TieredTests` and run: `dotnet test --project tests/LittleMonkeyGene.Tiered.Tests`. Expect PASS. A failure here is a gap in Tasks 2–8: fix it there, with a generator or adapter test that pins it, and name it in the report.
+- [x] **Step 3: Provider matrix.** Run the class with `LMG_TEST_PROVIDER=postgres` and `LMG_TEST_PROVIDER=sqlserver` locally if Podman or Docker is available (the README's "Running the tests against SQL Server and PostgreSQL"); CI runs it in `test-provider` either way, since `dotnet test` from the root runs every module of the solution.
+- [x] **Step 4: Commit** `test: a tiered data model served through [ApiContext<TContext>] on an API class (#83)`.
 
 ### Task 10: The CI total and the pull request
 
