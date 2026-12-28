@@ -114,6 +114,15 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public async Task LMG003_scoped_class_that_is_no_hook_at_all()
+    {
+        // A class with a scope and no hook interface is checked too; it is no filter for anything.
+        var diagnostics = await Analyze(Model, "namespace Shop { public class OnlyScope : IScoped<Product> { public static void Scope(FilterScope<Product> scope) => scope.AtRoot(); } }");
+
+        diagnostics.Should().Equal(["LMG003:OnlyScope"]);
+    }
+
+    [Fact]
     public async Task LMG003_empty_scope()
     {
         var diagnostics = await Analyze(Model, Scoped(string.Empty));
@@ -469,6 +478,19 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG011:Db"]);
     }
 
+    [Fact]
+    public async Task LMG011_and_LMG019_name_the_attribute_on_the_context()
+    {
+        // A context that carries [ApiContext] itself is told so; the API-class form names [ApiContext<T>] instead.
+        var generic = await AnalyzeDiagnostics("namespace Shop { public class Thing { public int Id { get; set; } } [ApiContext] public class Db<T> : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }");
+        var hidden = await AnalyzeDiagnostics("namespace Shop { public class Thing { public int Id { get; set; } } public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } } }");
+
+        generic.Select(Message).Should().Equal(
+            "LMG011: 'Db' is marked with [ApiContext] but is generic; no API wiring is generated for it");
+        hidden.Select(Message).Should().Equal(
+            "LMG019: 'Db' is marked with [ApiContext] but is private, protected or file-local, or nested in such a type; no API wiring is generated for it");
+    }
+
     [Theory]
     [InlineData("public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }")]
     [InlineData("public class Outer { [ApiContext] protected class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } }")]
@@ -802,6 +824,32 @@ public class AnalyzerTests
         var diagnostics = await Analyze(Model, CheapOperations, Chain(expression));
 
         diagnostics.Should().Equal([$"LMG017:{expression}"]);
+    }
+
+    [Theory]
+    [InlineData("public static class ToolsApi")]
+    [InlineData("[System.CodeDom.Compiler.GeneratedCode(\"Other\", \"1\")] public static class ToolsApi")]
+    [InlineData("[System.CodeDom.Compiler.GeneratedCode(\"LittleMonkeyGene.Generators\", \"1\")] public static class Tools")]
+    public async Task LMG017_silent_for_a_look_alike_of_a_generated_operation_method(string container)
+    {
+        // Only a method in a static {Context}Api class that the generator marked as its own is a terminal; a hand-written
+        // extension of ApiCaller that returns Task<ApiResult<T>> is not, so the chain through it is not checked.
+        var tools = "namespace Shop { " + container + " { public static Task<ApiResult<int>> CountAsync(this ApiCaller<ShopContext> caller) => throw null!; } }";
+
+        var diagnostics = await Analyze(Model, tools, Chain("api.For(user).CountAsync()"));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG017_reads_a_generated_class_that_carries_another_attribute_too()
+    {
+        // A host's partial part of the generated class may add attributes; the generator's own mark still counts.
+        var extra = "namespace Shop { [System.ComponentModel.Description(\"extra\")] public static partial class ShopContextApi { } }";
+
+        var diagnostics = await Analyze(Model, CheapOperations, extra, Chain("api.For(user).CountCheapAsync(new CheapArgs(1))"));
+
+        diagnostics.Should().Equal(["LMG017:api.For(user).CountCheapAsync(new CheapArgs(1))"]);
     }
 
     [Theory]
