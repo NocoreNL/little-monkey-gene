@@ -37,6 +37,9 @@ public class AnalyzerTests
     private const string PrivateThingContext = "namespace Shop { public class Thing { public int Id { get; set; } } "
         + "public class Outer { [ApiContext] private class Db : DbContext { public DbSet<Thing> Things => Set<Thing>(); } } }";
 
+    // A third context beside SharedSupplier's two, with Product and without Animal.
+    private const string StoreWithProducts = "[ApiContext] public class StoreContext : DbContext { public StoreContext(DbContextOptions<StoreContext> options) : base(options) { } public DbSet<Product> Products => Set<Product>(); }";
+
     private const string SetlessTypes = "namespace Shop { public class Supplier { public int Id { get; set; } } public class Tag { public int Id { get; set; } } }";
 
     [Fact]
@@ -1452,6 +1455,87 @@ public class AnalyzerTests
         diagnostics.Should().Equal(["LMG025:Op"]);
     }
 
+    // LMG025 and IForContext
+    [Fact]
+    public async Task LMG025_an_operation_spanning_two_contexts_without_the_marker()
+    {
+        var messages = await Messages(SharedSupplier, ProductAnimals(string.Empty));
+
+        messages.Should().Equal("LMG025: 'ProductAnimals' is bound to 'Product' and returns 'Animal', entities of different marked contexts, so it is not registered");
+    }
+
+    [Fact]
+    public async Task LMG025_an_operation_spanning_two_contexts_limited_to_one()
+    {
+        var messages = await Messages(SharedSupplier, ProductAnimals(", IForContext<ShopContext>"));
+
+        messages.Should().Equal("LMG025: 'ProductAnimals' returns 'Animal', which is not an entity of ShopContext, the context it is limited to, so it is not registered");
+    }
+
+    [Fact]
+    public async Task LMG025_an_operation_limited_to_a_context_whose_entity_types_it_names_none_of()
+    {
+        var messages = await Messages(SharedSupplier, AnimalCount("IForContext<ShopContext>"));
+
+        messages.Should().Equal("LMG025: 'AnimalCount' is bound to 'Animal', which is not an entity of ShopContext, the context it is limited to, so it is not registered");
+    }
+
+    [Fact]
+    public async Task LMG025_an_unbound_operation_limited_to_a_context_whose_entity_types_it_names_none_of()
+    {
+        var messages = await Messages(SharedSupplier, "public sealed class AllAnimals : IFunction<NoArgs, System.Linq.IQueryable<Animal>>, IForContext<ShopContext> { public System.Linq.IQueryable<Animal> Invoke(NoArgs args, FunctionContext context) => context.Query.Set<Animal>(); }");
+
+        messages.Should().Equal("LMG025: 'AllAnimals' returns 'Animal', which is not an entity of ShopContext, the context it is limited to, so it is not registered");
+    }
+
+    [Fact]
+    public async Task LMG025_names_every_context_the_operation_is_limited_to_in_the_order_the_marker_lists_them()
+    {
+        var messages = await Messages(SharedSupplier, StoreWithProducts, AnimalCount("IForContext<StoreContext>, IForContext<ShopContext>"));
+
+        messages.Should().Equal("LMG025: 'AnimalCount' is bound to 'Animal', which is not an entity of StoreContext or ShopContext, the contexts it is limited to, so it is not registered");
+    }
+
+    [Fact]
+    public async Task No_LMG025_when_one_of_the_named_contexts_gets_the_operation()
+    {
+        var diagnostics = await Analyze(
+            SharedSupplier,
+            "public sealed class ProductCount : IBoundFunction<Product, NoArgs, int>, IForContext<ShopContext>, IForContext<ZooContext> { public int Invoke(Product entity, NoArgs args, FunctionContext context) => 1; }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task No_LMG025_for_an_operation_over_the_shared_type_limited_to_one_context()
+    {
+        var diagnostics = await Analyze(
+            SharedSupplier,
+            "public sealed class Score : IBoundFunction<Supplier, NoArgs, int>, IForContext<ZooContext> { public int Invoke(Supplier entity, NoArgs args, FunctionContext context) => 1; }");
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task No_LMG025_for_a_marker_that_names_only_an_undeclared_context()
+    {
+        // LMG041 reports the marker (Task 6); LMG025 stays silent.
+        var diagnostics = await Analyze(
+            SharedSupplier,
+            "public class OtherContext : DbContext { }",
+            AnimalCount("IForContext<OtherContext>"));
+
+        diagnostics.Should().NotContain(static d => d.StartsWith("LMG025", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LMG025_with_one_context_keeps_its_reason()
+    {
+        var messages = await Messages(Model, Operations("public class Other { }", BoundFunction("Op", "Other", "NoArgs", "int")));
+
+        messages.Should().Equal("LMG025: 'Op' is bound to 'Other', which is not an entity set of a marked context in this project, so it is not registered");
+    }
+
     [Theory]
     [InlineData("public class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
     [InlineData("public abstract class Op : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 0; }", "Op")]
@@ -2487,6 +2571,14 @@ public class AnalyzerTests
 
     private static string Scoped(string body)
         => "namespace Shop { public class S : IFilter<Product>, IScoped<Product> { public static void Scope(FilterScope<Product> scope) { " + body + " } " + Filter + " } }";
+
+    // An operation over SharedSupplier bound to Shop's Product that returns Zoo's Animal.
+    private static string ProductAnimals(string marker)
+        => "public sealed class ProductAnimals : IBoundFunction<Product, NoArgs, Animal?>" + marker + " { public Animal? Invoke(Product entity, NoArgs args, FunctionContext context) => null; }";
+
+    // An operation over SharedSupplier bound to Zoo's Animal, limited by the markers given.
+    private static string AnimalCount(string markers)
+        => "public sealed class AnimalCount : IBoundFunction<Animal, NoArgs, int>, " + markers + " { public int Invoke(Animal entity, NoArgs args, FunctionContext context) => 1; }";
 
     private static string Operations(params string[] declarations)
         => "namespace Shop { using System.Linq; " + string.Join(" ", declarations) + " }";

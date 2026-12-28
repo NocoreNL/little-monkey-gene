@@ -237,7 +237,7 @@ Facts the plan relies on, checked at 95299eb:
   - With the marker, an operation that one named context gets is not reported for another named context it does not fit (plan's call: as for hooks and LMG001, the marker is an error only when it matches nothing in the contexts it names).
 - The emitter writes nothing for an operation LMG025 reports (as today).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - GT `OperationGeneratorTests` (ShopContext with `Product`, ZooContext with `Animal`, both with `Supplier`):
     - `An_operation_without_entity_types_goes_to_every_context` (unchanged behaviour, pinned).
     - `An_operation_limited_to_one_context_goes_there_only`: `PriceCount : IFunction<NoArgs, int>, IForContext<ShopContext>`: a `builder.Function<…>("PriceCount")` line in Shop's `BuildModel` only, and its typed method only in `ShopContextApi`.
@@ -254,9 +254,9 @@ Facts the plan relies on, checked at 95299eb:
     - With one context in the project: an operation bound to a type of no context gets LMG025 with the 0.1.0 reason (unchanged).
   - GT `EntityHierarchyTests`: `Each_context_has_its_name_entities_and_base_types` for the two-context source.
   - Run the three classes. Expect FAIL.
-- [ ] **Step 2: Implement.**
-- [ ] **Step 3: Run** the three classes and the whole Generators project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): operations per context; LMG025 reports an operation outside the contexts it is limited to (#83)`.
+- [x] **Step 2: Implement.**
+- [x] **Step 3: Run** the three classes and the whole Generators project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): operations per context; LMG025 reports an operation outside the contexts it is limited to (#83)`.
 
 ### Task 6: LMG041, and LMG001, LMG009 and LMG038 for a limited hook
 

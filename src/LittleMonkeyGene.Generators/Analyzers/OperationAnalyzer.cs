@@ -238,18 +238,47 @@ public sealed class OperationAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Reports an operation the generator gives to no marked context: one bound to a type that is no entity of one, or
     /// whose bound and result entity types belong to different contexts. <c>OperationEmitter.Of</c> decides it with the
-    /// same <c>OperationEmitter.BelongsTo</c>.
+    /// same <c>OperationEmitter.BelongsTo</c>. An operation limited with <c>IForContext</c> is compared with the declared
+    /// contexts it names only; one that names no declared context is left to LMG041.
     /// </summary>
     private static void AnalyzeBinding(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, OperationModel model, ITypeSymbol? bound, OperationIndex known)
     {
-        if (known.Entities.Contexts.Any(c => OperationEmitter.BelongsTo(model, c.EntityTypes, known.Entities.EntityNames)))
+        var entities = known.Entities;
+        if (entities.Contexts.Any(c => OperationEmitter.BelongsTo(model, c.Context, c.EntityTypes, entities.EntityNames)))
         {
             return;
         }
 
-        var reason = model.BoundType is not null && !known.Entities.EntityNames.Contains(model.BoundType)
-            ? $"is bound to '{bound!.Name}', which is not an entity set of a marked context in this project"
-            : $"is bound to '{bound!.Name}' and returns '{OperationModel.SimpleName(model.ResultElementType)}', entities of different marked contexts";
+        string reason;
+        if (model.Contexts.Count == 0)
+        {
+            reason = model.BoundType is not null && !entities.EntityNames.Contains(model.BoundType)
+                ? $"is bound to '{bound!.Name}', which is not an entity set of a marked context in this project"
+                : $"is bound to '{bound!.Name}' and returns '{OperationModel.SimpleName(model.ResultElementType)}', entities of different marked contexts";
+        }
+        else
+        {
+            // The declared contexts the marker names, in the order it lists them.
+            var named = type.ForContexts()
+                .Select(static c => c.FullName())
+                .Distinct()
+                .Select(n => entities.Contexts.FirstOrDefault(c => c.Context == n))
+                .OfType<ContextEntities>()
+                .ToList();
+            if (named.Count == 0)
+            {
+                return;
+            }
+
+            var limitedTo = string.Join(" or ", named.Select(static c => c.Name)) + (named.Count == 1 ? ", the context it is limited to" : ", the contexts it is limited to");
+            var result = model.ResultElementType;
+            reason = model.BoundType is not null && !named.Any(c => c.EntityTypes.Contains(model.BoundType))
+                ? $"is bound to '{bound!.Name}', which is not an entity of {limitedTo}"
+                : entities.EntityNames.Contains(result) && !named.Any(c => c.EntityTypes.Contains(result))
+                    ? $"returns '{OperationModel.SimpleName(result)}', which is not an entity of {limitedTo}"
+                    : $"is bound to '{bound!.Name}' and returns '{OperationModel.SimpleName(result)}', entities of different marked contexts";
+        }
+
         context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.OperationBindingNotEntity, location, type.Name, reason));
     }
 

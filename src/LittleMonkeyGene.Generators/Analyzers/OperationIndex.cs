@@ -14,7 +14,7 @@ internal sealed class OperationIndex
         Operations = operations;
         Methods = entities.Contexts
             .Select(c => operations
-                .Where(o => OperationEmitter.BelongsTo(o.Model, c.EntityTypes, entities.EntityNames))
+                .Where(o => OperationEmitter.BelongsTo(o.Model, c.Context, c.EntityTypes, entities.EntityNames))
                 .Select(o => (o.Type, o.Model, OperationEmitter.Method(o.Model, c.Exposed)))
                 .ToList())
             .ToList();
