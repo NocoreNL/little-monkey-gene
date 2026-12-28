@@ -464,7 +464,7 @@ This task adds the new types and moves every test to the helper while the five r
   - Do not commit anything under `docs/api/api-reference/` or `docs/api/docs.json` (both ignored, `.gitignore:9-11`).
 - [x] **Step 5: Generated output of the samples.** Build the Shop sample with `-p:EmitCompilerGeneratedFiles=true` and diff `ShopContextApi.g.cs` against main's: the only difference is `ApiModelBuilder.For<global::LittleMonkeyGene.Samples.Shop.ShopContext>()`. Put the diff in the pull request description.
 - [x] **Step 6: Commit** `ci: raise the test floor and check the packed packages, multiple contexts part 1 (#83)`.
-- [ ] **Step 7: Pull request** from `feature/multiple-contexts-1-declaration-and-model` to `main`, titled `Multiple contexts 1: declaration on an API class, one model per context (#83)`. The body lists the tasks, the four conflicts above, the calls below and the API reference limitation of Step 4, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- [x] **Step 7: Pull request** from `feature/multiple-contexts-1-declaration-and-model` to `main`, titled `Multiple contexts 1: declaration on an API class, one model per context (#83)`. The body lists the tasks, the four conflicts above, the calls below and the API reference limitation of Step 4, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ---
 
