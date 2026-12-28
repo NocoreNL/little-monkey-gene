@@ -1439,6 +1439,51 @@ public partial class ApiGeneratorTests
         GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
     }
 
+    [Fact]
+    public void A_generated_class_named_as_another_declaration_gets_no_generated_code()
+    {
+        // B's generated BApi would be the API class that declares B2, so only B2 gets code.
+        const string Declarations = "namespace Data { [ApiContext] public class B : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } "
+            + "public class B2 : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } [ApiContext<B2>] public static class BApi { } }";
+
+        var run = Run(ThingSource, Declarations, ThirdContext);
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().BeEquivalentTo("Data.B2Api.g.cs", "Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void A_generated_class_named_as_an_existing_class_gets_no_generated_code()
+    {
+        const string Declarations = "namespace Data { public class A : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } } "
+            + "namespace Api { public class AApi { } [ApiContext<Data.A>] public static class Declaration { } }";
+
+        var run = Run(ThingSource, Declarations, ThirdContext);
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().Equal("Other.Data.ThirdContextApi.g.cs");
+    }
+
+    [Fact]
+    public void A_partial_class_that_extends_a_generated_class_leaves_it_generated()
+    {
+        var run = Run(Model, "namespace Shop { public static partial class ShopContextApi { public static int Extra => 1; } }");
+
+        run.Problems.Should().BeEmpty();
+        GeneratedFiles(run).Should().Equal("Shop.ShopContextApi.g.cs");
+    }
+
+    [Fact]
+    public void Renaming_an_api_class_leaves_the_outputs_cached()
+    {
+        var first = Run(ThingSource, "namespace Shop { public class ShopContext : DbContext { public DbSet<Thing> Things => Set<Thing>(); } [ApiContext<ShopContext>] public static class ShopApi { } }");
+        first.Problems.Should().BeEmpty();
+
+        var (_, reasons) = Rerun(first, 1, text => text.Replace("class ShopApi", "class StoreApi", StringComparison.Ordinal));
+
+        reasons.Should().NotBeEmpty().And.OnlyContain(r => r == IncrementalStepRunReason.Cached || r == IncrementalStepRunReason.Unchanged);
+    }
+
     [Theory]
     [InlineData("string", "CS0311")]
     [InlineData("Missing", "CS0246")]

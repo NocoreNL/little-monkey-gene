@@ -2277,6 +2277,82 @@ public class AnalyzerTests
         (await Analyze(ThingSource, Declarations, ThirdContext)).Should().Equal("LMG042:AApi", "LMG042:BApi");
     }
 
+    [Fact]
+    public async Task LMG042_a_generated_class_named_as_another_declaration()
+    {
+        const string Declarations = "namespace Data { [ApiContext] public class B : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } "
+            + "public class B2 : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } [ApiContext<B2>] public static class BApi { } }";
+
+        var diagnostics = await AnalyzeDiagnostics(ThingSource, Declarations, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: The generated class 'BApi' of 'B' would have the name of 'BApi'; rename 'BApi' or move the declaration to another namespace");
+        (await Analyze(ThingSource, Declarations, ThirdContext)).Should().Equal("LMG042:B");
+    }
+
+    [Fact]
+    public async Task LMG042_a_generated_class_named_as_an_existing_class()
+    {
+        const string Declarations = "namespace Data { public class A : DbContext { public DbSet<Shop.Thing> Things => Set<Shop.Thing>(); } } "
+            + "namespace Api { public class AApi { } [ApiContext<Data.A>] public static class Declaration { } }";
+
+        var diagnostics = await AnalyzeDiagnostics(ThingSource, Declarations, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: The generated class 'AApi' of 'A' would have the name of 'AApi'; rename 'AApi' or move the declaration to another namespace");
+        (await Analyze(ThingSource, Declarations, ThirdContext)).Should().Equal("LMG042:Declaration");
+    }
+
+    [Fact]
+    public async Task The_generated_classes_and_a_partial_class_that_extends_one_get_no_LMG042()
+    {
+        // The analyzers see the generated classes, with both adapters present; they must not count as taking a name.
+        MetadataReference[] adapters =
+        [
+            MetadataReference.CreateFromFile(typeof(ODataServiceCollectionExtensions).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(GraphQLApiServiceCollectionExtensions).Assembly.Location),
+        ];
+
+        var (diagnostics, output) = await AnalyzeWithGeneratorDiagnostics(
+            adapters,
+            [],
+            ("Model.cs", Model),
+            ("Extension.cs", "namespace Shop { public static partial class ShopContextApi { public static int Extra => 1; } }"));
+
+        output.SyntaxTrees.Select(static t => Path.GetFileName(t.FilePath)).Should().Contain(["Shop.ShopContextApi.g.cs"])
+            .And.Contain(static n => n.EndsWith("OData.g.cs", StringComparison.Ordinal))
+            .And.Contain(static n => n.EndsWith("GraphQL.g.cs", StringComparison.Ordinal));
+        output.GetDiagnostics(TestContext.Current.CancellationToken).Where(static d => d.Severity == DiagnosticSeverity.Error).Should().BeEmpty();
+        diagnostics.Select(static d => d.Id).Should().NotContain("LMG042");
+    }
+
+    [Fact]
+    public async Task LMG042_an_api_class_for_a_closed_generic_context()
+    {
+        const string Declarations = "namespace Data { public class Tag { public int Id { get; set; } } "
+            + "public class TenantDb<T> : DbContext where T : class { public DbSet<T> Items => Set<T>(); } "
+            + "[ApiContext<TenantDb<Tag>>] public static class Declaration { } }";
+
+        var diagnostics = await AnalyzeDiagnostics(Declarations, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: 'Declaration' declares 'TenantDb<Tag>', which is generic or nested in a generic type; no API wiring is generated for a generic context; declare a context without type parameters that derives from it");
+        (await Analyze(Declarations, ThirdContext)).Should().Equal("LMG042:Declaration");
+    }
+
+    [Fact]
+    public async Task LMG042_an_api_class_for_a_context_generated_code_cannot_name()
+    {
+        const string Declarations = "namespace Data { public class Tag { public int Id { get; set; } } public class Outer { "
+            + "private class Ctx : DbContext { public DbSet<Tag> Tags => Set<Tag>(); } [ApiContext<Ctx>] public static class Declaration { } } }";
+
+        var diagnostics = await AnalyzeDiagnostics(Declarations, ThirdContext);
+
+        diagnostics.Select(Message).Should().Equal(
+            "LMG042: 'Declaration' declares 'Ctx', which is private, protected or file-local, or nested in such a type; no API wiring is generated for it; make it and the types it is nested in internal or public, and not file-local");
+        (await Analyze(Declarations, ThirdContext)).Should().Equal("LMG042:Declaration");
+    }
+
     [Theory]
     [InlineData("string", "CS0311")]
     [InlineData("Missing", "CS0246")]

@@ -8,9 +8,11 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 /// Reports the declarations of a context that the drop rule of <see cref="ContextDeclarations"/> refuses for a fault no
 /// compiler error and no other rule reports (LMG042): a context declared more than once, or by a class that carries both
 /// forms of the attribute; an API class for a context its own assembly declares; <c>[ApiContext&lt;T&gt;]</c> on a record
-/// or on a database context; a context of another assembly, or one of its entity types, that is not public; and a
-/// generated class whose name is taken. A generic declaration (LMG011), one generated code cannot name (LMG019), and a
-/// type argument that is no context (CS0311, CS0246) or cannot be accessed (CS0122) are left to those.
+/// or on a database context; a context an API class declares that is generic or that generated code cannot name; a
+/// context of another assembly, or one of its entity types, that is not public; and a generated class whose name is
+/// taken by another generated class or by a type of the compilation. A generic declaration (LMG011), one generated code
+/// cannot name (LMG019), and a type argument that is no context (CS0311, CS0246) or cannot be accessed (CS0122) are left
+/// to those.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ContextDeclarationAnalyzer : DiagnosticAnalyzer
@@ -48,10 +50,13 @@ public sealed class ContextDeclarationAnalyzer : DiagnosticAnalyzer
         {
             var declaration = (INamedTypeSymbol)group.Key!;
             var fault = ContextDeclarations.Fault(declaration, compilation);
-            if (fault is DeclarationFault.NoContext or DeclarationFault.Generic or DeclarationFault.NotNameable)
+            if (fault is DeclarationFault.NoContext
+                || (fault is DeclarationFault.Generic or DeclarationFault.NotNameable && !Wiring.CanName(declaration)))
             {
-                // CS0311 or CS0246, LMG011 and LMG019 report these. A context the assembly cannot access (CS0122) is an
-                // error type to the attribute, so it declares nothing and never gets here.
+                // CS0311 or CS0246 report a type argument that is no context, and LMG011 and LMG019 a declaration that is
+                // generic or cannot be named, which covers a context marked [ApiContext]. A context the assembly cannot
+                // access (CS0122) is an error type to the attribute, so it declares nothing and never gets here. A
+                // context an API class declares that is generic or cannot be named is reported below.
                 continue;
             }
 
@@ -95,8 +100,9 @@ public sealed class ContextDeclarationAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Reports a sound declaration, the only one of its context, one of whose generated names is its own name or one of
-    /// another such declaration's, as <see cref="ContextDeclarations.Kept"/> drops it: once, for the first such name.
+    /// Reports a sound declaration, the only one of its context, one of whose generated names a type of the compilation
+    /// takes (<see cref="ContextDeclarations.TakenBy"/>), or another such declaration's generated class, as
+    /// <see cref="ContextDeclarations.Kept"/> drops it: once, for the first such name.
     /// </summary>
     private static void ReportTakenNames(CompilationAnalysisContext context, List<(INamedTypeSymbol Declaration, INamedTypeSymbol Context)> sound)
     {
@@ -106,13 +112,12 @@ public sealed class ContextDeclarationAnalyzer : DiagnosticAnalyzer
             SymbolEqualityComparer.Default);
         foreach (var (declaration, declared) in sound)
         {
-            var own = declaration.FullName();
             foreach (var name in names[declaration])
             {
                 var simple = name.Substring(name.LastIndexOf('.') + 1);
-                if (name == own)
+                if (ContextDeclarations.TakenBy(name, context.Compilation) is { } taken)
                 {
-                    Report(context, declaration.Locations[0], DiagnosticDescriptors.GeneratedNameTaken(simple, declared.Name, declaration.Name, null));
+                    Report(context, declaration.Locations[0], DiagnosticDescriptors.GeneratedNameTaken(simple, declared.Name, taken.Name, null));
                     break;
                 }
 

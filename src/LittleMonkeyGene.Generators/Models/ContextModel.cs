@@ -9,12 +9,10 @@ namespace LittleMonkeyGene.Generators;
 /// <param name="IsPublic">Whether the generated classes are public: the context and every type it is nested in are public, and in the API-class form so are the API class and the types it is nested in.</param>
 /// <param name="Entities">The entities the context exposes, one per entity type, ordered by set name.</param>
 /// <param name="ConfiguredBy">The fully qualified name of the type whose <c>ConfigureApi</c> the generated model calls, the context or the API class, or <see langword="null"/> when none is called.</param>
-/// <param name="DeclaredBy">The fully qualified name of the API class that declares the context, or <see langword="null"/> for <c>[ApiContext]</c> on the context.</param>
 internal sealed record ContextModel(
     string? Namespace,
     string Name,
     string Type,
     bool IsPublic,
     EquatableArray<EntityModel> Entities,
-    string? ConfiguredBy,
-    string? DeclaredBy);
+    string? ConfiguredBy);

@@ -399,7 +399,8 @@ internal static class DiagnosticDescriptors
     /// </summary>
     /// <param name="fault">
     /// The fault: <c>Record</c>, <c>IsDbContext</c>, <c>DeclaredInReference</c>, <c>ContextNotPublic</c> or
-    /// <c>EntityNotPublic</c>.
+    /// <c>EntityNotPublic</c>; or <c>Generic</c> or <c>NotNameable</c> of the context an API class declares, when the API
+    /// class itself is neither, so that LMG011 and LMG019 do not report it.
     /// </param>
     /// <param name="declaration">The type that carries the attribute.</param>
     /// <param name="context">The context it declares.</param>
@@ -408,6 +409,8 @@ internal static class DiagnosticDescriptors
     internal static string DeclarationFault(Generators.DeclarationFault fault, INamedTypeSymbol declaration, INamedTypeSymbol context, INamedTypeSymbol? entity = null)
         => fault switch
         {
+            Generators.DeclarationFault.Generic => $"'{declaration.Name}' declares '{context.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}', which is generic or nested in a generic type; no API wiring is generated for a generic context; declare a context without type parameters that derives from it",
+            Generators.DeclarationFault.NotNameable => $"'{declaration.Name}' declares '{context.Name}', which is private, protected or file-local, or nested in such a type; no API wiring is generated for it; make it and the types it is nested in internal or public, and not file-local",
             Generators.DeclarationFault.Record => $"'{declaration.Name}' is a record; declare the context with [ApiContext<{context.Name}>] on a class",
             Generators.DeclarationFault.IsDbContext => $"'{declaration.Name}' is a database context; put [ApiContext] on it, or [ApiContext<{context.Name}>] on a class that is not a context",
             Generators.DeclarationFault.DeclaredInReference => $"'{context.Name}' is marked [ApiContext] in assembly '{context.ContainingAssembly.Name}', which declares it there; remove [ApiContext<{context.Name}>] from '{declaration.Name}', or [ApiContext] from the context",
@@ -427,12 +430,13 @@ internal static class DiagnosticDescriptors
         => $"'{context}' is declared more than once: by {string.Join(", ", declarations.Select(static d => $"'{d}'"))}; declare a context once, with [ApiContext] on the context or [ApiContext<{context}>] on one class";
 
     /// <summary>
-    /// Words the message of LMG042 for a generated class whose name is already taken: by the declaration itself, or, when
-    /// <paramref name="otherContext"/> is set, by a class generated for another context.
+    /// Words the message of LMG042 for a generated class whose name is already taken: by a type of the compilation, such
+    /// as the declaration itself or another declaration, or, when <paramref name="otherContext"/> is set, by a class
+    /// generated for another context.
     /// </summary>
     /// <param name="name">The simple name of the generated class.</param>
     /// <param name="context">The name of the context the class is generated for.</param>
-    /// <param name="declaration">The name of the declaration, used when the declaration itself takes the name.</param>
+    /// <param name="declaration">The name of the type that takes the name, used when <paramref name="otherContext"/> is <see langword="null"/>.</param>
     /// <param name="otherContext">The name of the other context whose generated class takes the name, or <see langword="null"/>.</param>
     /// <returns>The message.</returns>
     internal static string GeneratedNameTaken(string name, string context, string declaration, string? otherContext)

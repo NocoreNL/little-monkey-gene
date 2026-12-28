@@ -44,7 +44,6 @@ internal static class ContextReader
                 NotCreatableBecause(s.Entity, compilation),
                 new EquatableArray<PropertyModel>(Properties(s.Entity, entityTypes, compilation))))
             .ToImmutableArray();
-        var isContext = SymbolEqualityComparer.Default.Equals(declaration, context);
 
         // A context that still implements IConfigureApi for itself under an API class is not called (LMG037).
         var configuredBy = declaration.ConfiguresApi(context, out _) ? declaration.FullName() : null;
@@ -54,8 +53,7 @@ internal static class ContextReader
             context.FullName(),
             context.IsPublicEverywhere() && declaration.IsPublicEverywhere(),
             new EquatableArray<EntityModel>(entities),
-            configuredBy,
-            isContext ? null : declaration.FullName());
+            configuredBy);
     }
 
     /// <summary>

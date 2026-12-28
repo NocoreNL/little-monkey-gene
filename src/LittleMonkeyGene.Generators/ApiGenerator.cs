@@ -40,13 +40,13 @@ public sealed class ApiGenerator : IIncrementalGenerator
                 : null);
 
         // The drop rule across declarations: a context declared twice, or a declaration whose generated names another
-        // takes, gets no code. ContextDeclarations.Generated applies the same rule for the analyzers.
+        // declaration or a type of the compilation takes, gets no code. ContextDeclarations.Generated applies the same rule for the analyzers.
         var contexts = onContext.Collect().Combine(onApiClass.Collect()).SelectMany(static (all, _) =>
             ContextDeclarations.Kept(
                 [.. all.Left, .. all.Right.OfType<Declared>()],
                 static d => d.ContextKey,
                 static d => d.GeneratedNames,
-                static d => d.DeclarationName,
+                static d => d.NameTaken,
                 static d => d.Model is not null)
             .Select(static d => d.Model!)
             .ToImmutableArray());
@@ -190,7 +190,7 @@ public sealed class ApiGenerator : IIncrementalGenerator
         => new(
             ContextDeclarations.ContextKey(declared),
             new EquatableArray<string>(ContextDeclarations.GeneratedNames(declaration, declared)),
-            declaration.FullName(),
+            ContextDeclarations.IsNameTaken(declaration, declared, compilation),
             ContextReader.Read(declared, declaration, compilation));
 
     private static ClassModels ReadClass(INamedTypeSymbol type, Compilation compilation)
