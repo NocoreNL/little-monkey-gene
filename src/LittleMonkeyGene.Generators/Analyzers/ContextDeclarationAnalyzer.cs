@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -12,13 +13,15 @@ namespace LittleMonkeyGene.Generators.Analyzers;
 /// context of another assembly, or one of its entity types, that is not public; and a generated class whose name is
 /// taken by another generated class or by a type of the compilation. A generic declaration (LMG011), one generated code
 /// cannot name (LMG019), and a type argument that is no context (CS0311, CS0246) or cannot be accessed (CS0122) are left
-/// to those.
+/// to those. Also reports a type whose own interfaces name <c>IForContext&lt;T&gt;</c> with a <c>T</c> no declaration of
+/// the project names (LMG041).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ContextDeclarationAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [DiagnosticDescriptors.ContextDeclarationFault];
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
+        [DiagnosticDescriptors.ContextDeclarationFault, DiagnosticDescriptors.ForContextNotDeclared];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -29,8 +32,67 @@ public sealed class ContextDeclarationAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
 
         // Whether a context is declared twice, or a generated name taken, needs every declaration of the compilation,
-        // so everything is reported once the compilation is complete, each declaration once.
-        context.RegisterCompilationAction(Report);
+        // so everything is reported once the compilation is complete, each declaration once. So is a marker, against
+        // the declarations of the whole compilation.
+        context.RegisterCompilationStartAction(static start =>
+        {
+            var marked = new ConcurrentBag<INamedTypeSymbol>();
+            start.RegisterSymbolAction(
+                symbol =>
+                {
+                    var type = (INamedTypeSymbol)symbol.Symbol;
+                    if (OwnMarkers(type).Any())
+                    {
+                        marked.Add(type);
+                    }
+                },
+                SymbolKind.NamedType);
+            start.RegisterCompilationEndAction(end =>
+            {
+                Report(end);
+                ReportUndeclaredMarkers(end, marked);
+            });
+        });
+    }
+
+    /// <summary>
+    /// Lists the contexts a type's own interfaces name through <c>IForContext&lt;T&gt;</c>, each once: not those of
+    /// its base classes or of the interfaces it inherits, which are reported at the type that names them. A type
+    /// parameter or an unresolved type names no context.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>The named contexts, in the order the type lists them.</returns>
+    private static IEnumerable<INamedTypeSymbol> OwnMarkers(INamedTypeSymbol type)
+        => type.Interfaces
+            .Where(static i => i.TypeArguments.Length == 1 && CoreTypes.IsCore(i, KnownNames.ForContext))
+            .Select(static i => i.TypeArguments[0])
+            .OfType<INamedTypeSymbol>()
+            .Where(static c => c.TypeKind != TypeKind.Error)
+            .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+
+    /// <summary>
+    /// Reports LMG041 at every marked type, once per context its own interfaces name that no declaration of the
+    /// compilation names, by symbol. A declaration the drop rule refuses still declares its context, so that a refused
+    /// declaration gets LMG042 alone. A project that declares no context, such as a hook library, names the contexts of
+    /// the projects that reference it, so nothing is reported there.
+    /// </summary>
+    private static void ReportUndeclaredMarkers(CompilationAnalysisContext context, ConcurrentBag<INamedTypeSymbol> marked)
+    {
+        if (marked.IsEmpty || !SourceTypes.All(context.Compilation).Any(ContextDeclarations.IsDeclaration))
+        {
+            return;
+        }
+
+        var declared = new HashSet<INamedTypeSymbol>(
+            ContextDeclarations.For(context.Compilation).Select(static d => d.Context),
+            SymbolEqualityComparer.Default);
+        foreach (var type in marked)
+        {
+            foreach (var named in OwnMarkers(type).Where(c => !declared.Contains(c)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.ForContextNotDeclared, type.Locations[0], type.Name, named.Name));
+            }
+        }
     }
 
     /// <summary>

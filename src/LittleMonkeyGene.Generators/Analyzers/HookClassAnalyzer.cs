@@ -216,6 +216,11 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             _ => null,
         };
 
+    /// <summary>
+    /// Reports the project's hooks whose type argument the generator wires to no entity: LMG001, LMG009 and LMG038, and
+    /// LMG036 for more than one source of an entity. A hook limited with <c>IForContext</c> is compared with the entities
+    /// of the contexts it names only (<see cref="ContextLimits.Applies"/>); one without the marker with every context's.
+    /// </summary>
     private static void AnalyzeEntities(CompilationAnalysisContext context, ConcurrentBag<INamedTypeSymbol> hooks)
     {
         // The entities are those the generator wires: of the marked contexts that get generated code. Without one in
@@ -226,19 +231,28 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var entities = hierarchy.Entities;
-
-        // Object is among the base types here, unlike in IsEntityLike: a hook on object applies to every entity.
-        var baseTypes = new HashSet<ITypeSymbol>(
-            entities.OfType<INamedTypeSymbol>().SelectMany(EntityHierarchy.BaseTypesIncludingObject),
-            SymbolEqualityComparer.Default);
-
         // By full name, as AnalyzeReferenced compares the hooks referenced assemblies list.
         var entityNames = hierarchy.EntityNames;
+        var project = EntitiesOf(hierarchy.Contexts);
         var assembly = context.Compilation.AssemblyName ?? string.Empty;
         var sources = new Dictionary<ITypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         foreach (var hook in hooks)
         {
+            // A hook limited with IForContext is compared with the contexts it names that get generated code. One that
+            // names none of them is left to LMG041 (an undeclared context) or LMG042 (a refused declaration).
+            var limits = ModelReader.Contexts(hook);
+            var (entities, baseTypes, names) = project;
+            if (limits.Count > 0)
+            {
+                var named = hierarchy.Contexts.Where(c => ContextLimits.Applies(limits, c.Context)).ToList();
+                if (named.Count == 0)
+                {
+                    continue;
+                }
+
+                (entities, baseTypes, names) = EntitiesOf(named);
+            }
+
             foreach (var (kind, argument) in hook.HookInterfaces())
             {
                 // An operation is authorized through IAuthorize of its class.
@@ -289,7 +303,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 // entity and is also the base of another entity (Mammal between the sets of Animal and Dog) gets
                 // base registrations on the derived entity's set, but a Mammal written through the base entity's set
                 // skips any kind but a filter, so that is reported too.
-                var derivesFromEntity = DerivedTypeRule.DerivesFromEntity(argument.FullName(), argument.BaseClassNames(), entityNames);
+                var derivesFromEntity = DerivedTypeRule.DerivesFromEntity(argument.FullName(), argument.BaseClassNames(), names);
                 if (derivesFromEntity && !DerivedTypeRule.AppliesToDerivedType(kind))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -322,6 +336,29 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         }
 
         AnalyzeReferenced(context, hooks, entityNames);
+    }
+
+    /// <summary>
+    /// Returns what a hook's type argument is compared with, over some contexts: their entity types, the base types of
+    /// those (<see cref="object"/> among them, unlike in <see cref="EntityHierarchy.IsEntityLike(ITypeSymbol)"/>: a hook on
+    /// object applies to every entity), and the entity types' full names.
+    /// </summary>
+    /// <param name="contexts">The contexts: every context of the project, or those a limited hook names.</param>
+    /// <returns>The entity types, their base types and their full names.</returns>
+    private static (HashSet<ITypeSymbol> Entities, HashSet<ITypeSymbol> BaseTypes, HashSet<string> Names) EntitiesOf(IEnumerable<ContextEntities> contexts)
+    {
+        var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var context in contexts)
+        {
+            entities.UnionWith(context.Entities);
+            names.UnionWith(context.EntityTypes);
+        }
+
+        var baseTypes = new HashSet<ITypeSymbol>(
+            entities.OfType<INamedTypeSymbol>().SelectMany(EntityHierarchy.BaseTypesIncludingObject),
+            SymbolEqualityComparer.Default);
+        return (entities, baseTypes, names);
     }
 
     /// <summary>

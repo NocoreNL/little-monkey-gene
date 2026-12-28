@@ -351,6 +351,17 @@ internal static class DiagnosticDescriptors
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
+    // Reported by ContextDeclarationAnalyzer, in a project that declares a context, at each type whose own interfaces
+    // name IForContext<T> with a T no declaration of the project names, once per such T.
+    internal static readonly DiagnosticDescriptor ForContextNotDeclared = new(
+        "LMG041",
+        "IForContext names a context this project does not declare",
+        "'{0}' implements IForContext<{1}>, but this project does not declare '{1}'; declare it with [ApiContext] or [ApiContext<{1}>], or remove the marker",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
+
     private const string Category = "LittleMonkeyGene";
 
     private const string NavigationToTypeWithoutSetDescription =

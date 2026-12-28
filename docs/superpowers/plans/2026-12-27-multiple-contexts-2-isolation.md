@@ -275,7 +275,7 @@ Facts the plan relies on, checked at 95299eb:
   - LMG009 (plan's call): a limited step, wrapper, validator or authorizer on a type derived from an entity of a named context gets LMG009; derived types of other contexts' entities do not count.
   - A hook whose marker names only undeclared contexts gets LMG041, not LMG001, LMG009 or LMG038 (one cause, one diagnostic).
 
-- [ ] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
+- [x] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
   - LMG041: `IForContext<OtherContext>` on a hook, a caller context class and an operation in a project that declares `ShopContext` only: three diagnostics with the exact message. The same classes in a project that declares nothing (a hook library): none. `IForContext<Contoso.Data.InventoryContext>` with the context declared by an API class (plan 1's form, in a referenced data library): none. A marker on an abstract base class and a subclass hook: one LMG041, at the base. A marker on an interface and a hook implementing it: one, at the interface. A marker naming a context of a referenced library that carries `[ApiContext]` there but is not declared by this project (as MT sees the Shop sample's `ShopContext` through Testing.Hosting): LMG041.
   - LMG001: `IValidate<Animal>, IForContext<ShopContext>` (Animal is Zoo's only): LMG001 with its existing message.
   - LMG038: `IQuerySource<Animal>, IForContext<ShopContext>`: LMG038, no LMG001.
@@ -284,9 +284,9 @@ Facts the plan relies on, checked at 95299eb:
   - The LMG025 test of Task 5 with an undeclared context now asserts LMG041.
   - Every existing single-context analyzer test passes unchanged.
   - Run the class. Expect FAIL.
-- [ ] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
-- [ ] **Step 3: Run** `AnalyzerTests` and the whole Generators project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): LMG041, and LMG001, LMG009 and LMG038 for a hook limited to its contexts (#83)`.
+- [x] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
+- [x] **Step 3: Run** `AnalyzerTests` and the whole Generators project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): LMG041, and LMG001, LMG009 and LMG038 for a hook limited to its contexts (#83)`.
 
 ### Task 7: LMG017, LMG020, LMG021 and LMG036 per context
 

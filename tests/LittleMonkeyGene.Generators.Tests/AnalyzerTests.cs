@@ -40,6 +40,16 @@ public class AnalyzerTests
     // A third context beside SharedSupplier's two, with Product and without Animal.
     private const string StoreWithProducts = "[ApiContext] public class StoreContext : DbContext { public StoreContext(DbContextOptions<StoreContext> options) : base(options) { } public DbSet<Product> Products => Set<Product>(); }";
 
+    // A database context no declaration names, for LMG041.
+    private const string OtherContext = "public class OtherContext : DbContext { }";
+
+    private const string ValidateProduct = "public ValueTask<HookResult> Validate(Product item, WriteContext<Product> context) => HookResult.Continue;";
+
+    // A hook, a caller context class and an operation, each limited to OtherContext, in namespace Shop.
+    private const string LimitedToOther = "public sealed class OtherCheck : IValidate<Product>, IForContext<OtherContext> { " + ValidateProduct + " } "
+        + TenantType + " public sealed class OtherTenant : ICallerContext<Tenant>, IForContext<OtherContext> { " + Apply + " } "
+        + "public sealed class OtherCount : IFunction<NoArgs, int>, IForContext<OtherContext> { public int Invoke(NoArgs args, FunctionContext context) => 0; }";
+
     private const string SetlessTypes = "namespace Shop { public class Supplier { public int Id { get; set; } } public class Tag { public int Id { get; set; } } }";
 
     [Fact]
@@ -1517,15 +1527,139 @@ public class AnalyzerTests
     }
 
     [Fact]
-    public async Task No_LMG025_for_a_marker_that_names_only_an_undeclared_context()
+    public async Task LMG041_not_LMG025_for_an_operation_whose_marker_names_only_an_undeclared_context()
     {
-        // LMG041 reports the marker (Task 6); LMG025 stays silent.
         var diagnostics = await Analyze(
             SharedSupplier,
-            "public class OtherContext : DbContext { }",
+            OtherContext,
             AnimalCount("IForContext<OtherContext>"));
 
-        diagnostics.Should().NotContain(static d => d.StartsWith("LMG025", StringComparison.Ordinal));
+        diagnostics.Should().Equal("LMG041:AnimalCount");
+    }
+
+    // LMG041
+    [Fact]
+    public async Task LMG041_a_hook_a_caller_context_class_and_an_operation_naming_a_context_the_project_does_not_declare()
+    {
+        var messages = await Messages(Model, "namespace Shop { " + OtherContext + " " + LimitedToOther + " }");
+
+        messages.Should().Equal(
+            "LMG041: 'OtherCheck' implements IForContext<OtherContext>, but this project does not declare 'OtherContext'; declare it with [ApiContext] or [ApiContext<OtherContext>], or remove the marker",
+            "LMG041: 'OtherTenant' implements IForContext<OtherContext>, but this project does not declare 'OtherContext'; declare it with [ApiContext] or [ApiContext<OtherContext>], or remove the marker",
+            "LMG041: 'OtherCount' implements IForContext<OtherContext>, but this project does not declare 'OtherContext'; declare it with [ApiContext] or [ApiContext<OtherContext>], or remove the marker");
+    }
+
+    [Fact]
+    public async Task No_LMG041_in_a_hook_library_that_declares_no_context()
+    {
+        var diagnostics = await Analyze(
+            "namespace Shop { public class Product { public int Id { get; set; } } " + OtherContext + " " + LimitedToOther + " }");
+
+        // An operation is never registered from a project without a context (LMG030), marker or not.
+        diagnostics.Should().Equal("LMG030:OtherCount");
+    }
+
+    [Fact]
+    public async Task No_LMG041_for_a_context_declared_by_an_api_class()
+    {
+        const string Check = "namespace Contoso.Api { public sealed class ItemCheck : IValidate<Contoso.Data.Item>, IForContext<Contoso.Data.InventoryContext> { "
+            + "public ValueTask<HookResult> Validate(Contoso.Data.Item item, WriteContext<Contoso.Data.Item> context) => HookResult.Continue; } }";
+
+        var diagnostics = await AnalyzeWithReferences([InventoryLibrary()], InventoryApi, Check);
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG041_once_at_the_abstract_base_class_that_carries_the_marker()
+    {
+        const string Classes = "namespace Shop { " + OtherContext + " public abstract class OtherBase : IForContext<OtherContext> { } "
+            + "public sealed class OtherCheck : OtherBase, IValidate<Product> { " + ValidateProduct + " } }";
+
+        var diagnostics = await Analyze(Model, Classes);
+
+        diagnostics.Should().Equal("LMG041:OtherBase");
+    }
+
+    [Fact]
+    public async Task LMG041_once_at_the_interface_that_carries_the_marker()
+    {
+        const string Classes = "namespace Shop { " + OtherContext + " public interface IOther : IForContext<OtherContext> { } "
+            + "public sealed class OtherCheck : IOther, IValidate<Product> { " + ValidateProduct + " } }";
+
+        var diagnostics = await Analyze(Model, Classes);
+
+        diagnostics.Should().Equal("LMG041:IOther");
+    }
+
+    [Fact]
+    public async Task LMG041_for_a_context_marked_in_a_referenced_library_but_not_declared_by_this_project()
+    {
+        const string Lib = "namespace Lib { public class Thing { public int Id { get; set; } } "
+            + "[ApiContext] public class LibContext : DbContext { public LibContext(DbContextOptions<LibContext> options) : base(options) { } public DbSet<Thing> Things => Set<Thing>(); } }";
+        var library = BuildLibrary("Lib", generate: false, [], Lib).Reference;
+
+        var diagnostics = await AnalyzeWithReferences(
+            [library],
+            Model,
+            "namespace Shop { public sealed class LibCheck : IValidate<Product>, IForContext<Lib.LibContext> { " + ValidateProduct + " } }");
+
+        diagnostics.Should().Equal("LMG041:LibCheck");
+    }
+
+    // LMG001, LMG009 and LMG038 per context
+    [Fact]
+    public async Task LMG001_a_hook_limited_to_a_context_that_does_not_expose_its_type()
+    {
+        var messages = await Messages(SharedSupplier, AnimalCheck("Animal", "IForContext<ShopContext>"));
+
+        messages.Should().Equal("LMG001: 'AnimalCheck' is a hook for 'Animal', which is not an entity set of a marked context in this project, nor a base type or interface of one");
+    }
+
+    [Theory]
+    [InlineData("Animal", "IForContext<ZooContext>")]
+    [InlineData("Supplier", "IForContext<ShopContext>")]
+    [InlineData("ITenantOwned", "IForContext<ShopContext>")]
+    [InlineData("Animal", "IForContext<ShopContext>, IForContext<ZooContext>")]
+    public async Task No_LMG001_for_a_hook_limited_to_a_context_with_its_type(string type, string markers)
+    {
+        var diagnostics = await Analyze(SharedSupplier, AnimalCheck(type, markers));
+
+        diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LMG038_not_LMG001_for_a_query_source_limited_to_a_context_that_does_not_expose_its_type()
+    {
+        var messages = await Messages(
+            SharedSupplier,
+            "public sealed class AnimalSource : IQuerySource<Animal>, IForContext<ShopContext> { public System.Linq.IQueryable<Animal> Source(ReadContext context) => context.DbContext.Set<Animal>(); }");
+
+        messages.Should().Equal("LMG038: 'AnimalSource' implements IQuerySource<Animal>, which is not an exposed entity; a query source applies only to the entity type itself");
+    }
+
+    [Fact]
+    public async Task LMG009_a_hook_limited_to_a_context_with_the_entity_its_type_derives_from()
+    {
+        var messages = await Messages(SharedSupplier, "public class Lion : Animal { }", AnimalCheck("Lion", "IForContext<ZooContext>"));
+
+        messages.Should().Equal("LMG009: 'AnimalCheck' in assembly 'Sample' implements IValidate for 'Lion', a type derived from an entity; it is not applied to a 'Lion' reached through the set of the entity it derives from, only filters are");
+    }
+
+    [Fact]
+    public async Task LMG001_not_LMG009_for_a_derived_type_of_another_contexts_entity()
+    {
+        var diagnostics = await Analyze(SharedSupplier, "public class Lion : Animal { }", AnimalCheck("Lion", "IForContext<ShopContext>"));
+
+        diagnostics.Should().Equal("LMG001:AnimalCheck");
+    }
+
+    [Fact]
+    public async Task LMG041_only_for_a_hook_whose_marker_names_only_an_undeclared_context()
+    {
+        var diagnostics = await Analyze(SharedSupplier, OtherContext, AnimalCheck("Animal", "IForContext<OtherContext>"));
+
+        diagnostics.Should().Equal("LMG041:AnimalCheck");
     }
 
     [Fact]
@@ -2575,6 +2709,10 @@ public class AnalyzerTests
     // An operation over SharedSupplier bound to Shop's Product that returns Zoo's Animal.
     private static string ProductAnimals(string marker)
         => "public sealed class ProductAnimals : IBoundFunction<Product, NoArgs, Animal?>" + marker + " { public Animal? Invoke(Product entity, NoArgs args, FunctionContext context) => null; }";
+
+    // A validator over SharedSupplier of the given type, limited by the markers given.
+    private static string AnimalCheck(string type, string markers)
+        => "public sealed class AnimalCheck : IValidate<" + type + ">, " + markers + " { public ValueTask<HookResult> Validate(" + type + " item, WriteContext<" + type + "> context) => HookResult.Continue; }";
 
     // An operation over SharedSupplier bound to Zoo's Animal, limited by the markers given.
     private static string AnimalCount(string markers)
