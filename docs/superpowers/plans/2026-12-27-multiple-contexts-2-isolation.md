@@ -346,12 +346,12 @@ Facts the plan relies on, checked at 95299eb:
 
 **Design of the test (plan's call):** the store runs on `TestDatabase.CreateAsync()`, the provider of the run (SQLite in the `build` job, SQL Server and PostgreSQL in `test-provider`); purchasing always runs on its own in-memory SQLite connection (`new SqliteConnection("Data Source=:memory:")`, kept open for the host's life). So the PostgreSQL run is the design's "SQLite plus PostgreSQL", the SQL Server run covers SQLite plus SQL Server, and the SQLite run two SQLite databases. A `DbTransactionInterceptor` per context records `(context, event)` for `TransactionStarted`, `TransactionCommitted` and `TransactionRolledBack` into a shared list.
 
-- [ ] **Step 1: Failing tests** (MT `RealDatabaseTests`):
+- [x] **Step 1: Failing tests** (MT `RealDatabaseTests`):
   - `Each_context_commits_its_writes_in_its_own_transaction`: insert a supplier through `IApi<StoreContext>` and one through `IApi<PurchasingContext>`; the recorder holds `store: started, committed` and `purchasing: started, committed`, never one transaction for both, and each database holds only its own new row (read with a raw `DbContext` of each).
   - `A_failing_write_in_one_context_leaves_the_other_committed`: a purchasing insert commits; then a store insert whose `SupplierCodeCheck` passes but which an after-insert step rejects (a test-only `IAfterInsert<Supplier>, IForContext<StoreContext>` that rejects when `Name == "boom"`, with the hook result the pipeline rolls back on) rolls back: the recorder shows `store: rolled back`, the store database has no row, the purchasing row is still there.
   - `Both_contexts_serve_OData_on_their_databases`: `GET /store/odata/Suppliers/$count` and `GET /purchasing/odata/Suppliers/$count` answer their own counts after one insert into each.
   - Run locally on SQLite: `dotnet test --project tests/LittleMonkeyGene.MultiContext.Tests --filter-class "*RealDatabaseTests"`. With Podman or Docker, also with `LMG_TEST_PROVIDER=postgres` and `LMG_TEST_PROVIDER=sqlserver` (Testcontainers starts the server; see the README section "Running the tests against SQL Server and PostgreSQL"). Expect PASS on all three. Any provider skip follows `tests/LittleMonkeyGene.Testing/SkipReasons.cs`.
-- [ ] **Step 2: Commit** `test: two contexts on two databases commit in their own transactions (#83)`.
+- [x] **Step 2: Commit** `test: two contexts on two databases commit in their own transactions (#83)`.
 
 ### Task 10: The CI total and the pull request
 

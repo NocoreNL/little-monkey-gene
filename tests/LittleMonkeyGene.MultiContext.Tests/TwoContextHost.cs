@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,8 @@ namespace LittleMonkeyGene.MultiContext.Tests;
 
 /// <summary>
 /// One web application on <see cref="TestServer"/> that serves two contexts, <see cref="StoreContext"/> and
-/// <see cref="PurchasingContext"/>, each on a database of its own of the provider the test run selects: OData at
+/// <see cref="PurchasingContext"/>, each on a database of its own of the provider the test run selects (or, when asked,
+/// purchasing on an in-memory SQLite database whatever the provider): OData at
 /// <c>/store/odata</c> and <c>/purchasing/odata</c> (EDM namespace <c>Contoso.Purchasing</c>), GraphQL at
 /// <c>/store/graphql</c> and <c>/purchasing/graphql</c>, and <see cref="IApi{TContext}"/> of each. The user comes from
 /// <c>X-User</c>, the tenant from <c>X-Tenant</c> and, for purchasing only, the buyer from <c>X-Buyer</c>.
@@ -68,9 +70,9 @@ internal sealed class TwoContextHost : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly TestDatabase _storeDb;
-    private readonly TestDatabase _purchasingDb;
+    private readonly PurchasingDatabase _purchasingDb;
 
-    private TwoContextHost(WebApplication app, TestDatabase storeDb, TestDatabase purchasingDb, LogCollector logs)
+    private TwoContextHost(WebApplication app, TestDatabase storeDb, PurchasingDatabase purchasingDb, LogCollector logs)
     {
         _app = app;
         _storeDb = storeDb;
@@ -103,20 +105,31 @@ internal sealed class TwoContextHost : IAsyncDisposable
     /// The lowest level the host logs, and so the lowest <see cref="Logs"/> collects; <see cref="LogLevel.Information"/>
     /// takes in the adapters' information messages, such as how each endpoint limits nested collections.
     /// </param>
+    /// <param name="purchasingOnSqlite">
+    /// Whether purchasing runs on an in-memory SQLite database of its own, kept open for the host's life, rather than on
+    /// a database of the run's provider; the store always runs on the run's provider.
+    /// </param>
+    /// <param name="storeOptions">Changes the store's context options after the database is set, or <see langword="null"/>.</param>
+    /// <param name="purchasingOptions">
+    /// Changes the purchasing context's options after the database is set, or <see langword="null"/>.
+    /// </param>
     /// <returns>The started host.</returns>
     public static async Task<TwoContextHost> StartAsync(
         TestContainer container = TestContainer.Microsoft,
         Action<IServiceCollection>? services = null,
         Action<HttpContext, CallerValues<StoreContext>>? storeValues = null,
         Action<HttpContext, CallerValues<PurchasingContext>>? purchasingValues = null,
-        LogLevel minimumLevel = LogLevel.Warning)
+        LogLevel minimumLevel = LogLevel.Warning,
+        bool purchasingOnSqlite = false,
+        Action<DbContextOptionsBuilder>? storeOptions = null,
+        Action<DbContextOptionsBuilder>? purchasingOptions = null)
     {
         var storeDb = await TestDatabase.CreateAsync();
-        TestDatabase? purchasingDb = null;
+        PurchasingDatabase? purchasingDb = null;
         WebApplication? app = null;
         try
         {
-            purchasingDb = await TestDatabase.CreateAsync();
+            purchasingDb = await PurchasingDatabase.CreateAsync(purchasingOnSqlite);
 
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseTestServer();
@@ -129,8 +142,16 @@ internal sealed class TwoContextHost : IAsyncDisposable
             var logs = new LogCollector();
             builder.Logging.AddProvider(logs);
 
-            builder.Services.AddDbContext<StoreContext>(o => storeDb.Use(o));
-            builder.Services.AddDbContext<PurchasingContext>(o => purchasingDb.Use(o));
+            builder.Services.AddDbContext<StoreContext>(o =>
+            {
+                storeDb.Use(o);
+                storeOptions?.Invoke(o);
+            });
+            builder.Services.AddDbContext<PurchasingContext>(o =>
+            {
+                purchasingDb.Use(o);
+                purchasingOptions?.Invoke(o);
+            });
             builder.Services.AddScoped<CurrentTenant>();
             builder.Services.AddScoped<CurrentBuyer>();
             builder.Services.AddSingleton<AuditTrail>();
@@ -207,6 +228,25 @@ internal sealed class TwoContextHost : IAsyncDisposable
     /// <returns>The endpoint's client.</returns>
     public GraphQLEndpoint GraphQL(string path, string tenant = "1", string? buyer = DefaultBuyer) => new(Client(tenant, buyer), path);
 
+    /// <summary>
+    /// Creates a context on the store's database outside the application: no hooks, no filters, none of the options the
+    /// test passed to <see cref="StartAsync"/>.
+    /// </summary>
+    /// <returns>The context; the caller disposes of it.</returns>
+    public StoreContext RawStore() => new(_storeDb.Use(new DbContextOptionsBuilder<StoreContext>()).Options);
+
+    /// <summary>
+    /// Creates a context on the purchasing database outside the application: no hooks, no filters, none of the options
+    /// the test passed to <see cref="StartAsync"/>.
+    /// </summary>
+    /// <returns>The context; the caller disposes of it.</returns>
+    public PurchasingContext RawPurchasing()
+    {
+        var builder = new DbContextOptionsBuilder<PurchasingContext>();
+        _purchasingDb.Use(builder);
+        return new(builder.Options);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync();
@@ -246,7 +286,7 @@ internal sealed class TwoContextHost : IAsyncDisposable
             ? new Tenant(int.Parse(tenant.ToString(), NumberStyles.None, CultureInfo.InvariantCulture))
             : null;
 
-    private static async Task SeedAsync(IServiceProvider services, TestDatabase storeDb, TestDatabase purchasingDb)
+    private static async Task SeedAsync(IServiceProvider services, TestDatabase storeDb, PurchasingDatabase purchasingDb)
     {
         await using var scope = services.CreateAsyncScope();
 
@@ -276,6 +316,62 @@ internal sealed class TwoContextHost : IAsyncDisposable
         new() { Id = BoltId, Code = "BOLT", Name = "Bolt and Co", TenantId = 1 },
         new() { Id = CogsId, Code = "COGS", Name = "Cogs", TenantId = 2 },
     ];
+
+    /// <summary>
+    /// The purchasing database: a <see cref="TestDatabase"/> of the run's provider, or an in-memory SQLite database on one
+    /// connection that stays open until disposal.
+    /// </summary>
+    private sealed class PurchasingDatabase : IAsyncDisposable
+    {
+        private readonly TestDatabase? _database;
+        private readonly SqliteConnection? _sqlite;
+
+        private PurchasingDatabase(TestDatabase? database, SqliteConnection? sqlite)
+        {
+            _database = database;
+            _sqlite = sqlite;
+        }
+
+        /// <summary>Creates the database.</summary>
+        /// <param name="sqlite">Whether it is an in-memory SQLite database rather than one of the run's provider.</param>
+        /// <returns>The database.</returns>
+        public static async Task<PurchasingDatabase> CreateAsync(bool sqlite)
+        {
+            if (!sqlite)
+            {
+                return new(await TestDatabase.CreateAsync(), null);
+            }
+
+            var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+            return new(null, connection);
+        }
+
+        /// <summary>Configures a context to use this database.</summary>
+        /// <param name="builder">The options builder.</param>
+        /// <returns>The builder.</returns>
+        public DbContextOptionsBuilder Use(DbContextOptionsBuilder builder)
+            => _sqlite is not null ? builder.UseSqlite(_sqlite) : _database!.Use(builder);
+
+        /// <summary>Restarts the key sequences after the seed; SQLite needs nothing.</summary>
+        /// <param name="context">A context on this database.</param>
+        /// <returns>A task that completes when the sequences are reset.</returns>
+        public Task ResetKeySequencesAsync(DbContext context)
+            => _database is null ? Task.CompletedTask : _database.ResetKeySequencesAsync(context);
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_sqlite is not null)
+            {
+                await _sqlite.DisposeAsync();
+            }
+
+            if (_database is not null)
+            {
+                await _database.DisposeAsync();
+            }
+        }
+    }
 }
 
 /// <summary>

@@ -42,3 +42,21 @@ public sealed class StoreTotal : IFunction<NoArgs, int>, IForContext<StoreContex
         return context.Query.Set<Product>().Count();
     }
 }
+
+/// <summary>
+/// Rejects, after it is saved and before the transaction commits, a supplier the store inserts with the name
+/// <see cref="Name"/>, so that the store's transaction rolls back. Limited to the store.
+/// </summary>
+public sealed class StoreSupplierTripwire : IAfterInsert<Supplier>, IForContext<StoreContext>
+{
+    /// <summary>The name of a supplier the step rejects.</summary>
+    public const string Name = "boom";
+
+    public ValueTask<HookResult> AfterInsert(Supplier item, WriteContext<Supplier> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return ValueTask.FromResult(item.Name == Name
+            ? HookResult.Reject(ProblemKind.Conflict, "The store refuses this supplier after saving it.")
+            : HookResult.Continue);
+    }
+}
