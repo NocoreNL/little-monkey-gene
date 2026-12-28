@@ -12,6 +12,9 @@ public sealed class ApiModelValidatorTests : IDisposable
     // The event id of Log.ReferencedHookUnused in the core, which is internal to it.
     private const int ReferencedHookUnusedEventId = 6;
 
+    // The event id of Log.ReferencedCallerContextUnused in the core.
+    private const int ReferencedCallerContextUnusedEventId = 8;
+
     private readonly ShopDb _db = ShopDb.CreateSeeded();
 
     public void Dispose() => _db.Dispose();
@@ -39,6 +42,44 @@ public sealed class ApiModelValidatorTests : IDisposable
         var entry = logs.Entries.Should().ContainSingle(e => e.EventId.Id == ReferencedHookUnusedEventId).Subject;
         entry.Level.Should().Be(LogLevel.Information);
         entry.Message.Should().Be("Hook Hooks.SupplierFilter from Hooks matches no entity of ShopContext; it is not used.");
+    }
+
+    [Fact]
+    public void An_unused_referenced_caller_context_is_logged_once()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .UnusedReferencedCallerContext("Hooks.TenantContext", "Hooks", "ZooContext")
+            .Build();
+        using var logs = new RecordingLoggerProvider();
+        var logger = logs.CreateLogger("Startup");
+        using var context = _db.NewContext();
+
+        ApiModelValidator.Validate(model, context.Model, logger);
+        ApiModelValidator.Validate(model, context.Model, logger);
+
+        var entry = logs.Entries.Should().ContainSingle(e => e.EventId.Id == ReferencedCallerContextUnusedEventId).Subject;
+        entry.Level.Should().Be(LogLevel.Information);
+        entry.Message.Should().Be("Caller context class Hooks.TenantContext from Hooks is for other contexts than ZooContext; it is not used.");
+        logs.Entries.Should().NotContain(e => e.EventId.Id == ReferencedHookUnusedEventId);
+    }
+
+    [Fact]
+    public void A_listed_class_with_both_roles_is_logged_for_each()
+    {
+        var model = new ApiModelBuilder()
+            .Entity<Category>("Categories", _ => { })
+            .UnusedReferencedHook("Hooks.Both", "Hooks", "ZooContext")
+            .UnusedReferencedCallerContext("Hooks.Both", "Hooks", "ZooContext")
+            .Build();
+        using var logs = new RecordingLoggerProvider();
+        using var context = _db.NewContext();
+
+        ApiModelValidator.Validate(model, context.Model, logs.CreateLogger("Startup"));
+
+        logs.Entries.Where(e => e.EventId.Id is ReferencedHookUnusedEventId or ReferencedCallerContextUnusedEventId).Select(e => e.Message).Should().Equal(
+            "Hook Hooks.Both from Hooks matches no entity of ZooContext; it is not used.",
+            "Caller context class Hooks.Both from Hooks is for other contexts than ZooContext; it is not used.");
     }
 
     [Fact]

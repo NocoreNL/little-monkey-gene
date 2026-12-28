@@ -14,11 +14,16 @@ internal static class OperationEmitter
     private const string CancellationToken = "global::System.Threading.CancellationToken";
 
     /// <summary>
-    /// Lists the hooks that authorize an operation: those implementing <c>IAuthorize</c> of the operation class.
+    /// Lists the hooks that authorize an operation in a context: those implementing <c>IAuthorize</c> of the operation
+    /// class that apply to the context, as <see cref="ContextLimits.Applies"/> decides for every hook.
     /// </summary>
-    internal static List<string> Authorizers(OperationModel operation, EquatableArray<HookModel> hooks)
+    /// <param name="operation">The operation.</param>
+    /// <param name="hooks">The hook classes of the project and those its references list.</param>
+    /// <param name="context">The fully qualified name of the context, with <c>global::</c>.</param>
+    /// <returns>The fully qualified names of the authorizers, in the order of <paramref name="hooks"/>.</returns>
+    internal static List<string> Authorizers(OperationModel operation, EquatableArray<HookModel> hooks, string context)
         => hooks
-            .Where(h => h.Implementations.Any(i => i.Kind == HookKind.Authorize && i.Argument == operation.Type))
+            .Where(h => ContextLimits.Applies(h.Contexts, context) && h.Implementations.Any(i => i.Kind == HookKind.Authorize && i.Argument == operation.Type))
             .Select(static h => h.Type)
             .ToList();
 

@@ -199,7 +199,7 @@ Facts the plan relies on, checked at 95299eb:
 - Event 8, Information: `"Caller context class {Class} from {Assembly} is for other contexts than {Context}; it is not used."`. Event 6's text does not change (a hook limited to another context "matches no entity of" this context in the sense that it is not wired to any; plan 3's guide says so).
 - A listed class that is both a hook and a caller context class, limited to another context, is logged twice, with event 6 and event 8, once per role (plan's call: each role is reported where it is reported today; the two lines say different things, and plan 3 documents it).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - GT, group "Per-context hooks" (two contexts that both expose `Supplier`, plus `Product` in Shop and `Animal` in Zoo):
     - `A_hook_without_the_marker_is_wired_into_every_context_that_exposes_its_type`: `SupplierCheck : IValidate<Supplier>` appears in both `Suppliers` blocks.
     - `A_hook_for_one_context_is_wired_there_only`: `SupplierAudit : IAfterUpdate<Supplier>, IForContext<ShopContext>` appears in `ShopContextApi`'s `Suppliers` block and not in `ZooContextApi`'s, and `AddZooContextApi` does not register it.
@@ -211,9 +211,9 @@ Facts the plan relies on, checked at 95299eb:
   - GT `ReferencedHooksTests`: `A_listed_hook_for_another_context_is_logged_as_unused`: the referencing project's `BuildModel` contains `builder.UnusedReferencedHook("Hooks.SupplierAudit", "Hooks", nameof(global::ZooContext));`. `A_listed_caller_context_for_another_context_is_logged_as_unused`: `builder.UnusedReferencedCallerContext("Hooks.TenantContext", "Hooks", nameof(global::ZooContext));`. `A_listed_class_that_is_hook_and_caller_context_for_another_context_is_logged_for_both`: both lines for one class.
   - CT `ApiModelValidatorTests.An_unused_referenced_caller_context_is_logged_once`: event 8 with the exact text, once per model.
   - Run the four classes. Expect FAIL.
-- [ ] **Step 2: Implement.**
-- [ ] **Step 3: Run** the four classes and the Generators and Core projects. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): IForContext<TContext> limits a hook and an operation's authorizer to its contexts; unused referenced classes are logged (#83)`.
+- [x] **Step 2: Implement.**
+- [x] **Step 3: Run** the four classes and the Generators and Core projects. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): IForContext<TContext> limits a hook and an operation's authorizer to its contexts; unused referenced classes are logged (#83)`.
 
 ### Task 5: Operations per context, and LMG025 for a limited operation
 

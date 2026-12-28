@@ -127,7 +127,14 @@ public static class ApiModelValidator
             LogHiddenPropertiesWithoutInsertStep(model, entityTypes, logger);
             foreach (var unused in model.UnusedHooks)
             {
-                Log.ReferencedHookUnused(logger, unused.Hook, unused.Assembly, unused.Context);
+                if (unused.Kind == UnusedClassKind.CallerContext)
+                {
+                    Log.ReferencedCallerContextUnused(logger, unused.Hook, unused.Assembly, unused.Context);
+                }
+                else
+                {
+                    Log.ReferencedHookUnused(logger, unused.Hook, unused.Assembly, unused.Context);
+                }
             }
         }
     }

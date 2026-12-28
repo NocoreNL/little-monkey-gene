@@ -90,7 +90,8 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var allHooks = hooks.Combine(referenced).Select(static (input, _) => new EquatableArray<HookModel>(
             WithReferenced(input.Left, input.Right.Select(static r => r.Hook).OfType<HookModel>(), static h => h.Type)));
 
-        // The referenced hooks that are not local, for the startup log of those that match no entity.
+        // The referenced hooks that are not local, for the startup log of those that match no entity or are limited to
+        // other contexts.
         var referencedHooks = hooks.Combine(referenced).Select(static (input, _) =>
         {
             var local = new HashSet<string>(input.Left.Select(static h => h.Type), StringComparer.Ordinal);
@@ -99,14 +100,27 @@ public sealed class ApiGenerator : IIncrementalGenerator
         var allCallerContexts = callerContexts.Combine(referenced).Select(static (input, _) => new EquatableArray<CallerContextModel>(
             WithReferenced(input.Left, input.Right.Select(static r => r.CallerContext).OfType<CallerContextModel>(), static c => c.Type)));
 
+        // The referenced caller context classes that are not local, for the startup log of those limited to other contexts.
+        var referencedCallerContexts = callerContexts.Combine(referenced).Select(static (input, _) =>
+        {
+            var local = new HashSet<string>(input.Left.Select(static c => c.Type), StringComparer.Ordinal);
+            return new EquatableArray<ReferencedClass>([.. input.Right.Where(r => r.CallerContext is not null && !local.Contains(r.Type))]);
+        });
+
         context.RegisterSourceOutput(
-            contexts.Combine(allHooks).Combine(allCallerContexts).Combine(operations).Combine(allEntities).Combine(referencedHooks),
+            contexts.Combine(allHooks).Combine(allCallerContexts).Combine(operations).Combine(allEntities).Combine(referencedHooks).Combine(referencedCallerContexts),
             static (output, input) =>
             {
-                var (((((marked, hookModels), callerContextModels), operationModels), entityTypes), referencedHookModels) = input;
+                var ((((((marked, hookModels), callerContextModels), operationModels), entityTypes), referencedHookModels), referencedCallerContextModels) = input;
                 output.AddSource(
                     $"{(marked.Namespace is null ? string.Empty : marked.Namespace + ".")}{SourceText.ApiClassName(marked.Name)}.g.cs",
-                    Emitter.Emit(marked, hookModels, callerContextModels, OperationEmitter.Of(operationModels, marked, entityTypes), referencedHookModels));
+                    Emitter.Emit(
+                        marked,
+                        hookModels,
+                        callerContextModels,
+                        OperationEmitter.Of(operationModels, marked, entityTypes),
+                        referencedHookModels,
+                        referencedCallerContextModels));
             });
 
         // A project that declares no context lists its hook and caller context classes in an assembly attribute, which

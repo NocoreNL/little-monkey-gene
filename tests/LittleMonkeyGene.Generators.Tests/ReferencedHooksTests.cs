@@ -101,6 +101,9 @@ public class ReferencedHooksTests
 
         """;
 
+    // The only context of a project that references LimitedData and LimitedHooks.
+    private const string LimitedZoo = "[ApiContext] public class ZooContext : DbContext { public ZooContext(DbContextOptions<ZooContext> options) : base(options) { } public DbSet<Supplier> Suppliers => Set<Supplier>(); }";
+
     private const string LocalFilter = """
         namespace Shop
         {
@@ -921,6 +924,51 @@ public class ReferencedHooksTests
             "Information 6: Hook Shop.SupplierFilter from Hooks matches no entity of ShopContext; it is not used.");
     }
 
+    // Listed classes limited to other contexts
+    [Fact]
+    public void A_listed_hook_for_another_context_is_logged_as_unused()
+    {
+        var data = LimitedData();
+        var run = RunWithReferences([data.Reference, LimitedHooks(data, "SupplierAudit : IAfterUpdate<Supplier>, IForContext<ShopContext>").Reference], LimitedZoo);
+        var control = RunWithReferences([data.Reference, LimitedHooks(data, "SupplierAudit : IAfterUpdate<Supplier>").Reference], LimitedZoo);
+
+        // ZooContext is in the global namespace, where nameof(global::ZooContext) does not compile (CS8083), so its name
+        // is written as a literal.
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("builder.UnusedReferencedHook(\"Hooks.SupplierAudit\", \"Hooks\", \"ZooContext\");")
+            .And.NotContain("TryAddScoped<global::Hooks.SupplierAudit>")
+            .And.NotContain("builder.UnusedReferencedCallerContext(");
+        EntityBlock(control.Single, "Suppliers").Should().Contain(".AfterUpdate<global::Hooks.SupplierAudit>()");
+        control.Single.Should().NotContain("builder.UnusedReferencedHook(");
+    }
+
+    [Fact]
+    public void A_listed_caller_context_for_another_context_is_logged_as_unused()
+    {
+        var data = LimitedData();
+        var run = RunWithReferences([data.Reference, LimitedHooks(data, "TenantContext : ICallerContext<Tenant>, IForContext<ShopContext>").Reference], LimitedZoo);
+        var control = RunWithReferences([data.Reference, LimitedHooks(data, "TenantContext : ICallerContext<Tenant>").Reference], LimitedZoo);
+
+        run.Problems.Should().BeEmpty();
+        run.Single.Should().Contain("builder.UnusedReferencedCallerContext(\"Hooks.TenantContext\", \"Hooks\", \"ZooContext\");")
+            .And.NotContain("TryAddScoped<global::Hooks.TenantContext>")
+            .And.NotContain("builder.UnusedReferencedHook(");
+        control.Single.Should().Contain("builder.CallerContext<global::Hooks.Tenant, global::Hooks.TenantContext>();")
+            .And.NotContain("builder.UnusedReferencedCallerContext(");
+    }
+
+    [Fact]
+    public void A_listed_class_that_is_hook_and_caller_context_for_another_context_is_logged_for_both()
+    {
+        var data = LimitedData();
+        var run = RunWithReferences([data.Reference, LimitedHooks(data, "TenantContext : IAfterUpdate<Supplier>, ICallerContext<Tenant>, IForContext<ShopContext>").Reference], LimitedZoo);
+
+        run.Problems.Should().BeEmpty();
+        Regex.Count(run.Single, Regex.Escape("builder.UnusedReferencedHook(\"Hooks.TenantContext\", \"Hooks\", \"ZooContext\");")).Should().Be(1);
+        Regex.Count(run.Single, Regex.Escape("builder.UnusedReferencedCallerContext(\"Hooks.TenantContext\", \"Hooks\", \"ZooContext\");")).Should().Be(1);
+        run.Single.Should().NotContain("TryAddScoped<global::Hooks.TenantContext>");
+    }
+
     // A query source for Product, compiled into the context's project.
     private static string QuerySource(string name)
         => $"namespace Shop {{ public sealed class {name} : IQuerySource<Product> {{ public System.Linq.IQueryable<Product> Source(ReadContext context) => context.DbContext.Set<Product>(); }} }}";
@@ -930,6 +978,18 @@ public class ReferencedHooksTests
         => BuildLibrary(name, generate: true, [hooks.Reference], QuerySource(source));
 
     private static Library HooksLibrary() => BuildLibrary("Hooks", generate: true, [], Entities, Hooks);
+
+    // Supplier and an unmarked ShopContext in a library of their own, for the hooks that name ShopContext with IForContext.
+    private static Library LimitedData()
+        => BuildLibrary("Data", generate: false, [], "public class Supplier { public int Id { get; set; } } public class ShopContext : DbContext { public DbSet<Supplier> Suppliers => Set<Supplier>(); }");
+
+    // A hook library with one class in namespace Hooks, declared with the given name and bases, which may implement
+    // IAfterUpdate<Supplier> and ICallerContext<Tenant>.
+    private static Library LimitedHooks(Library data, string declaration)
+    {
+        const string Members = " { public ValueTask<HookResult> AfterUpdate(Supplier item, WriteContext<Supplier> context) => HookResult.Continue; public ValueTask Apply(Tenant value, System.Threading.CancellationToken cancellationToken) => default; } }";
+        return BuildLibrary("Hooks", generate: true, [data.Reference], "namespace Hooks { public sealed record Tenant(int Id); public sealed class " + declaration + Members);
+    }
 
     // Dog : Mammal : Animal, with the given hooks, in a library without a marked context.
     private static Library ZooLibrary(params string[] hooks)

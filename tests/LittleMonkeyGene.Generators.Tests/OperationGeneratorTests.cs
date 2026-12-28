@@ -509,6 +509,27 @@ public sealed partial class OperationGeneratorTests
     }
 
     [Fact]
+    public void An_operation_authorizer_for_one_context_authorizes_it_there_only()
+    {
+        var run = Run(SharedSupplier, """
+            public sealed class SupplierAverage : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 1; }
+
+            public sealed class SupplierAverageAuthorizer : IAuthorize<SupplierAverage>, IForContext<ShopContext>
+            {
+                public ValueTask<HookResult> Authorize(AuthorizeContext context) => new(HookResult.Continue);
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        var shop = run.Generated.Single(g => g.Contains("class ShopContextApi", StringComparison.Ordinal));
+        var zoo = run.Generated.Single(g => g.Contains("class ZooContextApi", StringComparison.Ordinal));
+        shop.Should().Contain("builder.Function<global::SupplierAverage, global::LittleMonkeyGene.NoArgs, int>(\"SupplierAverage\", static op => op.ResultCheckedAtCompileTime().Authorize<global::SupplierAverageAuthorizer>());")
+            .And.Contain("TryAddScoped<global::SupplierAverageAuthorizer>(services);");
+        zoo.Should().Contain("builder.Function<global::SupplierAverage, global::LittleMonkeyGene.NoArgs, int>(\"SupplierAverage\", static op => op.ResultCheckedAtCompileTime());")
+            .And.NotContain("SupplierAverageAuthorizer");
+    }
+
+    [Fact]
     public void Same_named_operations_on_different_bindings_get_distinct_methods()
     {
         var run = Run(Model, """

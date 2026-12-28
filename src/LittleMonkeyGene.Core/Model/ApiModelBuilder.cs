@@ -419,6 +419,29 @@ public sealed class ApiModelBuilder
     }
 
     /// <summary>
+    /// Records a caller context class that a referenced assembly lists but that is limited with
+    /// <see cref="IForContext{TContext}"/> to other contexts, so that the startup check logs it. Generated code calls
+    /// this; the class itself is not registered.
+    /// </summary>
+    /// <param name="type">The full name of the caller context class.</param>
+    /// <param name="assembly">The name of the assembly that lists it.</param>
+    /// <param name="context">The name of the database context.</param>
+    /// <returns>This builder.</returns>
+    /// <remarks>
+    /// For code the source generator writes; not a supported API, and it can change in any release. The generator
+    /// ships with the library, so the code it writes always matches this version.
+    /// </remarks>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ApiModelBuilder UnusedReferencedCallerContext(string type, string assembly, string context)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(assembly);
+        ArgumentNullException.ThrowIfNull(context);
+        _unusedHooks.Add(new UnusedHook(type, assembly, context, UnusedClassKind.CallerContext));
+        return this;
+    }
+
+    /// <summary>
     /// Produces the model, with the API configuration applied: hidden entity types are left out with every navigation
     /// to or from them, hidden navigations are left out, hidden properties are recorded, and nested-only entities are
     /// marked.
