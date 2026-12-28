@@ -401,7 +401,7 @@ This task adds the new types and moves every test to the helper while the five r
   - `Build(string edmNamespace)` passes it to `EdmModelFactory.Build`. Only the first build logs the factory's warnings; later builds pass `NullLogger.Instance`, because the warnings depend on the model alone (plan's call: one context, one set of warnings).
   - The model is still validated once: `_bootstrap.ValidatedModel` is cached by the bootstrap.
 
-- [ ] **Step 1: Failing tests** (OT `NamespaceOptionTests`; the host is `SalesHost` with its `options` and `secondEndpoint` callbacks, OT `Http/SalesHost.cs:73-90`, `:153-156`):
+- [x] **Step 1: Failing tests** (OT `NamespaceOptionTests`; the host is `SalesHost` with its `options` and `secondEndpoint` callbacks, OT `Http/SalesHost.cs:73-90`, `:153-156`):
   - `The_default_namespace_is_the_context_namespace`: `$metadata` has `<Schema Namespace="{typeof(SalesContext).Namespace}"`. Pins 0.1.0.
   - `An_endpoint_takes_its_own_namespace`: `options: o => o.Namespace = "Contoso.Sales"`; `$metadata` has `Namespace="Contoso.Sales"` and `@odata.type` of a derived entity (the host's `Gizmo` hierarchy, if `DerivedBindingTests` has a derived type; otherwise the `@odata.context` of an entity read) reads `#Contoso.Sales.…`.
   - `Two_endpoints_of_one_context_publish_their_own_namespaces`: `odata` with `Contoso.Sales`, `odata2` with `Contoso.Orders`; each `$metadata` names its own, and `$openapi` of each has schema names under its own namespace.
@@ -409,9 +409,9 @@ This task adds the new types and moves every test to the helper while the five r
   - `Invalid_namespaces_are_refused_by_MapOData` (theory): `""`, `"1Shop"`, `"Shop..Sales"`, `".Shop"`, `"Shop."`, `"Shop Sales"`, `"Shop-Sales"`, a 129-character segment → the "not valid" message; `"Edm"`, `"edm"`, `"odata"`, `"System"`, `"Transient"`, `"Org.OData"`, `"org.odata.Core.V1"` → the "reserved" message. Asserted on `MapOData` with `ArgumentException` and the exact text, before the host starts, as the other option tests do.
   - `Valid_namespaces_are_taken` (theory): `"Shop"`, `"Contoso.Shop"`, `"_Internal.V2"`, `"Ünïcode.Shop"`, `"Organisation.OData"` (not under `Org.OData`).
   - Run: `dotnet test --project tests/LittleMonkeyGene.OData.Tests --filter-class "*NamespaceOptionTests"`. Expect a build failure (no `Namespace`).
-- [ ] **Step 2: Implement** the option, its validation, the per-namespace schemas, `Announce`, `BuildAnnouncedAsync` and the handler change.
-- [ ] **Step 3: Run** `NamespaceOptionTests`, `SkeletonTests`, `StartupValidationTests`, then the whole OData project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(odata): ODataOptions.Namespace sets the EDM namespace per endpoint (#83)`.
+- [x] **Step 2: Implement** the option, its validation, the per-namespace schemas, `Announce`, `BuildAnnouncedAsync` and the handler change.
+- [x] **Step 3: Run** `NamespaceOptionTests`, `SkeletonTests`, `StartupValidationTests`, then the whole OData project. Expect PASS.
+- [x] **Step 4: Commit** `feat(odata): ODataOptions.Namespace sets the EDM namespace per endpoint (#83)`.
 
 ### Task 9: The tiered sample pair and its tests
 

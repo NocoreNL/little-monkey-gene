@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.OpenApi;
 
 namespace LittleMonkeyGene;
@@ -6,7 +7,7 @@ namespace LittleMonkeyGene;
 /// Limits and defaults of one OData endpoint, set with the <c>configure</c> callback of
 /// <see cref="ODataEndpointRouteBuilderExtensions.MapOData{TContext}"/>.
 /// </summary>
-public sealed class ODataOptions
+public sealed partial class ODataOptions
 {
     /// <summary>
     /// The largest <see cref="PageSize"/> that is accepted.
@@ -179,6 +180,32 @@ public sealed class ODataOptions
     public long MaxBodySize { get; set; } = 1024 * 1024;
 
     /// <summary>
+    /// Gets or sets the EDM namespace of the endpoint's <c>$metadata</c>, which also qualifies <c>@odata.type</c>, type
+    /// casts, qualified operation calls, the schema names of the OpenAPI document and the proxies a client generates.
+    /// The default, <see langword="null"/>, is the context's CLR namespace (<c>Default</c> for a context in the global
+    /// namespace), as in 0.1.0; it never follows the namespace of an API class, so moving <see cref="ApiContextAttribute"/>
+    /// from the context to an API class does not change the contract.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Set it when two contexts share a CLR namespace, or to keep an internal namespace out of the public contract.
+    /// Two endpoints of one context may publish different namespaces; each gets a schema of its own, built from the
+    /// one model, which is checked, and whose warnings are logged, once.
+    /// </para>
+    /// <para>
+    /// <see cref="ODataEndpointRouteBuilderExtensions.MapOData{TContext}"/> refuses, with an
+    /// <see cref="ArgumentException"/>, a value that is not one or more identifiers separated by dots, as OData CSDL
+    /// defines a namespace: each identifier starts with a letter or <c>_</c>, goes on with letters, digits, <c>_</c>,
+    /// combining marks or connector punctuation, and is at most 128 characters long, and the whole namespace is at
+    /// most 511 characters long. The empty string is refused. It also refuses the namespaces OData reserves,
+    /// <c>Edm</c>, <c>odata</c>, <c>System</c> and <c>Transient</c>, and <c>Org.OData</c> and every namespace under it,
+    /// such as <c>Org.OData.Core.V1</c>, in any casing, because a namespace that differs from a reserved one only in
+    /// case confuses clients. The default is not checked: it is what 0.1.0 published.
+    /// </para>
+    /// </remarks>
+    public string? Namespace { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the endpoint serves its OpenAPI document at <c>$openapi</c>. The default is
     /// <see langword="true"/>.
     /// </summary>
@@ -207,14 +234,19 @@ public sealed class ODataOptions
     public Action<OpenApiDocument>? ConfigureOpenApi { get; set; }
 
     /// <summary>
-    /// Checks that every limit is positive, the page size at most <see cref="MaxPageSize"/>, and no entry of
-    /// <see cref="LateralJoinProviders"/> blank.
+    /// Checks that every limit is positive, the page size at most <see cref="MaxPageSize"/>, no entry of
+    /// <see cref="LateralJoinProviders"/> blank, and <see cref="Namespace"/>, when set, a valid EDM namespace that OData
+    /// does not reserve.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A limit is zero or negative, or the page size too large.</exception>
-    /// <exception cref="ArgumentException">An entry of <see cref="LateralJoinProviders"/> is <see langword="null"/> or blank.</exception>
+    /// <exception cref="ArgumentException">
+    /// An entry of <see cref="LateralJoinProviders"/> is <see langword="null"/> or blank, or <see cref="Namespace"/> is
+    /// not valid or reserved.
+    /// </exception>
     internal void Validate()
     {
         NestedCollectionPolicy.ThrowIfBlank(LateralJoinProviders, nameof(ODataOptions));
+        ValidateNamespace();
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageSize);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(PageSize, MaxPageSize);
@@ -229,5 +261,39 @@ public sealed class ODataOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ExpandPageSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxExpandRows);
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxEntitiesPerResponse, PageSize);
+    }
+
+    /// <summary>
+    /// Matches one or more simple identifiers of at most 128 characters, separated by dots.
+    /// </summary>
+    /// <returns>The expression.</returns>
+    [GeneratedRegex(@"\A[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Nd}\p{Mn}\p{Mc}\p{Pc}\p{Cf}]{0,127}(?:\.[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Nd}\p{Mn}\p{Mc}\p{Pc}\p{Cf}]{0,127})*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex EdmNamespace();
+
+    // OData CSDL 4.01, section 5: a namespace is simple identifiers separated by dots, at most 511 characters, and
+    // Edm, odata, System, Transient and Org.OData (with what is under it) are reserved.
+    private void ValidateNamespace()
+    {
+        if (Namespace is not { } value)
+        {
+            return;
+        }
+
+        if (value.Length > 511 || !EdmNamespace().IsMatch(value))
+        {
+            throw new ArgumentException(
+                $"The namespace '{value}' is not valid: an EDM namespace is one or more identifiers separated by dots, such as 'Contoso.Shop'.",
+                nameof(Namespace));
+        }
+
+        if (value.Equals("Edm", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("odata", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("System", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Transient", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Org.OData", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("Org.OData.", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"The namespace '{value}' is reserved by OData.", nameof(Namespace));
+        }
     }
 }

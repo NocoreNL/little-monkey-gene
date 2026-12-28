@@ -15,7 +15,11 @@ namespace LittleMonkeyGene;
 /// </summary>
 internal sealed class EdmModelFactory
 {
-    private const string DefaultNamespace = "Default";
+    /// <summary>
+    /// The EDM namespace of a context in the global namespace.
+    /// </summary>
+    internal const string DefaultNamespace = "Default";
+
     private const string ContainerName = "Container";
 
     private const string ComputedDefaultValueTerm = "Org.OData.Core.V1.ComputedDefaultValue";
