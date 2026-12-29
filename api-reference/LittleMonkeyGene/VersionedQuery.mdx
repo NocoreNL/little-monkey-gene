@@ -1,0 +1,223 @@
+---
+title: VersionedQuery
+description: "A read whose rows each come with their concurrency token, made by [ApiQuery`1.WithConcurrencyTokens](/api-reference/LittleMonkeyGene/ApiQuery#withconcurrency..."
+icon: code-branch
+tag: "SEALED"
+keywords: ['VersionedQuery', 'LittleMonkeyGene.VersionedQuery<T>', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.VersionedQuery<T>
+```
+
+## Summary
+
+A read whose rows each come with their concurrency token, made by [ApiQuery`1.WithConcurrencyTokens](/api-reference/LittleMonkeyGene/ApiQuery#withconcurrencytokens).
+The token values are read in the database beside each row, shadow tokens included, so that a later update,
+replace or delete can expect them. Nothing touches the database until a terminal call, each of which is one operation.
+
+## Type Parameters
+
+- `T` - The entity type the query yields.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Methods
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> FirstOrDefaultAsync
+
+Runs the query as one operation and returns its first row with its concurrency token, ordered by the caller's
+ordering and then by the entity key. The entity is not tracked.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>>> FirstOrDefaultAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<LittleMonkeyGene.Versioned<T>?>>`
+The first row, or [`null`](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) when there is none; or the problem that stopped the operation.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | A lambda contains an expression the API does not accept. |
+| `InvalidOperationException` | A required caller context class was not applied, a value passed with `With` has no caller context class, or
+the entity type has no primary key. |
+| `ArgumentException` | *T* has no concurrency tokens. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToListAsync
+
+Runs the query as one operation and returns the rows, each with its concurrency token. The entities are not tracked.
+
+#### Syntax
+
+```csharp
+public System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.Versioned<T>>>> ToListAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the operation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.Task<LittleMonkeyGene.ApiResult<System.Collections.Generic.IReadOnlyList<LittleMonkeyGene.Versioned<T>>>>`
+The rows, or the problem that stopped the operation, such as a denial or an entity type that is not exposed.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `NotSupportedException` | A lambda contains an expression the API does not accept. |
+| `InvalidOperationException` | A required caller context class was not applied, a value passed with `With` has no caller context class, or
+the query picks rows (`FirstOrDefaultAsync`, `Skip`, `Take`) of an entity type without a primary key. |
+| `ArgumentException` | *T* has no concurrency tokens. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+

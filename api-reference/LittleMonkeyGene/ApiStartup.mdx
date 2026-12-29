@@ -1,0 +1,60 @@
+---
+title: ApiStartup
+description: "The startup check of a database context's API. Generated code calls this; an application calls the generated `Validate{Context}Api` instead."
+icon: bolt
+tag: "STATIC"
+keywords: ['ApiStartup', 'LittleMonkeyGene.ApiStartup', 'LittleMonkeyGene', 'class']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ApiStartup
+```
+
+## Summary
+
+The startup check of a database context's API. Generated code calls this; an application calls the generated
+`Validate{Context}Api` instead.
+
+## Remarks
+
+For code the source generator writes; not a supported API, and it can change in any release. The generator
+ships with the library, so the code it writes always matches this version.
+
+## Methods
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Validate
+
+Checks the hook table against the model of *TContext* and fails with every fault at once.
+The context comes from its factory when one is registered. With the in-process API registered, the check runs
+once per application and a later call throws the first failure again.
+
+#### Syntax
+
+```csharp
+public static void Validate<TContext>(System.IServiceProvider services) where TContext : Microsoft.EntityFrameworkCore.DbContext
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `services` | `System.IServiceProvider` | The application's service provider. |
+
+#### Type Parameters
+
+- `TContext` - The database context whose entities the API exposes.
+
+#### Exceptions
+
+| Exception | Description |
+|-----------|-------------|
+| `ApiModelValidationException` | The hook table does not match the model. |
+

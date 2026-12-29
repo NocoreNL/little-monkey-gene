@@ -1,0 +1,55 @@
+---
+title: IBoundAction
+description: "An action bound to one entity."
+icon: plug
+keywords: ['IBoundAction', 'LittleMonkeyGene.IBoundAction<TEntity, TArgs, TResult>', 'LittleMonkeyGene', 'interface']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.IBoundAction<TEntity, TArgs, TResult>
+```
+
+## Summary
+
+An action bound to one entity.
+
+## Type Parameters
+
+- `TEntity` - The bound entity type.
+- `TArgs` - The type of the arguments.
+- `TResult` - The type of the result.
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> InvokeAsync <Badge color="orange">Abstract</Badge>
+
+Runs the action.
+
+#### Syntax
+
+```csharp
+System.Threading.Tasks.ValueTask<LittleMonkeyGene.ApiResult<TResult>> InvokeAsync(TEntity entity, TArgs args, LittleMonkeyGene.ActionContext context, System.Threading.CancellationToken cancellationToken)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `entity` | `TEntity` | The entity the action is bound to. |
+| `args` | `TArgs` | The arguments. |
+| `context` | `LittleMonkeyGene.ActionContext` | The context of the invocation. |
+| `cancellationToken` | `System.Threading.CancellationToken` | Signals cancellation of the invocation. |
+
+#### Returns
+
+Type: `System.Threading.Tasks.ValueTask<LittleMonkeyGene.ApiResult<TResult>>`
+The result, or the problem that stopped the action.
+

@@ -1,0 +1,344 @@
+---
+title: Getting started
+description: Install Little Monkey Gene, mark an EF Core context, and serve it over OData and GraphQL.
+---
+
+Little Monkey Gene serves an Entity Framework Core model as an OData service, as a GraphQL schema, and through a typed in-process API. You mark a `DbContext`, and a source generator writes the registration for it at compile time. Hooks such as filters and authorizers are classes that implement typed interfaces; the generator finds them and wires them up, so nothing is discovered by reflection at run time.
+
+This page builds a small shop API in a few steps. The code is a trimmed copy of the Shop sample in [`samples/LittleMonkeyGene.Samples.Shop`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Shop).
+
+The packages target .NET 11 and EF Core 11.
+
+## Build the API
+
+<Steps>
+  <Step title="Install the package">
+    Add the OData adapter to an ASP.NET Core project:
+
+    ```bash
+    dotnet add package LittleMonkeyGene.OData
+    ```
+
+    It brings `LittleMonkeyGene.Core` and its source generator, so there is nothing else to install. Add the EF Core provider for your database as usual; the sample uses SQLite (`Microsoft.EntityFrameworkCore.Sqlite`).
+
+    For the in-process API alone, without an HTTP endpoint, add `LittleMonkeyGene.Core` instead.
+  </Step>
+
+  <Step title="Mark the context">
+    Put `[ApiContext]` on your `DbContext`. Each `DbSet` property becomes an entity set of the API, named after the property:
+
+    ```csharp Shop.cs
+    using LittleMonkeyGene;
+    using Microsoft.EntityFrameworkCore;
+
+    namespace Shop;
+
+    public class Category
+    {
+        public int Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public List<Product> Products { get; set; } = [];
+    }
+
+    public class Product
+    {
+        public int Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public double Price { get; set; }
+
+        public int CategoryId { get; set; }
+
+        public Category Category { get; set; } = null!;
+    }
+
+    [ApiContext]
+    public partial class ShopContext : DbContext
+    {
+        public ShopContext(DbContextOptions<ShopContext> options)
+            : base(options)
+        {
+        }
+
+        public DbSet<Category> Categories => Set<Category>();
+
+        public DbSet<Product> Products => Set<Product>();
+    }
+    ```
+
+    The context stays an ordinary EF Core context: migrations, `OnModelCreating` and your own code use it as before.
+
+    `[ApiContext]` on the context is one of two ways to declare it. When the context lives in a data model project that should not reference Little Monkey Gene, declare it on a class of your API project instead; see [A data model in its own project](#a-data-model-in-its-own-project).
+  </Step>
+
+  <Step title="Add a first filter">
+    A filter restricts which rows a caller may see. It implements [`IFilter<T>`](/api-reference/LittleMonkeyGene/IFilter) and returns a predicate, which is translated into the query. This one, from the sample, hides the archive category:
+
+    ```csharp Hooks.cs
+    using System.Linq.Expressions;
+    using LittleMonkeyGene;
+
+    namespace Shop;
+
+    public sealed class ArchivedCategoryFilter : IFilter<Category>
+    {
+        public const string ArchiveName = "Archive";
+
+        public Expression<Func<Category, bool>> Filter(ReadContext context) => c => c.Name != ArchiveName;
+    }
+    ```
+
+    You don't register it. The generator finds the class at compile time and registers it as a scoped service, so its constructor can take your scoped services. The filter then applies wherever categories are read: lists, lookups by key, `$count`, navigation paths and `$expand`. When several filters apply to an entity, they are combined with AND.
+  </Step>
+
+  <Step title="Register the API">
+    For each marked context the generator writes `Add{Context}Api()`, which registers the hooks and the in-process API. Because the OData adapter is referenced, it also writes `Add{Context}OData()`, which calls `Add{Context}Api()` and then registers the adapter. Register the context with EF Core as usual, then call the generated method:
+
+    ```csharp Program.cs
+    using LittleMonkeyGene;
+    using Microsoft.EntityFrameworkCore;
+    using Shop;
+
+    var builder = WebApplication.CreateSlimBuilder(args);
+
+    var connectionString = builder.Configuration.GetConnectionString("Shop") ?? "Data Source=shop.db";
+    builder.Services.AddDbContext<ShopContext>(options => options.UseSqlite(connectionString));
+    builder.Services.AddShopContextOData();
+    ```
+
+    The generated methods are in the context's namespace, next to the context. (When an API class declares the context, they are in the API class's namespace; see [A data model in its own project](#a-data-model-in-its-own-project).)
+  </Step>
+
+  <Step title="Map the OData endpoint">
+    Serve the context under a route prefix with `MapOData`:
+
+    ```csharp Program.cs
+    var app = builder.Build();
+
+    app.MapOData<ShopContext>("odata");
+
+    await app.RunAsync();
+    ```
+
+    One route under `/odata` serves the service document, `$metadata`, an OpenAPI document at `$openapi`, and the entity sets for `GET`, `POST`, `PATCH`, `PUT` and `DELETE`. `MapOData` returns the route group, so you can add authorization, rate limiting or CORS to the whole service. Its optional arguments pass per-request values to the hooks and change the limits; see [`MapOData`](/api-reference/Microsoft/AspNetCore/Routing/IEndpointRouteBuilder) and [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions).
+
+    When the host starts, the adapter checks the generated hook table against the real EF Core model. A mismatch stops the host, with every fault reported at once, instead of failing the first request.
+  </Step>
+</Steps>
+
+## Add GraphQL
+
+`LittleMonkeyGene.GraphQL` serves the same model, with the same hooks, as a Hot Chocolate schema.
+
+<Warning>
+`LittleMonkeyGene.GraphQL` builds on Hot Chocolate's `HotChocolate.AspNetCore`, which depends on `ChilliCream.Nitro.App` (the Nitro GraphQL IDE). That package is not MIT but source-available under the [ChilliCream License 1.0](https://chillicream.com/licensing/chillicream-license). Check that the licence suits you before you take the package. The core package and the OData adapter are not affected. See [Known issues](/#known-issues).
+</Warning>
+
+GitHub Packages needs a GitHub token with the `read:packages` scope. Add the feed and the package:
+
+```bash
+dotnet nuget add source "https://nuget.pkg.github.com/NocoreNL/index.json" \
+  --name nocore --username YOUR_GITHUB_USER --password YOUR_TOKEN --store-password-in-clear-text
+dotnet add package LittleMonkeyGene.GraphQL
+```
+
+With the package referenced, the generator also writes `Add{Context}GraphQL()`. It returns Hot Chocolate's schema builder, for your own types and options. Map the endpoint with `MapGraphQLApi`:
+
+```csharp Program.cs
+builder.Services.AddShopContextGraphQL();
+
+var app = builder.Build();
+
+app.MapOData<ShopContext>("odata");
+app.MapGraphQLApi<ShopContext>("graphql");
+```
+
+Both adapters can serve one context side by side. `MapGraphQLApi` serves the schema with the Nitro tool off. Hot Chocolate turns introspection off outside the Development environment; the sample keeps it on with `builder.Services.AddShopContextGraphQL().DisableIntrospection(false)`. `GET /graphql?sdl` still serves the schema; see [The SDL endpoint](/guides/graphql#the-sdl-endpoint). The adapter's limits are in [`GraphQLOptions`](/api-reference/LittleMonkeyGene/GraphQLOptions).
+
+## A data model in its own project
+
+In a tiered design the context and its entities sit in a data model assembly that references EF Core only. That project cannot carry `[ApiContext]`, because the attribute comes from Little Monkey Gene. Declare the context from your API project instead, with `[ApiContext<TContext>]` on a class of its own, the API class.
+
+Put `[ApiContext]` on the context when the context's project may reference Little Monkey Gene; use an API class when it may not. Both forms give the same API.
+
+The data model project, without a reference to Little Monkey Gene (entity classes left out):
+
+```csharp samples/LittleMonkeyGene.Samples.Tiered.Data/Inventory.cs
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene.Samples.Tiered.Data;
+
+public class InventoryContext(DbContextOptions<InventoryContext> options) : DbContext(options)
+{
+    public DbSet<Warehouse> Warehouses => Set<Warehouse>();
+
+    public DbSet<Item> Items => Set<Item>();
+
+    public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+}
+```
+
+The API project references the data model project and Little Monkey Gene, and declares the context:
+
+```csharp samples/LittleMonkeyGene.Samples.Tiered.Api/InventoryApi.cs
+using LittleMonkeyGene;
+using LittleMonkeyGene.Samples.Tiered.Data;
+
+namespace LittleMonkeyGene.Samples.Tiered.Api;
+
+[ApiContext<InventoryContext>]
+public sealed class InventoryApi : IConfigureApi<InventoryContext>
+{
+    public static void ConfigureApi(ApiConfiguration<InventoryContext> api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        api.Hide(db => db.AuditRecords);
+    }
+}
+```
+
+The rules of the API class:
+
+- It only declares: the library never creates it. Without `IConfigureApi<TContext>` it may be a `static class`. It is a class, not a record (LMG042).
+- `ConfigureApi` moves with the attribute: the API class implements `IConfigureApi` for the context its attribute names, or LMG037 reports it. A context that still implements `IConfigureApi<itself>` while an API class declares it is an error too, because its `ConfigureApi` would no longer be called and everything it hides would be exposed:
+
+  ```text
+  'InventoryContext' implements IConfigureApi<InventoryContext>, but 'InventoryApi' declares its API, so that ConfigureApi is not called and what it hides would be exposed; implement IConfigureApi<InventoryContext> on 'InventoryApi' and remove it from 'InventoryContext'
+  ```
+
+- The generated classes keep the names they have with `[ApiContext]` on the context (`InventoryContextApi` with `AddInventoryContextApi()` and `ValidateInventoryContextApi()`, `InventoryContextOData`, `InventoryContextGraphQL`) and are written in the API class's namespace. Moving the attribute from the context to an API class renames nothing; only the `using` for the generated namespace may change. They are public when the context and the API class are public, and internal otherwise. A type of yours that already has one of those names in that namespace is LMG042.
+- The context and the entity types of its `DbSet` properties must be public, because the generated code is in another assembly (LMG042). A `DbSet` property that is not public is not seen from the API project, so it is not exposed, unless the data project grants `InternalsVisibleTo` to the API project; then an `internal` one is exposed, as it is with `[ApiContext]` on the context.
+- One declaration per context: `[ApiContext]` on the context, or one API class. An API class declares one context, and is not a context itself. A context that carries `[ApiContext]` in its own project cannot also be declared by an API class. Each of these is LMG042 when broken.
+- The generic attribute needs C# 11 or later, the default for .NET 11 projects.
+- Hooks, caller context classes and operations go in the API project, or in a hook library. The API project is the project with the context for [hooks in other projects](/guides/hooks-across-types-and-projects#hooks-in-other-projects).
+- The OData EDM namespace stays the context's CLR namespace, not the API class's, unless you set [`ODataOptions.Namespace`](/guides/odata#the-edm-namespace).
+
+Callers do not see the difference: `AddInventoryContextOData()`, `MapOData<InventoryContext>(…)` and `IApi<InventoryContext>` work as they do with `[ApiContext]` on the context, and `IApi<InventoryContext>.For(user)` returns an `ApiCaller<InventoryContext>`.
+
+The API reference has one page for both attributes, [`ApiContextAttribute`](/api-reference/LittleMonkeyGene/ApiContextAttribute), which describes both forms.
+
+## Two contexts in one application
+
+An application can serve several contexts, each declared with `[ApiContext]` or by an API class. Each gets its own `Add{Context}OData()` and `Add{Context}GraphQL()`, its own endpoint, its own GraphQL schema at its own path, and its own `IApi<TContext>`. From the tests of two contexts, `StoreContext` and `PurchasingContext`, each on its own database:
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/TwoContextHost.cs
+builder.Services.AddDbContext<StoreContext>(o => storeDb.Use(o));
+builder.Services.AddDbContext<PurchasingContext>(o => purchasingDb.Use(o));
+builder.Services.AddStoreContextOData();
+builder.Services.AddStoreContextGraphQL();
+builder.Services.AddPurchasingContextOData();
+builder.Services.AddPurchasingContextGraphQL();
+
+app = builder.Build();
+
+app.MapOData<StoreContext>("store/odata", AddTenant);
+app.MapOData<PurchasingContext>("purchasing/odata", AddTenantAndBuyer, static o => o.Namespace = "Contoso.Purchasing");
+app.MapGraphQLApi<StoreContext>("store/graphql", AddTenant);
+app.MapGraphQLApi<PurchasingContext>("purchasing/graphql", AddTenantAndBuyer);
+```
+
+One endpoint or schema serves one context: several contexts on one endpoint are not supported, and an operation or a transaction never spans two contexts.
+
+Each endpoint has its own values callback, typed on its context. Pass each context only the values its caller context classes take; see [Caller contexts](/guides/hooks#caller-contexts). Here the store takes a tenant, and purchasing a tenant and a buyer. `CallerValues<StoreContext>` has no `Add(Buyer)`, because no caller context class of the store takes a buyer:
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/TwoContextHost.cs
+private static void AddTenant(HttpContext http, CallerValues<StoreContext> values)
+{
+    if (TenantOf(http) is { } tenant)
+    {
+        values.Add(tenant);
+    }
+}
+
+private static void AddTenant(HttpContext http, CallerValues<PurchasingContext> values)
+{
+    if (TenantOf(http) is { } tenant)
+    {
+        values.Add(tenant);
+    }
+}
+
+private static void AddTenantAndBuyer(HttpContext http, CallerValues<PurchasingContext> values)
+{
+    AddTenant(http, values);
+    if (http.Request.Headers.TryGetValue(BuyerHeader, out var buyer) && !string.IsNullOrEmpty(buyer))
+    {
+        values.Add(new Buyer(buyer.ToString()));
+    }
+}
+```
+
+Hooks, caller context classes and operations apply to every context they can apply to. [`IForContext<TContext>`](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts) limits a class to some contexts. A required caller context class without it is required by every context.
+
+Startup warnings name their context, so the two contexts' logs can be told apart. Two contexts in one CLR namespace publish the same EDM namespace; give each endpoint its own with [`ODataOptions.Namespace`](/guides/odata#the-edm-namespace), as purchasing does above.
+
+## Send a first request
+
+The quickest way to see a response is to run the Shop sample itself. It needs the repository's submodule to build:
+
+```bash
+git clone --recurse-submodules https://github.com/NocoreNL/little-monkey-gene.git
+cd little-monkey-gene/samples/LittleMonkeyGene.Samples.Shop
+dotnet run -- --seed shop.db
+dotnet run -- --urls http://localhost:5000
+```
+
+`--seed` creates a SQLite database with the sample's data and exits; the second command starts the API on it.
+
+<Note>
+The sample is multi-tenant. Its tenant is a required caller context, taken from the `X-Tenant` header, so every data request without that header fails: OData answers `500`, GraphQL `INTERNAL`. Products also need a signed-in user, which the sample takes from the `X-User` header. Both headers are for the sample only: a real host takes the tenant and the user from something the server trusts. The [hooks guide](/guides/hooks) explains caller contexts. The minimal API built above has no caller contexts and no authorizer, and gives the same answers without headers.
+</Note>
+
+<Tabs>
+  <Tab title="OData">
+    ```bash
+    curl -H "X-Tenant: 1" http://localhost:5000/odata/Categories
+    ```
+
+    ```json
+    {
+      "@odata.context": "http://localhost:5000/odata/$metadata#Categories",
+      "value": [
+        { "Id": 1, "Name": "Tools" },
+        { "Id": 2, "Name": "Garden" }
+      ]
+    }
+    ```
+  </Tab>
+  <Tab title="GraphQL">
+    ```bash
+    curl -H "X-Tenant: 1" -H "Content-Type: application/json" \
+      -d '{"query":"{ categories { nodes { id name } } }"}' \
+      http://localhost:5000/graphql
+    ```
+
+    ```json
+    {
+      "data": {
+        "categories": {
+          "nodes": [
+            { "id": 1, "name": "Tools" },
+            { "id": 2, "name": "Garden" }
+          ]
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+The database holds three categories. The third, `Archive`, is missing from both answers: `ArchivedCategoryFilter` hid it.
+
+## Where to go next
+
+- [Hooks](/guides/hooks): filters, authorizers, write steps, validators and caller contexts.
+- [Hooks across types and projects](/guides/hooks-across-types-and-projects): hooks in other projects, and `IForContext<TContext>` for a class meant for some contexts only.
+- [Shaping the API](/guides/shaping-the-api): hide sets and navigations, or expose a set only through its parent.
+- [Operations](/guides/operations): functions and actions on OData, GraphQL and the in-process API.
+- [OData](/guides/odata) and [GraphQL](/guides/graphql): what each endpoint serves, and its limits.
+- [In-process API](/guides/in-process-api): the same pipeline for code in the same process.
+- [Analyzer rules](/guides/analyzer-rules): what each `LMG` diagnostic means and how to fix it.
+- The [API reference](/api-reference/LittleMonkeyGene/index), for every public type.

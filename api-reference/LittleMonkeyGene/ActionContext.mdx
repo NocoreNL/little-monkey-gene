@@ -1,0 +1,316 @@
+---
+title: ActionContext
+description: "What an action can reach while it runs: the reads and writes of the API inside the action's unit of work, the database context, and callbacks to run after th..."
+icon: lock
+tag: "SEALED"
+keywords: ['ActionContext', 'LittleMonkeyGene.ActionContext', 'LittleMonkeyGene', 'class', 'LittleMonkeyGene.FunctionContext']
+---
+
+## Definition
+
+**Assembly:** LittleMonkeyGene.Core.dll
+
+**Namespace:** LittleMonkeyGene
+
+**Inheritance:** LittleMonkeyGene.FunctionContext
+
+## Syntax
+
+```csharp
+LittleMonkeyGene.ActionContext
+```
+
+## Summary
+
+What an action can reach while it runs: the reads and writes of the API inside the action's unit of work, the
+database context, and callbacks to run after the commit. It can be used only until the action returns.
+
+## Constructors
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.FunctionContext`</Note>
+
+#### Syntax
+
+```csharp
+internal FunctionContext(LittleMonkeyGene.OperationState state)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `state` | `LittleMonkeyGene.OperationState` | - |
+
+### <Icon icon="hammer" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> .ctor <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public Object()
+```
+
+## Properties
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Api
+
+Gets the reads and writes of the API, run for the caller of the action inside its unit of work.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.IActionApi Api { get; }
+```
+
+#### Property Value
+
+Type: `LittleMonkeyGene.IActionApi`
+
+#### Remarks
+
+The entities its reads give carry the defaults of the properties the API configuration hides; a write hands back
+the tracked entity with its real values until the action has committed (see [IActionApi](/api-reference/LittleMonkeyGene/IActionApi)). Never
+pass a read entity to [ActionContext.Db](/api-reference/LittleMonkeyGene/ActionContext#db)'s `Update`: the commit would store the defaults over the values the
+database holds. Change it with `UpdateAsync` or `ReplaceAsync`, which keep them, or read it through
+[ActionContext.Db](/api-reference/LittleMonkeyGene/ActionContext#db) when you change it directly.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Api <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.FunctionContext`</Note>
+
+Gets the reads of the API, run for the caller of the function.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.IFunctionApi Api { get; }
+```
+
+#### Property Value
+
+Type: `LittleMonkeyGene.IFunctionApi`
+
+#### Remarks
+
+The entities these reads give carry the defaults of the properties the API configuration hides. Never pass one
+to the `Update` of a database context, such as an action's `Db`, and save: that stores the defaults
+over the values the database holds. Change it with the API's `UpdateAsync` or `ReplaceAsync`, which
+keep them, or read it through the database context when you change it directly.
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Db
+
+Gets the database context of the action.
+
+#### Syntax
+
+```csharp
+public Microsoft.EntityFrameworkCore.DbContext Db { get; }
+```
+
+#### Property Value
+
+Type: `Microsoft.EntityFrameworkCore.DbContext`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Invocation <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.FunctionContext`</Note>
+
+Gets the invocation of the function.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.Invocation Invocation { get; }
+```
+
+#### Property Value
+
+Type: `LittleMonkeyGene.Invocation`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Query <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.FunctionContext`</Note>
+
+Gets the entity sets, with the filters and read authorization of the API applied.
+
+#### Syntax
+
+```csharp
+public LittleMonkeyGene.IApiQuery Query { get; }
+```
+
+#### Property Value
+
+Type: `LittleMonkeyGene.IApiQuery`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> State <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.FunctionContext`</Note>
+
+Gets the state the context was created from.
+
+#### Syntax
+
+```csharp
+internal LittleMonkeyGene.OperationState State { get; }
+```
+
+#### Property Value
+
+Type: `LittleMonkeyGene.OperationState`
+
+### <Icon icon="tag" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> User <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `LittleMonkeyGene.FunctionContext`</Note>
+
+Gets the caller on whose behalf the function runs.
+
+#### Syntax
+
+```csharp
+public System.Security.Claims.ClaimsPrincipal User { get; }
+```
+
+#### Property Value
+
+Type: `System.Security.Claims.ClaimsPrincipal`
+
+## Methods
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> AfterCommit
+
+Registers a callback that runs after the action's unit of work has committed.
+
+#### Syntax
+
+```csharp
+public void AfterCommit(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask> callback)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `callback` | `System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>` | The callback. |
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual bool Equals(object obj)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> Equals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool Equals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetHashCode <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual int GetHashCode()
+```
+
+#### Returns
+
+Type: `int`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> GetType <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public System.Type GetType()
+```
+
+#### Returns
+
+Type: `System.Type`
+
+### <Icon icon="function" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> MemberwiseClone <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+protected internal object MemberwiseClone()
+```
+
+#### Returns
+
+Type: `object`
+
+### <Icon icon="thumbtack" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ReferenceEquals <Badge color="gray">Inherited</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public static bool ReferenceEquals(object objA, object objB)
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|------|------|-------------|
+| `objA` | `object?` | - |
+| `objB` | `object?` | - |
+
+#### Returns
+
+Type: `bool`
+
+### <Icon icon="code-fork" iconType="duotone" color="#0D9373" size={24} className="mr-2" /> ToString <Badge color="gray">Inherited</Badge> <Badge color="orange">Virtual</Badge>
+
+<Note>Inherited from `object`</Note>
+
+#### Syntax
+
+```csharp
+public virtual string ToString()
+```
+
+#### Returns
+
+Type: `string?`
+
