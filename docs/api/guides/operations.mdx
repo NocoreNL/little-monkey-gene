@@ -326,7 +326,19 @@ public sealed class DiscontinueAuthorizer : IAuthorize<Discontinue>
 
 The operation's authorizers run first. Then the bound type's own authorizers run, as for a read (`Read`) for a function, and as for an update (`Update`) for an action. For the sample's `Discontinue`, `ProductAuthorizer` runs after `DiscontinueAuthorizer`. The first refusal wins, so an anonymous caller gets `Sign in to discontinue products.`
 
-An operation without an authorizer of its own is allowed to every caller the bound type allows. The startup check logs each one once as a warning, event id 3: `Operation {Operation}{Binding} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.` The OData and GraphQL adapters run the check at startup; a host that uses only the in-process API calls the generated `Validate{Context}Api()` itself.
+An operation without an authorizer of its own is allowed to every caller the bound type allows. The startup check logs each one once per context as a warning, event id 3:
+
+```text
+Operation {Operation}{Binding} of {Context} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.
+```
+
+The OData and GraphQL adapters run the check at startup; a host that uses only the in-process API calls the generated `Validate{Context}Api()` itself.
+
+An authorizer limited with [`IForContext`](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts) authorizes the operation only in the contexts it names, so an operation served by two contexts may log event 3 for the others.
+
+## Which context gets an operation
+
+In an application with [two contexts](/guides/getting-started#two-contexts-in-one-application), an operation goes to the context whose entity types it names, and to every context when it names none. It goes to none when its bound and result entity types belong to different contexts, which LMG025 reports. [`IForContext`](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts) limits an operation to the contexts it names.
 
 ## Over OData
 
@@ -395,18 +407,19 @@ The analyzers check operations as you type:
 
 | Rule | Severity | What it reports |
 | --- | --- | --- |
-| LMG020 | Error | Two operations with the same name and binding. Overloads are not supported; rename one with `[OperationName]`. |
-| LMG021 | Error | An operation name that collides with a reserved OData segment (`$…`), with an entity set for an unbound operation, or with a property of the bound type. |
+| LMG020 | Error | Two operations with the same name and binding in one context. Overloads are not supported; rename one with `[OperationName]`. |
+| LMG021 | Error | An operation name that collides with a reserved OData segment (`$…`), with an entity set of a context that gets the operation for an unbound operation, or with a property of the bound type. |
 | LMG022 | Error | An action that returns a query, or a function that returns `NoResult`. |
 | LMG023 | Error | An entity type inside an argument or result record. |
 | LMG024 | Error | An argument or result type the adapters cannot carry. |
-| LMG025 | Error | A bound type that is not an entity of the marked context, or a bound type and result entity of different contexts. |
+| LMG025 | Error | A bound type that is not an entity of the marked context, a bound type and result entity of different contexts, or, for an operation limited with `IForContext`, a bound or result entity type outside the contexts it names. |
 | LMG026 | Error | An operation class that is not sealed, is generic, has no public constructor, or implements two operation interfaces. |
 | LMG027 | Error | An operation that takes `IApi`, `IApiCaller` or `IDbContextFactory` in its constructor. Those read and write in another scope and transaction; use the operation context. |
 | LMG028 | Warning | A navigation inside a lambda over `ctx.Query`, which reads the related entities without their filters. |
 | LMG029 | Warning | A function that uses a `DbSet` directly, skipping filters and authorizers. Read through `ctx.Query` or `ctx.Api`. |
-| LMG030 | Warning | An operation class in a project without a marked context. It is not registered; move it to the context's project. |
+| LMG030 | Warning | An operation class in a project that declares no context. It is not registered; move it to the project that declares the context. |
 | LMG031 | Error | Two operations that get the same typed in-process method. |
+| LMG041 | Error | An `IForContext<TContext>` that names a context this project does not declare. |
 
 The [analyzer rules](/guides/analyzer-rules) guide lists every rule.
 

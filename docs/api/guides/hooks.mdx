@@ -449,13 +449,22 @@ For each value type, the generator writes an `Add` overload for the endpoints an
   </Tab>
 </Tabs>
 
+Each endpoint takes its own values callback, typed `Action<HttpContext, CallerValues<TContext>>` on the endpoint's context, and the generated `Add` and `For` overloads exist only for the value types of that context's caller context classes. In an application with [two contexts](/guides/getting-started#two-contexts-in-one-application), a callback written once and used for both must pass each context only its own values.
+
 The user is always passed, and is never a value: `CallerValues` refuses a `ClaimsPrincipal`. A class that implements `ICallerContext<ClaimsPrincipal>` runs for the user, before the classes for the other values.
 
 ### Required and optional
 
-A caller context class is required unless it is marked [`[OptionalCallerContext]`](/api-reference/LittleMonkeyGene/OptionalCallerContextAttribute). Without a value for a required class, the operation fails closed before any hook runs: it throws `InvalidOperationException` with `Required caller context classes were not applied: …`, naming the class and the value types it takes. In the sample, a request without the `X-Tenant` header therefore answers `500` in OData and `INTERNAL` in GraphQL, and the in-process call throws. For an in-process call chain without a required value, LMG017 warns at compile time.
+A caller context class is required unless it is marked [`[OptionalCallerContext]`](/api-reference/LittleMonkeyGene/OptionalCallerContextAttribute). Without a value for a required class, the operation fails closed before any hook runs: it throws `InvalidOperationException`, naming the class and the value types it takes. In the sample, a request without the `X-Tenant` header therefore answers `500` in OData and `INTERNAL` in GraphQL, and the in-process call throws. For an in-process call chain without a required value, LMG017 warns at compile time.
 
-An optional class is skipped when its value is missing. A value that no class takes is refused with `InvalidOperationException`, because it would be ignored.
+An optional class is skipped when its value is missing. A value that no class takes is refused with `InvalidOperationException`, because it would be ignored. The two messages:
+
+```text
+Required caller context classes were not applied: {Class} (pass {Value}).
+No caller context class is registered for {Type}, so the value passed with With would be ignored.
+```
+
+Both are per context. A class is required by the contexts it applies to: one limited with [`IForContext`](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts) to another context is not required here. A value is refused when no class of this context takes it, including a value whose class is limited to another context. Over OData and GraphQL the same faults answer `500` and `INTERNAL`.
 
 `Apply` should throw when it cannot do its job, so that a required class is never satisfied by doing nothing.
 

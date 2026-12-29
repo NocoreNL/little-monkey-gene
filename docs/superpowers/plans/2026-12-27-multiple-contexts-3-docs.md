@@ -111,20 +111,20 @@ None found. The design's docs list is followed; additions come from the plans' c
 **Files:**
 - Modify: `docs/api/guides/hooks.mdx`, `docs/api/guides/operations.mdx`, `docs/api/guides/query-sources.mdx`.
 
-- [ ] **Step 1: Hooks, "## Caller contexts"** (`:379-462`):
+- [x] **Step 1: Hooks, "## Caller contexts"** (`:379-462`):
   - In "### Passing the value" (`:415`): each endpoint takes its own values callback, typed `Action<HttpContext, CallerValues<TContext>>`, and the generated `Add` and `For` overloads exist only for the value types of the caller context classes of that context. A callback written once and used for two contexts must pass each context only its own values.
   - In "### Required and optional" (`:454-462`): a class is required per context: a class limited with `IForContext` to another context is not required here. Quote the two exceptions from C `InProcess/OperationRunner.cs` in a code block: `Required caller context classes were not applied: {Class} (pass {Value}).` for a missing required value, and `No caller context class is registered for {Type}, so the value passed with With would be ignored.` for a value no class of this context takes, "including a value whose class is limited to another context". Over OData and GraphQL the same faults answer `500` and `INTERNAL`.
-- [ ] **Step 2: Operations, "## Authorization"** (`:309-329`): event 3's text at `:329` becomes the new one from C `Diagnostics/Log.cs` (`Operation {Operation}{Binding} of {Context} has no IAuthorize<{Operation}>; …`). Add: an authorizer limited with `IForContext` authorizes the operation only in the contexts it names, so the operation may log event 3 for the others.
-- [ ] **Step 3: Operations, which context gets an operation.** A short paragraph before "## Over OData" (or in "## Bound functions" if it reads better there): an operation goes to the context whose entity types it names, to every context when it names none, and to none when its bound and result entity types belong to different contexts (LMG025); `IForContext` limits it (link to [Limiting a class to some contexts](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts)).
-- [ ] **Step 4: Operations, "## Analyzer rules"** (`:392-411`):
+- [x] **Step 2: Operations, "## Authorization"** (`:309-329`): event 3's text at `:329` becomes the new one from C `Diagnostics/Log.cs` (`Operation {Operation}{Binding} of {Context} has no IAuthorize<{Operation}>; …`). Add: an authorizer limited with `IForContext` authorizes the operation only in the contexts it names, so the operation may log event 3 for the others.
+- [x] **Step 3: Operations, which context gets an operation.** A short paragraph before "## Over OData" (or in "## Bound functions" if it reads better there): an operation goes to the context whose entity types it names, to every context when it names none, and to none when its bound and result entity types belong to different contexts (LMG025); `IForContext` limits it (link to [Limiting a class to some contexts](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts)).
+- [x] **Step 4: Operations, "## Analyzer rules"** (`:392-411`):
   - LMG020: "Two operations with the same name and binding in one context. …".
   - LMG021: "… with an entity set of a context that gets the operation for an unbound operation, …".
   - LMG025: "A bound type that is not an entity of the marked context, a bound type and result entity of different contexts, or, for an operation limited with `IForContext`, a bound or result entity type outside the contexts it names."
   - LMG030: "An operation class in a project that declares no context. …".
   - A new row: `| LMG041 | Error | An `IForContext<TContext>` that names a context this project does not declare. |`.
-- [ ] **Step 5: Query sources, "## One source per entity, on the entity itself"** (`:91-97`): LMG036 counts sources per context: two sources for one entity type are allowed when each is limited to a different context with `IForContext`; LMG038 also reports a limited source on a type the contexts it names do not expose.
-- [ ] **Step 6: Query sources, "### Sources in other projects"** (`:101-105`): a listed source limited to another context is not registered here either, and is logged with event 6, as one that matches no entity is.
-- [ ] **Step 7: Check and commit.** `build/check-guides.sh`. Commit `docs: caller contexts, operations and query sources per context (#83)`.
+- [x] **Step 5: Query sources, "## One source per entity, on the entity itself"** (`:91-97`): LMG036 counts sources per context: two sources for one entity type are allowed when each is limited to a different context with `IForContext`; LMG038 also reports a limited source on a type the contexts it names do not expose.
+- [x] **Step 6: Query sources, "### Sources in other projects"** (`:101-105`): a listed source limited to another context is not registered here either, and is logged with event 6, as one that matches no entity is.
+- [x] **Step 7: Check and commit.** `build/check-guides.sh`. Commit `docs: caller contexts, operations and query sources per context (#83)`.
 
 ### Task 4: In-process API, OData, GraphQL and OpenAPI guides
 
