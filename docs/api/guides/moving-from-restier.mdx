@@ -13,7 +13,7 @@ The RESTier names on this page come from its source on GitHub ([`OData/RESTier`]
 
 | RESTier | Little Monkey Gene | Guide |
 | --- | --- | --- |
-| An API class that derives from `ApiBase`, usually `EntityFrameworkApi<TDbContext>` | No API class. Put `[ApiContext]` on the `DbContext` itself. | [Getting started](/guides/getting-started) |
+| An API class that derives from `ApiBase`, usually `EntityFrameworkApi<TDbContext>` | No API class is needed: put `[ApiContext]` on the `DbContext`. If the context is in a data model project that must not reference the library, keep an API class that declares it with `[ApiContext<TContext>]`; see [A data model in its own project](/guides/getting-started#a-data-model-in-its-own-project). | [Getting started](/guides/getting-started) |
 | `OnFilter{EntitySet}`, which takes and returns an `IQueryable<T>` | A filter class, `IFilter<T>` or `IAsyncFilter<T>`, which returns a predicate. `IScoped<T>` limits it to certain places. | [Filters](/guides/hooks#filters) |
 | `CanInsert{EntityType}`, `CanUpdate{EntityType}` and `CanDelete{EntityType}`, which return `bool` | An authorizer, `IAuthorize<T>`. It sees the `Operation`, `Read` included, and refuses with a `HookResult`. | [Authorizers](/guides/hooks#authorizers) |
 | `OnInserting{EntityType}`, `OnUpdating{EntityType}` and `OnDeleting{EntityType}` | A before-step (`IBeforeInsert<T>`, `IBeforeUpdate<T>`, `IBeforeDelete<T>`), a validator (`IValidate<T>`), or a wrapper (`IAroundInsert<T>` and the like) that may replace the change. | [Write steps](/guides/hooks#write-steps) |
@@ -32,15 +32,15 @@ A few differences matter when you move the code over:
 
 ## LMG008 points out convention methods
 
-Convention methods left on the context are never called. The analyzer reports each one as **LMG008** (info): a method on a class marked `[ApiContext]` whose name starts with `OnFilter`, `CanInsert`, `CanUpdate`, `CanDelete`, `OnInserting`, `OnInserted`, `OnUpdating`, `OnUpdated`, `OnDeleting` or `OnDeleted`, followed by a capital letter. The message reads `'OnFilterProducts' looks like a RESTier convention method; it is not called. Implement the matching hook interface instead.`
+Convention methods left on the context are never called. The analyzer reports each one as **LMG008** (info): a method on a class marked `[ApiContext]`, or on an API class marked `[ApiContext<TContext>]`, whose name starts with `OnFilter`, `CanInsert`, `CanUpdate`, `CanDelete`, `OnInserting`, `OnInserted`, `OnUpdating`, `OnUpdated`, `OnDeleting` or `OnDeleted`, followed by a capital letter. The message reads `'OnFilterProducts' looks like a RESTier convention method; it is not called. Implement the matching hook interface instead.`
 
-Build the project once you have added `[ApiContext]`: LMG008 lists any such methods that sit on the context. Methods on any other class, such as the old API class, are not reported, nor are `CanExecute…`, `OnExecuting…` and `OnExecuted…` methods; go through those by hand. The [analyzer rules](/guides/analyzer-rules) list every rule.
+Build the project once you have declared the context: LMG008 lists any such methods that sit on the context or on the API class that declares it. Methods on any other class, such as an old API class that declares nothing, are not reported, nor are `CanExecute…`, `OnExecuting…` and `OnExecuted…` methods; go through those by hand. The [analyzer rules](/guides/analyzer-rules) list every rule.
 
 ## What has no counterpart
 
 Some RESTier features have no counterpart in 0.1.0, by design or for now:
 
-- **Convention methods and the API class.** Rules are hook classes only; nothing is found by name.
+- **Convention methods and the API class.** Rules are hook classes only; nothing is found by name. An API class, where you keep one, only declares the context.
 - **Validation attributes.** RESTier's default validator checks the `ValidationAttribute`s on an entity's properties. Nothing here reads them. Write an `IValidate<T>` for the rules you need; see [Validators](/guides/hooks#validators).
 - **`$batch`, `$ref` paths, deep insert and deep update.** The OData endpoint refuses nested entities and `@odata.bind` in a body: set foreign keys, and write each entity through its own set. See [Write](/guides/odata#write).
 - **Some query options.** `$search`, `$apply`, `$compute` and `$levels` answer `400`. See [Refused query options](/guides/odata#refused-query-options).
@@ -53,10 +53,10 @@ The same hooks also serve a [GraphQL](/guides/graphql) schema and a typed [in-pr
 
 <Steps>
   <Step title="Mark the context">
-    Install `LittleMonkeyGene.OData` and put `[ApiContext]` on your `DbContext`. The API class is no longer needed; keep it until its methods have moved. Every `DbSet` becomes an entity set named after its property. To leave sets or navigations out, implement `IConfigureApi<TContext>`; see [Shaping the API](/guides/shaping-the-api).
+    Install `LittleMonkeyGene.OData` and put `[ApiContext]` on your `DbContext`. If the context is in a data model project that must not reference the library, put `[ApiContext<TContext>]` on the API class instead; see [A data model in its own project](/guides/getting-started#a-data-model-in-its-own-project). Otherwise the API class is no longer needed; keep it until its methods have moved. Every `DbSet` becomes an entity set named after its property. To leave sets or navigations out, implement `IConfigureApi<TContext>`; see [Shaping the API](/guides/shaping-the-api).
   </Step>
   <Step title="Move each convention method into a hook">
-    Go through the convention methods of the API class by name, and turn each into a hook class: `OnFilter…` into an `IFilter<T>`, `Can…` into an `IAuthorize<T>`, `On…ing…` into a before-step or validator, and `On…ed…` into an after-step or after-commit step. LMG008 reports such methods only on the `[ApiContext]` class, so it helps if you copy them there first. Turn each operation method into an operation class. The [hooks guide](/guides/hooks) and the [operations guide](/guides/operations) show each kind. Then delete the API class.
+    Go through the convention methods of the API class by name, and turn each into a hook class: `OnFilter…` into an `IFilter<T>`, `Can…` into an `IAuthorize<T>`, `On…ing…` into a before-step or validator, and `On…ed…` into an after-step or after-commit step. LMG008 reports such methods on the `[ApiContext]` class or the API class, so it helps if you copy them there first. Turn each operation method into an operation class. The [hooks guide](/guides/hooks) and the [operations guide](/guides/operations) show each kind. Then delete the API class, or keep it as the declaration in a tiered design.
   </Step>
   <Step title="Register and map">
     Replace `AddRestier` and `MapRestier` with the generated registration and `MapOData`:

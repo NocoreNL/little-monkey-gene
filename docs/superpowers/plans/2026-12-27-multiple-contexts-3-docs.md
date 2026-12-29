@@ -174,16 +174,16 @@ None found. The design's docs list is followed; additions come from the plans' c
 **Files:**
 - Modify: `docs/api/guides/shaping-the-api.mdx`, `docs/api/guides/moving-from-restier.mdx`, `README.md`, `docs/in-process-api-findings.md`.
 
-- [ ] **Step 1: Shaping the API** (`:15`): after the example, one sentence: in the API-class form, the API class implements `IConfigureApi<TContext>` instead of the context, with a link to [A data model in its own project](/guides/getting-started#a-data-model-in-its-own-project).
-- [ ] **Step 2: Shaping the API, event 7** (`:122-128`): the quoted message becomes the new text from C `Diagnostics/Log.cs` (`Hidden property {Entity}.{Property} of {Context} is required …`).
-- [ ] **Step 3: Shaping the API, LMG037** (`:183`): "a declared context implements `IConfigureApi` for another type, …; an API class implements it for another context than its attribute names; or a context still implements `IConfigureApi<itself>` while an API class declares it, whose `ConfigureApi` would no longer be called. Implement it once, on the context or on its API class."
-- [ ] **Step 4: Moving from RESTier.**
+- [x] **Step 1: Shaping the API** (`:15`): after the example, one sentence: in the API-class form, the API class implements `IConfigureApi<TContext>` instead of the context, with a link to [A data model in its own project](/guides/getting-started#a-data-model-in-its-own-project).
+- [x] **Step 2: Shaping the API, event 7** (`:122-128`): the quoted message becomes the new text from C `Diagnostics/Log.cs` (`Hidden property {Entity}.{Property} of {Context} is required …`).
+- [x] **Step 3: Shaping the API, LMG037** (`:183`): "a declared context implements `IConfigureApi` for another type, …; an API class implements it for another context than its attribute names; or a context still implements `IConfigureApi<itself>` while an API class declares it, whose `ConfigureApi` would no longer be called. Implement it once, on the context or on its API class."
+- [x] **Step 4: Moving from RESTier.**
   - Row `:16`: "No API class is needed: put `[ApiContext]` on the `DbContext`. If the context is in a data model project that must not reference the library, keep an API class that declares it with `[ApiContext<TContext>]`, see [A data model in its own project](/guides/getting-started#a-data-model-in-its-own-project)."
   - Step `:56`: name both forms.
   - Step `:59`: "LMG008 reports such methods on the `[ApiContext]` class or the API class"; "Then delete the API class, or keep it as the declaration in a tiered design."
-- [ ] **Step 5: README.** `:28`: "install, declare a context (on the context or on an API class), serve it over OData and GraphQL, and send a first request". `:30`: "… hook libraries that several contexts reference, and `IForContext` for a class meant for some contexts only."
-- [ ] **Step 6: In-process findings** (`:63`): strike the item through and append "Fixed for 0.2.0 (#83): each context's model is a `ContextModel<TContext>`, and any number of contexts is supported.", in the style of `:67-69`.
-- [ ] **Step 7: Check and commit.** `build/check-guides.sh`. Commit `docs: the API class in shaping and RESTier guides; README; close the one-model-per-context finding (#83)`.
+- [x] **Step 5: README.** `:28`: "install, declare a context (on the context or on an API class), serve it over OData and GraphQL, and send a first request". `:30`: "… hook libraries that several contexts reference, and `IForContext` for a class meant for some contexts only."
+- [x] **Step 6: In-process findings** (`:63`): strike the item through and append "Fixed for 0.2.0 (#83): each context's model is a `ContextModel<TContext>`, and any number of contexts is supported.", in the style of `:67-69`.
+- [x] **Step 7: Check and commit.** `build/check-guides.sh`. Commit `docs: the API class in shaping and RESTier guides; README; close the one-model-per-context finding (#83)`.
 
 ### Task 7: Changelog
 
