@@ -47,6 +47,35 @@ public class EntityHierarchyTests
         AssertOnlyTheShop(compilation);
     }
 
+    [Fact]
+    public void Each_context_has_its_name_entities_and_base_types()
+    {
+        var compilation = Compile(SharedSupplier);
+        var hierarchy = EntityHierarchy.For(compilation);
+        var tenantOwned = compilation.GetTypeByMetadataName("ITenantOwned")!;
+        var product = compilation.GetTypeByMetadataName("Product")!;
+        var animal = compilation.GetTypeByMetadataName("Animal")!;
+
+        hierarchy.Contexts.Select(static c => (c.Context, c.Name)).Should().BeEquivalentTo([("global::ShopContext", "ShopContext"), ("global::ZooContext", "ZooContext")]);
+        var shop = hierarchy.Contexts.Single(static c => c.Name == "ShopContext");
+        var zoo = hierarchy.Contexts.Single(static c => c.Name == "ZooContext");
+        shop.EntityTypes.Should().BeEquivalentTo("global::Product", "global::Supplier");
+        shop.SetNames.Should().Equal("Products", "Suppliers");
+        shop.Exposed.Should().BeEquivalentTo(new Dictionary<string, string> { ["global::Product"] = "Products", ["global::Supplier"] = "Suppliers" });
+        shop.Entities.Select(static t => t.FullName()).Should().BeEquivalentTo("global::Product", "global::Supplier");
+        shop.BaseTypes.Select(static t => t.FullName()).Should().Equal("global::ITenantOwned");
+        shop.IsEntityLike(product).Should().BeTrue();
+        shop.IsEntityLike(tenantOwned).Should().BeTrue();
+        shop.IsEntityLike(animal).Should().BeFalse();
+        zoo.EntityTypes.Should().BeEquivalentTo("global::Animal", "global::Supplier");
+        zoo.Entities.Select(static t => t.FullName()).Should().BeEquivalentTo("global::Animal", "global::Supplier");
+        zoo.IsEntityLike(animal).Should().BeTrue();
+        zoo.IsEntityLike(product).Should().BeFalse();
+        hierarchy.EntityNames.Should().BeEquivalentTo("global::Product", "global::Supplier", "global::Animal");
+        hierarchy.IsEntityLike(product).Should().BeTrue();
+        hierarchy.IsEntityLike(animal).Should().BeTrue();
+    }
+
     private static void AssertOnlyTheShop(Compilation compilation)
     {
         var hierarchy = EntityHierarchy.For(compilation);

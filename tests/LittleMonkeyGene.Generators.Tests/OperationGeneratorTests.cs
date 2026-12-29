@@ -509,6 +509,90 @@ public sealed partial class OperationGeneratorTests
     }
 
     [Fact]
+    public void An_operation_authorizer_for_one_context_authorizes_it_there_only()
+    {
+        var run = Run(SharedSupplier, """
+            public sealed class SupplierAverage : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 1; }
+
+            public sealed class SupplierAverageAuthorizer : IAuthorize<SupplierAverage>, IForContext<ShopContext>
+            {
+                public ValueTask<HookResult> Authorize(AuthorizeContext context) => new(HookResult.Continue);
+            }
+            """);
+
+        run.Problems.Should().BeEmpty();
+        var shop = run.Generated.Single(g => g.Contains("class ShopContextApi", StringComparison.Ordinal));
+        var zoo = run.Generated.Single(g => g.Contains("class ZooContextApi", StringComparison.Ordinal));
+        shop.Should().Contain("builder.Function<global::SupplierAverage, global::LittleMonkeyGene.NoArgs, int>(\"SupplierAverage\", static op => op.ResultCheckedAtCompileTime().Authorize<global::SupplierAverageAuthorizer>());")
+            .And.Contain("TryAddScoped<global::SupplierAverageAuthorizer>(services);");
+        zoo.Should().Contain("builder.Function<global::SupplierAverage, global::LittleMonkeyGene.NoArgs, int>(\"SupplierAverage\", static op => op.ResultCheckedAtCompileTime());")
+            .And.NotContain("SupplierAverageAuthorizer");
+    }
+
+    // Operations per context
+    [Fact]
+    public void An_operation_without_entity_types_goes_to_every_context()
+    {
+        var run = Run(SharedSupplier, "public sealed class Ping : IFunction<NoArgs, int> { public int Invoke(NoArgs args, FunctionContext context) => 1; }");
+
+        run.Problems.Should().BeEmpty();
+        var (shop, zoo) = ShopAndZoo(run);
+        shop.Should().Contain("builder.Function<global::Ping, global::LittleMonkeyGene.NoArgs, int>(\"Ping\"")
+            .And.Contain("PingAsync(this global::LittleMonkeyGene.ApiCaller<global::ShopContext> caller");
+        zoo.Should().Contain("builder.Function<global::Ping, global::LittleMonkeyGene.NoArgs, int>(\"Ping\"")
+            .And.Contain("PingAsync(this global::LittleMonkeyGene.ApiCaller<global::ZooContext> caller");
+    }
+
+    [Fact]
+    public void An_operation_limited_to_one_context_goes_there_only()
+    {
+        var run = Run(SharedSupplier, "public sealed class PriceCount : IFunction<NoArgs, int>, IForContext<ShopContext> { public int Invoke(NoArgs args, FunctionContext context) => 1; }");
+
+        run.Problems.Should().BeEmpty();
+        var (shop, zoo) = ShopAndZoo(run);
+        shop.Should().Contain("builder.Function<global::PriceCount, global::LittleMonkeyGene.NoArgs, int>(\"PriceCount\"")
+            .And.Contain("PriceCountAsync(this global::LittleMonkeyGene.ApiCaller<global::ShopContext> caller");
+        zoo.Should().NotContain("PriceCount");
+    }
+
+    [Fact]
+    public void An_operation_over_a_shared_type_goes_to_both()
+    {
+        var run = Run(SharedSupplier, "public sealed class Score : IBoundFunction<Supplier, NoArgs, int> { public int Invoke(Supplier entity, NoArgs args, FunctionContext context) => 1; }");
+
+        run.Problems.Should().BeEmpty();
+        var (shop, zoo) = ShopAndZoo(run);
+        shop.Should().Contain("builder.BoundFunction<global::Score, global::Supplier, global::LittleMonkeyGene.NoArgs, int>(\"Score\"")
+            .And.Contain("ScoreSupplierAsync(this global::LittleMonkeyGene.ApiCaller<global::ShopContext> caller");
+        zoo.Should().Contain("builder.BoundFunction<global::Score, global::Supplier, global::LittleMonkeyGene.NoArgs, int>(\"Score\"")
+            .And.Contain("ScoreSupplierAsync(this global::LittleMonkeyGene.ApiCaller<global::ZooContext> caller");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(", IForContext<ShopContext>")]
+    public void An_operation_spanning_two_contexts_goes_to_neither(string marker)
+    {
+        var run = Run(SharedSupplier, "public sealed class ProductAnimals : IBoundFunction<Product, NoArgs, Animal?>" + marker + " { public Animal? Invoke(Product entity, NoArgs args, FunctionContext context) => null; }");
+
+        run.Problems.Should().BeEmpty();
+        var (shop, zoo) = ShopAndZoo(run);
+        shop.Should().NotContain("ProductAnimals");
+        zoo.Should().NotContain("ProductAnimals");
+    }
+
+    [Fact]
+    public void An_operation_limited_to_a_context_whose_types_it_does_not_name_goes_to_neither()
+    {
+        var run = Run(SharedSupplier, "public sealed class AnimalCount : IBoundFunction<Animal, NoArgs, int>, IForContext<ShopContext> { public int Invoke(Animal entity, NoArgs args, FunctionContext context) => 1; }");
+
+        run.Problems.Should().BeEmpty();
+        var (shop, zoo) = ShopAndZoo(run);
+        shop.Should().NotContain("AnimalCount");
+        zoo.Should().NotContain("AnimalCount");
+    }
+
+    [Fact]
     public void Same_named_operations_on_different_bindings_get_distinct_methods()
     {
         var run = Run(Model, """
@@ -670,6 +754,11 @@ public sealed partial class OperationGeneratorTests
 
         generated.Should().ContainSingle().Which.Should().Contain("builder.Action<global::Shop.Restock, global::Shop.CancelArgs, global::LittleMonkeyGene.NoResult>(\"Restock\"");
     }
+
+    // The generated files of the two contexts of SharedSupplier.
+    private static (string Shop, string Zoo) ShopAndZoo(GeneratorRun run)
+        => (run.Generated.Single(g => g.Contains("class ShopContextApi", StringComparison.Ordinal)),
+            run.Generated.Single(g => g.Contains("class ZooContextApi", StringComparison.Ordinal)));
 
     // A record factory that no OperationArgumentException.Guard<T>( wraps.
     [System.Text.RegularExpressions.GeneratedRegex(@"(?<!Guard<[^>]+>\()static v => new ")]

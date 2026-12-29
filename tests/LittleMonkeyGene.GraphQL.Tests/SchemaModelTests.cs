@@ -410,11 +410,11 @@ public sealed class SchemaModelTests
     {
         var logger = new ListLogger();
 
-        GraphQLSchemaModel.Build(ModelOf.Build<KeylessContext>(), KeylessGraphQL.Sets, new GraphQLOptions(), logger);
+        GraphQLSchemaModel.Build(ModelOf.Build<KeylessContext>(), KeylessGraphQL.Sets, new GraphQLOptions(), logger, context: nameof(KeylessContext));
 
         logger.Messages.Should().Equal(
-            "GraphQL schema: Entity type Report has no key; entity set 'Reports' is left out.",
-            "GraphQL schema: nested lists limited in the database: False (provider unknown is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)");
+            "GraphQL schema of KeylessContext: Entity type Report has no key; entity set 'Reports' is left out.",
+            "GraphQL schema of KeylessContext: nested lists limited in the database: False (provider unknown is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)");
     }
 
     [Fact]
@@ -427,12 +427,13 @@ public sealed class SchemaModelTests
             ShopGraphQL.Sets,
             new GraphQLOptions(),
             logger,
-            canNavigate: (parent, name, _, _) => !(parent == typeof(Category) && name == "Products"));
+            canNavigate: (parent, name, _, _) => !(parent == typeof(Category) && name == "Products"),
+            context: nameof(ShopContext));
 
         schema.Find(typeof(Category))!.Navigations.Should().NotContain(n => n.FieldName == "products");
         schema.Find(typeof(Product))!.Navigations.Should().Contain(n => n.FieldName == "category");
         schema.Warnings.Should().Equal("Navigation 'Products' of entity type Category is not registered in the API model; it is left out.");
-        logger.Messages.Should().Contain("GraphQL schema: Navigation 'Products' of entity type Category is not registered in the API model; it is left out.");
+        logger.Messages.Should().Contain("GraphQL schema of ShopContext: Navigation 'Products' of entity type Category is not registered in the API model; it is left out.");
     }
 
     [Fact]
@@ -474,13 +475,14 @@ public sealed class SchemaModelTests
             SampleGraphQL.Sets,
             new GraphQLOptions { LimitNestedCollectionsInDatabase = option },
             logs.CreateLogger("test"),
-            provider);
+            provider,
+            context: nameof(SampleContext));
 
         schema.LimitsNestedCollectionsInDatabase.Should().Be(limited);
         var listed = provider is "Microsoft.EntityFrameworkCore.SqlServer" or "Npgsql.EntityFrameworkCore.PostgreSQL" ? "is in" : "is not in";
         logs.Entries.Should().ContainSingle(e => e.Message.Contains("nested lists limited in the database", StringComparison.Ordinal))
             .Which.Message.Should().Be(
-                $"GraphQL schema: nested lists limited in the database: {limited} (provider {provider ?? "unknown"} {listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {option?.ToString() ?? "default"})");
+                $"GraphQL schema of SampleContext: nested lists limited in the database: {limited} (provider {provider ?? "unknown"} {listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {option?.ToString() ?? "default"})");
     }
 
     [Theory]

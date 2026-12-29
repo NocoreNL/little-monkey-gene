@@ -27,8 +27,8 @@ internal static partial class Log
     [LoggerMessage(
         EventId = 3,
         Level = LogLevel.Warning,
-        Message = "Operation {Operation}{Binding} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.")]
-    internal static partial void OperationWithoutAuthorizer(ILogger logger, string operation, string binding);
+        Message = "Operation {Operation}{Binding} of {Context} has no IAuthorize<{Operation}>; it is allowed to every caller the bound type allows.")]
+    internal static partial void OperationWithoutAuthorizer(ILogger logger, string operation, string binding, string context);
 
     [LoggerMessage(
         EventId = 4,
@@ -51,6 +51,12 @@ internal static partial class Log
     [LoggerMessage(
         EventId = 7,
         Level = LogLevel.Warning,
-        Message = "Hidden property {Entity}.{Property} is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of {Entity} sets it.")]
-    internal static partial void HiddenPropertyWithoutInsertStep(ILogger logger, string entity, string property);
+        Message = "Hidden property {Entity}.{Property} of {Context} is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of {Entity} sets it.")]
+    internal static partial void HiddenPropertyWithoutInsertStep(ILogger logger, string entity, string property, string context);
+
+    [LoggerMessage(
+        EventId = 8,
+        Level = LogLevel.Information,
+        Message = "Caller context class {Class} from {Assembly} is for other contexts than {Context}; it is not used.")]
+    internal static partial void ReferencedCallerContextUnused(ILogger logger, string @class, string assembly, string context);
 }

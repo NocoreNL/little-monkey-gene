@@ -72,8 +72,8 @@ public sealed class NamespaceOptionTests
         var warnings = host.Logs.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message).ToList();
         warnings.Should().Contain(
             [
-                "OData model: Navigation 'Products' of entity type Category is not registered in the API model; it is left out.",
-                "OData model: Navigation 'Category' of entity type Product is not registered in the API model; it is left out.",
+                "OData model of ShopContext: Navigation 'Products' of entity type Category is not registered in the API model; it is left out.",
+                "OData model of ShopContext: Navigation 'Category' of entity type Product is not registered in the API model; it is left out.",
             ]);
         warnings.Should().OnlyHaveUniqueItems();
     }

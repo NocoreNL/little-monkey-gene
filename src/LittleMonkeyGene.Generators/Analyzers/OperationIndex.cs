@@ -14,7 +14,7 @@ internal sealed class OperationIndex
         Operations = operations;
         Methods = entities.Contexts
             .Select(c => operations
-                .Where(o => OperationEmitter.BelongsTo(o.Model, c.EntityTypes, entities.EntityNames))
+                .Where(o => OperationEmitter.BelongsTo(o.Model, c.Context, c.EntityTypes, entities.EntityNames))
                 .Select(o => (o.Type, o.Model, OperationEmitter.Method(o.Model, c.Exposed)))
                 .ToList())
             .ToList();
@@ -52,4 +52,22 @@ internal sealed class OperationIndex
 
         return new OperationIndex(EntityHierarchy.For(compilation), operations);
     }
+
+    /// <summary>
+    /// Returns the marked contexts that get an operation class, as <see cref="OperationEmitter.BelongsTo"/> decides it.
+    /// </summary>
+    /// <param name="type">The operation class.</param>
+    /// <returns>The contexts, in the order of <see cref="EntityHierarchy.Contexts"/>.</returns>
+    internal IEnumerable<ContextEntities> ContextsOf(INamedTypeSymbol type)
+        => Entities.Contexts.Where((_, i) => Methods[i].Any(m => SymbolEqualityComparer.Default.Equals(m.Type, type)));
+
+    /// <summary>
+    /// Tells whether some marked context gets both of two operation classes, so that they can collide there.
+    /// </summary>
+    /// <param name="type">One operation class.</param>
+    /// <param name="other">The other operation class.</param>
+    /// <returns>Whether a context gets both.</returns>
+    internal bool ShareAContext(INamedTypeSymbol type, INamedTypeSymbol other)
+        => Methods.Any(methods => methods.Any(m => SymbolEqualityComparer.Default.Equals(m.Type, type))
+            && methods.Any(m => SymbolEqualityComparer.Default.Equals(m.Type, other)));
 }

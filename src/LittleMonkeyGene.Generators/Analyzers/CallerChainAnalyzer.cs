@@ -21,7 +21,7 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterCompilationStartAction(static start =>
         {
-            var required = new Lazy<ImmutableArray<INamedTypeSymbol>>(() => FindRequired(start.Compilation, start.CancellationToken));
+            var required = new Lazy<ImmutableArray<(INamedTypeSymbol Type, EquatableArray<string> Contexts)>>(() => FindRequired(start.Compilation, start.CancellationToken));
             start.RegisterOperationAction(operation => AnalyzeInvocation(operation, required), OperationKind.Invocation);
         });
     }
@@ -29,19 +29,27 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Finds the required caller context classes the context's project registers: its own, and those referenced
     /// assemblies list, from the same <see cref="ReferencedClasses"/> the generator wires. A class reached twice, as through a linked file or two
-    /// listings, counts once, as the local class.
+    /// listings, counts once, as the local class. Each comes with the contexts it is limited to, read as the generator
+    /// reads them (<see cref="ModelReader.Contexts"/>), so that a chain is checked against its own context's classes only.
     /// </summary>
-    private static ImmutableArray<INamedTypeSymbol> FindRequired(Compilation compilation, CancellationToken cancellationToken)
+    private static ImmutableArray<(INamedTypeSymbol Type, EquatableArray<string> Contexts)> FindRequired(Compilation compilation, CancellationToken cancellationToken)
     {
-        var found = SourceTypes.All(compilation).Where(IsRequired).ToList();
-        found.AddRange(ReferencedClasses.For(compilation, cancellationToken).Merged
-            .Where(static listed => listed.IsRegistrable && IsRequired(listed.Type) && listed.ReadCallerContext() is not null)
-            .Select(static listed => listed.Type));
+        var found = SourceTypes.All(compilation)
+            .Where(IsRequired)
+            .Select(static t => (Type: t, Contexts: ModelReader.Contexts(t)))
+            .ToList();
+        foreach (var listed in ReferencedClasses.For(compilation, cancellationToken).Merged.Where(static l => l.IsRegistrable && IsRequired(l.Type)))
+        {
+            if (listed.ReadCallerContext() is { } model)
+            {
+                found.Add((listed.Type, model.Contexts));
+            }
+        }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return found
-            .Where(t => seen.Add(t.ToDisplayString()))
-            .OrderBy(static t => t.ToDisplayString(), StringComparer.Ordinal)
+            .Where(r => seen.Add(r.Type.ToDisplayString()))
+            .OrderBy(static r => r.Type.ToDisplayString(), StringComparer.Ordinal)
             .ToImmutableArray();
     }
 
@@ -89,7 +97,7 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
                 && a.ConstructorArguments.Length > 0
                 && a.ConstructorArguments[0].Value is SourceText.GeneratorName);
 
-    private static void AnalyzeInvocation(OperationAnalysisContext context, Lazy<ImmutableArray<INamedTypeSymbol>> required)
+    private static void AnalyzeInvocation(OperationAnalysisContext context, Lazy<ImmutableArray<(INamedTypeSymbol Type, EquatableArray<string> Contexts)>> required)
     {
         var terminal = (IInvocationOperation)context.Operation;
         if (!IsTerminal(terminal.TargetMethod))
@@ -98,7 +106,7 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
         }
 
         var passed = new List<ITypeSymbol>();
-        var reachedApi = false;
+        INamedTypeSymbol? reached = null;
         var current = OperationChain.Receiver(terminal);
         while (current is not null)
         {
@@ -116,10 +124,14 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
                 // Only a context this compilation generates code for has its caller context classes known here; it
                 // may live in another assembly when an API class declares it.
                 // A conditional access (api?.For(user)...) may skip the whole operation; stay silent.
-                reachedApi = OperationChain.Receiver(link) is { } source
+                if (OperationChain.Receiver(link) is { } source
                     && OperationChain.Strip(source, throughAwait: false) is not IConditionalAccessInstanceOperation
                     && api.TypeArguments[0] is INamedTypeSymbol marked
-                    && ContextDeclarations.Generated(context.Compilation).Any(d => SymbolEqualityComparer.Default.Equals(d.Context, marked));
+                    && ContextDeclarations.Generated(context.Compilation).Any(d => SymbolEqualityComparer.Default.Equals(d.Context, marked)))
+                {
+                    reached = marked;
+                }
+
                 break;
             }
 
@@ -141,13 +153,20 @@ public sealed class CallerChainAnalyzer : DiagnosticAnalyzer
             current = OperationChain.Receiver(link);
         }
 
-        if (!reachedApi)
+        if (reached is null)
         {
             return;
         }
 
-        foreach (var type in required.Value)
+        // Only the required classes that apply to the chain's context are asked for their values.
+        var chainContext = reached.FullName();
+        foreach (var (type, contexts) in required.Value)
         {
+            if (!ContextLimits.Applies(contexts, chainContext))
+            {
+                continue;
+            }
+
             var values = type.CallerContextValues().ToList();
             var satisfied = values.Any(v => v.ToDisplayString() == KnownNames.ClaimsPrincipal)
                 || values.Any(v => passed.Any(p => SymbolEqualityComparer.Default.Equals(p, v)));

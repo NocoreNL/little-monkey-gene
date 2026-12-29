@@ -261,7 +261,7 @@ public sealed class ConfiguredApiTests
         await host.Client.GetAsync("/odata/$metadata", Ct);
 
         var warnings = host.Logs.Entries
-            .Where(e => e.Level == LogLevel.Warning && e.Message.StartsWith("OData model:", StringComparison.Ordinal))
+            .Where(e => e.Level == LogLevel.Warning && e.Message.StartsWith("OData model of SalesContext:", StringComparison.Ordinal))
             .Select(e => e.Message)
             .ToList();
         warnings.Should().NotContain(m => m.Contains("Address", StringComparison.Ordinal));

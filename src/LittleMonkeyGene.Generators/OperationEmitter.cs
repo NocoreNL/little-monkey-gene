@@ -14,11 +14,16 @@ internal static class OperationEmitter
     private const string CancellationToken = "global::System.Threading.CancellationToken";
 
     /// <summary>
-    /// Lists the hooks that authorize an operation: those implementing <c>IAuthorize</c> of the operation class.
+    /// Lists the hooks that authorize an operation in a context: those implementing <c>IAuthorize</c> of the operation
+    /// class that apply to the context, as <see cref="ContextLimits.Applies"/> decides for every hook.
     /// </summary>
-    internal static List<string> Authorizers(OperationModel operation, EquatableArray<HookModel> hooks)
+    /// <param name="operation">The operation.</param>
+    /// <param name="hooks">The hook classes of the project and those its references list.</param>
+    /// <param name="context">The fully qualified name of the context, with <c>global::</c>.</param>
+    /// <returns>The fully qualified names of the authorizers, in the order of <paramref name="hooks"/>.</returns>
+    internal static List<string> Authorizers(OperationModel operation, EquatableArray<HookModel> hooks, string context)
         => hooks
-            .Where(h => h.Implementations.Any(i => i.Kind == HookKind.Authorize && i.Argument == operation.Type))
+            .Where(h => ContextLimits.Applies(h.Contexts, context) && h.Implementations.Any(i => i.Kind == HookKind.Authorize && i.Argument == operation.Type))
             .Select(static h => h.Type)
             .ToList();
 
@@ -125,9 +130,10 @@ internal static class OperationEmitter
     }
 
     /// <summary>
-    /// Lists the operations that belong to a marked context: those whose bound type and result entity type are all
-    /// entities of the context. An operation that names no entity type of any marked context belongs to every one; one
-    /// whose entity types match no context, or span two, belongs to none (the analyzers report it).
+    /// Lists the operations that belong to a marked context: those that apply to it (<see cref="ContextLimits.Applies"/>)
+    /// and whose bound type and result entity type are all entities of the context. An operation that names no entity
+    /// type of any marked context belongs to every one it applies to; one whose entity types match no context it applies
+    /// to, or span two, belongs to none (the analyzers report it).
     /// </summary>
     /// <param name="operations">The operations of the compilation.</param>
     /// <param name="context">The marked context.</param>
@@ -137,18 +143,20 @@ internal static class OperationEmitter
     {
         var own = new HashSet<string>(context.Entities.Select(static e => e.Type), StringComparer.Ordinal);
         var known = new HashSet<string>(allEntities, StringComparer.Ordinal);
-        return new EquatableArray<OperationModel>(operations.Where(o => BelongsTo(o, own, known)).ToImmutableArray());
+        return new EquatableArray<OperationModel>(operations.Where(o => BelongsTo(o, context.Type, own, known)).ToImmutableArray());
     }
 
     /// <summary>
     /// Tells whether an operation belongs to a marked context, as <see cref="Of"/> decides it.
     /// </summary>
     /// <param name="operation">The operation.</param>
+    /// <param name="context">The fully qualified name of the context, with <c>global::</c>.</param>
     /// <param name="own">The entity types of the context.</param>
     /// <param name="known">The entity types of every marked context of the compilation.</param>
     /// <returns><see langword="true"/> when the context gets the operation.</returns>
-    internal static bool BelongsTo(OperationModel operation, ISet<string> own, ISet<string> known)
-        => (operation.BoundType is null || own.Contains(operation.BoundType))
+    internal static bool BelongsTo(OperationModel operation, string context, ISet<string> own, ISet<string> known)
+        => ContextLimits.Applies(operation.Contexts, context)
+            && (operation.BoundType is null || own.Contains(operation.BoundType))
             && (!known.Contains(operation.ResultElementType) || own.Contains(operation.ResultElementType));
 
     /// <summary>

@@ -216,6 +216,12 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             _ => null,
         };
 
+    /// <summary>
+    /// Reports the project's hooks whose type argument the generator wires to no entity: LMG001, LMG009 and LMG038, and
+    /// LMG036 for more than one source of an entity. A hook limited with <c>IForContext</c> is compared with the entities
+    /// of the contexts it names only (<see cref="ContextLimits.Applies"/>); one without the marker with every context's.
+    /// Sources are counted per context, so that two sources of one entity type meet only in a context both apply to.
+    /// </summary>
     private static void AnalyzeEntities(CompilationAnalysisContext context, ConcurrentBag<INamedTypeSymbol> hooks)
     {
         // The entities are those the generator wires: of the marked contexts that get generated code. Without one in
@@ -226,19 +232,28 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var entities = hierarchy.Entities;
-
-        // Object is among the base types here, unlike in IsEntityLike: a hook on object applies to every entity.
-        var baseTypes = new HashSet<ITypeSymbol>(
-            entities.OfType<INamedTypeSymbol>().SelectMany(EntityHierarchy.BaseTypesIncludingObject),
-            SymbolEqualityComparer.Default);
-
-        // By full name, as AnalyzeReferenced compares the hooks referenced assemblies list.
-        var entityNames = hierarchy.EntityNames;
+        var project = EntitiesOf(hierarchy.Contexts);
         var assembly = context.Compilation.AssemblyName ?? string.Empty;
-        var sources = new Dictionary<ITypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
+
+        // The sources of each entity type in each context, keyed by the context's and the entity type's full names.
+        var sources = new Dictionary<string, (ITypeSymbol Entity, List<INamedTypeSymbol> Hooks)>(StringComparer.Ordinal);
         foreach (var hook in hooks)
         {
+            // A hook limited with IForContext is compared with the contexts it names that get generated code. One that
+            // names none of them is left to LMG041 (an undeclared context) or LMG042 (a refused declaration).
+            var limits = ModelReader.Contexts(hook);
+            var applied = hierarchy.Contexts.Where(c => ContextLimits.Applies(limits, c.Context)).ToList();
+            var (entities, baseTypes, names) = project;
+            if (limits.Count > 0)
+            {
+                if (applied.Count == 0)
+                {
+                    continue;
+                }
+
+                (entities, baseTypes, names) = EntitiesOf(applied);
+            }
+
             foreach (var (kind, argument) in hook.HookInterfaces())
             {
                 // An operation is authorized through IAuthorize of its class.
@@ -273,12 +288,16 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                     }
                     else
                     {
-                        if (!sources.TryGetValue(argument, out var list))
+                        foreach (var applies in applied.Where(c => c.Entities.Contains(argument)))
                         {
-                            sources[argument] = list = [];
-                        }
+                            var key = applies.Context + " " + argument.FullName();
+                            if (!sources.TryGetValue(key, out var group))
+                            {
+                                sources[key] = group = (argument, []);
+                            }
 
-                        list.Add(hook);
+                            group.Hooks.Add(hook);
+                        }
                     }
 
                     continue;
@@ -289,7 +308,7 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
                 // entity and is also the base of another entity (Mammal between the sets of Animal and Dog) gets
                 // base registrations on the derived entity's set, but a Mammal written through the base entity's set
                 // skips any kind but a filter, so that is reported too.
-                var derivesFromEntity = DerivedTypeRule.DerivesFromEntity(argument.FullName(), argument.BaseClassNames(), entityNames);
+                var derivesFromEntity = DerivedTypeRule.DerivesFromEntity(argument.FullName(), argument.BaseClassNames(), names);
                 if (derivesFromEntity && !DerivedTypeRule.AppliesToDerivedType(kind))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -311,17 +330,45 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        foreach (var pair in sources.Where(static p => p.Value.Count > 1))
+        // Two sources that meet in more than one context are reported once at each, not once per context.
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (entity, group) in sources.Values.Where(static g => g.Hooks.Count > 1))
         {
             // Namespace-qualified, as the generator names them, so that two classes of the same name are told apart.
-            var names = string.Join(", ", pair.Value.Select(static h => "'" + h.ToDisplayString() + "'").OrderBy(static n => n, StringComparer.Ordinal));
-            foreach (var hook in pair.Value)
+            var names = string.Join(", ", group.Select(static h => "'" + h.ToDisplayString() + "'").OrderBy(static n => n, StringComparer.Ordinal));
+            foreach (var hook in group)
             {
-                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.MoreThanOneQuerySource, hook.Locations[0], pair.Key.ToDisplayString(), names));
+                if (reported.Add(hook.ToDisplayString() + " " + entity.FullName() + " " + names))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.MoreThanOneQuerySource, hook.Locations[0], entity.ToDisplayString(), names));
+                }
             }
         }
 
-        AnalyzeReferenced(context, hooks, entityNames);
+        AnalyzeReferenced(context, hooks, hierarchy);
+    }
+
+    /// <summary>
+    /// Returns what a hook's type argument is compared with, over some contexts: their entity types, the base types of
+    /// those (<see cref="object"/> among them, unlike in <see cref="EntityHierarchy.IsEntityLike(ITypeSymbol)"/>: a hook on
+    /// object applies to every entity), and the entity types' full names.
+    /// </summary>
+    /// <param name="contexts">The contexts: every context of the project, or those a limited hook names.</param>
+    /// <returns>The entity types, their base types and their full names.</returns>
+    private static (HashSet<ITypeSymbol> Entities, HashSet<ITypeSymbol> BaseTypes, HashSet<string> Names) EntitiesOf(IEnumerable<ContextEntities> contexts)
+    {
+        var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var context in contexts)
+        {
+            entities.UnionWith(context.Entities);
+            names.UnionWith(context.EntityTypes);
+        }
+
+        var baseTypes = new HashSet<ITypeSymbol>(
+            entities.OfType<INamedTypeSymbol>().SelectMany(EntityHierarchy.BaseTypesIncludingObject),
+            SymbolEqualityComparer.Default);
+        return (entities, baseTypes, names);
     }
 
     /// <summary>
@@ -331,10 +378,13 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
     /// referenced (LMG036). A listing is in a compiled assembly, so these have no location,
     /// and they name types with their namespaces and assemblies. A referenced source gets no LMG009 or LMG038: one
     /// whose type is not an exposed entity here may be meant for another context, where it is one, so it is not
-    /// registered and the startup check logs it as unused, as it does any referenced hook that matches no entity.
+    /// registered and the startup check logs it as unused, as it does any referenced hook that matches no entity. Sources
+    /// are counted per context, as for the project's own, with the contexts each hook is limited to.
     /// </summary>
-    private static void AnalyzeReferenced(CompilationAnalysisContext context, IEnumerable<INamedTypeSymbol> hooks, HashSet<string> entityNames)
+    private static void AnalyzeReferenced(CompilationAnalysisContext context, IEnumerable<INamedTypeSymbol> hooks, EntityHierarchy hierarchy)
     {
+        // By full name, as the listed hooks name their types.
+        var entityNames = hierarchy.EntityNames;
         var referenced = ReferencedClasses.For(context.Compilation, context.CancellationToken);
 
         // Every stale listing, so that a type listed by two assemblies names both.
@@ -375,11 +425,25 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
 
         foreach (var (hook, assembly) in referencedHooks)
         {
+            // A hook limited by IForContext is held against the entities of the contexts it names, as a local one is;
+            // one that names none of this project's contexts is not wired here and is logged as unused.
+            var names = entityNames;
+            if (hook.Contexts.Count > 0)
+            {
+                var applied = hierarchy.Contexts.Where(c => ContextLimits.Applies(hook.Contexts, c.Context)).ToList();
+                if (applied.Count == 0)
+                {
+                    continue;
+                }
+
+                names = EntitiesOf(applied).Names;
+            }
+
             foreach (var implementation in hook.Implementations)
             {
                 if (implementation.Kind != HookKind.QuerySource
                     && !DerivedTypeRule.AppliesToDerivedType(implementation.Kind)
-                    && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, entityNames))
+                    && DerivedTypeRule.DerivesFromEntity(implementation.Argument, implementation.ArgumentBaseClasses, names))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         DiagnosticDescriptors.HookOnDerivedType,
@@ -398,18 +462,27 @@ public sealed class HookClassAnalyzer : DiagnosticAnalyzer
         var sources = localHooks.Select(h => (Hook: h, Assembly: localAssembly, Referenced: false))
             .Concat(referencedHooks.Select(static r => (r.Hook, r.Assembly, Referenced: true)))
             .SelectMany(s => s.Hook.Implementations
-                .Where(i => i.Kind == HookKind.QuerySource && entityNames.Contains(i.Argument))
-                .Select(i => (Entity: i.Argument, s.Hook.Type, s.Assembly, s.Referenced)));
-        foreach (var entity in sources.GroupBy(static s => s.Entity, StringComparer.Ordinal).OrderBy(static g => g.Key, StringComparer.Ordinal))
+                .Where(static i => i.Kind == HookKind.QuerySource)
+                .SelectMany(i => hierarchy.Contexts
+                    .Where(c => ContextLimits.Applies(s.Hook.Contexts, c.Context) && c.EntityTypes.Contains(i.Argument))
+                    .Select(c => (c.Context, Entity: i.Argument, s.Hook.Type, s.Assembly, s.Referenced))));
+
+        // Grouped by entity type and context; sources that meet in more than one context are reported once.
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in sources.GroupBy(static s => (s.Entity, s.Context)).OrderBy(static g => g.Key.Entity, StringComparer.Ordinal))
         {
-            var all = entity.ToList();
+            var all = group.ToList();
             if (all.Count > 1 && all.Any(static s => s.Referenced))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    DiagnosticDescriptors.MoreThanOneQuerySource,
-                    Location.None,
-                    SourceText.WithoutGlobal(entity.Key),
-                    string.Join(", ", all.Select(static s => $"'{SourceText.WithoutGlobal(s.Type)}' in assembly '{s.Assembly}'"))));
+                var names = string.Join(", ", all.Select(static s => $"'{SourceText.WithoutGlobal(s.Type)}' in assembly '{s.Assembly}'"));
+                if (reported.Add(group.Key.Entity + " " + names))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.MoreThanOneQuerySource,
+                        Location.None,
+                        SourceText.WithoutGlobal(group.Key.Entity),
+                        names));
+                }
             }
         }
     }

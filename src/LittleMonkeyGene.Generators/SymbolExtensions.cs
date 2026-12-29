@@ -158,6 +158,22 @@ internal static class SymbolExtensions
         => CoreTypes.HasCoreAttribute(type, KnownNames.OptionalCallerContextAttribute);
 
     /// <summary>
+    /// Lists the contexts a type is limited to: the type arguments of every core <c>IForContext&lt;TContext&gt;</c> among
+    /// its interfaces. <see cref="ITypeSymbol.AllInterfaces"/> carries a marker from a base class, or from an interface
+    /// the type implements, to the type. Empty when the type names none, which means every context.
+    /// </summary>
+    internal static IEnumerable<ITypeSymbol> ForContexts(this INamedTypeSymbol type)
+    {
+        foreach (var candidate in type.AllInterfaces)
+        {
+            if (candidate.TypeArguments.Length == 1 && CoreTypes.IsCore(candidate, KnownNames.ForContext))
+            {
+                yield return candidate.TypeArguments[0];
+            }
+        }
+    }
+
+    /// <summary>
     /// Lists the entity types for which a type declares a scope through <c>IScoped</c>.
     /// </summary>
     internal static IEnumerable<ITypeSymbol> ScopedFor(this INamedTypeSymbol type)

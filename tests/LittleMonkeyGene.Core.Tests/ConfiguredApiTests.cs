@@ -455,8 +455,8 @@ public sealed class ConfiguredApiTests : IDisposable
 
         warnings.Should().AllSatisfy(w => w.Level.Should().Be(LogLevel.Warning));
         warnings.Select(w => w.Message).Should().Equal(
-            "Hidden property Vault.Code is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.",
-            "Hidden property Vault.Pin is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.");
+            "Hidden property Vault.Code of VaultContext is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.",
+            "Hidden property Vault.Pin of VaultContext is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.");
     }
 
     [Theory]
@@ -500,7 +500,7 @@ public sealed class ConfiguredApiTests : IDisposable
         var model = Vaults(static api => api.Hide<Vault>(v => v.Touched));
 
         HiddenPropertyWarnings(model).Select(w => w.Message).Should().Equal(
-            "Hidden property Vault.Touched is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.");
+            "Hidden property Vault.Touched of VaultContext is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Vault sets it.");
     }
 
     [Fact]
@@ -509,8 +509,8 @@ public sealed class ConfiguredApiTests : IDisposable
         var model = Vaults(static api => api.Hide<Valuable>(v => v.Secret));
 
         HiddenPropertyWarnings(model).Select(w => w.Message).Should().Equal(
-            "Hidden property Jewel.Secret is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Jewel sets it.",
-            "Hidden property Valuable.Secret is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Valuable sets it.");
+            "Hidden property Jewel.Secret of VaultContext is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Jewel sets it.",
+            "Hidden property Valuable.Secret of VaultContext is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of Valuable sets it.");
     }
 
     [Fact]
@@ -641,7 +641,7 @@ public sealed class ConfiguredApiTests : IDisposable
     private static ApiModel Vaults(
         Func<ApiConfiguration<VaultContext>, ApiConfiguration<VaultContext>> configure,
         Action<EntityBuilder<Vault>>? vault = null)
-        => new ApiModelBuilder()
+        => ApiModelBuilder.For<VaultContext>()
             .Entity<Keeper>("Keepers", _ => { })
             .Entity<Vault>("Vaults", v => vault?.Invoke(v))
             .Entity<Valuable>("Valuables", _ => { })

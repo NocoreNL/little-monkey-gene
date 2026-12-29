@@ -14,23 +14,19 @@ internal sealed class EntityHierarchy
     // The base classes (other than object) and interfaces of the entity types.
     private readonly HashSet<ITypeSymbol> _bases;
 
-    private EntityHierarchy(
-        List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)> contexts,
-        HashSet<ITypeSymbol> entities,
-        HashSet<ITypeSymbol> bases)
+    private EntityHierarchy(List<ContextEntities> contexts)
     {
         Contexts = contexts;
-        Entities = entities;
+        Entities = new HashSet<ITypeSymbol>(contexts.SelectMany(static c => c.Entities), SymbolEqualityComparer.Default);
         EntityNames = new HashSet<string>(contexts.SelectMany(static c => c.EntityTypes), StringComparer.Ordinal);
-        _bases = bases;
+        _bases = new HashSet<ITypeSymbol>(contexts.SelectMany(static c => c.BaseTypes), SymbolEqualityComparer.Default);
     }
 
     /// <summary>
-    /// Gets the marked contexts that get generated code: the fully qualified names of their entity types, their set
-    /// names, and the set each exposed entity type is exposed through (the first set that names it, as the generator
-    /// reads it).
+    /// Gets the marked contexts that get generated code, each with its name, its entity types and their base types, its
+    /// set names, and the set each exposed entity type is exposed through.
     /// </summary>
-    internal List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)> Contexts { get; }
+    internal List<ContextEntities> Contexts { get; }
 
     /// <summary>
     /// Gets the entity types of every marked context that gets generated code.
@@ -69,19 +65,24 @@ internal sealed class EntityHierarchy
     }
 
     /// <summary>
-    /// Tells whether a type can hold an entity: an entity type of a marked context, a class derived from one, or a base
-    /// class (other than <see cref="object"/>) or interface of one. This mirrors the core's <c>EntityCarriage</c>.
+    /// Tells whether a type can hold one of some entity types: one of them, a class derived from one, or one of their
+    /// base types. The one rule for the compilation's <see cref="IsEntityLike(ITypeSymbol)"/> and a context's
+    /// <see cref="ContextEntities.IsEntityLike"/>.
     /// </summary>
-    internal bool IsEntityLike(ITypeSymbol type)
+    /// <param name="type">The type.</param>
+    /// <param name="entities">The entity types.</param>
+    /// <param name="bases">The base classes (other than <see cref="object"/>) and interfaces of the entity types.</param>
+    /// <returns>Whether the type can hold one of the entity types.</returns>
+    internal static bool IsEntityLike(ITypeSymbol type, HashSet<ITypeSymbol> entities, HashSet<ITypeSymbol> bases)
     {
-        if (_bases.Contains(type))
+        if (bases.Contains(type))
         {
             return true;
         }
 
         for (var current = type; current is not null; current = current.BaseType)
         {
-            if (Entities.Contains(current))
+            if (entities.Contains(current))
             {
                 return true;
             }
@@ -90,21 +91,24 @@ internal sealed class EntityHierarchy
         return false;
     }
 
+    /// <summary>
+    /// Tells whether a type can hold an entity: an entity type of a marked context, a class derived from one, or a base
+    /// class (other than <see cref="object"/>) or interface of one. This mirrors the core's <c>EntityCarriage</c>.
+    /// </summary>
+    internal bool IsEntityLike(ITypeSymbol type)
+        => IsEntityLike(type, Entities, _bases);
+
     private static EntityHierarchy Build(Compilation compilation)
     {
-        var contexts = new List<(HashSet<string> EntityTypes, List<string> SetNames, Dictionary<string, string> Exposed)>();
-        var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        var bases = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var contexts = new List<ContextEntities>();
 
         // The contexts that get generated code, in either form: a context declared by an API class may live in another
         // assembly, and a declaration the drop rule refuses counts for nothing, as the generator writes nothing for it.
         foreach (var (_, context) in ContextDeclarations.Generated(compilation))
         {
             var sets = context.EntitySets().ToList();
-            contexts.Add((
-                new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
-                sets.Select(static s => s.SetName).ToList(),
-                ModelReader.ExposedEntities(context, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal)));
+            var entities = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            var bases = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
             foreach (var (_, entity) in sets)
             {
                 entities.Add(entity);
@@ -112,8 +116,17 @@ internal sealed class EntityHierarchy
                 // Object is left out: every type is an object, so IsEntityLike would match everything.
                 bases.UnionWith(BaseTypesIncludingObject(entity).Where(static t => t.SpecialType != SpecialType.System_Object));
             }
+
+            contexts.Add(new ContextEntities(
+                context.FullName(),
+                context.Name,
+                new HashSet<string>(sets.Select(static s => s.Entity.FullName()), StringComparer.Ordinal),
+                sets.Select(static s => s.SetName).ToList(),
+                ModelReader.ExposedEntities(context, out _).ToDictionary(static s => s.Entity.FullName(), static s => s.SetName, StringComparer.Ordinal),
+                entities,
+                bases));
         }
 
-        return new EntityHierarchy(contexts, entities, bases);
+        return new EntityHierarchy(contexts);
     }
 }

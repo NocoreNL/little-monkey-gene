@@ -139,10 +139,10 @@ public sealed class ExpandProviderTests
         using var first = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($top=5)");
         using var second = await GetAsync(host, "/odata/Customers(1)?$expand=Orders($top=5)");
 
-        var message = host.Logs.Entries.Single(e => e.Message.StartsWith("OData: expanded collections limited in the database", StringComparison.Ordinal)).Message;
+        var message = host.Logs.Entries.Single(e => e.Message.StartsWith("OData of SalesContext: expanded collections limited in the database", StringComparison.Ordinal)).Message;
         message.Should().Be(TestProviders.IsSqlite
-            ? $"OData: expanded collections limited in the database: False (provider {host.ProviderName} is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)"
-            : $"OData: expanded collections limited in the database: True (provider {host.ProviderName} is in LateralJoinProviders, LimitNestedCollectionsInDatabase default)");
+            ? $"OData of SalesContext: expanded collections limited in the database: False (provider {host.ProviderName} is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)"
+            : $"OData of SalesContext: expanded collections limited in the database: True (provider {host.ProviderName} is in LateralJoinProviders, LimitNestedCollectionsInDatabase default)");
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class ExpandProviderTests
         using var second = await GetAsync(host, "/odata2/Customers(1)?$expand=Orders($top=5)");
 
         var messages = host.Logs.Entries
-            .Where(e => e.Message.StartsWith("OData: expanded collections limited in the database", StringComparison.Ordinal))
+            .Where(e => e.Message.StartsWith("OData of SalesContext: expanded collections limited in the database", StringComparison.Ordinal))
             .Select(e => e.Message)
             .ToList();
         messages.Should().HaveCount(2);

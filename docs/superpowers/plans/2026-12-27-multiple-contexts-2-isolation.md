@@ -97,8 +97,8 @@ Facts the plan relies on, checked at 95299eb:
   - MT `ParityTests.cs`, `IsolationTests.cs` (Task 8 fills it), `RealDatabaseTests.cs` (Task 9).
 - Modify: `LittleMonkeyGene.slnx` (MT under `/tests/`).
 
-- [ ] **Step 1: Create and build.** Create the project and the model with both `[ApiContext]` contexts, add it to the solution, and build: `dotnet build -c Release`. Expect success with two generated files, `StoreContextApi.g.cs` and `PurchasingContextApi.g.cs`. Both `BuildModel`s register `TenantContext` and `TenantFilter` (for `Supplier` and for the context's own entity): that is today's behaviour, and right here, since both contexts are tenanted.
-- [ ] **Step 2: Parity tests** (MT `ParityTests`), each asking OData, GraphQL and `IApi<T>.For(user).For(new Tenant(1))` the same question and asserting the same ids in the same order, as `tests/LittleMonkeyGene.Parity.Tests/ParityTests.cs:28-38` does:
+- [x] **Step 1: Create and build.** Create the project and the model with both `[ApiContext]` contexts, add it to the solution, and build: `dotnet build -c Release`. Expect success with two generated files, `StoreContextApi.g.cs` and `PurchasingContextApi.g.cs`. Both `BuildModel`s register `TenantContext` and `TenantFilter` (for `Supplier` and for the context's own entity): that is today's behaviour, and right here, since both contexts are tenanted.
+- [x] **Step 2: Parity tests** (MT `ParityTests`), each asking OData, GraphQL and `IApi<T>.For(user).For(new Tenant(1))` the same question and asserting the same ids in the same order, as `tests/LittleMonkeyGene.Parity.Tests/ParityTests.cs:28-38` does:
   - `Store_products_ordered_by_name` (store endpoints and `IApi<StoreContext>`).
   - `Purchase_orders_by_quantity` (purchasing endpoints and `IApi<PurchasingContext>`).
   - `Suppliers_of_tenant_1_through_either_context`: both contexts answer tenant 1's two suppliers from their own database. Insert a third supplier through `POST /store/odata/Suppliers`: the store answers three, purchasing still two. This pins one model and one database per context.
@@ -107,7 +107,7 @@ Facts the plan relies on, checked at 95299eb:
   - `Both_contexts_start_and_validate`: `ValidateStoreContextApi()` and `ValidatePurchasingContextApi()` on the host's provider do not throw.
   - `Both_contexts_run_on_Autofac`: the parity of `Store_products_ordered_by_name` and `Purchase_orders_by_quantity` with `TestContainer.Autofac`.
   - Run: `dotnet test --project tests/LittleMonkeyGene.MultiContext.Tests --filter-class "*ParityTests"`. Expect PASS on plan 1's code. A failure is a gap in plan 1: fix it in src with a focused test in the matching project, and name it in the report.
-- [ ] **Step 3: Commit** `test: a two-context host with parity across OData, GraphQL and the in-process API (#83)`.
+- [x] **Step 3: Commit** `test: a two-context host with parity across OData, GraphQL and the in-process API (#83)`.
 
 ### Task 2: Per-request state across contexts, and startup warnings that name the context
 
@@ -126,14 +126,14 @@ Facts the plan relies on, checked at 95299eb:
 - Event 200: `"GraphQL schema of {Context}: {Warning}"`. Event 205: `"GraphQL schema of {Context}: nested lists limited in the database: {Limited} (provider {Provider} {Listed} LateralJoinProviders, LimitNestedCollectionsInDatabase {Option})"`.
 - `{Context}` is the context's simple name. In Core it is `model.ContextType?.Name ?? "the context"` (plan's call: a hand-built test model without a context still logs); in the adapters it is `typeof(TContext).Name`, passed down by the generic services. Event ids, levels and categories do not change.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - The pinned tests listed under Files get the new texts, with the context's name (`ShopContext`, `SalesContext`, `LedgerContext`, … as each host's context is; their models are built with `ApiModelBuilder.For<T>()` since plan 1). A `StartsWith("OData model:")` becomes `StartsWith("OData model of ")`, a `StartsWith("OData: expanded collections")` becomes `StartsWith("OData of ")` plus a `Contains(": expanded collections limited in the database")`.
   - MT `ParityTests.A_GraphQL_request_to_one_context_may_call_the_other_in_process`: the host registers a host field on the store schema (`services` callback, through the `IRequestExecutorBuilder` that `AddStoreContextGraphQL()` returns, with `AddTypeExtension` of a `[ExtendObjectType("Query")]` class, as QT `Http/RegistrationTests.cs:196` does) that injects `IApi<PurchasingContext>` and returns the count of purchase orders for tenant 1. `{ products { nodes { id } } purchaseOrderCount }` at `/store/graphql` answers both with no error. This pins the design's "keep both as they are" for `RequestCallers.Owners` and the GraphQL request state.
   - MT `ParityTests.Startup_warnings_of_two_contexts_name_their_context`: Task 1's model gains `public sealed class SupplierCount : IFunction<NoArgs, int>` in `Model/Shared.cs`, which names no entity type and has no marker, now or later, so it goes to both contexts and has no authorizer. Event 3 is logged twice, exactly `"Operation SupplierCount of StoreContext has no IAuthorize<SupplierCount>; it is allowed to every caller the bound type allows."` and the same with `PurchasingContext`. Event 105 is logged once per endpoint, one naming each context, after a request to each `$expand`-free set (`host.Logs`, `LogCollector` from `tests/LittleMonkeyGene.Testing/LogCollector.cs`).
   - Run the changed classes. Expect FAIL on the texts.
-- [ ] **Step 2: Implement** the six messages and pass the context's name.
-- [ ] **Step 3: Run** CT, OT, QT and MT. Expect PASS.
-- [ ] **Step 4: Commit** `feat(core,odata,graphql): startup warnings name their context (#83)`.
+- [x] **Step 2: Implement** the six messages and pass the context's name.
+- [x] **Step 3: Run** CT, OT, QT and MT. Expect PASS.
+- [x] **Step 4: Commit** `feat(core,odata,graphql): startup warnings name their context (#83)`.
 
 ### Task 3: `IForContext<TContext>`, and caller context classes per context
 
@@ -167,7 +167,7 @@ Facts the plan relies on, checked at 95299eb:
 - **Context arguments by identity.** For a listed class (read from a referenced assembly), an `IForContext<T>` argument whose full name names a type of this compilation that is not the same symbol as `T` (the LMG039 situation) is written into `Contexts` as `"<other>" + FullName()`, a string no context's `Type` equals. The class is then limited and applies to no local context, rather than being taken for the local type of the same name, or, with the argument dropped, for every context (plan's call: type identity, not string comparison, as #78 settled for listed hooks). LMG039 reports it as today.
 - Generated code: a caller context class limited to other contexts writes neither its `builder.CallerContext<…>` line nor its typed `For`/`CallerValues.Add` overload in this context's file, and it is not registered with `TryAddScoped` by this context's `Add{Base}Api` (`registrations` gets only what a section wrote). If another context of the project uses it, that context's `Add…Api` registers it.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - CT `ForContextTests`: `IForContext_takes_a_DbContext_only` (constraint, by reflection), `IForContext_has_no_members`, and `IForContext_is_in_the_configuration_folder_namespace` if CT `Architecture/CoreFolderDependencyTests.cs` needs a new entry (run it).
   - GT `ApiGeneratorTests`, group "Per-context caller contexts", all with two contexts `ShopContext` and `ZooContext` in one compilation (reuse the existing two-context sources from around line 1155, or the OperationGeneratorTests ShopContext/ZooContext pair):
     - `A_caller_context_without_the_marker_goes_to_every_context`: today's output, unchanged, in both files.
@@ -180,9 +180,9 @@ Facts the plan relies on, checked at 95299eb:
     - `A_listed_caller_context_for_another_context_is_not_registered`: a referenced library (`BuildLibrary("Hooks", generate: true, …)`) lists `TenantContext : ICallerContext<Tenant>, IForContext<ShopContext>`, with `ShopContext` in a shared referenced library, and the referencing project declares only `ZooContext`: `ZooContextApi` has no `CallerContext` line for it. (Task 4 adds its startup log.)
     - `A_listed_caller_context_whose_context_is_another_type_here_is_not_registered`: the library and the referencing project both compile a linked `ShopContext` source (two types of one name); the listed `TenantContext : ICallerContext<Tenant>, IForContext<ShopContext>` names the library's type, and the referencing project's own `[ApiContext] ShopContext` gets no `CallerContext` line for it.
   - Run: `dotnet test --project tests/LittleMonkeyGene.Generators.Tests --filter-class "*ApiGeneratorTests"`, then `--project tests/LittleMonkeyGene.Core.Tests --filter-class "*ForContextTests"`. Expect FAIL.
-- [ ] **Step 2: Implement** the interface, `ForContexts`, `Contexts` on the three models (read for local and listed classes alike, since `ListedClass.ReadHook`/`ReadCallerContext` call the same `ModelReader` methods, with the identity rule for listed ones), `ContextLimits` and the emitter filter. Keep the models' order and equality: an unchanged class must leave the pipeline cached (`AssertEntityPropertyEditLeavesAdapterOutputCached` stays green).
-- [ ] **Step 3: Run** the two classes, then `EmitterSnapshotTests`, CT `CoreFolderDependencyTests` and the whole Generators project. Expect PASS, the snapshot byte-identical.
-- [ ] **Step 4: Commit** `feat(core,generators): IForContext<TContext> limits a caller context class to its contexts (#83)`.
+- [x] **Step 2: Implement** the interface, `ForContexts`, `Contexts` on the three models (read for local and listed classes alike, since `ListedClass.ReadHook`/`ReadCallerContext` call the same `ModelReader` methods, with the identity rule for listed ones), `ContextLimits` and the emitter filter. Keep the models' order and equality: an unchanged class must leave the pipeline cached (`AssertEntityPropertyEditLeavesAdapterOutputCached` stays green).
+- [x] **Step 3: Run** the two classes, then `EmitterSnapshotTests`, CT `CoreFolderDependencyTests` and the whole Generators project. Expect PASS, the snapshot byte-identical.
+- [x] **Step 4: Commit** `feat(core,generators): IForContext<TContext> limits a caller context class to its contexts (#83)`.
 
 ### Task 4: Hooks and operation authorizers per context, and the startup log of unused referenced classes
 
@@ -199,7 +199,7 @@ Facts the plan relies on, checked at 95299eb:
 - Event 8, Information: `"Caller context class {Class} from {Assembly} is for other contexts than {Context}; it is not used."`. Event 6's text does not change (a hook limited to another context "matches no entity of" this context in the sense that it is not wired to any; plan 3's guide says so).
 - A listed class that is both a hook and a caller context class, limited to another context, is logged twice, with event 6 and event 8, once per role (plan's call: each role is reported where it is reported today; the two lines say different things, and plan 3 documents it).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - GT, group "Per-context hooks" (two contexts that both expose `Supplier`, plus `Product` in Shop and `Animal` in Zoo):
     - `A_hook_without_the_marker_is_wired_into_every_context_that_exposes_its_type`: `SupplierCheck : IValidate<Supplier>` appears in both `Suppliers` blocks.
     - `A_hook_for_one_context_is_wired_there_only`: `SupplierAudit : IAfterUpdate<Supplier>, IForContext<ShopContext>` appears in `ShopContextApi`'s `Suppliers` block and not in `ZooContextApi`'s, and `AddZooContextApi` does not register it.
@@ -211,9 +211,9 @@ Facts the plan relies on, checked at 95299eb:
   - GT `ReferencedHooksTests`: `A_listed_hook_for_another_context_is_logged_as_unused`: the referencing project's `BuildModel` contains `builder.UnusedReferencedHook("Hooks.SupplierAudit", "Hooks", nameof(global::ZooContext));`. `A_listed_caller_context_for_another_context_is_logged_as_unused`: `builder.UnusedReferencedCallerContext("Hooks.TenantContext", "Hooks", nameof(global::ZooContext));`. `A_listed_class_that_is_hook_and_caller_context_for_another_context_is_logged_for_both`: both lines for one class.
   - CT `ApiModelValidatorTests.An_unused_referenced_caller_context_is_logged_once`: event 8 with the exact text, once per model.
   - Run the four classes. Expect FAIL.
-- [ ] **Step 2: Implement.**
-- [ ] **Step 3: Run** the four classes and the Generators and Core projects. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): IForContext<TContext> limits a hook and an operation's authorizer to its contexts; unused referenced classes are logged (#83)`.
+- [x] **Step 2: Implement.**
+- [x] **Step 3: Run** the four classes and the Generators and Core projects. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): IForContext<TContext> limits a hook and an operation's authorizer to its contexts; unused referenced classes are logged (#83)`.
 
 ### Task 5: Operations per context, and LMG025 for a limited operation
 
@@ -237,7 +237,7 @@ Facts the plan relies on, checked at 95299eb:
   - With the marker, an operation that one named context gets is not reported for another named context it does not fit (plan's call: as for hooks and LMG001, the marker is an error only when it matches nothing in the contexts it names).
 - The emitter writes nothing for an operation LMG025 reports (as today).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - GT `OperationGeneratorTests` (ShopContext with `Product`, ZooContext with `Animal`, both with `Supplier`):
     - `An_operation_without_entity_types_goes_to_every_context` (unchanged behaviour, pinned).
     - `An_operation_limited_to_one_context_goes_there_only`: `PriceCount : IFunction<NoArgs, int>, IForContext<ShopContext>`: a `builder.Function<…>("PriceCount")` line in Shop's `BuildModel` only, and its typed method only in `ShopContextApi`.
@@ -254,9 +254,9 @@ Facts the plan relies on, checked at 95299eb:
     - With one context in the project: an operation bound to a type of no context gets LMG025 with the 0.1.0 reason (unchanged).
   - GT `EntityHierarchyTests`: `Each_context_has_its_name_entities_and_base_types` for the two-context source.
   - Run the three classes. Expect FAIL.
-- [ ] **Step 2: Implement.**
-- [ ] **Step 3: Run** the three classes and the whole Generators project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): operations per context; LMG025 reports an operation outside the contexts it is limited to (#83)`.
+- [x] **Step 2: Implement.**
+- [x] **Step 3: Run** the three classes and the whole Generators project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): operations per context; LMG025 reports an operation outside the contexts it is limited to (#83)`.
 
 ### Task 6: LMG041, and LMG001, LMG009 and LMG038 for a limited hook
 
@@ -275,7 +275,7 @@ Facts the plan relies on, checked at 95299eb:
   - LMG009 (plan's call): a limited step, wrapper, validator or authorizer on a type derived from an entity of a named context gets LMG009; derived types of other contexts' entities do not count.
   - A hook whose marker names only undeclared contexts gets LMG041, not LMG001, LMG009 or LMG038 (one cause, one diagnostic).
 
-- [ ] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
+- [x] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
   - LMG041: `IForContext<OtherContext>` on a hook, a caller context class and an operation in a project that declares `ShopContext` only: three diagnostics with the exact message. The same classes in a project that declares nothing (a hook library): none. `IForContext<Contoso.Data.InventoryContext>` with the context declared by an API class (plan 1's form, in a referenced data library): none. A marker on an abstract base class and a subclass hook: one LMG041, at the base. A marker on an interface and a hook implementing it: one, at the interface. A marker naming a context of a referenced library that carries `[ApiContext]` there but is not declared by this project (as MT sees the Shop sample's `ShopContext` through Testing.Hosting): LMG041.
   - LMG001: `IValidate<Animal>, IForContext<ShopContext>` (Animal is Zoo's only): LMG001 with its existing message.
   - LMG038: `IQuerySource<Animal>, IForContext<ShopContext>`: LMG038, no LMG001.
@@ -284,9 +284,9 @@ Facts the plan relies on, checked at 95299eb:
   - The LMG025 test of Task 5 with an undeclared context now asserts LMG041.
   - Every existing single-context analyzer test passes unchanged.
   - Run the class. Expect FAIL.
-- [ ] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
-- [ ] **Step 3: Run** `AnalyzerTests` and the whole Generators project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): LMG041, and LMG001, LMG009 and LMG038 for a hook limited to its contexts (#83)`.
+- [x] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
+- [x] **Step 3: Run** `AnalyzerTests` and the whole Generators project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): LMG041, and LMG001, LMG009 and LMG038 for a hook limited to its contexts (#83)`.
 
 ### Task 7: LMG017, LMG020, LMG021 and LMG036 per context
 
@@ -303,7 +303,7 @@ Facts the plan relies on, checked at 95299eb:
 - **LMG021:** an unbound operation's name is compared with the set names of the contexts that get the operation only. Unchanged message.
 - **LMG036:** sources are grouped by (context, entity type) for every context that exposes the entity type and that the source applies to; a pair reported for two contexts is reported once per source, naming the sources once. Unchanged message.
 
-- [ ] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
+- [x] **Step 1: Failing tests** (GT `AnalyzerTests`; two contexts unless said otherwise):
   - LMG017: a required `TenantContext` with `IForContext<ShopContext>`; `zooApi.For(user).Query<Animal>().ToListAsync()` gets no LMG017, `shopApi.For(user).Query<Product>().ToListAsync()` gets it. Without the marker both get it (unchanged).
   - LMG020: `Total` (unbound, no entity types) with `IForContext<ShopContext>` and another `Total` with `IForContext<ZooContext>`: none. Without markers: LMG020 (both go to both contexts).
   - LMG021: an unbound operation `Animals` limited to Shop, where only Zoo has a set `Animals`: none. Without the marker: LMG021.
@@ -311,9 +311,9 @@ Facts the plan relies on, checked at 95299eb:
   - GT `ReferencedHooksTests`: a listed source limited to Zoo and a local one without the marker in a project that declares Shop and Zoo: one LMG036 without location (they meet in Zoo), as the referenced case reports today.
   - Every existing single-context analyzer test passes unchanged.
   - Run both classes. Expect FAIL.
-- [ ] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
-- [ ] **Step 3: Run** both classes and the whole Generators project. Expect PASS.
-- [ ] **Step 4: Commit** `feat(generators): LMG017, LMG020, LMG021 and LMG036 per context (#83)`.
+- [x] **Step 2: Implement.** Use `ContextLimits.Applies` for every per-context decision.
+- [x] **Step 3: Run** both classes and the whole Generators project. Expect PASS.
+- [x] **Step 4: Commit** `feat(generators): LMG017, LMG020, LMG021 and LMG036 per context (#83)`.
 
 ### Task 8: Isolation in the two-context host
 
@@ -327,7 +327,7 @@ Facts the plan relies on, checked at 95299eb:
 - `public sealed class SupplierCodeCheck : IValidate<Supplier>` (no marker) that refuses a blank `Code` with `"A supplier needs a code."`.
 - `public sealed class StoreTotal : IFunction<NoArgs, int>, IForContext<StoreContext>` (new), and `public sealed class SupplierAverage : IFunction<NoArgs, int>` (unmarked, so in both contexts) with `public sealed class SupplierAverageAuthorizer : IAuthorize<SupplierAverage>, IForContext<StoreContext>` that allows every caller. `SupplierCount` of Task 2 stays unmarked and without an authorizer, so Task 2's test keeps its two lines.
 
-- [ ] **Step 1: Failing tests** (MT `IsolationTests`):
+- [x] **Step 1: Failing tests** (MT `IsolationTests`):
   - `A_required_caller_context_for_purchasing_does_not_block_the_store`: `GET /store/odata/Suppliers` without `X-Buyer` answers `200`; `{ suppliers { nodes { id } } }` at `/store/graphql` answers without errors; `IApi<StoreContext>.For(user).For(new Tenant(1)).Query<Supplier>()` succeeds.
   - `Purchasing_still_requires_its_buyer`: without a buyer, `GET /purchasing/odata/Suppliers` answers `500` and the GraphQL query `INTERNAL`, as the existing required-caller tests pin the adapters' answers; in process, `IApi<PurchasingContext>.For(user).For(new Tenant(1)).Query<Supplier>().ToListAsync()` throws `InvalidOperationException` with exactly `"Required caller context classes were not applied: LittleMonkeyGene.MultiContext.Tests.Shared.BuyerContext (pass Buyer)."` (`OperationRunner.cs:224-234`). With `X-Buyer` and `.For(new Buyer("b"))` all three succeed.
   - `A_value_for_a_class_limited_to_the_other_context_is_refused`: `IApi<StoreContext>.For(user).For(new Tenant(1)).With(new Buyer("b")).Query<Supplier>().ToListAsync()` throws `InvalidOperationException` with exactly `"No caller context class is registered for LittleMonkeyGene.MultiContext.Tests.Shared.Buyer, so the value passed with With would be ignored."` (`OperationRunner.cs:214-218`). A host started with a store values callback that also adds the buyer (`storeValues: (http, v) => { v.Add(new Tenant(1)); v.With(new Buyer("b")); }`, the shape a callback shared by both contexts takes) answers `GET /store/odata/Suppliers` with `500` and logs the same exception; the default host (each callback adds only its own context's values) answers `200`. `PurchasingContextApi` has an `Add(this CallerValues<PurchasingContext>, Buyer)` overload and `StoreContextApi` none (by reflection).
@@ -336,8 +336,8 @@ Facts the plan relies on, checked at 95299eb:
   - `An_operation_limited_to_the_store_is_not_served_by_purchasing`: `GET /store/odata/StoreTotal()` answers; `GET /purchasing/odata/StoreTotal()` answers `404`; the GraphQL root field exists on the store schema only; `ApiCaller<StoreContext>` has the typed method and `ApiCaller<PurchasingContext>` does not (by reflection on `PurchasingContextApi`).
   - `An_operation_authorizer_limited_to_the_store_leaves_purchasing_unauthorized`: on startup, event 3 is logged for `SupplierAverage` of `PurchasingContext` only (`"Operation SupplierAverage of PurchasingContext has no IAuthorize<SupplierAverage>; it is allowed to every caller the bound type allows."`), and no event 3 names `SupplierAverage` of `StoreContext`. Task 2's `SupplierCount` lines are unaffected.
   - Run: `dotnet test --project tests/LittleMonkeyGene.MultiContext.Tests --filter-class "*IsolationTests"`. Expect FAIL before the model additions compile in; PASS after.
-- [ ] **Step 2: Run** MT whole, both containers. Expect PASS.
-- [ ] **Step 3: Commit** `test: caller contexts, hooks and operations limited to one of two contexts (#83)`.
+- [x] **Step 2: Run** MT whole, both containers. Expect PASS.
+- [x] **Step 3: Commit** `test: caller contexts, hooks and operations limited to one of two contexts (#83)`.
 
 ### Task 9: Two contexts on two databases
 
@@ -346,22 +346,22 @@ Facts the plan relies on, checked at 95299eb:
 
 **Design of the test (plan's call):** the store runs on `TestDatabase.CreateAsync()`, the provider of the run (SQLite in the `build` job, SQL Server and PostgreSQL in `test-provider`); purchasing always runs on its own in-memory SQLite connection (`new SqliteConnection("Data Source=:memory:")`, kept open for the host's life). So the PostgreSQL run is the design's "SQLite plus PostgreSQL", the SQL Server run covers SQLite plus SQL Server, and the SQLite run two SQLite databases. A `DbTransactionInterceptor` per context records `(context, event)` for `TransactionStarted`, `TransactionCommitted` and `TransactionRolledBack` into a shared list.
 
-- [ ] **Step 1: Failing tests** (MT `RealDatabaseTests`):
+- [x] **Step 1: Failing tests** (MT `RealDatabaseTests`):
   - `Each_context_commits_its_writes_in_its_own_transaction`: insert a supplier through `IApi<StoreContext>` and one through `IApi<PurchasingContext>`; the recorder holds `store: started, committed` and `purchasing: started, committed`, never one transaction for both, and each database holds only its own new row (read with a raw `DbContext` of each).
   - `A_failing_write_in_one_context_leaves_the_other_committed`: a purchasing insert commits; then a store insert whose `SupplierCodeCheck` passes but which an after-insert step rejects (a test-only `IAfterInsert<Supplier>, IForContext<StoreContext>` that rejects when `Name == "boom"`, with the hook result the pipeline rolls back on) rolls back: the recorder shows `store: rolled back`, the store database has no row, the purchasing row is still there.
   - `Both_contexts_serve_OData_on_their_databases`: `GET /store/odata/Suppliers/$count` and `GET /purchasing/odata/Suppliers/$count` answer their own counts after one insert into each.
   - Run locally on SQLite: `dotnet test --project tests/LittleMonkeyGene.MultiContext.Tests --filter-class "*RealDatabaseTests"`. With Podman or Docker, also with `LMG_TEST_PROVIDER=postgres` and `LMG_TEST_PROVIDER=sqlserver` (Testcontainers starts the server; see the README section "Running the tests against SQL Server and PostgreSQL"). Expect PASS on all three. Any provider skip follows `tests/LittleMonkeyGene.Testing/SkipReasons.cs`.
-- [ ] **Step 2: Commit** `test: two contexts on two databases commit in their own transactions (#83)`.
+- [x] **Step 2: Commit** `test: two contexts on two databases commit in their own transactions (#83)`.
 
 ### Task 10: The CI total and the pull request
 
 **Files:**
 - Modify: `.github/workflows/ci.yml:190-200` (as plan 1 left it).
 
-- [ ] **Step 1: Full run.** `dotnet build -c Release` (0 warnings), `dotnet test -c Release --no-build --results-directory TestResults`. Note the total. Every test passes. The new MT module needs no workflow change: `dotnet test` from the root runs every module of the solution in both jobs. Plan 1's package check still passes (MT sets `IsPackable false`).
-- [ ] **Step 2: CI total.** Set the comment's total and `--minimum-expected-tests` (total − 10).
-- [ ] **Step 3: Commit** `ci: raise the test floor for multiple contexts, part 2 (#83)`.
-- [ ] **Step 4: Pull request** from `feature/multiple-contexts-2-isolation` to `main`, titled `Multiple contexts 2: isolation between contexts, IForContext and LMG041 (#83)`. The body lists the tasks, the conflicts, the calls and the hand-over to plan 3, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- [x] **Step 1: Full run.** `dotnet build -c Release` (0 warnings), `dotnet test -c Release --no-build --results-directory TestResults`. Note the total. Every test passes. The new MT module needs no workflow change: `dotnet test` from the root runs every module of the solution in both jobs. Plan 1's package check still passes (MT sets `IsPackable false`).
+- [x] **Step 2: CI total.** Set the comment's total and `--minimum-expected-tests` (total − 10).
+- [x] **Step 3: Commit** `ci: raise the test floor for multiple contexts, part 2 (#83)`.
+- [x] **Step 4: Pull request** from `feature/multiple-contexts-2-isolation` to `main`, titled `Multiple contexts 2: isolation between contexts, IForContext and LMG041 (#83)`. The body lists the tasks, the conflicts, the calls and the hand-over to plan 3, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ---
 

@@ -17,13 +17,15 @@ internal static class Emitter
     /// <param name="callerContexts">The caller context classes of the project and those its references list.</param>
     /// <param name="operations">The operations of the context.</param>
     /// <param name="referencedHooks">The hook classes referenced assemblies list.</param>
+    /// <param name="referencedCallerContexts">The caller context classes referenced assemblies list.</param>
     /// <returns>The source of the generated file.</returns>
     internal static string Emit(
         ContextModel context,
         EquatableArray<HookModel> hooks,
         EquatableArray<CallerContextModel> callerContexts,
         EquatableArray<OperationModel> operations,
-        EquatableArray<ReferencedClass> referencedHooks)
+        EquatableArray<ReferencedClass> referencedHooks,
+        EquatableArray<ReferencedClass> referencedCallerContexts)
     {
         // Every section adds the classes it names to the registrations, which the header and shell write first; so the
         // sections are written into builders of their own before the file is put together.
@@ -34,9 +36,10 @@ internal static class Emitter
         var overloads = new SortedDictionary<string, bool>(StringComparer.Ordinal);
         AppendCallerContexts(callerContextCalls, context, callerContexts, registrations, overloads);
         var operationRegistrations = new StringBuilder();
-        AppendOperations(operationRegistrations, hooks, operations, registrations);
+        AppendOperations(operationRegistrations, context, hooks, operations, registrations);
         var unused = new StringBuilder();
         AppendUnusedReferenced(unused, context, referencedHooks, registrations);
+        AppendUnusedReferencedCallerContexts(unused, context, referencedCallerContexts);
 
         var source = new StringBuilder();
         AppendHeaderAndShell(source, context, operations, registrations);
@@ -46,7 +49,9 @@ internal static class Emitter
     }
 
     /// <summary>
-    /// Writes the start of <c>BuildModel</c>'s body: the sets, then one statement per entity type that has hooks.
+    /// Writes the start of <c>BuildModel</c>'s body: the sets, then one statement per entity type that has hooks. A hook
+    /// limited with <c>IForContext</c> to other contexts is left out, so it is not registered by this context's
+    /// <c>Add</c> method either.
     /// </summary>
     private static void AppendEntityHooks(StringBuilder source, ContextModel context, EquatableArray<HookModel> hooks, SortedSet<string> registrations)
     {
@@ -56,7 +61,7 @@ internal static class Emitter
         foreach (var entity in context.Entities)
         {
             var calls = new List<string>();
-            foreach (var hook in hooks)
+            foreach (var hook in hooks.Where(h => ContextLimits.Applies(h.Contexts, context.Type)))
             {
                 var before = calls.Count;
                 foreach (var implementation in hook.Implementations)
@@ -91,8 +96,8 @@ internal static class Emitter
     }
 
     /// <summary>
-    /// Writes the caller context registrations of <c>BuildModel</c>, and collects the value types that get a typed
-    /// overload, with whether the overload is public.
+    /// Writes the caller context registrations of <c>BuildModel</c> for the classes that apply to the context, and
+    /// collects the value types that get a typed overload, with whether the overload is public.
     /// </summary>
     private static void AppendCallerContexts(
         StringBuilder source,
@@ -101,7 +106,9 @@ internal static class Emitter
         SortedSet<string> registrations,
         SortedDictionary<string, bool> overloads)
     {
-        foreach (var caller in callerContexts)
+        // A class limited to other contexts with IForContext writes nothing here, so it is not registered by this
+        // context's Add method either.
+        foreach (var caller in callerContexts.Where(c => ContextLimits.Applies(c.Contexts, context.Type)))
         {
             registrations.Add(caller.Type);
             foreach (var value in caller.ValueTypes)
@@ -120,23 +127,28 @@ internal static class Emitter
 
     /// <summary>
     /// Writes the operation registrations of <c>BuildModel</c>. An operation class is registered as itself, and so is a
-    /// hook that authorizes it; a class that is both an operation and a hook is registered once.
+    /// hook that authorizes it in this context; a class that is both an operation and a hook is registered once.
     /// </summary>
-    private static void AppendOperations(StringBuilder source, EquatableArray<HookModel> hooks, EquatableArray<OperationModel> operations, SortedSet<string> registrations)
+    private static void AppendOperations(
+        StringBuilder source,
+        ContextModel context,
+        EquatableArray<HookModel> hooks,
+        EquatableArray<OperationModel> operations,
+        SortedSet<string> registrations)
     {
         foreach (var operation in operations)
         {
             registrations.Add(operation.Type);
-            var authorizers = OperationEmitter.Authorizers(operation, hooks);
+            var authorizers = OperationEmitter.Authorizers(operation, hooks, context.Type);
             registrations.UnionWith(authorizers);
             OperationEmitter.AppendRegistration(source, operation, authorizers);
         }
     }
 
     /// <summary>
-    /// Writes, in <c>BuildModel</c>, each referenced hook that this context registers nothing for. It is not used; the
-    /// startup check logs it, because a hook library may serve several contexts and LMG001 cannot tell which of them the
-    /// hook is meant for.
+    /// Writes, in <c>BuildModel</c>, each referenced hook that this context registers nothing for, because it matches no
+    /// entity or is limited with <c>IForContext</c> to other contexts. It is not used; the startup check logs it, because
+    /// a hook library may serve several contexts and LMG001 cannot tell which of them the hook is meant for.
     /// </summary>
     private static void AppendUnusedReferenced(StringBuilder source, ContextModel context, EquatableArray<ReferencedClass> referencedHooks, SortedSet<string> registrations)
     {
@@ -144,9 +156,34 @@ internal static class Emitter
         {
             source.Append("            builder.UnusedReferencedHook(")
                 .Append(SymbolDisplay.FormatLiteral(SourceText.WithoutGlobal(referenced.Type), quote: true)).Append(", ")
-                .Append(SymbolDisplay.FormatLiteral(referenced.Assembly, quote: true)).Append(", nameof(")
-                .Append(context.Type).Append("));\n");
+                .Append(SymbolDisplay.FormatLiteral(referenced.Assembly, quote: true)).Append(", ")
+                .Append(ContextNameExpression(context)).Append(");\n");
         }
+    }
+
+    /// <summary>
+    /// Writes, in <c>BuildModel</c>, each referenced caller context class that is limited with <c>IForContext</c> to other
+    /// contexts, so that the startup check logs it; this context does not register it.
+    /// </summary>
+    private static void AppendUnusedReferencedCallerContexts(StringBuilder source, ContextModel context, EquatableArray<ReferencedClass> referencedCallerContexts)
+    {
+        foreach (var referenced in referencedCallerContexts.Where(r => r.CallerContext is { } caller && !ContextLimits.Applies(caller.Contexts, context.Type)))
+        {
+            source.Append("            builder.UnusedReferencedCallerContext(")
+                .Append(SymbolDisplay.FormatLiteral(SourceText.WithoutGlobal(referenced.Type), quote: true)).Append(", ")
+                .Append(SymbolDisplay.FormatLiteral(referenced.Assembly, quote: true)).Append(", ")
+                .Append(ContextNameExpression(context)).Append(");\n");
+        }
+    }
+
+    /// <summary>
+    /// Returns the expression of the context's class name for the startup log: <c>nameof</c> of the context, or, for a
+    /// context of the global namespace, which <c>nameof(global::T)</c> does not accept (CS8083), the name as a literal.
+    /// </summary>
+    private static string ContextNameExpression(ContextModel context)
+    {
+        var name = SourceText.WithoutGlobal(context.Type);
+        return name.IndexOf('.') < 0 ? SymbolDisplay.FormatLiteral(name, quote: true) : "nameof(" + context.Type + ")";
     }
 
     /// <summary>

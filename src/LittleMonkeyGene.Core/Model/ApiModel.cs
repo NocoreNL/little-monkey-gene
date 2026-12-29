@@ -32,7 +32,7 @@ public sealed class ApiModel
     /// <param name="callerContexts">The caller context classes, per value type.</param>
     /// <param name="operations">The operations; none when <see langword="null"/>.</param>
     /// <param name="configuredOmissions">What the API configuration left out; nothing when <see langword="null"/>.</param>
-    /// <param name="unusedHooks">The listed hook classes that match no entity of the context; none when <see langword="null"/>.</param>
+    /// <param name="unusedHooks">The listed classes the context does not use; none when <see langword="null"/>.</param>
     /// <param name="contextType">The database context the model was built for; <see langword="null"/> for none.</param>
     internal ApiModel(
         IEnumerable<EntityBinding> entities,
@@ -102,14 +102,15 @@ public sealed class ApiModel
     internal IReadOnlyList<OperationBinding> Operations { get; }
 
     /// <summary>
-    /// Gets the hook classes that referenced assemblies list but that match no entity of the context, in registration
-    /// order; the startup check logs them.
+    /// Gets the classes that referenced assemblies list but that the context does not use, in registration order: hook
+    /// classes that match no entity of the context or are limited to other contexts, and caller context classes limited
+    /// to other contexts. The startup check logs them.
     /// </summary>
     internal IReadOnlyList<UnusedHook> UnusedHooks { get; }
 
     /// <summary>
     /// Claims the right to write the startup log of the model, the operations without an authorizer and the unused
-    /// referenced hooks: <see langword="true"/> for the first caller only, so that a host serving several adapters from
+    /// referenced classes: <see langword="true"/> for the first caller only, so that a host serving several adapters from
     /// this shared model logs each entry once.
     /// </summary>
     /// <returns><see langword="true"/> when this call is the first.</returns>

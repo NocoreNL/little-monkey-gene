@@ -86,6 +86,34 @@ internal static class GeneratorHarness
         """;
 
     /// <summary>
+    /// Two marked contexts in the global namespace that both expose <c>Supplier</c>: <c>ShopContext</c> with
+    /// <c>Product</c> and <c>ZooContext</c> with <c>Animal</c>. Every entity is <c>ITenantOwned</c>.
+    /// </summary>
+    internal const string SharedSupplier = """
+        public interface ITenantOwned { int TenantId { get; } }
+        public class Supplier : ITenantOwned { public int Id { get; set; } public int TenantId { get; set; } }
+        public class Product : ITenantOwned { public int Id { get; set; } public int TenantId { get; set; } }
+        public class Animal : ITenantOwned { public int Id { get; set; } public int TenantId { get; set; } }
+
+        [ApiContext]
+        public class ShopContext : DbContext
+        {
+            public ShopContext(DbContextOptions<ShopContext> options) : base(options) { }
+            public DbSet<Product> Products => Set<Product>();
+            public DbSet<Supplier> Suppliers => Set<Supplier>();
+        }
+
+        [ApiContext]
+        public class ZooContext : DbContext
+        {
+            public ZooContext(DbContextOptions<ZooContext> options) : base(options) { }
+            public DbSet<Animal> Animals => Set<Animal>();
+            public DbSet<Supplier> Suppliers => Set<Supplier>();
+        }
+
+        """;
+
+    /// <summary>
     /// The internal set of <see cref="InventoryData"/>, which another assembly sees only through <c>InternalsVisibleTo</c>.
     /// </summary>
     internal const string InventorySecrets = "internal DbSet<Secret> Secrets => Set<Secret>();";

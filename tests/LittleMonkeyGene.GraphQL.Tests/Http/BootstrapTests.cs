@@ -58,9 +58,9 @@ public sealed class BootstrapTests
 
         var core = logs.Entries.Where(e => e.Category == "LittleMonkeyGene").Select(e => e.Message).ToList();
         core.Should().ContainSingle(m => m
-            == "Operation CheapProducts has no IAuthorize<CheapProducts>; it is allowed to every caller the bound type allows.");
+            == "Operation CheapProducts of ShopContext has no IAuthorize<CheapProducts>; it is allowed to every caller the bound type allows.");
         core.Should().ContainSingle(m => m
-            == "Operation CategorySummary bound to Categories has no IAuthorize<CategorySummary>; it is allowed to every caller the bound type allows.");
+            == "Operation CategorySummary bound to Categories of ShopContext has no IAuthorize<CategorySummary>; it is allowed to every caller the bound type allows.");
     }
 
     /// <summary>
