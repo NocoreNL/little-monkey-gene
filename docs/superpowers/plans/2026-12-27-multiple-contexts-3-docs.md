@@ -190,7 +190,7 @@ None found. The design's docs list is followed; additions come from the plans' c
 **Files:**
 - Modify: `CHANGELOG.md` (`## Unreleased`).
 
-- [ ] **Step 1: Entries,** appended after the existing Unreleased entries, each ending `(#83)`:
+- [x] **Step 1: Entries,** appended after the existing Unreleased entries, each ending `(#83)`:
   - Core and generators: more than one context in one application. Each context declared in the application gets its own model, endpoints and `IApi<TContext>`; the startup refusal of a second context is gone. One endpoint or schema serves one context.
   - Core and generators: a context can be declared on an API class with `[ApiContext<TContext>]`, so that a data model assembly need not reference LittleMonkeyGene; the API class may implement `IConfigureApi<TContext>` and may be `static`; generated names are unchanged and go to the API class's namespace; the context and its entity types must be public, and non-public `DbSet` properties are not seen across assemblies unless the data assembly grants `InternalsVisibleTo` to the API assembly. `[ApiContext]` on the context stays fully supported.
   - Core and generators: `IForContext<TContext>` limits a caller context class, a hook (an operation's authorizer included) or an operation to the contexts it names.
@@ -203,7 +203,7 @@ None found. The design's docs list is followed; additions come from the plans' c
   - OData: `ODataOptions.Namespace` sets the EDM namespace of an endpoint; unset, it is the context's CLR namespace as before. A namespace that is not identifiers separated by dots, or that OData reserves, is refused when `MapOData` runs.
   - GraphQL: two contexts with the same class name in different namespaces get their own schema; they used to be merged into the first.
   - Docs: the API reference has one page per type name, so `ApiContextAttribute` and `ApiContextAttribute<TContext>` share a page that describes both forms. Only if plan 1's Task 10 found no DotNetDocs setting; leave the entry out if it found one.
-- [ ] **Step 2: Commit** `docs: changelog for multiple contexts (#83)`.
+- [x] **Step 2: Commit** `docs: changelog for multiple contexts (#83)`.
 
 ### Task 8: Checks and the pull request
 
