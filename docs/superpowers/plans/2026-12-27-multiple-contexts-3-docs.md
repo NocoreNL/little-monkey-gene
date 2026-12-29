@@ -147,8 +147,8 @@ None found. The design's docs list is followed; additions come from the plans' c
 **Files:**
 - Modify: `docs/api/guides/analyzer-rules.mdx`.
 
-- [ ] **Step 1: Front matter and intro.** `:3`: "… LMG001 to LMG039, LMG041 and LMG042, …". `:8`: "The table lists every rule, with the id, severity and title the analyzers report, and the usual fix. Rules added after 0.1.0 say so in their row."
-- [ ] **Step 2: Rows changed for both forms and for several contexts** (each keeps its id, severity and title, which are the release's):
+- [x] **Step 1: Front matter and intro.** `:3`: "… LMG001 to LMG039, LMG041 and LMG042, …". `:8`: "The table lists every rule, with the id, severity and title the analyzers report, and the usual fix. Rules added after 0.1.0 say so in their row."
+- [x] **Step 2: Rows changed for both forms and for several contexts** (each keeps its id, severity and title, which are the release's):
   - LMG001: add "A hook limited with `IForContext` gets it when its type matches nothing in the contexts it names."
   - LMG008: "on a marked context or an API class".
   - LMG009: add "For a hook limited with `IForContext`, only the entities of the contexts it names count."
@@ -162,12 +162,12 @@ None found. The design's docs list is followed; additions come from the plans' c
   - LMG036: "one query source per context and entity type; two for a shared type are allowed when each names its context with `IForContext`".
   - LMG037: "Implement `IConfigureApi<TContext>` for the declared context, on the context or on the API class that declares it, and not on both: when an API class declares the context, a context that still implements it is reported too, because its `ConfigureApi` would no longer be called."
   - LMG038: add "A limited source must name an entity of the contexts it is limited to."
-- [ ] **Step 3: New rows**, with the exact titles of G `AnalyzerReleases.Unshipped.md`:
+- [x] **Step 3: New rows**, with the exact titles of G `AnalyzerReleases.Unshipped.md`:
   - `| LMG041 | Error | IForContext names a context this project does not declare | Declare the context in this project, or remove the marker. A hook library may name any context. Added in 0.2.0. See [Limiting a class to some contexts](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts). |`
   - `| LMG042 | Error | Context declared twice, or not public to an API class | Declare each context once, with \`[ApiContext]\` on it or \`[ApiContext<TContext>]\` on one API class, which is a class, not a record or a context; in the API-class form, make the context and its entity types public; rename a type whose name a generated class would take. Added in 0.2.0. See [A data model in its own project](/guides/getting-started#a-data-model-in-its-own-project). |`
-- [ ] **Step 4: Notes.** Add LMG041 and LMG042 to the first note's list of whole-project rules (`:56`). Add a note: "**LMG017, LMG020, LMG021 and LMG036** are checked per context: a project with two contexts gets them only for classes that meet in one context." Add a note: "A *marked context* in a rule's message means a context declared in either form, with `[ApiContext]` on it or `[ApiContext<TContext>]` on an API class." Add to the guide list at `:67` the new homes of LMG041 and LMG042.
-- [ ] **Step 5: Cross-check the table** against both release files: `grep -h "^LMG" src/LittleMonkeyGene.Generators/AnalyzerReleases.Shipped.md src/LittleMonkeyGene.Generators/AnalyzerReleases.Unshipped.md | cut -d'|' -f1,3,4` and `grep -o "^| LMG[0-9]* | [A-Za-z]* | [^|]*" docs/api/guides/analyzer-rules.mdx`: the same ids, severities and titles, in order. `grep -rn "LMG040" docs/api/guides README.md CHANGELOG.md src --include=*.cs --include=*.md --include=*.mdx` finds nothing.
-- [ ] **Step 6: Check and commit.** `build/check-guides.sh`. Commit `docs: LMG041, LMG042 and the per-context rules (#83)`.
+- [x] **Step 4: Notes.** Add LMG041 and LMG042 to the first note's list of whole-project rules (`:56`). Add a note: "**LMG017, LMG020, LMG021 and LMG036** are checked per context: a project with two contexts gets them only for classes that meet in one context." Add a note: "A *marked context* in a rule's message means a context declared in either form, with `[ApiContext]` on it or `[ApiContext<TContext>]` on an API class." Add to the guide list at `:67` the new homes of LMG041 and LMG042.
+- [x] **Step 5: Cross-check the table** against both release files: `grep -h "^LMG" src/LittleMonkeyGene.Generators/AnalyzerReleases.Shipped.md src/LittleMonkeyGene.Generators/AnalyzerReleases.Unshipped.md | cut -d'|' -f1,3,4` and `grep -o "^| LMG[0-9]* | [A-Za-z]* | [^|]*" docs/api/guides/analyzer-rules.mdx`: the same ids, severities and titles, in order. `grep -rn "LMG040" docs/api/guides README.md CHANGELOG.md src --include=*.cs --include=*.md --include=*.mdx` finds nothing.
+- [x] **Step 6: Check and commit.** `build/check-guides.sh`. Commit `docs: LMG041, LMG042 and the per-context rules (#83)`.
 
 ### Task 6: Shaping the API, moving from RESTier, README and the in-process findings
 
