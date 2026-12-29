@@ -31,8 +31,9 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 
 - The prefix must be literal: `MapOData` throws for a route parameter such as `{tenant}`.
 - The second argument passes per-request values to the caller context classes; [Hooks](/guides/hooks#caller-contexts) explains them. The user is always `HttpContext.User`.
-- The third argument changes the endpoint's [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions). They are checked when `MapOData` runs: a limit of zero or less, a `PageSize` above 10,000, a `MaxEntitiesPerResponse` below `PageSize`, or a blank entry in `LateralJoinProviders` throws.
+- The third argument changes the endpoint's [`ODataOptions`](/api-reference/LittleMonkeyGene/ODataOptions). They are checked when `MapOData` runs: a limit of zero or less, a `PageSize` above 10,000, a `MaxEntitiesPerResponse` below `PageSize`, a blank entry in `LateralJoinProviders`, or a `Namespace` that is not identifiers separated by dots, or that OData reserves, throws.
 - `MapOData` returns the route group, so you can add authorization, rate limiting or CORS to the whole service.
+- One endpoint serves one context. In an application with [two contexts](/guides/getting-started#two-contexts-in-one-application), map each at its own prefix. A context may be mapped at several prefixes, with different options.
 
 `MapOData` needs `Add{Context}OData()` on the services first; otherwise it throws.
 
@@ -56,6 +57,7 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 | `LateralJoinProviders` | SQL Server, PostgreSQL | The same. |
 | `OpenApiEnabled` | `true` | Whether `$openapi` is served; see [OpenAPI](/guides/openapi). |
 | `ConfigureOpenApi` | `null` | Your hook on the OpenAPI document. |
+| `Namespace` | the context's CLR namespace | The EDM namespace of `$metadata`; see [The EDM namespace](#the-edm-namespace). |
 
 A host that must not publish its contract sets `OpenApiEnabled = false` or adds authorization to the route group `MapOData` returns; `$metadata` is served either way.
 
@@ -309,7 +311,7 @@ On the first request, the endpoint logs which way it went, as event 105. The sam
 
 ```text
 info: LittleMonkeyGene.OData[105]
-      OData: expanded collections limited in the database: False (provider Microsoft.EntityFrameworkCore.Sqlite is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)
+      OData of ShopContext: expanded collections limited in the database: False (provider Microsoft.EntityFrameworkCore.Sqlite is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)
 ```
 
 [Trimming, AOT and databases](/guides/trimming-aot-and-databases) covers providers further.
@@ -520,6 +522,29 @@ On entity sets:
 | `InsertRestrictions`, `UpdateRestrictions`, `DeleteRestrictions` | true, or false for a nested-only set; `Insertable` is also false when the type cannot be created |
 | `NavigationRestrictions` | every navigation with `Insertable`, `Updatable` and `Deletable` false |
 | `ReadRestrictions` | `Readable` false, on a nested-only set only |
+
+### The EDM namespace
+
+The schema of `$metadata` has a namespace, which qualifies the names clients see: `@odata.type` in responses, type casts in paths and in `$filter`, namespace-qualified operation calls, the schema names of the [OpenAPI document](/guides/openapi), and the proxies a client generates from `$metadata`.
+
+By default it is the context's CLR namespace (`Default` for a context in the global namespace), as in 0.1.0. It never follows the namespace of an [API class](/guides/getting-started#a-data-model-in-its-own-project), so moving `[ApiContext]` from the context to an API class does not change the contract.
+
+Set it with `ODataOptions.Namespace` when two contexts share a CLR namespace, so that each endpoint publishes its own, or to keep an internal namespace out of the public contract:
+
+```csharp
+app.MapOData<ShopContext>("odata", configure: o => o.Namespace = "Contoso.Shop");
+```
+
+Two endpoints of one context may publish different namespaces.
+
+`MapOData` refuses, with an `ArgumentException`, a namespace that is not one or more identifiers separated by dots, and one that OData reserves: `Edm`, `odata`, `System`, `Transient`, and `Org.OData` and every namespace under it, compared without regard to case. The default is not checked.
+
+```text
+The namespace '{Namespace}' is not valid: an EDM namespace is one or more identifiers separated by dots, such as 'Contoso.Shop'.
+The namespace '{Namespace}' is reserved by OData.
+```
+
+Changing the namespace changes the contract: existing clients that use qualified names, or proxies generated from the old `$metadata`, must be updated.
 
 ## Hidden properties
 
