@@ -90,8 +90,8 @@ None found. The design's docs list is followed; additions come from the plans' c
 **Files:**
 - Modify: `docs/api/guides/hooks-across-types-and-projects.mdx`.
 
-- [ ] **Step 1: Wording of "a marked context".** At `:118`, `:142` and `:191`, "a context marked `[ApiContext]`" and "a class marked `[ApiContext]`" become "a context declaration (`[ApiContext]` on a context, or `[ApiContext<TContext>]` on an API class)", or a short form of it after the first, so that an API project is a context project.
-- [ ] **Step 2: New section "## Limiting a class to some contexts"**, before "## Where to go next". Content, with code from `tests/LittleMonkeyGene.MultiContext.Tests/Model/*.cs` (`BuyerContext`, `PurchasingSupplierAudit`, `SupplierCodeCheck`, `StoreTotal`, `SupplierAverageAuthorizer`):
+- [x] **Step 1: Wording of "a marked context".** At `:118`, `:142` and `:191`, "a context marked `[ApiContext]`" and "a class marked `[ApiContext]`" become "a context declaration (`[ApiContext]` on a context, or `[ApiContext<TContext>]` on an API class)", or a short form of it after the first, so that an API project is a context project.
+- [x] **Step 2: New section "## Limiting a class to some contexts"**, before "## Where to go next". Content, with code from `tests/LittleMonkeyGene.MultiContext.Tests/Model/*.cs` (`BuyerContext`, `PurchasingSupplierAudit`, `SupplierCodeCheck`, `StoreTotal`, `SupplierAverageAuthorizer`):
   - Without the marker, a caller context class applies to every context of the project, a hook to every context that exposes its entity type (or a type derived from its base type or interface), and an operation to the context whose entity types it names, or to every context when it names none.
   - `IForContext<TContext>` limits a caller context class, a hook (an operation's authorizer included) or an operation to the contexts it names; a class may implement it for several, and a base class or an interface that implements it limits what derives from it. With one context it changes nothing.
   - A hook class used by two contexts is registered once and gets one instance per operation scope; its hook context carries the current operation's `DbContext`, so it never sees the other context's database.
@@ -99,12 +99,12 @@ None found. The design's docs list is followed; additions come from the plans' c
   - A limited hook that matches nothing in the contexts it names is LMG001 (LMG009 for a step on a derived type of one of their entities).
   - Operations: one that names entity types of two contexts is LMG025, as it always was; `IForContext` does not make it valid. An operation limited to a context whose entity types it does not name is LMG025 too, with a reason that names the context; quote both reasons from G `Analyzers/OperationAnalyzer.cs` (`AnalyzeBinding`), for example `'ProductAnimals' returns 'Animal', which is not an entity of ShopContext, the context it is limited to, so it is not registered`.
   - The marker may only name a context the project declares (**LMG041**), reported at the class that names it. A hook library declares none and may name any; a referencing project that does not declare the named context does not use the class.
-- [ ] **Step 3: "### Shared libraries and startup event 6"** (`:161-171`). Add: a listed hook limited by `IForContext` to other contexts counts as matching no entity of this context and is logged with event 6; a listed caller context class limited to other contexts is logged once, at Information level, with event id 8; a listed class that is both is logged with both:
+- [x] **Step 3: "### Shared libraries and startup event 6"** (`:161-171`). Add: a listed hook limited by `IForContext` to other contexts counts as matching no entity of this context and is logged with event 6; a listed caller context class limited to other contexts is logged once, at Information level, with event id 8; a listed class that is both is logged with both:
   ```text
   Caller context class {Class} from {Assembly} is for other contexts than {Context}; it is not used.
   ```
-- [ ] **Step 4: "### Only a project without a context lists its hooks"** (`:189-195`): "A project with a context declaration, in either form, lists nothing." The heading keeps its text, so its anchor does not change.
-- [ ] **Step 5: Check and commit.** `build/check-guides.sh`. Commit `docs: IForContext<TContext> and hooks across contexts (#83)`.
+- [x] **Step 4: "### Only a project without a context lists its hooks"** (`:189-195`): "A project with a context declaration, in either form, lists nothing." The heading keeps its text, so its anchor does not change.
+- [x] **Step 5: Check and commit.** `build/check-guides.sh`. Commit `docs: IForContext<TContext> and hooks across contexts (#83)`.
 
 ### Task 3: Hooks (caller contexts), operations and query sources
 
