@@ -38,6 +38,7 @@ The `X-Tenant` header is for the sample only: any client can name any tenant. Ta
 - `MapGraphQLApi` takes a literal path and an optional values callback, as `MapOData` does; [Hooks](/guides/hooks#caller-contexts) explains caller values. The user is always `HttpContext.User`.
 - `MapGraphQLApi` serves the schema with the Nitro IDE off, and returns the endpoint's convention builder, for authorization, rate limiting or CORS. Its `WithOptions` can turn the IDE on.
 - `MapGraphQLApi` throws when `Add{Context}GraphQL` was not called, or when the endpoint is already mapped.
+- One schema serves one context. In an application with [two contexts](/guides/getting-started#two-contexts-in-one-application), map each with its own `MapGraphQLApi<TContext>`, at its own path. Type names are not qualified by a namespace, so two contexts' schemas may both have a `Supplier` type without a clash.
 
 Each HTTP request gets one caller, built when the request arrives, and every field of the request runs for it. A `GraphQLBadRequestException` from the values callback fails every field that needs the caller with `INVALID_ARGUMENT` and the exception's message. Any other exception there is logged (event 201) and fails them with `INTERNAL`. A required caller value that is missing is logged once per request (event 202) and fails them the same way. Batched requests are off: a JSON array of requests answers `Invalid GraphQL Request.` with Hot Chocolate's code `HC0009`.
 
@@ -81,7 +82,7 @@ enum ProductStatus {
 }
 ```
 
-A property the schema cannot represent is left out, and the schema build logs a warning for it (event 200), such as `GraphQL schema: Property 'At' of entity type Meeting has type DateTime, which the GraphQL schema does not support (use DateTimeOffset); it is left out.` That covers `DateTime` (use `DateTimeOffset`), a flags enum, a type without a GraphQL scalar and a property without a setter. When such a property is part of the key, the schema build fails instead.
+A property the schema cannot represent is left out, and the schema build logs a warning for it (event 200), such as `GraphQL schema of MeetingContext: Property 'At' of entity type Meeting has type DateTime, which the GraphQL schema does not support (use DateTimeOffset); it is left out.` That covers `DateTime` (use `DateTimeOffset`), a flags enum, a type without a GraphQL scalar and a property without a setter. When such a property is part of the key, the schema build fails instead.
 
 A set hidden by [`ConfigureApi`](/guides/shaping-the-api) is not in the schema, and a nested-only set, such as `StockLevels`, has no root fields: it is reached through `stockLevels` on a product. Asking for one is refused by the schema, before anything runs: `{ stockLevels { nodes { warehouse } } }` answers ``The field `stockLevels` does not exist on the type `Query`.``
 
@@ -371,7 +372,7 @@ On a provider that is not listed, SQLite among them, nested lists are loaded in 
 
 ```text
 info: LittleMonkeyGene.GraphQL[205]
-      GraphQL schema: nested lists limited in the database: False (provider Microsoft.EntityFrameworkCore.Sqlite is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)
+      GraphQL schema of ShopContext: nested lists limited in the database: False (provider Microsoft.EntityFrameworkCore.Sqlite is not in LateralJoinProviders, LimitNestedCollectionsInDatabase default)
 ```
 
 Even where it is limited, the bound is per parent and multiplies across levels: one nested level can read the page times 10,001 rows at the defaults before the field is refused. [Trimming, AOT and databases](/guides/trimming-aot-and-databases) covers providers further.

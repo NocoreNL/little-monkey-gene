@@ -1,9 +1,9 @@
 ---
 title: Shaping the API
-description: Hide entity sets, keep sets reachable only through navigations, and hide single navigations and properties, in one static method on the context.
+description: Hide entity sets, keep sets reachable only through navigations, and hide single navigations and properties, in one static method on the context or its API class.
 ---
 
-By default, every `DbSet` of the marked context is an entity set of the API. Often you want less than that: an audit table no client may see, child rows that only make sense under their parent, a back reference that would let a caller walk out of bounds, or a column such as a cost price that only your own code may read. You say so in one static method on the context. Your entity classes stay free of attributes from this library.
+By default, every `DbSet` of the marked context is an entity set of the API. Often you want less than that: an audit table no client may see, child rows that only make sense under their parent, a back reference that would let a caller walk out of bounds, or a column such as a cost price that only your own code may read. You say so in one static method on the context, or on the API class that declares it. Your entity classes stay free of attributes from this library.
 
 The examples come from the Shop sample in [`samples/LittleMonkeyGene.Samples.Shop`](https://github.com/NocoreNL/little-monkey-gene/tree/main/samples/LittleMonkeyGene.Samples.Shop).
 
@@ -36,6 +36,8 @@ public partial class ShopContext : DbContext, IConfigureApi<ShopContext>
     }
 }
 ```
+
+When an API class declares the context with `[ApiContext<TContext>]`, the API class implements `IConfigureApi<TContext>` instead of the context; see [A data model in its own project](/guides/getting-started#a-data-model-in-its-own-project).
 
 The four calls do four different things:
 
@@ -125,7 +127,7 @@ A client cannot set a hidden property, so an insert through the API leaves it at
 - it has no database default and no value generated on insert;
 - its entity type has no insert step, an `IBeforeInsert<T>` or an `IAroundInsert<T>`, including one registered through a base type.
 
-The message is `Hidden property {Entity}.{Property} is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of {Entity} sets it.` The sample's `CostPrice` is nullable, so it gets no warning. To fill a required hidden property, write an insert step that sets it; see [Hooks](/guides/hooks#write-steps).
+The message is `Hidden property {Entity}.{Property} of {Context} is required and has no database default: an insert through the API stores the default of its type, or fails for a non-nullable reference type, unless an insert step of {Entity} sets it.` The sample's `CostPrice` is nullable, so it gets no warning. To fill a required hidden property, write an insert step that sets it; see [Hooks](/guides/hooks#write-steps).
 
 ### Hooks and `ctx.Db` see the real value
 
@@ -180,7 +182,7 @@ Three analyzer rules check the configuration as you type:
 
 - **LMG032** (error): a lambda passed to `Hide` or `NestedOnly` is not a plain property read on its parameter. Write `db => db.AuditEntries` or `s => s.Product`. A lambda that is not written in place, such as one in a variable, cannot be read by the analyzer; the model build checks it instead.
 - **LMG033** (warning): a navigation leads to a type without a `DbSet` of its own, and the configuration does not hide it. A type derived from one with a set counts as without a set. Add the `DbSet`, or hide the navigation. Startup leaves such a navigation out anyway, with a warning; hiding it makes that omission deliberate and silences the warning.
-- **LMG037** (error): a marked context implements `IConfigureApi` for another type, such as a base class that implements `IConfigureApi<AppDb>` for itself. Only `IConfigureApi<TContext>` for the marked context itself is called, so everything the other one hides would be exposed. Implement it for the context.
+- **LMG037** (error): a declared context implements `IConfigureApi` for another type, such as a base class that implements `IConfigureApi<AppDb>` for itself; an API class implements it for another context than its attribute names; or a context still implements `IConfigureApi<itself>` while an API class declares it, whose `ConfigureApi` would no longer be called. Only `IConfigureApi<TContext>` for the declared context is called, so everything another one hides would be exposed. Implement it once, on the context or on its API class.
 
 The [analyzer rules](/guides/analyzer-rules) guide lists every rule.
 

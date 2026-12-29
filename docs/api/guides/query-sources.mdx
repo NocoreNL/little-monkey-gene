@@ -92,8 +92,8 @@ The query source {Source} of {Entity} uses IgnoreQueryFilters; related entities 
 
 An entity has at most one source, and a source is registered on the exact entity type it names:
 
-- **LMG036** (error): an entity has more than one source. The count covers the project and the hook libraries it references; a source from a library is named with its assembly.
-- **LMG038** (error): a source names a type that is not an exposed entity, such as a base class, an interface, `object` or a derived type. Unlike filters and steps, a source never applies through a base type, so it would never run.
+- **LMG036** (error): an entity has more than one source in one context. The count covers the project and the hook libraries it references; a source from a library is named with its assembly. In a project with two contexts that both expose an entity type, two sources for it are allowed when each is limited to a different context with [`IForContext`](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts).
+- **LMG038** (error): a source names a type that is not an exposed entity, such as a base class, an interface, `object` or a derived type. Unlike filters and steps, a source never applies through a base type, so it would never run. A source limited with `IForContext` gets it too when the contexts it names do not expose its type.
 
 A set that [`ConfigureApi` hides](/guides/shaping-the-api) takes its source with it.
 
@@ -104,6 +104,8 @@ A source in a generated-code file counts like any other. See [the analyzer rules
 A source can live in a hook library, as other hooks can; see [Hooks on base types and in other projects](/guides/hooks-across-types-and-projects#hooks-in-other-projects). It is registered for each context that has its entity.
 
 A source from a library that matches no entity of a context gets no diagnostic, because it may be meant for another context. It is not registered. The startup check logs it with event id 6, `Hook {Hook} from {Assembly} matches no entity of {Context}; it is not used.`, but only when its class registers nothing else for that context. A misplaced source in a class that also registers another hook, a filter for instance, is dropped without a log.
+
+A listed source limited with `IForContext` to another context is not registered here either, and is logged with event 6, as one that matches no entity is.
 
 ## Where to go next
 

@@ -115,7 +115,7 @@ Hooks and caller context classes can live in a library of their own, and the con
 
 <Steps>
   <Step title="Create the library">
-    Create a class library without a context marked `[ApiContext]`, and add the core package, which brings the source generator:
+    Create a class library without a context declaration (`[ApiContext]` on a context, or `[ApiContext<TContext>]` on an API class), and add the core package, which brings the source generator:
 
     ```bash
     dotnet add package LittleMonkeyGene.Core
@@ -124,7 +124,7 @@ Hooks and caller context classes can live in a library of their own, and the con
     Put your public hook and caller context classes in it.
   </Step>
   <Step title="Reference it directly">
-    Reference the library from the project with the marked context. The reference must be a direct, compile-time reference, as in the Shop sample's project file:
+    Reference the library from the project that declares the context, with the context or with an API class. The reference must be a direct, compile-time reference, as in the Shop sample's project file:
 
     ```xml LittleMonkeyGene.Samples.Shop.csproj
     <ProjectReference Include="..\LittleMonkeyGene.Samples.Tenancy\LittleMonkeyGene.Samples.Tenancy.csproj" />
@@ -139,7 +139,7 @@ Hooks and caller context classes can live in a library of their own, and the con
 
 ### How it works
 
-In a project without a class marked `[ApiContext]`, the generator writes an assembly attribute that lists the project's hook and caller context classes:
+In a project without a context declaration, in either form, the generator writes an assembly attribute that lists the project's hook and caller context classes:
 
 ```csharp
 [assembly: LittleMonkeyGeneHooks(typeof(TenantCheck), typeof(TenantContext), …)]
@@ -166,6 +166,12 @@ One hook library can serve several contexts, in one project or in several. Each 
 Hook {Hook} from {Assembly} matches no entity of {Context}; it is not used.
 ```
 
+A listed hook limited with [`IForContext`](#limiting-a-class-to-some-contexts) to other contexts counts as matching no entity of this context, and is logged with event 6 too, in the same words. A listed caller context class limited to other contexts is not registered either, and is logged once, at Information level, with event id 8. A listed class that is both a hook and a caller context class is logged with both.
+
+```text
+Caller context class {Class} from {Assembly} is for other contexts than {Context}; it is not used.
+```
+
 The OData and GraphQL adapters run that check when the host starts. A host that uses only the in-process API runs it by calling the generated `Validate{Context}Api()` at startup, which uses the host's logger.
 
 The compile-time checks still cover listed hooks. A listed step, wrapper, validator or authorizer on a type derived from an entity of the context gets LMG009, naming the hook's assembly, with no source location. LMG017 checks an in-process call chain against the required caller context classes that libraries list, as it does against the project's own.
@@ -188,14 +194,105 @@ Declare such a type in one project that both reference instead, or write the hoo
 
 ### Only a project without a context lists its hooks
 
-A project with a class marked `[ApiContext]` lists nothing. Its hooks reach only its own contexts, even when another context project references it. Put hooks that several context projects share in a project without a marked context, as the sample's tenancy project is.
+A project with a context declaration, in either form, lists nothing. Its hooks reach only its own contexts, even when another context project references it. Put hooks that several context projects share in a project without a context declaration, as the sample's tenancy project is.
 
 <Warning>
 **Only compile-time references are read.** The generator reads the listings of the context project's compile-time references only. A library that reaches the context's project only at run time is not wired, and nothing warns about it. That includes a library loaded by a plugin mechanism, and a transitive reference when `DisableTransitiveProjectReferences` is set. Reference a hook library directly, as the Shop sample references its tenancy project.
 </Warning>
 
+## Limiting a class to some contexts
+
+In a project with two contexts, each class applies wherever it can:
+
+- A caller context class applies to every context of the project.
+- A hook applies to every context that exposes its entity type, or a type derived from its base type or interface.
+- An operation goes to the context whose entity types it names, or to every context when it names none.
+
+[`IForContext<TContext>`](/api-reference/LittleMonkeyGene/IForContext) limits a caller context class, a hook (an operation's authorizer included) or an operation to the contexts it names. A class may implement it for several contexts, and a base class or an interface that implements it limits what derives from it. In a project with one context it changes nothing.
+
+From the tests of two contexts, `StoreContext` and `PurchasingContext`, which both expose `Supplier`. The buyer is a caller value of purchasing only: the store neither asks for a buyer nor takes one.
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/Model/Shared.cs
+public sealed class BuyerContext(CurrentBuyer current) : ICallerContext<Buyer>, IForContext<PurchasingContext>
+{
+    public ValueTask Apply(Buyer value, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        current.Name = value.Name;
+        return ValueTask.CompletedTask;
+    }
+}
+```
+
+A hook without the marker runs for both contexts' writes of `Supplier`; one with it runs for purchasing only:
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/Model/Shared.cs
+public sealed class SupplierCodeCheck : IValidate<Supplier>
+{
+    public ValueTask<HookResult> Validate(Supplier item, WriteContext<Supplier> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return ValueTask.FromResult(string.IsNullOrWhiteSpace(item.Code)
+            ? HookResult.Reject(ProblemKind.Invalid, "A supplier needs a code.")
+            : HookResult.Continue);
+    }
+}
+```
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/Model/Purchasing.cs
+public sealed class PurchasingSupplierAudit(AuditTrail trail) : IAfterUpdate<Supplier>, IForContext<PurchasingContext>
+{
+    public ValueTask<HookResult> AfterUpdate(Supplier item, WriteContext<Supplier> context)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        trail.Entries.Enqueue($"purchasing:{item.Id}");
+        return ValueTask.FromResult(HookResult.Continue);
+    }
+}
+```
+
+An operation that names no entity type goes to both contexts unless it is limited. `StoreTotal` is served by the store only, and `SupplierAverage`, served by both, is authorized by `SupplierAverageAuthorizer` in the store only:
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/Model/Store.cs
+public sealed class StoreTotal : IFunction<NoArgs, int>, IForContext<StoreContext>
+{
+    public int Invoke(NoArgs args, FunctionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Query.Set<Product>().Count();
+    }
+}
+```
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/Model/Shared.cs
+public sealed class SupplierAverageAuthorizer : IAuthorize<SupplierAverage>, IForContext<StoreContext>
+{
+    public ValueTask<HookResult> Authorize(AuthorizeContext context) => ValueTask.FromResult(HookResult.Continue);
+}
+```
+
+A hook class that two contexts use is registered once, and gets one instance per operation scope. Its hook context carries the current operation's `DbContext`, so it never sees the other context's database.
+
+### What the analyzers check
+
+- **Query sources:** one per context and entity type. Two sources for a shared entity type are allowed when each is limited to a different context (LMG036). A limited source on a type that the contexts it names do not expose is LMG038.
+- **Hooks:** a limited hook that matches nothing in the contexts it names is LMG001, or LMG009 for a step, wrapper, validator or authorizer on a type derived from one of their entities.
+- **Operations:** an operation that names entity types of two contexts is LMG025, as it always was; `IForContext` does not make it valid. An operation limited to a context whose entity types it does not name is LMG025 too, with a reason that names the context:
+
+  ```text
+  'ProductAnimals' is bound to 'Product' and returns 'Animal', entities of different marked contexts, so it is not registered
+  'ProductAnimals' returns 'Animal', which is not an entity of ShopContext, the context it is limited to, so it is not registered
+  ```
+
+- **The marker itself:** it may only name a context the project declares (**LMG041**), reported at the class that names it. A hook library declares no context and may name any. A project that references the library and does not declare the named context does not use the class.
+
+  ```text
+  '{Class}' implements IForContext<{Context}>, but this project does not declare '{Context}'; declare it with [ApiContext] or [ApiContext<{Context}>], or remove the marker
+  ```
+
 ## Where to go next
 
 - [Hooks](/guides/hooks): every hook kind, its order and its failures.
 - [Shaping the API](/guides/shaping-the-api): hide sets and navigations, which takes their hooks with them.
-- [Analyzer rules](/guides/analyzer-rules): LMG009, LMG018, LMG034, LMG035, LMG039 and the others, with their fixes.
+- [Getting started](/guides/getting-started#two-contexts-in-one-application): two contexts in one application.
+- [Analyzer rules](/guides/analyzer-rules): LMG009, LMG018, LMG034, LMG035, LMG039, LMG041 and the others, with their fixes.

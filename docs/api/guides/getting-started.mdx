@@ -70,6 +70,8 @@ The packages target .NET 11 and EF Core 11.
     ```
 
     The context stays an ordinary EF Core context: migrations, `OnModelCreating` and your own code use it as before.
+
+    `[ApiContext]` on the context is one of two ways to declare it. When the context lives in a data model project that should not reference Little Monkey Gene, declare it on a class of your API project instead; see [A data model in its own project](#a-data-model-in-its-own-project).
   </Step>
 
   <Step title="Add a first filter">
@@ -107,7 +109,7 @@ The packages target .NET 11 and EF Core 11.
     builder.Services.AddShopContextOData();
     ```
 
-    The generated methods are in the context's namespace, next to the context.
+    The generated methods are in the context's namespace, next to the context. (When an API class declares the context, they are in the API class's namespace; see [A data model in its own project](#a-data-model-in-its-own-project).)
   </Step>
 
   <Step title="Map the OData endpoint">
@@ -155,6 +157,123 @@ app.MapGraphQLApi<ShopContext>("graphql");
 ```
 
 Both adapters can serve one context side by side. `MapGraphQLApi` serves the schema with the Nitro tool off. Hot Chocolate turns introspection off outside the Development environment; the sample keeps it on with `builder.Services.AddShopContextGraphQL().DisableIntrospection(false)`. `GET /graphql?sdl` still serves the schema; see [The SDL endpoint](/guides/graphql#the-sdl-endpoint). The adapter's limits are in [`GraphQLOptions`](/api-reference/LittleMonkeyGene/GraphQLOptions).
+
+## A data model in its own project
+
+In a tiered design the context and its entities sit in a data model assembly that references EF Core only. That project cannot carry `[ApiContext]`, because the attribute comes from Little Monkey Gene. Declare the context from your API project instead, with `[ApiContext<TContext>]` on a class of its own, the API class.
+
+Put `[ApiContext]` on the context when the context's project may reference Little Monkey Gene; use an API class when it may not. Both forms give the same API.
+
+The data model project, without a reference to Little Monkey Gene (entity classes left out):
+
+```csharp samples/LittleMonkeyGene.Samples.Tiered.Data/Inventory.cs
+using Microsoft.EntityFrameworkCore;
+
+namespace LittleMonkeyGene.Samples.Tiered.Data;
+
+public class InventoryContext(DbContextOptions<InventoryContext> options) : DbContext(options)
+{
+    public DbSet<Warehouse> Warehouses => Set<Warehouse>();
+
+    public DbSet<Item> Items => Set<Item>();
+
+    public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+}
+```
+
+The API project references the data model project and Little Monkey Gene, and declares the context:
+
+```csharp samples/LittleMonkeyGene.Samples.Tiered.Api/InventoryApi.cs
+using LittleMonkeyGene;
+using LittleMonkeyGene.Samples.Tiered.Data;
+
+namespace LittleMonkeyGene.Samples.Tiered.Api;
+
+[ApiContext<InventoryContext>]
+public sealed class InventoryApi : IConfigureApi<InventoryContext>
+{
+    public static void ConfigureApi(ApiConfiguration<InventoryContext> api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        api.Hide(db => db.AuditRecords);
+    }
+}
+```
+
+The rules of the API class:
+
+- It only declares: the library never creates it. Without `IConfigureApi<TContext>` it may be a `static class`. It is a class, not a record (LMG042).
+- `ConfigureApi` moves with the attribute: the API class implements `IConfigureApi` for the context its attribute names, or LMG037 reports it. A context that still implements `IConfigureApi<itself>` while an API class declares it is an error too, because its `ConfigureApi` would no longer be called and everything it hides would be exposed:
+
+  ```text
+  'InventoryContext' implements IConfigureApi<InventoryContext>, but 'InventoryApi' declares its API, so that ConfigureApi is not called and what it hides would be exposed; implement IConfigureApi<InventoryContext> on 'InventoryApi' and remove it from 'InventoryContext'
+  ```
+
+- The generated classes keep the names they have with `[ApiContext]` on the context (`InventoryContextApi` with `AddInventoryContextApi()` and `ValidateInventoryContextApi()`, `InventoryContextOData`, `InventoryContextGraphQL`) and are written in the API class's namespace. Moving the attribute from the context to an API class renames nothing; only the `using` for the generated namespace may change. They are public when the context and the API class are public, and internal otherwise. A type of yours that already has one of those names in that namespace is LMG042.
+- The context and the entity types of its `DbSet` properties must be public, because the generated code is in another assembly (LMG042). A `DbSet` property that is not public is not seen from the API project, so it is not exposed, unless the data project grants `InternalsVisibleTo` to the API project; then an `internal` one is exposed, as it is with `[ApiContext]` on the context.
+- One declaration per context: `[ApiContext]` on the context, or one API class. An API class declares one context, and is not a context itself. A context that carries `[ApiContext]` in its own project cannot also be declared by an API class. Each of these is LMG042 when broken.
+- The generic attribute needs C# 11 or later, the default for .NET 11 projects.
+- Hooks, caller context classes and operations go in the API project, or in a hook library. The API project is the project with the context for [hooks in other projects](/guides/hooks-across-types-and-projects#hooks-in-other-projects).
+- The OData EDM namespace stays the context's CLR namespace, not the API class's, unless you set [`ODataOptions.Namespace`](/guides/odata#the-edm-namespace).
+
+Callers do not see the difference: `AddInventoryContextOData()`, `MapOData<InventoryContext>(…)` and `IApi<InventoryContext>` work as they do with `[ApiContext]` on the context, and `IApi<InventoryContext>.For(user)` returns an `ApiCaller<InventoryContext>`.
+
+The API reference has one page for both attributes, [`ApiContextAttribute`](/api-reference/LittleMonkeyGene/ApiContextAttribute), which describes both forms.
+
+## Two contexts in one application
+
+An application can serve several contexts, each declared with `[ApiContext]` or by an API class. Each gets its own `Add{Context}OData()` and `Add{Context}GraphQL()`, its own endpoint, its own GraphQL schema at its own path, and its own `IApi<TContext>`. From the tests of two contexts, `StoreContext` and `PurchasingContext`, each on its own database:
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/TwoContextHost.cs
+builder.Services.AddDbContext<StoreContext>(o => storeDb.Use(o));
+builder.Services.AddDbContext<PurchasingContext>(o => purchasingDb.Use(o));
+builder.Services.AddStoreContextOData();
+builder.Services.AddStoreContextGraphQL();
+builder.Services.AddPurchasingContextOData();
+builder.Services.AddPurchasingContextGraphQL();
+
+app = builder.Build();
+
+app.MapOData<StoreContext>("store/odata", AddTenant);
+app.MapOData<PurchasingContext>("purchasing/odata", AddTenantAndBuyer, static o => o.Namespace = "Contoso.Purchasing");
+app.MapGraphQLApi<StoreContext>("store/graphql", AddTenant);
+app.MapGraphQLApi<PurchasingContext>("purchasing/graphql", AddTenantAndBuyer);
+```
+
+One endpoint or schema serves one context: several contexts on one endpoint are not supported, and an operation or a transaction never spans two contexts.
+
+Each endpoint has its own values callback, typed on its context. Pass each context only the values its caller context classes take; see [Caller contexts](/guides/hooks#caller-contexts). Here the store takes a tenant, and purchasing a tenant and a buyer. `CallerValues<StoreContext>` has no `Add(Buyer)`, because no caller context class of the store takes a buyer:
+
+```csharp tests/LittleMonkeyGene.MultiContext.Tests/TwoContextHost.cs
+private static void AddTenant(HttpContext http, CallerValues<StoreContext> values)
+{
+    if (TenantOf(http) is { } tenant)
+    {
+        values.Add(tenant);
+    }
+}
+
+private static void AddTenant(HttpContext http, CallerValues<PurchasingContext> values)
+{
+    if (TenantOf(http) is { } tenant)
+    {
+        values.Add(tenant);
+    }
+}
+
+private static void AddTenantAndBuyer(HttpContext http, CallerValues<PurchasingContext> values)
+{
+    AddTenant(http, values);
+    if (http.Request.Headers.TryGetValue(BuyerHeader, out var buyer) && !string.IsNullOrEmpty(buyer))
+    {
+        values.Add(new Buyer(buyer.ToString()));
+    }
+}
+```
+
+Hooks, caller context classes and operations apply to every context they can apply to. [`IForContext<TContext>`](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts) limits a class to some contexts. A required caller context class without it is required by every context.
+
+Startup warnings name their context, so the two contexts' logs can be told apart. Two contexts in one CLR namespace publish the same EDM namespace; give each endpoint its own with [`ODataOptions.Namespace`](/guides/odata#the-edm-namespace), as purchasing does above.
 
 ## Send a first request
 
@@ -216,6 +335,7 @@ The database holds three categories. The third, `Archive`, is missing from both 
 ## Where to go next
 
 - [Hooks](/guides/hooks): filters, authorizers, write steps, validators and caller contexts.
+- [Hooks across types and projects](/guides/hooks-across-types-and-projects): hooks in other projects, and `IForContext<TContext>` for a class meant for some contexts only.
 - [Shaping the API](/guides/shaping-the-api): hide sets and navigations, or expose a set only through its parent.
 - [Operations](/guides/operations): functions and actions on OData, GraphQL and the in-process API.
 - [OData](/guides/odata) and [GraphQL](/guides/graphql): what each endpoint serves, and its limits.

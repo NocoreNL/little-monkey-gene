@@ -131,7 +131,7 @@ The document the sample serves then starts like this (an excerpt):
 - **Query options** per set: `$filter`, `$orderby`, `$top`, `$skip`, `$count`, `$select`, and `$expand` where some navigation can be expanded.
 - **Writes** the service accepts: `POST` where the type can be created, `PATCH` and `DELETE`.
 - **Operations**: functions, actions and their imports, with their parameters and results. Paths call them by their unqualified names, such as `/PriceCount(minPrice={minPrice})`, `/Products({Id})/Discontinue` and `/RestockAll`. See [Operations](/guides/operations).
-- **Complex types and enums** as schemas, such as the sample's `CategoryStats`.
+- **Complex types and enums** as schemas, such as the sample's `CategoryStats`. Schema names, those of entity types included, are qualified by the endpoint's EDM namespace, so setting [`ODataOptions.Namespace`](/guides/odata#the-edm-namespace) changes them.
 - **`readOnly`** on properties the model computes (`Core.Computed`, such as a key the database generates) or that have no public setter (`Core.Permissions` Read). Every navigation property is `readOnly` too, because the service refuses nested entities in a body: a `POST` with `StockLevels` inside a product answers `400` with a message that contains `deep insert and @odata.bind are not supported`.
 - **Paging**: collection responses carry `@odata.nextLink`, and their operations carry `x-ms-pageable` with `nextLinkName` set to `@odata.nextLink`. See [Paging](/guides/odata#paging).
 - **`If-Match` on `DELETE`**, as the converter writes it. It is not on `PATCH`, and responses do not list `@odata.etag`, although the service takes `If-Match` on both; see [ETags and `If-Match`](/guides/odata#etags-and-if-match).
