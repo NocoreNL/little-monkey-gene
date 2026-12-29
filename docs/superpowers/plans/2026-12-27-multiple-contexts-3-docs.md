@@ -60,9 +60,9 @@ None found. The design's docs list is followed; additions come from the plans' c
 **Files:**
 - Modify: `docs/api/guides/getting-started.mdx`.
 
-- [ ] **Step 1: The "Mark the context" step** (`:27-70`). After the `ShopContext` example, add one paragraph and a `<Tip>`:
+- [x] **Step 1: The "Mark the context" step** (`:27-70`). After the `ShopContext` example, add one paragraph and a `<Tip>`:
   - "Each `DbSet` property becomes an entity set … " stays. Add: "`[ApiContext]` on the context is one of two ways to declare it. When the context lives in a data model project that should not reference LittleMonkeyGene, declare it on a class of your API project instead; see [A data model in its own project](#a-data-model-in-its-own-project)."
-- [ ] **Step 2: New section "## A data model in its own project"**, after "## Add GraphQL" and before "## Send a first request". Content:
+- [x] **Step 2: New section "## A data model in its own project"**, after "## Add GraphQL" and before "## Send a first request". Content:
   - Why: in a tiered design the context and its entities sit in a data model assembly that references EF Core only.
   - The two projects, copied from `samples/LittleMonkeyGene.Samples.Tiered.Data/Inventory.cs` (the context, abridged to two sets) and `samples/LittleMonkeyGene.Samples.Tiered.Api/InventoryApi.cs` (the API class with `[ApiContext<InventoryContext>]` and `IConfigureApi<InventoryContext>`), each with its file name as the code block title.
   - The rules, as a list:
@@ -76,14 +76,14 @@ None found. The design's docs list is followed; additions come from the plans' c
     - The OData EDM namespace stays the context's CLR namespace unless you set [`ODataOptions.Namespace`](/guides/odata#the-edm-namespace).
   - In-process callers do not change: `IApi<InventoryContext>.For(user)` returns `ApiCaller<InventoryContext>`.
   - One sentence on the reference: the API reference has one page for both attributes (`/api-reference/LittleMonkeyGene/ApiContextAttribute`), which describes both forms.
-- [ ] **Step 3: New section "## Two contexts in one application"**, after the previous one. Content, with code copied from `tests/LittleMonkeyGene.MultiContext.Tests/TwoContextHost.cs`:
+- [x] **Step 3: New section "## Two contexts in one application"**, after the previous one. Content, with code copied from `tests/LittleMonkeyGene.MultiContext.Tests/TwoContextHost.cs`:
   - Each context declared with `[ApiContext]` (or an API class) gets its own `Add{Context}OData()`/`Add{Context}GraphQL()`, its own endpoint (`MapOData<StoreContext>("store/odata")`, `MapOData<PurchasingContext>("purchasing/odata", …)`), its own GraphQL schema at its own path, and its own `IApi<TContext>`. Several contexts on one endpoint or schema are not supported, and an operation or a transaction never spans two contexts.
   - Each endpoint has its own values callback, typed on its context; pass each context only the values its caller context classes take (link to [Caller contexts](/guides/hooks#caller-contexts)).
   - Hooks, caller context classes and operations apply to every context they can apply to; [`IForContext<TContext>`](/guides/hooks-across-types-and-projects#limiting-a-class-to-some-contexts) limits one. A required caller context class without it is required by every context.
   - Startup warnings name their context, so the two contexts' logs can be told apart.
   - Two contexts in one CLR namespace publish the same EDM namespace; give each endpoint its own with `ODataOptions.Namespace`.
-- [ ] **Step 4: "Where to go next"** gains the hooks-across-projects link for `IForContext` if it is not there.
-- [ ] **Step 5: Check and commit.** `build/check-guides.sh`. Expect no output and exit 0. Commit `docs: getting started shows a data model in its own project and two contexts (#83)`.
+- [x] **Step 4: "Where to go next"** gains the hooks-across-projects link for `IForContext` if it is not there.
+- [x] **Step 5: Check and commit.** `build/check-guides.sh`. Expect no output and exit 0. Commit `docs: getting started shows a data model in its own project and two contexts (#83)`.
 
 ### Task 2: Hooks across types and projects: `IForContext<TContext>` and the declaration forms
 
