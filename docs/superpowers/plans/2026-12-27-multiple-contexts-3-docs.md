@@ -207,13 +207,13 @@ None found. The design's docs list is followed; additions come from the plans' c
 
 ### Task 8: Checks and the pull request
 
-- [ ] **Step 1: No deprecation.** `grep -rn -i -E "legacy|obsolete|deprecat|old form|prefer" docs/api/guides README.md CHANGELOG.md | grep -i "apicontext"`. Expect no line. Read each place that shows `[ApiContext]` (`grep -rn "\[ApiContext" docs/api/guides README.md`) and confirm the other form is mentioned or linked in the same guide.
-- [ ] **Step 2: No stale claim.** Each command's hits are either correct or fixed:
+- [x] **Step 1: No deprecation.** `grep -rn -i -E "legacy|obsolete|deprecat|old form|prefer" docs/api/guides README.md CHANGELOG.md | grep -i "apicontext"`. Expect no line. Read each place that shows `[ApiContext]` (`grep -rn "\[ApiContext" docs/api/guides README.md`) and confirm the other form is mentioned or linked in the same guide.
+- [x] **Step 2: No stale claim.** Each command's hits are either correct or fixed:
   - `grep -rn -i -E "one context|single context|second context|one application serves" docs/api/guides docs/*.md README.md` (correct only for one endpoint or schema per context).
   - `grep -rn -E "LMG040" docs/api/guides docs/*.md README.md CHANGELOG.md`: no hit (the plans under `docs/superpowers/` mention it and are left out).
   - The old log texts: `grep -rn -E "Operation \{Operation\}\{Binding\} has no|Hidden property \{Entity\}\.\{Property\} is required|OData model: |OData: expanded|GraphQL schema: (nested|Property|Navigation|Operation|Entity)" docs/api/guides docs/*.md README.md`: no hit.
   - `grep -rn -E "project without a marked context|marked \[ApiContext\] but implements" docs/api/guides README.md`: no hit.
-- [ ] **Step 3: Anchors.** `build/check-guides.sh` ignores anchors (`:56-63`), so check the new ones by hand. For every link with a `#` that this plan added or that points at a heading it added, the target guide has a heading whose Mintlify slug (lower case, spaces to `-`, backticks and other punctuation dropped) equals the anchor. A helper for links to other guides:
+- [x] **Step 3: Anchors.** `build/check-guides.sh` ignores anchors (`:56-63`), so check the new ones by hand. For every link with a `#` that this plan added or that points at a heading it added, the target guide has a heading whose Mintlify slug (lower case, spaces to `-`, backticks and other punctuation dropped) equals the anchor. A helper for links to other guides:
   ```bash
   grep -ohE "\(/guides/[a-z0-9-]+#[a-z0-9-]+" docs/api/guides/*.mdx README.md | tr -d '(' | sort -u |
     while IFS='#' read -r page anchor; do
@@ -222,8 +222,8 @@ None found. The design's docs list is followed; additions come from the plans' c
     done
   ```
   Expect no output. Check same-page anchors (`(#the-edm-namespace)`, `(#a-data-model-in-its-own-project)`) by reading the headings of their guide.
-- [ ] **Step 4: Guides and reference.** `build/check-guides.sh`. Then build the docs project, `dotnet build docs/api/LittleMonkeyGene.Docs.docsproj -c Release` after building the three libraries in Release, if the local toolchain allows (it generates `docs/api/api-reference`, which must not be committed), and run `build/check-guides.sh` again so that the `/api-reference/` links (`ODataOptions`, `IForContext`, `ApiContextAttribute`) are checked. Read `api-reference/LittleMonkeyGene/ApiContextAttribute.mdx`: it must describe both forms (plan 1, Task 1); if it does not, report it rather than editing the generated page.
-- [ ] **Step 5: Pull request** from `docs/multiple-contexts` to `main`, titled `Multiple contexts 3: guides, README and changelog (#83)`, closing #83. The body lists the guides changed and the calls below, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- [x] **Step 4: Guides and reference.** `build/check-guides.sh`. Then build the docs project, `dotnet build docs/api/LittleMonkeyGene.Docs.docsproj -c Release` after building the three libraries in Release, if the local toolchain allows (it generates `docs/api/api-reference`, which must not be committed), and run `build/check-guides.sh` again so that the `/api-reference/` links (`ODataOptions`, `IForContext`, `ApiContextAttribute`) are checked. Read `api-reference/LittleMonkeyGene/ApiContextAttribute.mdx`: it must describe both forms (plan 1, Task 1); if it does not, report it rather than editing the generated page.
+- [x] **Step 5: Pull request** from `docs/multiple-contexts` to `main`, titled `Multiple contexts 3: guides, README and changelog (#83)`, closing #83. The body lists the guides changed and the calls below, and ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ---
 
